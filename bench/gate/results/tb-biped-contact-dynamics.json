@@ -1,24 +1,24 @@
 {
  "name": "tb-biped-contact-dynamics",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/biped-contact-dynamics",
+ "src": "data/terminal-bench/tasks/biped-contact-dynamics",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 185.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-biped-contact-dynamics__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-biped-contact-dynamics__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-biped-contact-dynamics__oracle/tb-biped-contact-dynamics__q7M7A2o"
+  "job": "gate-jobs/tb-biped-contact-dynamics__oracle",
+  "log": "bench/gate/logs/tb-biped-contact-dynamics__oracle.log",
+  "trial": "gate-jobs/tb-biped-contact-dynamics__oracle/tb-biped-contact-dynamics__q7M7A2o"
  },
  "nop": 0,
  "nop_seconds": 71.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-biped-contact-dynamics__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-biped-contact-dynamics__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-biped-contact-dynamics__nop/tb-biped-contact-dynamics__rhgaUXy"
+  "job": "gate-jobs/tb-biped-contact-dynamics__nop",
+  "log": "bench/gate/logs/tb-biped-contact-dynamics__nop.log",
+  "trial": "gate-jobs/tb-biped-contact-dynamics__nop/tb-biped-contact-dynamics__rhgaUXy"
  }
 }

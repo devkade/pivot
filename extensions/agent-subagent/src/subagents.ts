@@ -27,10 +27,9 @@ export function parseFrontmatter(text: string): { readonly front: Front; readonl
   for (const raw of block.split("\n")) {
     const line = raw.replace(/\r$/, "");
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    const match = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
-    if (!match) continue;
-    const key = match[1]!;
-    const value = match[2]!.trim();
+    const [, key, rawValue] = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line) ?? [];
+    if (key === undefined || rawValue === undefined) continue;
+    const value = rawValue.trim();
     front[key] = value === "" ? "" : value.replace(/^["'](.*)["']$/, "$1");
   }
   return { front, body };

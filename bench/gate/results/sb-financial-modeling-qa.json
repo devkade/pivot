@@ -1,24 +1,24 @@
 {
  "name": "sb-financial-modeling-qa",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/financial-modeling-qa",
+ "src": "data/skillsbench/tasks/financial-modeling-qa",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 134.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-financial-modeling-qa__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-financial-modeling-qa__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-financial-modeling-qa__oracle/sb-financial-modeling-qa__rSVwHmu"
+  "job": "gate-jobs/sb-financial-modeling-qa__oracle",
+  "log": "bench/gate/logs/sb-financial-modeling-qa__oracle.log",
+  "trial": "gate-jobs/sb-financial-modeling-qa__oracle/sb-financial-modeling-qa__rSVwHmu"
  },
  "nop": 0,
  "nop_seconds": 78.1,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-financial-modeling-qa__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-financial-modeling-qa__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-financial-modeling-qa__nop/sb-financial-modeling-qa__ijbf6Cq"
+  "job": "gate-jobs/sb-financial-modeling-qa__nop",
+  "log": "bench/gate/logs/sb-financial-modeling-qa__nop.log",
+  "trial": "gate-jobs/sb-financial-modeling-qa__nop/sb-financial-modeling-qa__ijbf6Cq"
  }
 }

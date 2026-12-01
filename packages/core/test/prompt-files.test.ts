@@ -19,8 +19,10 @@ const PINNED = {
   // folded into progress, so executor.md is main's text again and the news guidance is in that tool's description.
   // 13: core never posts a Main run's final text; `reply` is the only way an answer or a Report's result is delivered.
   // The merge keeps both: main.md's heartbeat bullet still carries 11's news sentence beside 13's reply-only rule.
+  // read_tickets: find_tickets and read_ticket merged into one tool; the status bullet adds that a quiet ticket's activity,
+  // not the age of its last report, says whether anything is still running.
   // allow-comment: improve-125 appended a bullet: the message reaches the executor verbatim, own reading in `assumptions`
-  main: "99980703ef275baaeeb4e9b75a48d8a9905ffb026417f2684b9e042c2d0ed222",
+  main: "8540638f00c7c4c52a1523075b1152ea9dc46305d084bca9c02185da8deb5432",
   // allow-comment: improve-125 appended: read the provided skills, tools and reference docs first and follow them
   executor: "3f6d875a53f9db464257098178f3b0c8c1abf1e3f10e6a55f34d9d7c559a60af",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
@@ -28,17 +30,19 @@ const PINNED = {
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
+  ticketStartNotice: "ef3f69c32e917f41c159bde87296e4a1413f54b2c03a1c0fff6837635a49a316",
 };
 
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
   // allow-comment: improve-125 appended: the message travels verbatim; `assumptions` holds Main's own reading
   create_ticket: "bad941e5b6c2e8ea8f880df0e315a917e0fe1b245dfbc02cad195d99f9a0a1b2",
-  deliver: "01d6c8408b294b35a151dc627005bf5a749a298a55970ba03f6d0f388f7a0b51",
+  // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
+  deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
-  read_ticket: "70e575420eba98f6a7899caa542af403823564be63d1672b5097f224130b4b5e",
-  find_tickets: "a45e7779d8aa1b9a100c33c28e0490400c4c2192450e90127ddc31060783bb32",
+  // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
+  read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
@@ -50,6 +54,7 @@ test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
+  assert.equal(sha(readPrompt("ticket-start-notice.md")), PINNED.ticketStartNotice);
 });
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
@@ -67,7 +72,7 @@ test("the self-check nudge, the continue and the built-in Executor's description
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md", "ticket-start-notice.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
@@ -119,16 +124,26 @@ const CARD_PINS: Record<string, string> = {
   noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
-  // 07: the line every Executor's instructions gain naming its own Ticket's directory (verify-pivot 20261112-172741).
+  // 07: the line every Executor's instructions gain naming its own Ticket's directory.
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
   // allow-comment: improve-125: the first message, the person's words verbatim beside Main's brief and assumptions
   startBrief: "4f73113a8c9a86ada1ede25091b12371e53b5372f4b429ec88ea627ee54ffa37",
   startBriefNoRequest: "af55452af366808604d657118de8e32f6c5ebdd3603091aef2548ca8f14f43aa",
+  // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
+  replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
+  replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
+  deliveryReply: "4e67795bbb509ed6c5b0b8592cf97b770db5e54234b1919bc6ad746eb89c85f4",
+  // A delivery with Main's context and a quoted earlier message, live and resumed: the person's words, then Main's
+  // reading marked as Main's, then the rule that the person's words win.
+  deliveryContext: "a57f69957d64520dec6aaf59bdeaf7cc2fbbd67825e2e1b67810197e08298df0",
+  resumeContext: "8ee46b133c915b112c601a23d07221af12105b46df8a2640b87d8de2063da574",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
   const trigger = { source: { entry: "p" }, triggerId: "t1", threadKeys: ["p:thread"], author: { id: "u1", name: "Ann" }, text: "hello there", addressed: true, receivedAt: 0, raw: {} } as never;
   const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
+  const earlier = { ...(trigger as object), triggerId: "t0", text: "add a header row" } as never;
+  const reply = { ...(trigger as object), replyTo: { messageId: "t0", author: { id: "bot", name: "Pivot" }, text: "Shall I?", fromPivot: true } } as never;
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
@@ -152,6 +167,12 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     workDir: messages.workDirText("/agent/tickets/abc123"),
     startBrief: messages.startBriefText({ brief: "do x", request: "please do x with /tmp/a.txt", assumptions: "x means y" }),
     startBriefNoRequest: messages.startBriefText({ brief: "do x", assumptions: "x means y" }),
+    replyNudge: messages.replyNudgeText(["p:thread"]),
+    // The reply a person's message points at, on Main's card and in an Executor's delivery.
+    replyLine: messages.replyLine(reply)!,
+    deliveryReply: messages.deliveryText(reply),
+    deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),
+    resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -182,7 +203,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the seventeen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 17);
+test("cards.md loads with the twenty-one sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 21);
   assert.throws(() => readSections("no-such-file.md"));
 });

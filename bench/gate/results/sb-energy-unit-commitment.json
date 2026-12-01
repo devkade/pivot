@@ -1,24 +1,24 @@
 {
  "name": "sb-energy-unit-commitment",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-unit-commitment",
+ "src": "data/skillsbench/tasks/energy-unit-commitment",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 118.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-unit-commitment__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-unit-commitment__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-unit-commitment__oracle/sb-energy-unit-commitment__53Lauyf"
+  "job": "gate-jobs/sb-energy-unit-commitment__oracle",
+  "log": "bench/gate/logs/sb-energy-unit-commitment__oracle.log",
+  "trial": "gate-jobs/sb-energy-unit-commitment__oracle/sb-energy-unit-commitment__53Lauyf"
  },
  "nop": 0,
  "nop_seconds": 55.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-unit-commitment__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-unit-commitment__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-unit-commitment__nop/sb-energy-unit-commitment__2HD2oTL"
+  "job": "gate-jobs/sb-energy-unit-commitment__nop",
+  "log": "bench/gate/logs/sb-energy-unit-commitment__nop.log",
+  "trial": "gate-jobs/sb-energy-unit-commitment__nop/sb-energy-unit-commitment__2HD2oTL"
  }
 }

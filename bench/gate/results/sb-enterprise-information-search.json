@@ -1,24 +1,24 @@
 {
  "name": "sb-enterprise-information-search",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/enterprise-information-search",
+ "src": "data/skillsbench/tasks/enterprise-information-search",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 115.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-enterprise-information-search__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-enterprise-information-search__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-enterprise-information-search__oracle/sb-enterprise-information-search__5LjqZxu"
+  "job": "gate-jobs/sb-enterprise-information-search__oracle",
+  "log": "bench/gate/logs/sb-enterprise-information-search__oracle.log",
+  "trial": "gate-jobs/sb-enterprise-information-search__oracle/sb-enterprise-information-search__5LjqZxu"
  },
  "nop": 0,
  "nop_seconds": 71.3,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-enterprise-information-search__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-enterprise-information-search__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-enterprise-information-search__nop/sb-enterprise-information-search__NZp8wvT"
+  "job": "gate-jobs/sb-enterprise-information-search__nop",
+  "log": "bench/gate/logs/sb-enterprise-information-search__nop.log",
+  "trial": "gate-jobs/sb-enterprise-information-search__nop/sb-enterprise-information-search__NZp8wvT"
  }
 }

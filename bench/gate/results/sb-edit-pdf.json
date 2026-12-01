@@ -1,24 +1,24 @@
 {
  "name": "sb-edit-pdf",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/edit-pdf",
+ "src": "data/skillsbench/tasks/edit-pdf",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 152.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-edit-pdf__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-edit-pdf__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-edit-pdf__oracle/sb-edit-pdf__HUbQ9b6"
+  "job": "gate-jobs/sb-edit-pdf__oracle",
+  "log": "bench/gate/logs/sb-edit-pdf__oracle.log",
+  "trial": "gate-jobs/sb-edit-pdf__oracle/sb-edit-pdf__HUbQ9b6"
  },
  "nop": 0,
  "nop_seconds": 65.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-edit-pdf__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-edit-pdf__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-edit-pdf__nop/sb-edit-pdf__Z5V5cFo"
+  "job": "gate-jobs/sb-edit-pdf__nop",
+  "log": "bench/gate/logs/sb-edit-pdf__nop.log",
+  "trial": "gate-jobs/sb-edit-pdf__nop/sb-edit-pdf__Z5V5cFo"
  }
 }

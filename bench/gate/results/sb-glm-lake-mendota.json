@@ -1,24 +1,24 @@
 {
  "name": "sb-glm-lake-mendota",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/glm-lake-mendota",
+ "src": "data/skillsbench/tasks/glm-lake-mendota",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 410.7,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-glm-lake-mendota__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__oracle/sb-glm-lake-mendota__3PUBSL5"
+  "job": "gate-jobs/sb-glm-lake-mendota__oracle",
+  "log": "bench/gate/logs/sb-glm-lake-mendota__oracle.log",
+  "trial": "gate-jobs/sb-glm-lake-mendota__oracle/sb-glm-lake-mendota__3PUBSL5"
  },
  "nop": 0,
  "nop_seconds": 83.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-glm-lake-mendota__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__nop/sb-glm-lake-mendota__UQMpPjd"
+  "job": "gate-jobs/sb-glm-lake-mendota__nop",
+  "log": "bench/gate/logs/sb-glm-lake-mendota__nop.log",
+  "trial": "gate-jobs/sb-glm-lake-mendota__nop/sb-glm-lake-mendota__UQMpPjd"
  }
 }

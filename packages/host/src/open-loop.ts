@@ -19,6 +19,8 @@ const DEFAULT_HEALTHY_AFTER_MS = 60_000;
 
 export interface RunPivotOptions {
   readonly backoff?: Partial<Backoff>;
+  // A deliberate shutdown can report failed cleanup, but must not start another session.
+  readonly isClosing?: () => boolean;
   // Injected by tests so no real time passes.
   readonly sleep?: (ms: number) => Promise<void>;
   readonly onOpen?: (running: RunningPivot, attempt: number) => void;
@@ -39,7 +41,7 @@ export async function runPivot(openOnce: (attempt: number) => Promise<RunningPiv
   const now = options.now ?? Date.now;
   const healthyAfterMs = options.healthyAfterMs ?? DEFAULT_HEALTHY_AFTER_MS;
   let failures = 0;
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = 1; !options.isClosing?.(); attempt++) {
     let end: Awaited<RunningPivot["closed"]>;
     let openedAt: number | undefined;
     try {
@@ -50,7 +52,7 @@ export async function runPivot(openOnce: (attempt: number) => Promise<RunningPiv
     } catch (error) {
       end = { kind: "failed", error };
     }
-    if (end.kind === "closed") return;
+    if (end.kind === "closed" || options.isClosing?.()) return;
     if (openedAt !== undefined && now() - openedAt >= healthyAfterMs) failures = 0;
     failures++;
     if (failures >= backoff.maxAttempts) {

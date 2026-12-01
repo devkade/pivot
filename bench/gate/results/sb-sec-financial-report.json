@@ -1,24 +1,24 @@
 {
  "name": "sb-sec-financial-report",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sec-financial-report",
+ "src": "data/skillsbench/tasks/sec-financial-report",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 231.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sec-financial-report__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-sec-financial-report__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sec-financial-report__oracle/sb-sec-financial-report__M8t4Zwe"
+  "job": "gate-jobs/sb-sec-financial-report__oracle",
+  "log": "bench/gate/logs/sb-sec-financial-report__oracle.log",
+  "trial": "gate-jobs/sb-sec-financial-report__oracle/sb-sec-financial-report__M8t4Zwe"
  },
  "nop": 0,
  "nop_seconds": 116.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sec-financial-report__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-sec-financial-report__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-sec-financial-report__nop/sb-sec-financial-report__DXMmEUh"
+  "job": "gate-jobs/sb-sec-financial-report__nop",
+  "log": "bench/gate/logs/sb-sec-financial-report__nop.log",
+  "trial": "gate-jobs/sb-sec-financial-report__nop/sb-sec-financial-report__DXMmEUh"
  }
 }

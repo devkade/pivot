@@ -238,9 +238,8 @@ const edges = [...edgeCount.entries()]
   .map(([k, count]) => { const [from, to] = k.split("\u0000"); return { count, from, to }; })
   .sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 
-const command = `node ${process.argv[1]} ${root}`;
 const result = {
-  command,
+  command: "node architecture-deps.mjs <checkout>",
   cycles,
   edges,
   external_top,
@@ -254,6 +253,7 @@ const result = {
     "SCCs computed with Tarjan's algorithm over the unit-level edge graph.",
     "Deterministic output: units, edges, entrypoints and externals sorted; no timestamps.",
   ],
+  repo: REPO,
   sha,
   units: units_map,
 };

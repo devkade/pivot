@@ -1,24 +1,24 @@
 {
  "name": "sb-pddl-tpp-planning",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-tpp-planning",
+ "src": "data/skillsbench/tasks/pddl-tpp-planning",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 94.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-tpp-planning__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pddl-tpp-planning__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-tpp-planning__oracle/sb-pddl-tpp-planning__yhWBAxM"
+  "job": "gate-jobs/sb-pddl-tpp-planning__oracle",
+  "log": "bench/gate/logs/sb-pddl-tpp-planning__oracle.log",
+  "trial": "gate-jobs/sb-pddl-tpp-planning__oracle/sb-pddl-tpp-planning__yhWBAxM"
  },
  "nop": 0,
  "nop_seconds": 71.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-tpp-planning__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pddl-tpp-planning__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-tpp-planning__nop/sb-pddl-tpp-planning__dpy9Vyh"
+  "job": "gate-jobs/sb-pddl-tpp-planning__nop",
+  "log": "bench/gate/logs/sb-pddl-tpp-planning__nop.log",
+  "trial": "gate-jobs/sb-pddl-tpp-planning__nop/sb-pddl-tpp-planning__dpy9Vyh"
  }
 }

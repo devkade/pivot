@@ -26,7 +26,7 @@ import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
-import type { BuiltinExecutorOptions, FailpointName, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -312,6 +312,8 @@ export interface StartConfig {
   readonly resumeWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
   readonly onEvent?: (event: PivotEvent) => void;
+  // The reply nudge (reply-nudge.ts), off unless a test asks for it, as in the core.
+  readonly replyNudge?: boolean;
   readonly now?: () => number;
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
@@ -415,6 +417,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
+    ...(config.replyNudge === true ? { replyNudge: true } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),

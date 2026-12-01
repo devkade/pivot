@@ -144,7 +144,7 @@ test("a re-plan keeps progress of unchanged nodes and resets a changed node and 
   const progress = JSON.parse(await readFile(join(dir, ".pivot", "progress.json"), "utf8"));
   assert.deepEqual(Object.keys(progress), ["docs"]);
   assert.equal(progress.docs.artifact, "docs.out");
-  assert.match(replanned.text, /- schema:[^]*progress \(a claim, not a verdict\): pending\n- ui:[^]*pending\n- docs:[^]*claimed, artifact: docs.out/);
+  assert.match(replanned.text, /- schema:.*progress \(a claim, not a verdict\): pending\n- ui:.*pending\n- docs:.*claimed, artifact: docs.out/s);
 });
 
 test("an unreadable progress file is refused rather than replaced", async () => {

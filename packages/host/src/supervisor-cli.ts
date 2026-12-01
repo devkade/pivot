@@ -4,7 +4,8 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
-import { createSupervisor, type ChildProcess } from "./supervisor.ts";
+import type { ChildProcess } from "./supervisor-child.ts";
+import { createSupervisor } from "./supervisor.ts";
 import { isChildMessage } from "./supervisor-protocol.ts";
 import { logStamp } from "./log-stamp.ts";
 import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type TailnetKeeper, type TailnetSettings } from "./tailnet.ts";
@@ -12,6 +13,7 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
+const installed = existsSync(join(REPO, "pivot-release.json"));
 
 const stamp = (line: string): string => `${logStamp()} ${line}`;
 
@@ -56,6 +58,18 @@ function restartOnlySettingsChanged(): string[] {
   if (JSON.stringify(now.tailscale.allow) !== JSON.stringify(settings.tailscale.allow)) changed.push("server.tailscale.allow");
   return changed;
 }
+// A stop that arrives while the port and the tailnet are still being set up waits for them: the tailnet's first attempt
+// publishes the Serve mapping before keepTailnet resolves, and only the teardown below removes it. Node's default
+// SIGTERM would end the process with the mapping still published.
+let stopRequested: string | undefined;
+let stopNow: ((signal: string) => void) | undefined;
+const requestStop = (signal: string): void => {
+  if (stopNow !== undefined) stopNow(signal);
+  else stopRequested ??= signal;
+};
+process.once("SIGTERM", () => requestStop("SIGTERM"));
+process.once("SIGINT", () => requestStop("SIGINT"));
+
 let proxy: PortProxy | undefined;
 if (settings.enabled) {
   try {
@@ -121,8 +135,10 @@ const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(proxy === undefined ? {} : { proxy }),
   async gate() {
-    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
-    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    if (!installed) {
+      const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
+      if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    }
     const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
     return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
   },
@@ -133,25 +149,25 @@ const supervisor = createSupervisor({
   logError: (line) => console.error(stamp(line)),
 });
 
-const watcher = watch(REPO, { recursive: true }, (_event, file) => {
+const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
   if (file) supervisor.changed(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
 });
-watcher.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
+watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
-  watcher.close();
+  watcher?.close();
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();
   process.exit(0);
 }
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
-process.once("SIGINT", () => void shutdown("SIGINT"));
+stopNow = (signal) => void shutdown(signal);
 // The settings reload (models, thinking level, maxTurns) is main.ts's own; pass it on.
 process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 
-supervisor.start();
+if (stopRequested !== undefined) void shutdown(stopRequested);
+else supervisor.start();

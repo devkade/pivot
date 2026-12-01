@@ -1,24 +1,24 @@
 {
  "name": "sb-setup-fuzzing-py",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/setup-fuzzing-py",
+ "src": "data/skillsbench/tasks/setup-fuzzing-py",
  "workdir": "/app",
  "oracle": 1.0,
  "oracle_seconds": 370.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-setup-fuzzing-py__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-setup-fuzzing-py__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-setup-fuzzing-py__oracle/sb-setup-fuzzing-py__EAWzy3r"
+  "job": "gate-jobs/sb-setup-fuzzing-py__oracle",
+  "log": "bench/gate/logs/sb-setup-fuzzing-py__oracle.log",
+  "trial": "gate-jobs/sb-setup-fuzzing-py__oracle/sb-setup-fuzzing-py__EAWzy3r"
  },
  "nop": 0,
  "nop_seconds": 100.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-setup-fuzzing-py__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-setup-fuzzing-py__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-setup-fuzzing-py__nop/sb-setup-fuzzing-py__nCnkZwa"
+  "job": "gate-jobs/sb-setup-fuzzing-py__nop",
+  "log": "bench/gate/logs/sb-setup-fuzzing-py__nop.log",
+  "trial": "gate-jobs/sb-setup-fuzzing-py__nop/sb-setup-fuzzing-py__nCnkZwa"
  }
 }

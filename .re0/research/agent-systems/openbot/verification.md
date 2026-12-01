@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 `nightly-labs/openbot` 고정 커밋 `5a3d08067ccda426ca16b05830ba5030f1555110`의 `report.md`, `architecture.md`와 부속 `architecture-deps.json`, `architecture-deps.mjs`뿐이다. 첫 명령으로 `git -C /Users/devkade/src/lab/supervisor-bot/openbot rev-parse HEAD`를 실행해 위 SHA와 정확히 같음을 확인했고, `git status --short`는 deps 재현 뒤에도 0줄이었다. 체크아웃에서는 읽기(`git grep`, `git ls-files`, 파일 읽기)만 했고 설치, 빌드, 테스트, 저장소 스크립트 실행은 하지 않았다. 셸에 `rg`가 없어 검색은 읽기 전용인 `git grep`으로 했다. 증거는 이 체크아웃의 소스, 문서, 설정, 테스트에서만 가져왔고 웹이나 외부 문서는 쓰지 않았다. 입력 4개 문서는 수정하지 않았다.
+Verification covered `report.md`, `architecture.md`, `architecture-deps.json`, and `architecture-deps.mjs` against `nightly-labs/openbot` at `5a3d08067ccda426ca16b05830ba5030f1555110`. `git rev-parse HEAD` matched the pin and `git status --short` remained empty after graph reproduction. Only source, docs, configuration, and tests from the checkout were read. No installation, build, tests, or upstream scripts were run and no inputs were modified.
 
 증거는 세 종류로 나눠 적는다. 표의 비고에서 **[문서]**는 문서나 주석이 밝힌 의도, **[경로]**는 실제 호출 체인을 읽은 결과, **[테스트]**는 읽은 테스트가 단언하는 내용이다. 테스트는 읽기만 했고 실행하지 않았다.
 
@@ -112,11 +112,11 @@
 
 ## deps 재현
 
-실행한 명령:
+Run from this report’s directory with `checkout` set to the pinned source checkout:
 
 ```text
-node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openbot/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/openbot > /tmp/sb-verify-openbot.json
-cmp /tmp/sb-verify-openbot.json /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openbot/architecture-deps.json
+node architecture-deps.mjs "$checkout" > deps-reproduced.json
+cmp deps-reproduced.json architecture-deps.json
 ```
 
 결과: 종료 코드 0, `cmp`는 출력 없이 끝났다. 두 파일은 **동일**하다(45,118 bytes, SHA-256 `11bcbf8422d7d6fad41e0313b84ec30c9645841bd8ffa9ee18f28498b984db7b`). 실행 뒤 `git status --short`는 0줄이었다.

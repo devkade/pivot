@@ -1,16 +1,16 @@
 {
  "name": "tb-payments-pipeline-fix",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/payments-pipeline-fix",
+ "src": "data/terminal-bench/tasks/payments-pipeline-fix",
  "workdir": "/app",
  "oracle": null,
  "oracle_seconds": 3600.0,
  "oracle_detail": {
   "rc": -9,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-payments-pipeline-fix__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-payments-pipeline-fix__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-payments-pipeline-fix__oracle/tb-payments-pipeline-fix__RRyDEsn"
+  "job": "gate-jobs/tb-payments-pipeline-fix__oracle",
+  "log": "bench/gate/logs/tb-payments-pipeline-fix__oracle.log",
+  "trial": "gate-jobs/tb-payments-pipeline-fix__oracle/tb-payments-pipeline-fix__RRyDEsn"
  },
  "nop": null,
  "nop_seconds": null,

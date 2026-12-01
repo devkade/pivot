@@ -7,6 +7,18 @@ export interface DiscordAuthor {
   readonly bot?: boolean;
 }
 
+export interface DiscordReference {
+  readonly messageId?: string;
+  // The channel the target is in, when Discord said; a reply's target is in the reply's own channel.
+  readonly channelId?: string;
+  readonly authorId?: string;
+  // The target as Discord embedded it (`referenced_message`): absent when Discord did not include it, null when Discord
+  // says the target was deleted.
+  readonly message?: { readonly author: DiscordAuthor; readonly content: string } | null;
+  // A forwarded message also carries a reference, but it is not a reply to anything.
+  readonly forward?: true;
+}
+
 export interface DiscordMessageEvent {
   readonly id: string;
   // The channel or thread the message was posted in.
@@ -18,7 +30,10 @@ export interface DiscordMessageEvent {
   // User ids the message @mentions.
   readonly mentions: readonly string[];
   // Set when the message replies to another message.
-  readonly reference?: { readonly messageId?: string; readonly authorId?: string };
+  readonly reference?: DiscordReference;
+  // The nonce the message was posted with. Only a live (gateway) event carries it: Discord does not return a nonce for
+  // a message read from history.
+  readonly nonce?: string;
 }
 
 export interface DiscordChannelInfo {
@@ -65,4 +80,6 @@ export interface DiscordTransport {
   // The messages after `afterId` (exclusive), oldest first, at most `limit` (1..100).
   getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
   getChannel(channelId: string): Promise<DiscordChannelInfo>;
+  // One message by id; throws DiscordGoneError when it or its channel is gone.
+  getMessage(channelId: string, messageId: string): Promise<DiscordMessageEvent>;
 }

@@ -6,7 +6,7 @@
 //   node .agents/skills/verify-codebase/scripts/metrics.ts [--tests none|fast|full] [--out <dir>] [--baseline <dir>]
 //
 // --tests none   static only (seconds)
-// --tests fast   also times typecheck, check:deps, check:stale-paths and each unit area (default, ~30 s)
+// --tests fast   also times typecheck, check:deps, check:stale-paths, check:tests, check:size and each unit area (default, ~30 s)
 // --tests full   also times the e2e suite at PIVOT_KILL_REPEATS=1 with the compile cache (~1 min more)
 // --baseline     a previous run's directory; metrics.md gets a delta column against its metrics.json
 //
@@ -40,7 +40,7 @@ process.env.PWD = root;
 const sha = git("rev-parse", "--short", "HEAD");
 const dirty = git("status", "--porcelain").split("\n").filter(Boolean);
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-const out = resolve(values.out ?? join(homedir(), ".pivot-dev", "verify-codebase", `${stamp}-${sha}`));
+const out = resolve(values.out ?? join(homedir(), ".local", "state", "pivot", "verify-codebase", `${stamp}-${sha}`));
 mkdirSync(out, { recursive: true });
 
 const files = git("ls-files").split("\n").filter(Boolean);
@@ -239,6 +239,9 @@ const branches: Branch[] = [
     run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] },
   },
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
+  { id: "check:internal-config", command: "npm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["npm", "run", "-s", "check:internal-config"] } },
+  { id: "check:tests", command: "npm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:tests"] } },
+  { id: "check:size", command: "npm run check:size", touches: "source text (file and function lengths), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:size"] } },
   ...unitAreas(root).map(
     (area): Branch => ({
       id: `unit:${areaName(area.dir)}`,
@@ -258,7 +261,7 @@ const branches: Branch[] = [
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
   { id: "evals", command: "node packages/e2e/eval/<name>/run.ts", touches: "real model calls on designer-written scenes; routing also adapts CLINC150 and MultiWOZ", inCi: "no", notRun: "spends model budget; run by hand" },
   { id: "verify-pivot", command: "skill verify-pivot", touches: "real Discord, real models, real host", inCi: "no", notRun: "posts to Discord; a person runs it" },
-  { id: "verify-environments", command: "skill verify-environments", touches: "sandbox host, deploy.sh against a throwaway remote", inCi: "no", notRun: "run by hand after path or deploy changes" },
+  { id: "verify-environments", command: "skill verify-environments", touches: "sandbox host, local release assets and simulated launchd", inCi: "artifact tests only", notRun: "drive host isolation by hand after path changes" },
 ];
 const parseNodeTest = (text: string, key: string): number | undefined => {
   const match = new RegExp(`^ℹ ${key} (\\d+)$`, "m").exec(text);

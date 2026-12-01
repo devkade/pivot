@@ -55,6 +55,26 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": 'export const m = import("@pivot/extension-watchdog");\n' }), ["B2"]);
   });
 
+  it("B1, B2: an extension is known by its package name under extensions/, not only by the @pivot/extension- prefix", async () => {
+    const skills = { ...CLEAN, "extensions/agent-skills/package.json": '{ "name": "@pivot/agent-skills" }\n' };
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'import { loadSkills } from "@pivot/agent-skills";\nexport { loadSkills };\n' }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'export const m = import("@pivot/agent-skills/testing");\n' }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/core/src/b.ts": 'export const NAME = "@pivot/agent-skills";\n' }), ["B1"]);
+    assert.deepEqual(await rulesOf({ ...skills, "packages/host/src/b.ts": 'import { x } from "@pivot/agent-skills-helper";\nexport { x };\n' }), []);
+  });
+
+  it("B2: prompts-cli.ts may import @pivot/agent-skills and no other extension; no other host file may import it", async () => {
+    const tree = {
+      ...CLEAN,
+      "extensions/agent-skills/package.json": '{ "name": "@pivot/agent-skills" }\n',
+      "extensions/coding-tools/package.json": '{ "name": "@pivot/coding-tools" }\n',
+    };
+    const importing = (pkg: string) => `import { x } from "${pkg}";\nexport { x };\n`;
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/agent-skills") }), []);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/coding-tools") }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/main-cli.ts": importing("@pivot/agent-skills") }), ["B2"]);
+  });
+
   it("B3: an extension imports only the extension API and host packages", async () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
@@ -189,5 +209,98 @@ describe("check:deps lexer", () => {
     assert.ok(code.includes("not a comment") && !code.includes("gone"));
     assert.ok(code.includes("[/]/g"));
     assert.deepEqual(strings.map((s) => s.value), ["x // not a comment", "t ${1 / 2}"]);
+  });
+});
+
+const CYCLE_CLEAN = {
+  "packages/core/src/a.ts": 'import { b } from "./b.ts";\nexport const a = (): string => b;\n',
+  "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n',
+};
+
+describe("B16: no runtime import cycle over value imports", () => {
+  it("a two-module value cycle fails, on both files", async () => {
+    const rules = await rulesOf({
+      ...CYCLE_CLEAN,
+      "packages/core/src/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
+    });
+    assert.deepEqual(rules, ["B16", "B16"]);
+  });
+
+  it("a type-only cycle passes, since it vanishes at runtime", async () => {
+    assert.deepEqual(await rulesOf(CYCLE_CLEAN), []);
+  });
+
+  it("a three-module cycle fails, and a cross-package cycle fails", async () => {
+    assert.deepEqual(
+      await rulesOf({
+        ...CYCLE_CLEAN,
+        "extensions/watchdog/src/x.ts": 'import { y } from "./y.ts";\nexport const x = y;\n',
+        "extensions/watchdog/src/y.ts": 'import { z } from "./z.ts";\nexport const y = z;\n',
+        "extensions/watchdog/src/z.ts": 'import { x } from "./x.ts";\nexport const z = x;\n',
+      }),
+      ["B16", "B16", "B16"],
+    );
+  });
+
+  it("a cycle through a package's exported subpath fails too", async () => {
+    assert.deepEqual(
+      await rulesOf({
+        ...CYCLE_CLEAN,
+        "packages/kit/package.json": JSON.stringify({ name: "@pivot/kit", exports: { ".": "./src/index.ts", "./testing": "./src/testing.ts" } }),
+        "packages/kit/src/index.ts": 'export const kit = 1;\n',
+        "packages/kit/src/testing.ts": 'import { user } from "@pivot/user";\nexport const fake = user;\n',
+        "packages/user/package.json": JSON.stringify({ name: "@pivot/user" }),
+        "packages/user/src/index.ts": 'import { fake } from "@pivot/kit/testing";\nexport const user = fake;\n',
+      }),
+      ["B16", "B16"],
+    );
+  });
+
+  it("a self-import is no cycle", async () => {
+    assert.deepEqual(await rulesOf({ ...CYCLE_CLEAN, "packages/core/src/c.ts": 'import "./c.ts";\nexport const c = 1;\n' }), []);
+  });
+
+  it("the real tree has no runtime cycle", async () => {
+    const { offenders } = await checkTree(repoRoot);
+    assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
+  });
+});
+
+const OWNED = {
+  ...CLEAN,
+  "packages/extension-api/src/executor.ts": 'export type ThinkingLevel = "off" | "high";\nexport interface Assignment {\n  readonly ticketId: string;\n}\n',
+  "packages/host/src/config.ts": "export const CONFIG_EXIT_CODE = 78;\n",
+};
+
+describe("B17: a canonical module owns the names it exports", () => {
+  it("fails a top-level type, interface or const of an owned name in another package, at its line", async () => {
+    const { offenders } = await checkTree(
+      await tree({ ...OWNED, "extensions/watchdog/src/x.ts": "export const x = 1;\n\nexport interface Assignment {\n  readonly id: string;\n}\n" }),
+    );
+    assert.deepEqual(offenders.map((o) => [o.rule, o.file, o.line]), [["B17", "extensions/watchdog/src/x.ts", 3]]);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "const CONFIG_EXIT_CODE = 1;\nexport const x = CONFIG_EXIT_CODE;\n" }), ["B17"]);
+  });
+
+  it("passes the owner itself, a local inside a function, a comment, and an allowed copy", async () => {
+    assert.deepEqual(await rulesOf(OWNED), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "export function f(): number {\n  const CONFIG_EXIT_CODE = 1;\n  return CONFIG_EXIT_CODE;\n}\n" }), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/core/src/x.ts": "// type ThinkingLevel = string;\nexport const x = 1;\n" }), []);
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/host/src/supervisor.ts": "const CONFIG_EXIT_CODE = 78;\nexport const code = CONFIG_EXIT_CODE;\n" }), []);
+  });
+
+  it("fails an allowed copy whose file no longer declares it, so the allowance list only shrinks", async () => {
+    assert.deepEqual(await rulesOf({ ...OWNED, "packages/host/src/supervisor.ts": "export const code = 78;\n" }), ["B17"]);
+  });
+
+  it("fails an allowed copy whose owner no longer exports the name", async () => {
+    assert.deepEqual(
+      await rulesOf({ ...OWNED, "packages/host/src/config.ts": "export const CONFIG_VERSION = 1;\n", "packages/host/src/supervisor.ts": "const CONFIG_EXIT_CODE = 78;\nexport const code = CONFIG_EXIT_CODE;\n" }),
+      ["B17"],
+    );
+  });
+
+  it("fails a name two canonical modules both export, at the second", async () => {
+    const { offenders } = await checkTree(await tree({ ...OWNED, "packages/extension-api/src/thread.ts": "export interface Assignment {\n  readonly id: string;\n}\n" }));
+    assert.deepEqual(offenders.map((o) => [o.rule, o.file]), [["B17", "packages/extension-api/src/thread.ts"]]);
   });
 });

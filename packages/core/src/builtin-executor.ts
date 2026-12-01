@@ -1,12 +1,11 @@
-import { isAbsolute, join, normalize, sep } from "node:path";
-import { defineExtension, section, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import {
-  type Assignment,
-  type ExecutorAgentProfile,
-  type ExecutorAPI,
-  type ExecutorContext,
-  type ExecutorConversation,
+import { join } from "node:path";
+import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
+import type {
+  ExecutorAgentProfile,
+  ExecutorAPI,
+  ExecutorContext,
+  ExecutorConversation,
+  ExecutorRun,
 } from "@pivot/extension-api";
 import { startBriefText } from "./messages.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -44,7 +43,7 @@ export function builtinExecutorPrompt(): string {
 }
 
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
-export function builtinExecutorExtension(options: BuiltinExecutorOptions): Extension {
+export function builtinExecutorExtension(): Extension {
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
     // The coding tools are entries now (`@pivot/coding-tools`); the core's own bundle keeps the self-check section, so a
@@ -55,9 +54,9 @@ export function builtinExecutorExtension(options: BuiltinExecutorOptions): Exten
 
 
 // Every extension the built-in Executor's profile names, in order: its own first, then the experiment's.
-export function builtinExecutorExtensions(options: BuiltinExecutorOptions): Extension[] {
+export function builtinExecutorExtensions(): Extension[] {
   // The coding tools and codemode are entries now (`@pivot/coding-tools`); the core's bundle is its section alone.
-  return [builtinExecutorExtension(options)];
+  return [builtinExecutorExtension()];
 }
 
 // allow-comment: a note that fails to load is dropped; an unreadable skills directory must not keep a Ticket from starting
@@ -135,7 +134,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
       const release = () => {
         if (running.get(ticketId) === entry) running.delete(ticketId);
       };
-      let run;
+      let run: ExecutorRun;
       try {
         // The fixed key dedupes in the core: starting again after Recovery returns the original run.
         // allow-comment: a retry may open a fresh session on this Executor, so it gets the notes too; awaited only when there are some

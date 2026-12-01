@@ -1,24 +1,24 @@
 {
  "name": "sb-azure-bgp-oscillation-route-leak",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/azure-bgp-oscillation-route-leak",
+ "src": "data/skillsbench/tasks/azure-bgp-oscillation-route-leak",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 70.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-azure-bgp-oscillation-route-leak__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-azure-bgp-oscillation-route-leak__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-azure-bgp-oscillation-route-leak__oracle/sb-azure-bgp-oscillation-route-l__K86ZYtw"
+  "job": "gate-jobs/sb-azure-bgp-oscillation-route-leak__oracle",
+  "log": "bench/gate/logs/sb-azure-bgp-oscillation-route-leak__oracle.log",
+  "trial": "gate-jobs/sb-azure-bgp-oscillation-route-leak__oracle/sb-azure-bgp-oscillation-route-l__K86ZYtw"
  },
  "nop": 0,
  "nop_seconds": 62.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-azure-bgp-oscillation-route-leak__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-azure-bgp-oscillation-route-leak__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-azure-bgp-oscillation-route-leak__nop/sb-azure-bgp-oscillation-route-l__HmHNz2d"
+  "job": "gate-jobs/sb-azure-bgp-oscillation-route-leak__nop",
+  "log": "bench/gate/logs/sb-azure-bgp-oscillation-route-leak__nop.log",
+  "trial": "gate-jobs/sb-azure-bgp-oscillation-route-leak__nop/sb-azure-bgp-oscillation-route-l__HmHNz2d"
  }
 }

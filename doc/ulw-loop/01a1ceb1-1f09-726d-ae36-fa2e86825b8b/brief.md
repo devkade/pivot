@@ -1,6 +1,6 @@
-# Loop brief (state only; research journal in doc/ulw-research/20261112-194226): benchmark situations for Pivot's agent and super-agent structures
+# Loop brief (state only; research journal in doc/ulw-research/benchmark-situations): benchmark situations for Pivot's agent and super-agent structures
 
-Run id: 01a1ceb1-1f09-726d-ae36-fa2e86825b8b. Started 2026-11-12 19:42 local. Session dir: doc/ulw-research/20261112-194226.
+Run id: 01a1ceb1-1f09-726d-ae36-fa2e86825b8b. Started 2026-11-12 19:42 local. Session dir: doc/ulw-research/benchmark-situations.
 
 ## Core question
 User (Korean): "Explain more clearly; for each finding, how was the information gathered? Are other elements missing? From dissecting the benchmarks, which scenarios can be adopted in the agent / super-agent structure?"

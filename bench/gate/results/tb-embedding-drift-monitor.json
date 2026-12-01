@@ -1,24 +1,24 @@
 {
  "name": "tb-embedding-drift-monitor",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/embedding-drift-monitor",
+ "src": "data/terminal-bench/tasks/embedding-drift-monitor",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 172.7,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-embedding-drift-monitor__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-embedding-drift-monitor__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-embedding-drift-monitor__oracle/tb-embedding-drift-monitor__iEvnUjm"
+  "job": "gate-jobs/tb-embedding-drift-monitor__oracle",
+  "log": "bench/gate/logs/tb-embedding-drift-monitor__oracle.log",
+  "trial": "gate-jobs/tb-embedding-drift-monitor__oracle/tb-embedding-drift-monitor__iEvnUjm"
  },
  "nop": 0,
  "nop_seconds": 85.1,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-embedding-drift-monitor__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-embedding-drift-monitor__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-embedding-drift-monitor__nop/tb-embedding-drift-monitor__VL3FwHR"
+  "job": "gate-jobs/tb-embedding-drift-monitor__nop",
+  "log": "bench/gate/logs/tb-embedding-drift-monitor__nop.log",
+  "trial": "gate-jobs/tb-embedding-drift-monitor__nop/tb-embedding-drift-monitor__VL3FwHR"
  }
 }

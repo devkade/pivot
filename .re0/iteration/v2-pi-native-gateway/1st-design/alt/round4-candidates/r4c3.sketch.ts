@@ -1,6 +1,6 @@
 /**
  * Gateway 1st milestone, ROUND 4 restructure (candidate r4c3: modules organized by OWNED KNOWLEDGE).
- * Types + signatures only; bodies throw "not implemented". Nothing compiled. Decisions D1-D9 and R1-R7 from /tmp/arch-1st/grounding.md are NOT reopened.
+ * Types + signatures only; bodies throw "not implemented". Nothing compiled. Decisions D1-D9 and R1-R7 in ../../architect-grounding.md are NOT reopened.
  *
  * SHAPE IN ONE SENTENCE
  *   Four deep modules, each the single owner of one body of knowledge: `job/` (everything about a Job: creation, Lane, vocabulary, phases, verification,
@@ -27,7 +27,7 @@
  *   lead imports job ONLY for `jobs.leadTools`; delivery imports lead (hear/cancelRun/outbox) and a read-only slice of job (list/get).
  *   Durable types appear in: job/*, lead/*, delivery/egress, and the two advanced seams (LaneDriver, Plugin.leadTools/laneTools Extensions). Nowhere else.
  *
- * DURABLE / CHORD FACTS (README + .d.ts 1.4.0; checked in /tmp/arch-1st/ground)
+ * DURABLE / CHORD FACTS (checked in the 1.4.0 package READMEs and declarations)
  *   VERIFIED: Harness.abortTask(id, ctx): "marked"|"terminal"; scanTasks({kind,status,abortRequested,background}); scanConversations({ownerTaskId});
  *   TaskOptions{ownership, background, trace, links, abandonOnRestart} (no idempotency key on createTask => hand_off creates the task INSIDE the tool commit, tx.createTask);
  *   Harness.submissionByRequest(conv, requestId); rt.sleepUntil(until, checkpoint, ctx); settings.compaction{enabled,reserveTokens,keepRecentTokens,backgroundTokens} (auto) + root.compact();

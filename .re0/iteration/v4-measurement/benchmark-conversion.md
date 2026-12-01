@@ -1,6 +1,6 @@
 # 공개 벤치마크를 Pivot 실행으로 바꾸는 구조
 
-상태: **설계안이다. 결정이 아니다.** 2026-11-13. [실사용 시나리오](real-usage-scenarios.md)에서 남긴 네 시나리오와 [지표: 핵심과 그 밖의 것](metrics-shortlist.md)의 핵심 지표를 어떻게 잴 것인가에 대한 답이다. 근거는 `.re0/research/benchmarks/transform-*.md` 네 개(CLI 세계, 시뮬레이터 세계, 파일 세계, 방법과 선행 연구)와 2026년 후보 재조사 `doc/ulw-research/20261113-021009/`다.
+상태: **설계안이다. 결정이 아니다.** 2026-11-13. [실사용 시나리오](real-usage-scenarios.md)에서 남긴 네 시나리오와 [지표: 핵심과 그 밖의 것](metrics-shortlist.md)의 핵심 지표를 어떻게 잴 것인가에 대한 답이다. 근거는 `.re0/research/benchmarks/transform-*.md` 네 개(CLI 세계, 시뮬레이터 세계, 파일 세계, 방법과 선행 연구)와 2026년 후보 재조사 `doc/ulw-research/benchmark-conversion/`다.
 
 ## 0. 왜 변환인가
 

@@ -13,6 +13,18 @@ export interface Author {
   readonly name?: string;
 }
 
+// The message a Trigger replies to, as the platform showed it. Only `messageId` is certain: a target the extension could not
+// read (deleted, or the lookup failed) has no `author` and no `text`, and the Trigger is still delivered.
+export interface ReplyTarget {
+  // The platform's id of the replied-to message, in the same id space as `Trigger.triggerId`.
+  readonly messageId: string;
+  readonly author?: Author;
+  // The whole text as the platform returned it; the core cuts it for display.
+  readonly text?: string;
+  // True when the target is one of Pivot's own messages.
+  readonly fromPivot?: boolean;
+}
+
 export interface Trigger {
   readonly source: SourceInstance;
   readonly triggerId: string;
@@ -26,6 +38,8 @@ export interface Trigger {
   readonly addressed: boolean;
   // Milliseconds since the Unix epoch.
   readonly receivedAt: number;
+  // Set when the message is a platform reply to another message (a Discord reply). Absent on a plain message.
+  readonly replyTo?: ReplyTarget;
   // Platform data. The core stores it with the primary threadKey and text as the Trigger's entry data (e2). Replies are
   // routed by a per-Thread reply call, never by reading entries back: under `steer`, two Threads shared one answer entry.
   readonly raw: Readonly<Record<string, unknown>>;

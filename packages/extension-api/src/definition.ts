@@ -1,7 +1,6 @@
 import type { Schema } from "@earendil-works/pi-schema";
 import type { Clock } from "./clock.ts";
 import type { EntryId } from "./entry.ts";
-import type { ExecutorAPI } from "./executor.ts";
 import type { ExtensionAPIs } from "./attach-points.ts";
 import type { ThreadKey } from "./thread.ts";
 

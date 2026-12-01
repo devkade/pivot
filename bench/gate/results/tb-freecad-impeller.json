@@ -1,24 +1,24 @@
 {
  "name": "tb-freecad-impeller",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-impeller",
+ "src": "data/terminal-bench/tasks/freecad-impeller",
  "workdir": "/app",
  "oracle": 1.0,
  "oracle_seconds": 503.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-impeller__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-impeller__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-impeller__oracle/tb-freecad-impeller__TxUzWMB"
+  "job": "gate-jobs/tb-freecad-impeller__oracle",
+  "log": "bench/gate/logs/tb-freecad-impeller__oracle.log",
+  "trial": "gate-jobs/tb-freecad-impeller__oracle/tb-freecad-impeller__TxUzWMB"
  },
  "nop": 0.0,
  "nop_seconds": 113.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-impeller__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-impeller__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-impeller__nop/tb-freecad-impeller__9xe6wbG"
+  "job": "gate-jobs/tb-freecad-impeller__nop",
+  "log": "bench/gate/logs/tb-freecad-impeller__nop.log",
+  "trial": "gate-jobs/tb-freecad-impeller__nop/tb-freecad-impeller__9xe6wbG"
  }
 }

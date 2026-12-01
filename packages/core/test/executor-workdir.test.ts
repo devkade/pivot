@@ -27,7 +27,7 @@ async function until(holds: () => boolean | Promise<boolean>, what: string, ms =
   }
 }
 
-// The defect verify-pivot run 20261112-130715 showed: a Ticket's file landed in the work root, one level above the
+// A release verification found a Ticket file landing in the work root, one level above the
 // Ticket's own directory. Relative paths resolve against the conversation's cwd, so this is the real surface a model's
 // `write` call takes.
 test("a Ticket's work lands in its own directory, never in the work root", OPTIONS, async () => {

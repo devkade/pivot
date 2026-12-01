@@ -19,11 +19,11 @@
      "id": "c1",
      "scenario": "provenance audit",
      "pass_condition": "coverage criterion in brief met",
-     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "expected_evidence": "doc/ulw-research/benchmark-situations/brief.md",
      "essential": true,
      "status": "pass",
      "evidence": [
-      "doc/ulw-research/20261112-194226/claim-graph.md"
+      "doc/ulw-research/benchmark-situations/claim-graph.md"
      ],
      "artifacts": [],
      "tree": null,
@@ -33,7 +33,7 @@
       {
        "name": "counter-search",
        "status": "pass",
-       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+       "evidence": "doc/ulw-research/benchmark-situations/debate-log.md"
       }
      ],
      "cleanup": [
@@ -55,11 +55,11 @@
      "id": "c1",
      "scenario": "missing families",
      "pass_condition": "coverage criterion in brief met",
-     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "expected_evidence": "doc/ulw-research/benchmark-situations/brief.md",
      "essential": true,
      "status": "pass",
      "evidence": [
-      "doc/ulw-research/20261112-194226/claim-graph.md"
+      "doc/ulw-research/benchmark-situations/claim-graph.md"
      ],
      "artifacts": [],
      "tree": null,
@@ -69,7 +69,7 @@
       {
        "name": "counter-search",
        "status": "pass",
-       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+       "evidence": "doc/ulw-research/benchmark-situations/debate-log.md"
       }
      ],
      "cleanup": [
@@ -91,11 +91,11 @@
      "id": "c1",
      "scenario": "validity counter-evidence",
      "pass_condition": "coverage criterion in brief met",
-     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "expected_evidence": "doc/ulw-research/benchmark-situations/brief.md",
      "essential": true,
      "status": "pass",
      "evidence": [
-      "doc/ulw-research/20261112-194226/claim-graph.md"
+      "doc/ulw-research/benchmark-situations/claim-graph.md"
      ],
      "artifacts": [],
      "tree": null,
@@ -105,7 +105,7 @@
       {
        "name": "counter-search",
        "status": "pass",
-       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+       "evidence": "doc/ulw-research/benchmark-situations/debate-log.md"
       }
      ],
      "cleanup": [
@@ -127,11 +127,11 @@
      "id": "c1",
      "scenario": "adoption mapping",
      "pass_condition": "coverage criterion in brief met",
-     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "expected_evidence": "doc/ulw-research/benchmark-situations/brief.md",
      "essential": true,
      "status": "pass",
      "evidence": [
-      "doc/ulw-research/20261112-194226/claim-graph.md"
+      "doc/ulw-research/benchmark-situations/claim-graph.md"
      ],
      "artifacts": [],
      "tree": null,
@@ -141,7 +141,7 @@
       {
        "name": "counter-search",
        "status": "pass",
-       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+       "evidence": "doc/ulw-research/benchmark-situations/debate-log.md"
       }
      ],
      "cleanup": [
@@ -168,11 +168,11 @@
      "id": "c1",
      "scenario": "deliver report",
      "pass_condition": "coverage criterion in brief met",
-     "expected_evidence": "doc/ulw-research/20261112-194226/brief.md",
+     "expected_evidence": "doc/ulw-research/benchmark-situations/brief.md",
      "essential": true,
      "status": "pass",
      "evidence": [
-      "doc/ulw-research/20261112-194226/claim-graph.md"
+      "doc/ulw-research/benchmark-situations/claim-graph.md"
      ],
      "artifacts": [],
      "tree": null,
@@ -182,7 +182,7 @@
       {
        "name": "counter-search",
        "status": "pass",
-       "evidence": "doc/ulw-research/20261112-194226/debate-log.md"
+       "evidence": "doc/ulw-research/benchmark-situations/debate-log.md"
       }
      ],
      "cleanup": [

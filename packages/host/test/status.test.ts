@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,6 +115,26 @@ test("status: the command prints the report for $HOME/.pivot/bot/state/pivot.sql
   assert.equal(shown.code, 0, shown.stderr);
   assert.match(shown.stdout, new RegExp(`${fixture.open}  open/working`));
   assert.match(shown.stdout, new RegExp(`${fixture.completed}  completed/completed`));
+  assert.match(shown.stdout, /pending receipts \(1\):/);
+});
+
+test("status reads display settings without importing a configured extension", OPTIONS, async () => {
+  const home = join(dir, "status-settings-home");
+  const bot = join(home, ".pivot", "bot");
+  await mkdir(join(bot, "state"), { recursive: true });
+  await copyFile(dbPath, join(bot, "state", "pivot.sqlite"));
+  await writeFile(join(bot, "config.json"), JSON.stringify({
+    version: 1,
+    instance: "status-settings",
+    models: { main: { provider: "fixture", model: "m" }, executor: { provider: "fixture", model: "m" } },
+    extensions: { dormant: { package: "./unavailable-extension.mjs", settings: {} } },
+    server: { enabled: false },
+    timeZone: "Asia/Seoul",
+  }));
+  const shown = await runScript(cliScript, { HOME: home });
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.match(shown.stdout, /^pivot status: snapshot of .*\+09:00$/m);
+  assert.match(shown.stdout, /^server: off /m);
   assert.match(shown.stdout, /pending receipts \(1\):/);
 });
 

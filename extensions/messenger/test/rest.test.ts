@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createDiscordRest, DISCORD_API, DISCORD_EPOCH_MS, DiscordHttpError, snowflakeAt } from "../src/rest.ts";
+import { createDiscordRest, DISCORD_API, DISCORD_EPOCH_MS, DiscordHttpError, messageEventFromRaw, snowflakeAt } from "../src/rest.ts";
 import { DiscordGoneError } from "../src/transport.ts";
 
 interface Call {
@@ -86,6 +86,39 @@ describe("discord REST helpers", () => {
       mentions: ["bot"],
       reference: { messageId: "1" },
     });
+  });
+
+  it("maps a reply's embedded target, a deleted target (null) and a forward", () => {
+    const raw = { id: "5", channel_id: "c1", author: { id: "u", username: "bob" }, content: "yes", timestamp: "2026-01-01T00:00:00.000Z" };
+    const target = { id: "4", author: { id: "bot", username: "pivot", global_name: "Pivot", bot: true }, content: "Shall I?" };
+    assert.deepEqual(messageEventFromRaw({ ...raw, message_reference: { message_id: "4", channel_id: "c1" }, referenced_message: target }).reference, {
+      messageId: "4",
+      channelId: "c1",
+      authorId: "bot",
+      message: { author: { id: "bot", name: "Pivot", bot: true }, content: "Shall I?" },
+    });
+    assert.deepEqual(messageEventFromRaw({ ...raw, message_reference: { message_id: "4" }, referenced_message: null }).reference, { messageId: "4", message: null });
+    assert.deepEqual(messageEventFromRaw({ ...raw, message_reference: { message_id: "4", type: 1 } }).reference, { messageId: "4", forward: true });
+  });
+
+  it("reads one message by id", async () => {
+    const { rest, calls } = stub([{ status: 200, body: { id: "4", channel_id: "c1", author: { id: "u", username: "bob" }, content: "hi", timestamp: "2026-01-01T00:00:00.000Z" } }]);
+    const message = await rest.getMessage("c1", "4");
+    assert.equal(calls[0]!.url, `${DISCORD_API}/channels/c1/messages/4`);
+    assert.equal(calls[0]!.method, "GET");
+    assert.equal(message.content, "hi");
+  });
+
+  it("a message read that Discord answers 404 throws DiscordGoneError", async () => {
+    const { rest } = stub([{ status: 404, body: { code: 10008, message: "Unknown Message" } }]);
+    await assert.rejects(rest.getMessage("c1", "9"), DiscordGoneError);
+  });
+
+  it("keeps the nonce a gateway create event carries, as a string", () => {
+    const raw = { id: "3", channel_id: "c1", author: { id: "bot", username: "Pivot", bot: true }, content: "Done.", timestamp: "2026-01-01T00:00:00.000Z" };
+    assert.equal(messageEventFromRaw({ ...raw, nonce: "abc" }).nonce, "abc");
+    assert.equal(messageEventFromRaw({ ...raw, nonce: 42 }).nonce, "42");
+    assert.equal("nonce" in messageEventFromRaw(raw), false);
   });
 
   it("looks up a channel's parent once and caches it", async () => {

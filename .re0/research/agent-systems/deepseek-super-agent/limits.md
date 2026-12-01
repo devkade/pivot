@@ -4,10 +4,10 @@
 
 | 대상 | 문서 | 버전 |
 |---|---|---|
-| dsh-superagent 프로토타입 | [limits-dsh.md](limits-dsh.md) | `/tmp/dsh-sa` `8c32a9d` |
+| dsh-superagent 프로토타입 | [limits-dsh.md](limits-dsh.md) | `8c32a9d` |
 | Pivot (+ Pi 하네스) | [limits-pivot.md](limits-pivot.md) | 이 저장소 `32e1fa5`, `pi-durable` 1.5.0 |
 
-두 시스템은 서로의 코드를 쓰지 않는다. dsh는 Cordis와 `@deepseek-ai/dsh-*` 패키지, 자체 SQLite 저장소(`/tmp/dsh-sa/src/app/store.ts`)를 쓴다. Pivot은 pi-durable 위에 서고 Watchdog 플러그인을 따로 둔다. 그래서 한계의 이름이 같아도 근거가 다르다. 섞어 요약하면 틀린 서술이 된다.
+The systems do not share code. The prototype uses Cordis, the `@deepseek-ai/dsh-*` packages, and its own SQLite store (`src/app/store.ts`). Pivot uses pi-durable and a separate Watchdog plugin. Similar limits therefore rest on different evidence.
 
 ## 두 시스템에 같은 모양으로 나타나는 것
 
@@ -32,4 +32,4 @@
 
 ## 참고: Dori
 
-세 번째 참조다. Dori는 진척 신호를 에이전트 밖에서 얻는다. herdr가 pane 상태를 알려 주고, duty 루프가 조용한 lane을 nudge한다(`~/src/github.com/sisyphuslabs/dori-superagent/src/harness.ts:213-253`). 이 사실은 "진척은 에이전트가 아니라 환경이 아는 것"이라는 공통 결론의 근거로만 쓴다. Dori 자체의 한계 분석은 이 문서 범위 밖이다.
+Dori provides a third example: the terminal multiplexer reports pane state and a duty loop nudges quiet lanes (Dori source, `src/harness.ts:213–253`). This illustrates that progress signals can come from outside the agent; Dori’s own limitations are out of scope here.

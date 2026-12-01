@@ -1,13 +1,13 @@
 {
   "name": "@pivot/coding-tools",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pivot/extension-api": "0.0.0"
+    "@pivot/extension-api": "0.3.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-durable": "1.5.0",

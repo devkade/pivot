@@ -1,24 +1,24 @@
 {
  "name": "tb-react-lead-form",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/react-lead-form",
+ "src": "data/terminal-bench/tasks/react-lead-form",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 442.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-react-lead-form__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-react-lead-form__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-react-lead-form__oracle/tb-react-lead-form__MqhNuug"
+  "job": "gate-jobs/tb-react-lead-form__oracle",
+  "log": "bench/gate/logs/tb-react-lead-form__oracle.log",
+  "trial": "gate-jobs/tb-react-lead-form__oracle/tb-react-lead-form__MqhNuug"
  },
  "nop": 0,
  "nop_seconds": 121.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-react-lead-form__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-react-lead-form__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-react-lead-form__nop/tb-react-lead-form__KffffrS"
+  "job": "gate-jobs/tb-react-lead-form__nop",
+  "log": "bench/gate/logs/tb-react-lead-form__nop.log",
+  "trial": "gate-jobs/tb-react-lead-form__nop/tb-react-lead-form__KffffrS"
  }
 }

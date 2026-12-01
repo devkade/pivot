@@ -1,24 +1,24 @@
 {
  "name": "tb-layout-config-recreation2",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation2",
+ "src": "data/terminal-bench/tasks/layout-config-recreation2",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 273.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-layout-config-recreation2__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-layout-config-recreation2__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-layout-config-recreation2__oracle/tb-layout-config-recreation2__nUELo9G"
+  "job": "gate-jobs/tb-layout-config-recreation2__oracle",
+  "log": "bench/gate/logs/tb-layout-config-recreation2__oracle.log",
+  "trial": "gate-jobs/tb-layout-config-recreation2__oracle/tb-layout-config-recreation2__nUELo9G"
  },
  "nop": 0,
  "nop_seconds": 78.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-layout-config-recreation2__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-layout-config-recreation2__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-layout-config-recreation2__nop/tb-layout-config-recreation2__9sivw8d"
+  "job": "gate-jobs/tb-layout-config-recreation2__nop",
+  "log": "bench/gate/logs/tb-layout-config-recreation2__nop.log",
+  "trial": "gate-jobs/tb-layout-config-recreation2__nop/tb-layout-config-recreation2__9sivw8d"
  }
 }

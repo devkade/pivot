@@ -283,7 +283,7 @@ const notes = [
 ];
 
 const out = {
-  command: "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/hermes-agent/architecture-deps.mjs /tmp/ragna-github-research/hermes-agent",
+  command: "node architecture-deps.mjs <checkout>",
   cycles: sccs,
   edges,
   external_top,

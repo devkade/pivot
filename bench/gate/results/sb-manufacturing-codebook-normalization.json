@@ -1,24 +1,24 @@
 {
  "name": "sb-manufacturing-codebook-normalization",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
+ "src": "data/skillsbench/tasks/manufacturing-codebook-normalization",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 92.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-codebook-normalization__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-codebook-normalization__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-codebook-normalization__oracle/sb-manufacturing-codebook-normal__HNF59m8"
+  "job": "gate-jobs/sb-manufacturing-codebook-normalization__oracle",
+  "log": "bench/gate/logs/sb-manufacturing-codebook-normalization__oracle.log",
+  "trial": "gate-jobs/sb-manufacturing-codebook-normalization__oracle/sb-manufacturing-codebook-normal__HNF59m8"
  },
  "nop": 0,
  "nop_seconds": 64.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-codebook-normalization__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-codebook-normalization__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-codebook-normalization__nop/sb-manufacturing-codebook-normal__4t5u3CL"
+  "job": "gate-jobs/sb-manufacturing-codebook-normalization__nop",
+  "log": "bench/gate/logs/sb-manufacturing-codebook-normalization__nop.log",
+  "trial": "gate-jobs/sb-manufacturing-codebook-normalization__nop/sb-manufacturing-codebook-normal__4t5u3CL"
  }
 }

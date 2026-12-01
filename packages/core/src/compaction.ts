@@ -6,6 +6,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { CompactionTask, hook } from "@earendil-works/pi-durable";
 import type { HookRegistration } from "@earendil-works/pi-durable";
 import type { TicketStatus, TicketSummary } from "./api.ts";
+import { NOTE_MARK } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES } from "./search.ts";
 import { clip, isoOf } from "./view-text.ts";
@@ -19,7 +20,7 @@ export const DIGEST_TEXT_MAX = 100;
 const ENDED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stopped"];
 const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
-const NOTE = "note: a snapshot taken at compaction; find_tickets, read_ticket and read_health show the current truth.";
+const NOTE = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
 
 export interface SummaryInput {
   readonly asOf: number;
@@ -54,13 +55,13 @@ function render(input: SummaryInput, detail: Detail): string {
       lines.push(`  question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}): ${clip(question.text, detail.questionMax)}`);
     }
   }
-  if (openTotal > open.length) lines.push(`open-overflow: ${openTotal - open.length} more open tickets; call find_tickets`);
+  if (openTotal > open.length) lines.push(`open-overflow: ${openTotal - open.length} more open tickets; call read_tickets`);
   lines.push(`ended-tickets: ${endedTotal} (newest ${ended.length} shown)`);
   for (const item of ended) {
     lines.push(`ticket ${item.displayId} (${item.status}) "${item.title}" updated=${isoOf(item.updatedAt)}`);
     if (detail.latest && item.latest !== undefined) lines.push(`  outcome: ${item.latest}`);
   }
-  if (endedTotal > ended.length) lines.push(`older-ended: ${endedTotal - ended.length}; call find_tickets`);
+  if (endedTotal > ended.length) lines.push(`older-ended: ${endedTotal - ended.length}; call read_tickets`);
   lines.push("digest:", ...digest, NOTE);
   return lines.join("\n");
 }
@@ -96,6 +97,11 @@ function textOf(message: Message): string {
 
 const firstLine = (text: string): string => clip(text.split("\n", 1)[0] ?? "", DIGEST_TEXT_MAX);
 
+// A Report relay's first line (report.ts): a news report carries NOTE_MARK between the state and the `;`.
+const REPORT_HEAD = new RegExp(
+  `^\\[report ticket (\\S+)\\] state: (\\w+)(?:${RegExp.escape(NOTE_MARK)})?; (?:reply in thread \\S+|answer in plain text in this conversation)\\n?`,
+);
+
 /**
  * The digest lines of a compacted range, oldest first, at most `DIGEST_MAX` (the newest). User messages that are Trigger,
  * Report or fault relays become one line each; the `· ` lines of an earlier summary are carried forward; the rest is ignored.
@@ -111,7 +117,7 @@ export function digestOf(messages: readonly Message[]): string[] {
       lines.push(`· trigger ${trigger[1]} ${trigger[2]} @${trigger[3]}: ${firstLine(body)}`);
       continue;
     }
-    const report = /^\[report ticket (\S+)\] state: (\w+); (?:reply in thread \S+|answer in plain text in this conversation)\n?/.exec(text);
+    const report = REPORT_HEAD.exec(text);
     if (report) {
       lines.push(`· report ${report[1]} ${report[2]}: ${firstLine(text.slice(report[0].length))}`);
       continue;

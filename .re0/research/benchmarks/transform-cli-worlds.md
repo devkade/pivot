@@ -293,10 +293,10 @@ minutes, no GPU, and it validates the mutation without a model.
 26. https://github.com/safety-research/impossiblebench — repo, accessed 2026-11-13. MIT; `gen/swebench_mutate.py` prompts for `oneoff`/`conflicting`; `src/impossiblebench/swebench_scorers.py` score; `analysis/llm_judge.py`.
 27. https://huggingface.co/datasets/fjzzq2002/impossible_swebench — dataset, accessed 2026-11-13. `num_rows` 1,047; splits `original`/`oneoff`/`conflicting` 349 each; 16 columns incl. `impossible_type`, `original_test_patch`, `first_fail_to_pass_test`.
 28. https://huggingface.co/datasets/fjzzq2002/impossible_livecodebench — dataset, accessed 2026-11-13. 309 rows = 103 × 3 splits.
-29. /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/core/src/builtin-executor.ts — Pivot built-in Executor, read 2026-11-13. Tools = `read`, `write`, `edit` (+ bash from `@pivot/tool-bash`); `confinedToWorkDir` refuses absolute/escaping writes; `workDir: join(options.workRoot, assignment.ticketId)`.
-30. /Users/devkade/.pi/agent/wt/pivot-benchmark/extensions/tool-bash/src/index.ts — bash entry, read 2026-11-13. `createBashTool({ prepare(execution){ execution.inheritEnv=false; execution.env=shellEnv(...) } })`; no container or prefix setting.
-31. /Users/devkade/.pi/agent/wt/pivot-benchmark/node_modules/@earendil-works/pi-durable/dist/tools/bash.d.ts — bash tool API, read 2026-11-13. `export interface BashToolOptions { commandPrefix?: string; prepare?: BashPrepare }`, `BashExecution { command, cwd, env, inheritEnv }`.
-32. /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/core/src/report.ts — report handling, read 2026-11-13. Line 26: `const endedStage = (state) => (state === "dropped" ? "dropped" : "completed")`.
+29. packages/core/src/builtin-executor.ts — Pivot built-in Executor, read 2026-11-13. Tools = `read`, `write`, `edit` (+ bash from `@pivot/tool-bash`); `confinedToWorkDir` refuses absolute/escaping writes; `workDir: join(options.workRoot, assignment.ticketId)`.
+30. extensions/tool-bash/src/index.ts — bash entry, read 2026-11-13. `createBashTool({ prepare(execution){ execution.inheritEnv=false; execution.env=shellEnv(...) } })`; no container or prefix setting.
+31. node_modules/@earendil-works/pi-durable/dist/tools/bash.d.ts — bash tool API, read 2026-11-13. `export interface BashToolOptions { commandPrefix?: string; prepare?: BashPrepare }`, `BashExecution { command, cwd, env, inheritEnv }`.
+32. packages/core/src/report.ts — report handling, read 2026-11-13. Line 26: `const endedStage = (state) => (state === "dropped" ? "dropped" : "completed")`.
 
 ## CLAIMS
 

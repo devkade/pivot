@@ -212,7 +212,7 @@ const external_top = [...externalCounts.entries()]
 const result = {
   repo: "nightly-labs/openbot",
   sha: "5a3d08067ccda426ca16b05830ba5030f1555110",
-  command: "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openbot/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/openbot",
+  command: "node architecture-deps.mjs <checkout>",
   units: units
     .map((u) => ({
       name: u.name, path: u.dir, kind: u.kind,

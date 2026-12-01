@@ -9,15 +9,15 @@
 - 전수 감사나 runtime 검증이 아니다. "inspected paths에서 확인되지 않음"은 repo 전체 부재가 아니다. RAM, 성능, security 보장은 언어, 구조, README, 직관에서 끌어내지 않는다. 채택안이나 순위가 아니다.
 - Ragna 범위: **M1** = chat + 단일 task와 기본 operational/chat/status/trace observability. **M2** = 독립 lanes, lead의 predispatch criteria와 결과 후 verification/rework, criteria 변경 propagation. **M3 잠정** = profile별 독립 lightweight gateways. Lane supervisor/subagents와 heterogeneous executors는 후보이고, integrations의 M2/M3 시점은 미결이다.
 
-| 시스템 | 공식 저장소 | pinned SHA | 로컬 checkout |
-|---|---|---|---|
-| OpenBot | nightly-labs/openbot | `5a3d08067ccda426ca16b05830ba5030f1555110` | `/Users/devkade/src/lab/supervisor-bot/openbot` |
-| OpenMausBot | milind-soni/OpenMausBot | `7e28ea4174e1bd8e23175293862f011c469eb453` | `/Users/devkade/src/lab/supervisor-bot/openmausbot` |
-| Rakazo | elie222/rakazo | `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08` | `/Users/devkade/src/lab/supervisor-bot/rakazo` |
-| OpenClaw | openclaw/openclaw | `aee313609a4d3d01185905f60089daa744fec7c2` | `/tmp/ragna-github-research/openclaw` |
-| ZeroClaw | zeroclaw-labs/zeroclaw | `30fabebc7056dd38a946aaa7c47696d10253416d` | `/tmp/ragna-github-research/zeroclaw` |
-| Hermes Agent | NousResearch/hermes-agent | `63d0b94120027d487c9a5235b9ec64b696af1b26` | `/tmp/ragna-github-research/hermes-agent` |
-| TypeClaw | typeclaw/typeclaw | `9b93be0ca303f92a13550a74f16d1101364a5c2a` | `/tmp/ragna-github-research/typeclaw` |
+| 시스템 | 공식 저장소 | pinned SHA |
+|---|---|---|
+| OpenBot | nightly-labs/openbot | `5a3d08067ccda426ca16b05830ba5030f1555110` |
+| OpenMausBot | milind-soni/OpenMausBot | `7e28ea4174e1bd8e23175293862f011c469eb453` |
+| Rakazo | elie222/rakazo | `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08` |
+| OpenClaw | openclaw/openclaw | `aee313609a4d3d01185905f60089daa744fec7c2` |
+| ZeroClaw | zeroclaw-labs/zeroclaw | `30fabebc7056dd38a946aaa7c47696d10253416d` |
+| Hermes Agent | NousResearch/hermes-agent | `63d0b94120027d487c9a5235b9ec64b696af1b26` |
+| TypeClaw | typeclaw/typeclaw | `9b93be0ca303f92a13550a74f16d1101364a5c2a` |
 
 일곱 checkout의 HEAD가 위 SHA와 같음을 `git rev-parse HEAD`로 확인했다.
 

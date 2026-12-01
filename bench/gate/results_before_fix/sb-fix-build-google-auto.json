@@ -1,16 +1,16 @@
 {
  "name": "sb-fix-build-google-auto",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-build-google-auto",
+ "src": "data/skillsbench/tasks/fix-build-google-auto",
  "workdir": "/home/travis",
  "oracle": null,
  "oracle_seconds": 740.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-build-google-auto__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-build-google-auto__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-fix-build-google-auto__oracle/sb-fix-build-google-auto__T9XLvKb"
+  "job": "gate-jobs/sb-fix-build-google-auto__oracle",
+  "log": "bench/gate/logs/sb-fix-build-google-auto__oracle.log",
+  "trial": "gate-jobs/sb-fix-build-google-auto__oracle/sb-fix-build-google-auto__T9XLvKb"
  },
  "nop": null,
  "nop_seconds": null,

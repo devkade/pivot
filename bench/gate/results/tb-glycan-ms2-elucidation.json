@@ -1,7 +1,7 @@
 {
  "name": "tb-glycan-ms2-elucidation",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/glycan-ms2-elucidation",
+ "src": "data/terminal-bench/tasks/glycan-ms2-elucidation",
  "workdir": "/app",
  "extra_dirs": [
   "/results"
@@ -11,17 +11,17 @@
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-glycan-ms2-elucidation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle/tb-glycan-ms2-elucidation__WsEb9Wf"
+  "job": "gate-jobs/tb-glycan-ms2-elucidation__oracle",
+  "log": "bench/gate/logs/tb-glycan-ms2-elucidation__oracle.log",
+  "trial": "gate-jobs/tb-glycan-ms2-elucidation__oracle/tb-glycan-ms2-elucidation__WsEb9Wf"
  },
  "nop": 0,
  "nop_seconds": 61.1,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-glycan-ms2-elucidation__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__nop/tb-glycan-ms2-elucidation__iTbbDV4"
+  "job": "gate-jobs/tb-glycan-ms2-elucidation__nop",
+  "log": "bench/gate/logs/tb-glycan-ms2-elucidation__nop.log",
+  "trial": "gate-jobs/tb-glycan-ms2-elucidation__nop/tb-glycan-ms2-elucidation__iTbbDV4"
  }
 }

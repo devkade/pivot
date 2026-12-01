@@ -10,7 +10,7 @@ ADR 0006은 "plugin은 별도 패키지의 Chord facet이고, registry에 설치
 
 ## 방법
 
-- 파일: `s0/e6.ts`(실행 스크립트), `s0/e6-plugins/tokens.ts`(core facet과 registry token 2개), `e6-plugins/greeter.v1.ts`, `greeter.v2.ts`, `greeter.v3-broken.ts`(setup에서 throw). `e6-plugins/greeter.ts`는 `e6.ts`가 버전 파일을 복사해 만드는 live 파일이다(마지막 복사본은 v2). 실행: `cd s0 && node e6.ts`, 종료 코드 0, 출력은 `/tmp/e6.out`.
+- 파일: `s0/e6.ts`(실행 스크립트), `s0/e6-plugins/tokens.ts`(core facet과 registry token 2개), `e6-plugins/greeter.v1.ts`, `greeter.v2.ts`, `greeter.v3-broken.ts`(setup에서 throw). `e6-plugins/greeter.ts`는 `e6.ts`가 버전 파일을 복사해 만드는 live 파일이다(마지막 복사본은 v2). 실행: `cd s0 && node e6.ts`, 종료 코드 0.
 - API 확인(타입 정의 기준): `registryReader`는 루트 `@earendil-works/chord`가 아니라 **`@earendil-works/chord/next`**(Chord v2)의 `RegistryValue<RegistrySnapshot>`를 받는다(`pi-durable/dist/harness/registry-reader.d.ts:registryReader`). 그래서 host는 `chord/next`의 `createHost`, token은 `defineRegistry<C, V>(name, { version })`(`chord/dist/next/registries/registry.d.ts:defineRegistry`), plugin은 `defineFacet((host, self) => ...)`와 `self.contribute(R, value)`(`chord/dist/next/host/facet.d.ts:FacetSelf.contribute`), 로드와 교체는 `host.load(facets, ctx)`와 `host.reload(facets, ctx)`(`chord/dist/next/host/host.d.ts:Host.reload`)를 썼다. 루트 API의 `PluginRef`와 `nodeLoader`는 쓰지 않았다.
 - host가 정의한 token 2개(`e6-plugins/tokens.ts`):
   - `PivotPlugins`: 기여값 `Record<이름, { start(): string }>`, 합성값 이름 -> `{ plugin, value }` Map(`keyedEntries`로 중복 키를 보고).

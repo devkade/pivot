@@ -3,7 +3,7 @@
 Status: needs-triage
 
 **Source:** Ryan Carson, "how we build with agents at Untangle", AI Engineer talk
-(https://x.com/ryancarson/status/2120236734021587038, video https://www.youtube.com/watch?v=BTtyguoPvBU), read on
+(posted on X; video https://www.youtube.com/watch?v=BTtyguoPvBU), read on
 2026-11-18 from the transcript. Everything below about Untangle is what the talk says, not something we measured.
 
 ## Their setup

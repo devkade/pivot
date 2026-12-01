@@ -1,7 +1,7 @@
 {
  "name": "tb-distributed-dedup",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/distributed-dedup",
+ "src": "data/terminal-bench/tasks/distributed-dedup",
  "workdir": "/app",
  "outputs": [
   "submission/src/main/scala/tb/dedup/submission/SubmissionDedup.scala"
@@ -11,17 +11,17 @@
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-distributed-dedup__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__oracle/tb-distributed-dedup__BuryHfC"
+  "job": "gate-jobs/tb-distributed-dedup__oracle",
+  "log": "bench/gate/logs/tb-distributed-dedup__oracle.log",
+  "trial": "gate-jobs/tb-distributed-dedup__oracle/tb-distributed-dedup__BuryHfC"
  },
  "nop": 0,
  "nop_seconds": 484.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-distributed-dedup__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__nop/tb-distributed-dedup__NAqC2iz"
+  "job": "gate-jobs/tb-distributed-dedup__nop",
+  "log": "bench/gate/logs/tb-distributed-dedup__nop.log",
+  "trial": "gate-jobs/tb-distributed-dedup__nop/tb-distributed-dedup__NAqC2iz"
  }
 }

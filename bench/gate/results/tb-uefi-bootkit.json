@@ -1,24 +1,24 @@
 {
  "name": "tb-uefi-bootkit",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/uefi-bootkit",
+ "src": "data/terminal-bench/tasks/uefi-bootkit",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 222.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-uefi-bootkit__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-uefi-bootkit__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-uefi-bootkit__oracle/tb-uefi-bootkit__AJtos56"
+  "job": "gate-jobs/tb-uefi-bootkit__oracle",
+  "log": "bench/gate/logs/tb-uefi-bootkit__oracle.log",
+  "trial": "gate-jobs/tb-uefi-bootkit__oracle/tb-uefi-bootkit__AJtos56"
  },
  "nop": 0,
  "nop_seconds": 374.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-uefi-bootkit__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-uefi-bootkit__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-uefi-bootkit__nop/tb-uefi-bootkit__88bpt5y"
+  "job": "gate-jobs/tb-uefi-bootkit__nop",
+  "log": "bench/gate/logs/tb-uefi-bootkit__nop.log",
+  "trial": "gate-jobs/tb-uefi-bootkit__nop/tb-uefi-bootkit__88bpt5y"
  }
 }

@@ -1,24 +1,24 @@
 {
  "name": "sb-econ-detrending-correlation",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/econ-detrending-correlation",
+ "src": "data/skillsbench/tasks/econ-detrending-correlation",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 105.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-econ-detrending-correlation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-econ-detrending-correlation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-econ-detrending-correlation__oracle/sb-econ-detrending-correlation__md2XmxT"
+  "job": "gate-jobs/sb-econ-detrending-correlation__oracle",
+  "log": "bench/gate/logs/sb-econ-detrending-correlation__oracle.log",
+  "trial": "gate-jobs/sb-econ-detrending-correlation__oracle/sb-econ-detrending-correlation__md2XmxT"
  },
  "nop": 0,
  "nop_seconds": 72.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-econ-detrending-correlation__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-econ-detrending-correlation__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-econ-detrending-correlation__nop/sb-econ-detrending-correlation__TeAw66V"
+  "job": "gate-jobs/sb-econ-detrending-correlation__nop",
+  "log": "bench/gate/logs/sb-econ-detrending-correlation__nop.log",
+  "trial": "gate-jobs/sb-econ-detrending-correlation__nop/sb-econ-detrending-correlation__TeAw66V"
  }
 }

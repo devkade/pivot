@@ -1,24 +1,24 @@
 {
  "name": "tb-freecad-platform-drawing",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-platform-drawing",
+ "src": "data/terminal-bench/tasks/freecad-platform-drawing",
  "workdir": "/app",
  "oracle": 1.0,
  "oracle_seconds": 292.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-platform-drawing__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-platform-drawing__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-platform-drawing__oracle/tb-freecad-platform-drawing__pKqKvzQ"
+  "job": "gate-jobs/tb-freecad-platform-drawing__oracle",
+  "log": "bench/gate/logs/tb-freecad-platform-drawing__oracle.log",
+  "trial": "gate-jobs/tb-freecad-platform-drawing__oracle/tb-freecad-platform-drawing__pKqKvzQ"
  },
  "nop": 0.0,
  "nop_seconds": 113.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-platform-drawing__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freecad-platform-drawing__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-freecad-platform-drawing__nop/tb-freecad-platform-drawing__3WpJoTa"
+  "job": "gate-jobs/tb-freecad-platform-drawing__nop",
+  "log": "bench/gate/logs/tb-freecad-platform-drawing__nop.log",
+  "trial": "gate-jobs/tb-freecad-platform-drawing__nop/tb-freecad-platform-drawing__3WpJoTa"
  }
 }

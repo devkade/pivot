@@ -1,16 +1,16 @@
 {
  "name": "sb-reserves-at-risk-calc",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/reserves-at-risk-calc",
+ "src": "data/skillsbench/tasks/reserves-at-risk-calc",
  "workdir": "/root",
  "oracle": 0,
  "oracle_seconds": 425.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-reserves-at-risk-calc__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-reserves-at-risk-calc__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-reserves-at-risk-calc__oracle/sb-reserves-at-risk-calc__9t9kD6A"
+  "job": "gate-jobs/sb-reserves-at-risk-calc__oracle",
+  "log": "bench/gate/logs/sb-reserves-at-risk-calc__oracle.log",
+  "trial": "gate-jobs/sb-reserves-at-risk-calc__oracle/sb-reserves-at-risk-calc__9t9kD6A"
  },
  "nop": null,
  "nop_seconds": null,

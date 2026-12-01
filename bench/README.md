@@ -16,7 +16,7 @@ One Harbor task is a **bundle**: one person's session with one or more items.
 
 ## What an item looks like
 
-An item is a Harbor task folder. SkillsBench keeps its own layout, and the bundle generator reads it as it is. A gated list names each item with `name`, `kind`, `src`, its working directory `workdir`, and optionally `budget_sec`, `outputs` and `agent_remove` (paths deleted from the agent's image of the item only, for an answer key the verifier reads: `sb-jax-computing-basics` ships its `/app/reference` answers in `environment/`).
+An item is a Harbor task folder. SkillsBench keeps its own layout, and the bundle generator reads it as it is. A gated list names each item with `name`, `kind`, `src`, its working directory `workdir`, and optionally `budget_sec`, `outputs` and `agent_remove` (paths deleted from the agent's image of the item only, for an answer key the verifier reads: `sb-jax-computing-basics` ships its `/app/reference` answers in `environment/`). `src` is relative to the bench home `~/.pivot-dev/bench` (`bench_home.py`), so a list holds no machine's home directory; an older list with absolute paths still reads.
 
 | Part | `kind: "harbor"` | `kind: "skillsbench"` |
 |---|---|---|
@@ -152,6 +152,24 @@ Offline checks of the runner, with no model and no Docker:
 node --test bench/runner/*.test.ts
 npx tsc -p bench/tsconfig.json
 ```
+
+## Arms
+
+An arm is a configuration, not a branch: every arm runs from `experiment/bench`, picked per batch with `--config <file>` or mixed in one pool with `--arm NAME=<file>` (repeatable). The files are in `harbor/`; the image links every extension an arm may load, so switching arms needs no rebuild.
+
+| Arm | Config | What it adds to plain Pivot |
+|---|---|---|
+| B0s | `pivot-config.b0s.json` | nothing: the bench's `bash` entry only |
+| production | `pivot-config.production.json` | production's models and thinking level |
+| P | `pivot-config.p.json` | sets the Executor's 600 s command limit and Main's read-only tools explicitly; both are also the defaults on this branch, so with B0s's models P and B0s load the same settings here |
+| T | `pivot-config.t.json` | the `skills` entry (`harbor/skills-t`, `pstack-tdd` read first) and the `agent-checks` check gate; no reviewer |
+| R | `pivot-config.r.json` | the `agent-subagent` reviewer |
+| R-terra | `pivot-config.r-terra.json` | R with the reviewer on a different model |
+| D | `pivot-config.d.json` | `agent-subagent` with the builder role (`harbor/agents`) and `agent-dag` |
+| D-forced | `pivot-config.dforced.json` | D, plus `dag-required` (`dag-required/`): a ready Report is refused until the work went through the graph and a builder |
+| U | `--agent ultimate` or `--arm u=ultimate` | Ultimate instead of Pivot (`ultimate/`) |
+
+Runs before the arms were joined here ran from one branch per experiment. Their exact code is kept by the tags `bench-run/t`, `bench-run/dag-forced`, `bench-run/two-host`, `bench-run/ultimate`, `bench-run/env-fix`, `bench-run/improve-125` and `bench-run/rerun-nobudget` (each the tip of `experiment/bench-<name>`), and every batch's commit is in its `runs.jsonl` line. `experiment/bench` also carries `main`'s Pivot from the merge on (see `MERGE-NOTES.md`), so a number from before the merge is not comparable with one after it without a rerun of the same arm.
 
 ## Rules
 

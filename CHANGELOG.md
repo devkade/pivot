@@ -1,29 +1,191 @@
 # Changelog
 
 What changed for a person running Pivot, release by release. Each line names the commit that carries it; the commit
-message says why and which tests or runs stand behind it. Releases are git tags (`scripts/deploy.sh <tag>` deploys one).
+message says why and which tests or runs stand behind it. Releases are identified by Git tags.
 
 ## Unreleased
+
+## 0.3.0 — 2026-12-01
+
+### Added
+
+- Main's `deliver` takes an optional `context` (its own reading of what a short or pointing message refers to and
+  what the person wants) and an optional `pointsAt` (an earlier message whose text is quoted from its own record, at
+  most 2,000 characters). The Executor reads the person's words first, then Main's reading labelled as Main's, with
+  the rule that the person's words win and that it asks when the two disagree; live and resumed deliveries alike.
+  Nothing is refused without them, and a delivery without them is unchanged. `read_tickets` shows the context Main
+  gave (`deliver-context.test.ts` DC1-DC3, `prompt-files.test.ts`).
+- When a person answers a Discord message with Discord's reply, Main's trigger card gains an `in reply to:` line
+  naming the replied-to message, its author, whether it is Pivot's own, and its text (cut to 300 characters); a
+  delivery to an Executor carries the same. A target Discord did not embed is read once; a failed read still delivers
+  the message, without the text (`reply-target.test.ts` RT1-RT6, messenger `extension.test.ts` replyTo).
+- Use `pivot` to manage a published runtime artifact without a Git checkout. Check for updates without writing files,
+  activate releases from downloads or a local folder, roll back to the previous release, verify installed files, or
+  uninstall without removing config or state. Version reports runtime minimums without reading config. A failed
+  activation restores the prior release and its backed-up state; agent shells cannot change installations
+  (`scripts/pivot.test.ts`, `extensions/coding-tools/test/bash.test.ts`).
+
+### Changed
+
+- Main's two ticket-reading tools, `find_tickets` and `read_ticket`, are one tool, `read_tickets`: without a ticket id
+  it lists and searches as `find_tickets` did; with one (slug-id or bare id) it reads that ticket as `read_ticket` did.
+  Both modes now say what an open ticket's Executor is doing, so Main can tell a ticket that is silent but working from
+  one with nothing running: the tool or model call in flight and for how long (`bash "npm test" for 18m`, the turn count
+  against the cap), or that no run is in flight and how the last one ended (answered, `turn_limit`, `model_error`,
+  `aborted`). The list stays within 6000 characters and an activity value within 300 (`ticket-activity.test.ts`
+  TA1-TA5, `read-tools.test.ts` TL1-TL9).
+- Release verification and deployment examples use operator-supplied settings instead of a specific installation.
+
+### Fixed
+
+- After Main's conversation is compacted, its summary keeps the Executor's news reports in the digest of what was said;
+  before, a `progress` Report sent as a note was left out and only heartbeats showed (#48; `compaction-summary.test.ts`
+  CP5).
+- A console served on the tailnet at port 443 admits a browser that names it without the port: its Host and Origin
+  used to be refused as "not this tailnet authority", which only the `:443` form passed (`server-admit.test.ts`).
+- When Main writes an answer as text and never calls `reply`, the person no longer just gets silence: Pivot asks Main
+  once more that the answer was not delivered, and Main posts it with `reply` itself. If that also ends without
+  `reply`, the host log says `pivot: answer not sent threads=…`. Long runs are checked through their final answer;
+  a `progress` heartbeat is not asked about (`reply-nudge.test.ts` RN1-RN6, #109).
+- A retry refused because its Executor is full no longer uses an Assignment number or prevents a later retry after a
+  slot frees. A start that fails gives back a slot it only reserved (#99; `executor-sessions.test.ts`).
+- A Main shell command keeps running as a background job once its record and observer are committed, even when the
+  immediate handover to a Ticket or the Ticket lookup fails (#105; `jobs.test.ts`).
+- A Watchdog that never finishes starting or stopping no longer holds shutdown or in-process reopen indefinitely.
+  Other Watchdogs still stop, and Pivot reports incomplete cleanup. If that prevents hot reload from restoring the
+  previous Watchdogs, the supervisor attempts a process swap (#107; `watchdogs.test.ts` W9, `open-loop.test.ts`,
+  `extension-reload.test.ts`).
+- The in-process Watchdog no longer lets notices whose thread does not exist yet (a notify channel nobody posted in)
+  take its per-tick notice budget: five of them ahead of a valid notice held it back on every tick. They are skipped
+  without using a slot, and the Watchdog's `tick` health turns `degraded` while any are skipped (`safety.test.ts` T17).
+- The Ticket creation entry now tells Main that Pivot sends the start notice in the Ticket thread and not to send
+  another one in the request channel (`94-ticket-start-notice.test.ts`, #94).
+- A console or script request whose Ticket, job or entry id in the path is not valid percent-encoding
+  (`/api/tickets/%E0%A4%A`, `/api/jobs/%ZZ/kill`) is answered 400 `invalid_input` instead of 500 `internal`
+  (`server-request.test.ts`, `server-http.test.ts`).
+- Closing Pivot waits for each Watchdog to finish stopping (an in-flight tick included) before `close()` and `closed`
+  settle, and a session end that fails still stops them (#51; `watchdogs.test.ts` W7, W8).
+- `server.maxStreams` holds when follow requests arrive together: two console tabs opened at once against the last free
+  slot both got a live stream, because a follow took its slot only after its watch had opened; it now takes the slot
+  first and gives it back when the watch fails to open (#46; `46-follow-stream-bound.test.ts`).
+- The settings schema setup writes next to `config.json` (`config.schema.json`) accepts `main` and `home`, so an
+  editor no longer flags `main.codemode` or `home.channel`, which Pivot itself reads; its root keys now come from the
+  loader's own schema (`config-schema.test.ts`).
+- A reply holding one character longer than Discord's limit (a letter with thousands of combining marks is one
+  character) is delivered in several messages instead of failing after eight attempts: `splitText` cuts such a
+  character between code points, so every piece fits (`text.test.ts` G4-G7).
+- Removing `executors.builtin.maxTurns` from `config.json` restores the default for new Assignments without restarting
+  Pivot (`77-reload-max-turns.test.ts`).
+- A failed file-watch registration logs the directory and error and retries once, so a transient failure no longer
+  leaves config or prompt changes unnoticed (`78-watch-registration.test.ts`).
+- A Main shell command whose handoff to a background job fails no longer leaves Main waiting for a result that never
+  comes: a command that ended just before the handoff returns its own output and exit code, and any other refusal stops
+  the command and says why. A call that ends before the handoff (an abort, a throw) takes its process and files with it
+  instead of leaving them running with no job record (#58; `main-limit.test.ts`). A job's record and the task that
+  watches it are now written in one commit; no test fails a write between them, `jobs.test.ts` shows jobs still run.
+- A Ticket refused because its Executor already ran `maxSessions` Tickets no longer holds one of those sessions: it
+  stays open but never started, so once the running Ticket ends the next one starts, and two refused Tickets no longer
+  block each other's retry (#50; `executor-sessions.test.ts`).
+- A background job stopped from the page, or by its Ticket ending, is stopped for real even when Pivot dies between
+  recording the kill and signalling the process group: the reopened Pivot signals the group again instead of leaving
+  the command running under a `killed` record (#47; `jobs.test.ts` JB11).
+- A Discord message in a Pivot thread is no longer lost when the lookup of its channel fails for a moment: the thread
+  is held behind and caught up from its cursor, so a later message cannot move the cursor past it, and a lookup that
+  fails during catch-up no longer skips every channel after it while health reads "caught up" (#54;
+  `catch-up.test.ts`).
+- Rerunning setup or migrating legacy Executor skills keeps extension entry options such as `enabled: false`,
+  `provides`, `description`, and `model` (`79-extension-entry.test.ts`).
+- Messages posted while Pivot was down are no longer lost past `catchUpMaxPerThread` in one channel or thread: a
+  catch-up that stops at the cap holds that thread behind and reads the rest in another pass about 5 s later, so the
+  next live message cannot move the cursor past them, and health reads "behind" until the rest is in (#55;
+  `catch-up.test.ts`).
+- Setup and migration check a staged config before replacing `config.json`, and back up the previous file so a
+  failed write leaves the original intact (`80-settings-write.test.ts`).
+- A short answer that failed to post (a "Done.") is posted on retry instead of being marked sent because another of
+  Pivot's messages in the thread had the same words: the in-doubt lookup matches a message to its Receipt by the nonce
+  it was posted with whenever this process saw it (#56; `send-retry.test.ts`). A message posted before a restart is
+  still matched by its text alone.
+- An answer whose first attempt may have posted is no longer sent twice when a later retry's history lookup fails:
+  the next retry still looks back to the first attempt, instead of to the failed one, both after a restart (where it
+  missed the earlier post) and in a running process (where the messenger trusted a nonce older than its 120 s window)
+  (#57; `recovery-outbox.test.ts`).
+- Main's shell captures at most 50 KiB per command, including after handoff. It marks cut output without stopping
+  the command, and completed jobs read only the final 4,000 bytes of the captured output (#59;
+  `59-main-shell-output.test.ts`, `59-job-output-tail.test.ts`).
+- A deployment pause that arrives during the supervisor's checks stops new reloads and swaps; a replacement that is
+  still preparing is discarded without releasing the serving process (#90; `supervisor.test.ts`).
+- A replacement that exits before taking over is never promoted; if the old process has already begun releasing the
+  database, the supervisor starts a fresh process after release (#91; `supervisor.test.ts`).
+- Stopping the supervisor also terminates any replacement still preparing and waits for it to exit (#92;
+  `supervisor.test.ts`).
+- Migrating built-in Executor skills and the legacy `plugins` key together keeps every extension entry in its
+  original order and merges skills settings without replacing values already set (#98; `migrate.test.ts`).
+- Setup refuses to overwrite `config.json` when it has changed while setup was running and asks the person to
+  retry (#103; `80-settings-write.test.ts`, `settings-file.test.ts`).
+- Saving through a `config.json` symlink reloads the settings even when the target is in another directory; hot
+  reload also follows the link when it is pointed elsewhere (#104; `hot-reload.test.ts`).
+- Setup keeps entry options when reconfiguring the same package, but resets `provides`, `description`, and `model`
+  when replacing the package so it starts with its own attach points (#106; `79-extension-entry.test.ts`).
+- Retrying a Discord reply after the nonce window no longer sends a duplicate when the original is beyond the
+  catch-up limit; recovery reads until every chunk is found or it reaches the end of history (#100; `send-retry.test.ts`).
+- A background descendant of a Main shell command can still write to inherited output after Main returns. The
+  collector drains and discards that output without delaying the result or growing the capture (#101;
+  `59-main-shell-output.test.ts`).
+- A console follow that disconnects while its watch is opening stops the watch and frees its stream slot as soon as
+  the open settles (#102; `46-follow-stream-bound.test.ts`).
+
+### Changed
+
+- A release is checked against its own tag, not the working tree: `npm run check:release -- --tag v<x.y.z>`
+  (`scripts/check-release.ts`) asserts the tag is `v<x.y.z>`, every `package.json` at the tag says that version, every
+  `@pivot/*` pin names it, `CHANGELOG.md` at the tag carries `## <x.y.z> — <date>`, and the sections released before it
+  are unchanged; `.github/workflows/release.yml` runs it, then `npm run check` at `PIVOT_KILL_SET=all`, on every tag push.
+- A section of `CHANGELOG.md` that a release already published cannot change: `npm run check:changelog`
+  (`scripts/check-changelog.ts`) compares every released section with the newest tag's copy character for character, and
+  with `--base <ref>` also every released section the base branch carries, which holds a section recorded after its tag
+  (`## 0.2.0`, #96). `.github/workflows/changelog.yml` runs it against the pull request's base on any change to the file,
+  which `check.yml` skips as a markdown-only change.
+- A tag is lightweight and its commit subject is `Release v<x.y.z>`; a CHANGELOG heading is `## <x.y.z> — <YYYY-MM-DD>`
+  (em dash). Both are written down in the `release-tag` skill and checked, where before they were prose — and the two
+  released tags disagree with the first rule (`v0.1.0` is annotated, `v0.2.0` was cut from an ordinary commit), which the
+  check reports as a note rather than a failure because neither can be renamed.
+- `node scripts/release-notes.ts --tag v<x.y.z>` prints one release's notes from the tag's own `CHANGELOG.md` (`--body`
+  drops the heading, `--out FILE` writes them), so the announcement a person reads is the section the release published
+  rather than a second text that drifts from it.
+- A changelog section recorded after its tag (`## 0.2.0`) can give up lines its tag never carried, moved to
+  `## Unreleased` or the release being prepared; any other edit to it still fails. `release-changelog.mjs` takes
+  `--base <ref>` to compare such a section with the base branch's record, as `check-changelog.ts --base` does
+  (`release-changelog.test.ts`, `check-changelog.test.ts`).
+
+### Tests and verification
+
+- The release gates are tested both ways on throwaway git repositories with real tags: unchanged passes, a line added
+  under a released heading fails, a deleted section fails, a reordered pair fails, a duplicate version fails, a heading in
+  another form fails, a tag whose tree says `0.0.0` fails, a stale `@pivot/*` pin fails, a tag with no section for its own
+  version fails, and a line merged under a section recorded after its tag fails with `--base`. A missing explicit
+  `--tag` exits 1, while automatic selection without any release tags exits 2. The bump tests also check that
+  `--root-only` leaves pins and the lockfile untouched and that a failed npm check does not write the manifest.
+
+## 0.2.0 — 2026-11-30
 
 ### Added
 
 - A check gate, `@pivot/agent-checks` (off unless the settings name it): before changing anything the Executor registers a check (a test or script file and the command that runs it) with `check`; Pivot runs it and accepts it only if it fails, and a ready report is accepted only when a registered check passes. One check per reading of an ambiguous request is allowed (one passing is enough); the report's evidence names which passed, which failed, and any check file changed after registration (`extensions/agent-checks/test/checks.test.ts`; no verify-pivot run).
 - The `skills` entry's `readFirst` names one skill a Ticket's first message opens with: "Read the <name> skill (<path>) first and follow its procedure." (`extensions/agent-skills/test/skills.test.ts`, `builtin-executor.test.ts`; no verify-pivot run).
-- A Ticket's first message carries the person's own message verbatim, copied from the Trigger, with the files and links it names, right after Main's brief; within the part of the message the brief gives this ticket, the message wins over the brief. Text from an integration (a webhook, a Watchdog) is labelled as such and never wins. Main's own reading goes in `create_ticket`'s new `assumptions`, shown labelled as Main's, so a brief that drops or bends a requirement no longer decides what the Executor (and its reviewer) works from. The Assignment carries `request`, `requestFrom` and `assumptions` for any Executor (`packages/core/test/builtin-executor.test.ts`, `create-ticket.test.ts`, `prompt-files.test.ts`; verify run `20261126-142355`).
-- With the `skills` entry, a Ticket's first message lists every available skill with its path and tells the Executor to read the relevant ones, and the tools and reference docs provided, before it starts; the Executor's prompt says the same (`extensions/agent-skills/test/skills.test.ts`, `builtin-executor.test.ts`; verify run `20261126-142355`: the Executor read the seeded skill first and followed it).
+- A Ticket's first message carries the person's own message verbatim, copied from the Trigger, with the files and links it names, right after Main's brief; within the part of the message the brief gives this ticket, the message wins over the brief. Text from an integration (a webhook, a Watchdog) is labelled as such and never wins. Main's own reading goes in `create_ticket`'s new `assumptions`, shown labelled as Main's, so a brief that drops or bends a requirement no longer decides what the Executor (and its reviewer) works from. The Assignment carries `request`, `requestFrom` and `assumptions` for any Executor (`packages/core/test/builtin-executor.test.ts`, `create-ticket.test.ts`, `prompt-files.test.ts`; a verify-pivot run on 2026-11-26).
+- With the `skills` entry, a Ticket's first message lists every available skill with its path and tells the Executor to read the relevant ones, and the tools and reference docs provided, before it starts; the Executor's prompt says the same (`extensions/agent-skills/test/skills.test.ts`, `builtin-executor.test.ts`; a verify-pivot run on 2026-11-26: the Executor read the seeded skill first and followed it).
 - A provider failure no longer ends a working Ticket: the Executor's continues after `model_error` count only failures in a row (a run that got a working answer starts the count over, at most 9 per Assignment in all) and wait 60 s, 120 s, 240 s between them; a Main run that a provider failure ended is continued the same way instead of leaving the person's message unanswered, unless the failure is older than the whole backoff (`builtin-self-check.test.ts`, `builtin-executor.test.ts`, `main-retry.test.ts`; no verify-pivot run: a provider failure cannot be triggered live).
-- A shell command an Executor runs without its own `timeout` stops after 10 minutes (`executorCommandSeconds`), and no call may ask for more than 60 minutes; a timed-out command keeps its output, and the result says it timed out and to pass a larger `timeout` (up to 3600 s); and Main only inspects: its `bash` runs allowlisted read-only commands only (ls, cat, grep, rg, find, sed line prints and the like; no git, no shell expansion, no leading variable assignments) and its `write`/`edit` refuse, both telling Main to call `create_ticket` (`mainAccess: "read-only"`, the default; `"full"` restores the old tools) (`extensions/coding-tools/test/command-guards.test.ts`; verify run `20261126-142355`: Main declined to run a command itself).
+- A shell command an Executor runs without its own `timeout` stops after 10 minutes (`executorCommandSeconds`), and no call may ask for more than 60 minutes; a timed-out command keeps its output, and the result says it timed out and to pass a larger `timeout` (up to 3600 s); and Main only inspects: its `bash` runs allowlisted read-only commands only (ls, cat, grep, rg, find, sed line prints and the like; no git, no shell expansion, no leading variable assignments) and its `write`/`edit` refuse, both telling Main to call `create_ticket` (`mainAccess: "read-only"`, the default; `"full"` restores the old tools) (`extensions/coding-tools/test/command-guards.test.ts`; a verify-pivot run on 2026-11-26: Main declined to run a command itself).
 - A reviewer after the first judges the same criteria (ids and statements frozen from the first review that listed any; the
   graph still wins when one exists) and must account for every defect an earlier review left open, by its original id,
   as fixed, still open or invalid; a defect it does not account for stays open and a pass is refused while one is open
   (unit tests in `extensions/agent-subagent/test/review.test.ts`; no verify-pivot run).
 - A Ticket's thread is named in the person's own language, and its id keeps a readable English slug that Main passes
   as `create_ticket`'s `slug` (`로그인 폼 버그 수정` → `login-bug-<id>`); a title with no English and no slug shows the bare
-  id as before (`74b0e72`; verify runs `20261120-005734`, `20261120-013717`).
+  id as before (`74b0e72`; verified live).
 - An Executor can send news mid-work through `progress`'s `note` field (the brief's premise is wrong, a partial
   result is usable, the work will take far longer, a risky step is next). It reaches the Ticket's thread at once through
-  Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verify run
-  `20261119-172015`).
+  Main, never counts as the result, and is bounded to 12 per period and 600 characters (`935227a`; verified live).
 
 ### Changed
 
@@ -42,15 +204,22 @@ message says why and which tests or runs stand behind it. Releases are git tags 
 - A heartbeat reaches the thread at most once every fifteen minutes, as an interim report, instead of every three; a
   note restarts that window (`935227a`).
 - With no `timeZone` in `config.json`, times a person or a model reads follow the machine's own zone instead of UTC. A
-  written name, `"UTC"` included, still wins; state, logs and JSON stay UTC. Prod, which sets no zone, moves to `+09:00`
-  on its next start (`f46d33e`).
+  written name, `"UTC"` included, still wins; state, logs and JSON stay UTC (`f46d33e`).
 - The page folds a run of steps to one line that still names its counts, its first error and its newest thought; one
   click on that line opens it to one row per step and the next shuts it. Main starts shut, an Executor open; cards and
   thoughts open on their own and stay open while the run streams. The three-level control and the `f` key are gone
-  (`7264bdf`; verify run `20261119-151431`).
+  (`7264bdf`; verified live).
 
 ### Fixed
 
+- A request that arrives while the supervisor swaps generations is answered by the next generation instead of being
+  reset ("socket hang up"): the proxy sends it again when the departing generation closed it unanswered (`3371fde`;
+  `proxy.test.ts`, the swap e2e 0 of 48 failed against 5 of 48 before).
+- Stopping the supervisor while it is still starting removes the tailnet's Serve mapping instead of leaving it
+  published (`5934e6a`; `supervisor-tailnet.test.ts`).
+- `npm run migrate -w @pivot/host`: a home with no `agent/` migrates instead of stopping on ENOENT, and running the
+  printed undo lines puts the old home back, the Executors' prompt file in the directory it came from and no `agent/`
+  the migration made (`66c9e2b`, `8440aaf`; `migrate.test.ts`).
 - The console's Models panel showed an empty list and "conversation must be main or a Ticket id": it asked
   `/api/agents` with no conversation, a route that now requires one, and read the catalogue off the answer's top
   level instead of `catalogue.items`. Its rows also stack, so a provider/model id is no longer cut to
@@ -63,11 +232,9 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   is nudged, and a cut-off run is continued up to three times before it reports `failed` (`4fbad8f`).
 - A model picked on the page (Main's or the Executor's) is written to `config.json` and survives a restart; it
   used to be one conversation's setting that the next start overwrote. The Extensions panel and the Models view now
-  write the file through one queue, so changes made together never undo each other (`3e45f8c`; verify run
-  `20261119-135310`).
+  write the file through one queue, so changes made together never undo each other (`3e45f8c`; verified live).
 - Model requests record `pi.ai.request` spans and the `pi.ai.tokens` and `pi.ai.cost` metrics again; they had stopped
-  on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; seen live in verify
-  run `20261119-133518`).
+  on 2026-11-10 when the host started handing Durable pi-coding-agent's `ModelRuntime` (`690dd80`; verified live).
 
 ### Tests and verification
 
@@ -75,9 +242,8 @@ message says why and which tests or runs stand behind it. Releases are git tags 
   the settings schema (`bdc525a`).
 - The verify-pivot recipes expect `reply`-only answers (no `pivot.main-answer` span), answers split at 1,900 characters
   and Receipts that end `failed`; verify-ticket-periods is synced to `b0c3477` and states its real run time (`7dc794d`).
-  The restart-recovery and follow-up journeys passed on these recipes in run `20261119-133518`.
-- Delivery issue 02's acceptance 6, a send Discord refuses, is recorded as verified live by run `20261117-135739`
-  (`aadea3b`).
+  The restart-recovery and follow-up journeys passed in live verification.
+- Delivery issue 02's acceptance 6, a send Discord refuses, was verified live (`aadea3b`).
 
 ## 0.1.0 — 2026-11-17
 

@@ -2,79 +2,79 @@
  {
   "name": "sb-3d-scan-calc",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/3d-scan-calc",
+  "src": "data/skillsbench/tasks/3d-scan-calc",
   "workdir": "/root"
  },
  {
   "name": "sb-econ-detrending-correlation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/econ-detrending-correlation",
+  "src": "data/skillsbench/tasks/econ-detrending-correlation",
   "workdir": "/root"
  },
  {
   "name": "sb-energy-market-pricing",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-market-pricing",
+  "src": "data/skillsbench/tasks/energy-market-pricing",
   "workdir": "/root"
  },
  {
   "name": "sb-energy-unit-commitment",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-unit-commitment",
+  "src": "data/skillsbench/tasks/energy-unit-commitment",
   "workdir": "/root"
  },
  {
   "name": "sb-grid-dispatch-operator",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/grid-dispatch-operator",
+  "src": "data/skillsbench/tasks/grid-dispatch-operator",
   "workdir": "/root"
  },
  {
   "name": "sb-llm-prefix-cache-replay",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/llm-prefix-cache-replay",
+  "src": "data/skillsbench/tasks/llm-prefix-cache-replay",
   "workdir": "/root"
  },
  {
   "name": "sb-manufacturing-codebook-normalization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
+  "src": "data/skillsbench/tasks/manufacturing-codebook-normalization",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-equipment-maintenance",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-equipment-maintenance",
+  "src": "data/skillsbench/tasks/manufacturing-equipment-maintenance",
   "workdir": "/app"
  },
  {
   "name": "sb-manufacturing-fjsp-optimization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-fjsp-optimization",
+  "src": "data/skillsbench/tasks/manufacturing-fjsp-optimization",
   "workdir": "/app"
  },
  {
   "name": "sb-sales-pivot-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sales-pivot-analysis",
+  "src": "data/skillsbench/tasks/sales-pivot-analysis",
   "workdir": "/root"
  },
  {
   "name": "sb-tictoc-unnecessary-abort-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
+  "src": "data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
   "workdir": "/root"
  },
  {
   "name": "sb-travel-planning",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/travel-planning",
+  "src": "data/skillsbench/tasks/travel-planning",
   "workdir": "/app"
  },
  {
   "name": "sb-xlsx-recover-data",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/xlsx-recover-data",
+  "src": "data/skillsbench/tasks/xlsx-recover-data",
   "workdir": "/root"
  }
 ]

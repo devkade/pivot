@@ -1,24 +1,24 @@
 {
  "name": "tb-vba-userform-port",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vba-userform-port",
+ "src": "data/terminal-bench/tasks/vba-userform-port",
  "workdir": "/workspace",
  "oracle": 1.0,
  "oracle_seconds": 238.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vba-userform-port__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vba-userform-port__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vba-userform-port__oracle/tb-vba-userform-port__g2DWm9R"
+  "job": "gate-jobs/tb-vba-userform-port__oracle",
+  "log": "bench/gate/logs/tb-vba-userform-port__oracle.log",
+  "trial": "gate-jobs/tb-vba-userform-port__oracle/tb-vba-userform-port__g2DWm9R"
  },
  "nop": 0.0,
  "nop_seconds": 76.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vba-userform-port__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vba-userform-port__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vba-userform-port__nop/tb-vba-userform-port__HtanjQU"
+  "job": "gate-jobs/tb-vba-userform-port__nop",
+  "log": "bench/gate/logs/tb-vba-userform-port__nop.log",
+  "trial": "gate-jobs/tb-vba-userform-port__nop/tb-vba-userform-port__HtanjQU"
  }
 }

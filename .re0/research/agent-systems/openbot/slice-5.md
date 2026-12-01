@@ -1,6 +1,6 @@
 # OpenBot slice 5 — plugins-integrations-executors
 
-고정 SHA는 `5a3d08067ccda426ca16b05830ba5030f1555110`이다. 근거는 `/Users/devkade/src/lab/supervisor-bot/openbot` 체크아웃에서만 가져왔고, 이 체크아웃은 읽기 전용으로 다뤘다. 코드와 테스트는 읽기만 했고 실행하지 않았다. 문서가 말하는 의도, 실제 호출 경로, 테스트 단언을 구분해서 적는다.
+Evidence comes only from the read-only checkout at `5a3d08067ccda426ca16b05830ba5030f1555110`. Code and tests were read, not run. The analysis separates documented intent, code paths, and test assertions.
 
 ## 책임 지도와 핵심 소유권
 

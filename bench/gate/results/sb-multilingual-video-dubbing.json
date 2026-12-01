@@ -1,16 +1,16 @@
 {
  "name": "sb-multilingual-video-dubbing",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/multilingual-video-dubbing",
+ "src": "data/skillsbench/tasks/multilingual-video-dubbing",
  "workdir": "/root",
  "oracle": null,
  "oracle_seconds": 140.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-multilingual-video-dubbing__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-multilingual-video-dubbing__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-multilingual-video-dubbing__oracle/sb-multilingual-video-dubbing__SP7GvXC"
+  "job": "gate-jobs/sb-multilingual-video-dubbing__oracle",
+  "log": "bench/gate/logs/sb-multilingual-video-dubbing__oracle.log",
+  "trial": "gate-jobs/sb-multilingual-video-dubbing__oracle/sb-multilingual-video-dubbing__SP7GvXC"
  },
  "nop": null,
  "nop_seconds": null,

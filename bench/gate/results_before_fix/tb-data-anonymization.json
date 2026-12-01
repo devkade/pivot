@@ -1,16 +1,16 @@
 {
  "name": "tb-data-anonymization",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/data-anonymization",
+ "src": "data/terminal-bench/tasks/data-anonymization",
  "workdir": "/app",
  "oracle": 0,
  "oracle_seconds": 159.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-data-anonymization__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-data-anonymization__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-data-anonymization__oracle/tb-data-anonymization__LNkjSfW"
+  "job": "gate-jobs/tb-data-anonymization__oracle",
+  "log": "bench/gate/logs/tb-data-anonymization__oracle.log",
+  "trial": "gate-jobs/tb-data-anonymization__oracle/tb-data-anonymization__LNkjSfW"
  },
  "nop": null,
  "nop_seconds": null,

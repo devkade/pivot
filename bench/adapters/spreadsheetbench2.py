@@ -49,6 +49,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 BENCH = Path.home() / ".pivot-dev" / "bench"
+sys.path.insert(0, str(HERE.parent))
+from bench_home import relative  # noqa: E402
 DATA_HOME = BENCH / "data" / "spreadsheetbench2"
 MAKE_BUNDLE = REPO / "bench" / "bundle" / "make_bundle.py"
 
@@ -297,7 +299,7 @@ def build(args: argparse.Namespace) -> list[dict]:
     tasks = []
     for item in items:
         task = write_item(root, out, category, item, evaluation)
-        tasks.append({"name": task.name, "kind": "harbor", "src": str(task), "workdir": WORKDIR})
+        tasks.append({"name": task.name, "kind": "harbor", "src": relative(task), "workdir": WORKDIR})
         print(task)
     if getattr(args, "write_list", True):
         (out / "items.json").write_text(json.dumps(tasks, indent=1) + "\n", encoding="utf-8")

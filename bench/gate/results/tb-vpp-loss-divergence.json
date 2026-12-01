@@ -1,7 +1,7 @@
 {
  "name": "tb-vpp-loss-divergence",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vpp-loss-divergence",
+ "src": "data/terminal-bench/tasks/vpp-loss-divergence",
  "workdir": "/usr",
  "oracle": 0,
  "oracle_seconds": 545.2,
@@ -10,9 +10,9 @@
   "verifier_errors": [
    "item-1"
   ],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vpp-loss-divergence__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vpp-loss-divergence__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vpp-loss-divergence__oracle/tb-vpp-loss-divergence__trEas3u"
+  "job": "gate-jobs/tb-vpp-loss-divergence__oracle",
+  "log": "bench/gate/logs/tb-vpp-loss-divergence__oracle.log",
+  "trial": "gate-jobs/tb-vpp-loss-divergence__oracle/tb-vpp-loss-divergence__trEas3u"
  },
  "nop": null,
  "nop_seconds": null,

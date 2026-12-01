@@ -1,7 +1,7 @@
 {
  "name": "sb-civ6-adjacency-optimizer",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/civ6-adjacency-optimizer",
+ "src": "data/skillsbench/tasks/civ6-adjacency-optimizer",
  "workdir": "/root",
  "extra_dirs": [
   "/output"
@@ -11,17 +11,17 @@
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-civ6-adjacency-optimizer__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-civ6-adjacency-optimizer__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-civ6-adjacency-optimizer__oracle/sb-civ6-adjacency-optimizer__se4Yhzc"
+  "job": "gate-jobs/sb-civ6-adjacency-optimizer__oracle",
+  "log": "bench/gate/logs/sb-civ6-adjacency-optimizer__oracle.log",
+  "trial": "gate-jobs/sb-civ6-adjacency-optimizer__oracle/sb-civ6-adjacency-optimizer__se4Yhzc"
  },
  "nop": 0.0,
  "nop_seconds": 55.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-civ6-adjacency-optimizer__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-civ6-adjacency-optimizer__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-civ6-adjacency-optimizer__nop/sb-civ6-adjacency-optimizer__68FjBnr"
+  "job": "gate-jobs/sb-civ6-adjacency-optimizer__nop",
+  "log": "bench/gate/logs/sb-civ6-adjacency-optimizer__nop.log",
+  "trial": "gate-jobs/sb-civ6-adjacency-optimizer__nop/sb-civ6-adjacency-optimizer__68FjBnr"
  }
 }

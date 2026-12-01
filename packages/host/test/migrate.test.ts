@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { databaseCounts, runMigrate } from "../src/migrate.ts";
@@ -12,17 +13,17 @@ after(() => rm(dir, { recursive: true, force: true }));
 let counter = 0;
 
 // A deployment as the old layout left it: state in bot/ itself, one prompt file per layer, work under agent/work.
-async function oldHome(options: { readonly databases?: boolean } = {}): Promise<string> {
+async function oldHome(options: { readonly databases?: boolean; readonly agent?: boolean } = {}): Promise<string> {
   const homeDir = join(dir, `home-${counter++}`);
   await mkdir(join(homeDir, "bot", "logs"), { recursive: true });
-  await mkdir(join(homeDir, "agent", "work", "t1"), { recursive: true });
+  if (options.agent !== false) await mkdir(join(homeDir, "agent", "work", "t1"), { recursive: true });
   await writeFile(join(homeDir, "bot", "config.json"), "{}\n");
   await writeFile(join(homeDir, "bot", "SOUL.md"), "be kind\n");
   await writeFile(join(homeDir, "bot", "MAIN.md"), "greet people\n");
   await writeFile(join(homeDir, "bot", "EXECUTOR.md"), "write clean code\n");
   await writeFile(join(homeDir, "bot", "logs", "pivot.out.log"), "pivot: open (attempt 1)\n");
   await writeFile(join(homeDir, "bot", "operator.sock"), "");
-  await writeFile(join(homeDir, "agent", "work", "t1", "hello.txt"), "the Ticket's own file\n");
+  if (options.agent !== false) await writeFile(join(homeDir, "agent", "work", "t1", "hello.txt"), "the Ticket's own file\n");
 
   if (options.databases === false) return homeDir;
   const state = new DatabaseSync(join(homeDir, "bot", "pivot.sqlite"));
@@ -58,6 +59,79 @@ const exists = async (path: string): Promise<boolean> => {
   }
 };
 const mode = async (path: string): Promise<string> => ((await stat(path)).mode & 0o777).toString(8);
+
+test("migrate: prints the undo lines in exact, newest-first order for a full move", async () => {
+  const homeDir = await oldHome();
+  const botDir = join(homeDir, "bot");
+  const agentDir = join(homeDir, "agent");
+  const stateDir = join(botDir, "state");
+  const backupDir = join(stateDir, "backups", "2026-11-09T00-00-00-000Z");
+  const instructionBackup = join(backupDir, "instructions");
+  const { code, lines } = await migrate(homeDir);
+  assert.equal(code, 0, lines.join("\n"));
+
+  assert.deepEqual(lines.slice(0, 12), [
+    "step 1  backed up pivot.sqlite to bot/state/backups/2026-11-09T00-00-00-000Z/ (document_revisions 2, documents 3)",
+    "step 2  backed up telemetry.sqlite to bot/state/backups/2026-11-09T00-00-00-000Z/ (spans 1)",
+    "step 3  moved bot/pivot.sqlite to bot/state/pivot.sqlite",
+    "step 4  moved bot/telemetry.sqlite to bot/state/telemetry.sqlite",
+    "step 5  moved bot/logs to bot/state/logs",
+    "step 6  checked bot/state/pivot.sqlite (document_revisions 2, documents 3)",
+    "step 7  checked bot/state/telemetry.sqlite (spans 1)",
+    "step 8  removed the stale bot/operator.sock (today's host opens no socket)",
+    `step 9  wrote ${join(botDir, "AGENTS.md")} from SOUL.md and MAIN.md`,
+    `step 10  wrote ${join(agentDir, "AGENTS.md")} from EXECUTOR.md`,
+    "step 11  set agent/ to mode 0700",
+    `step 12  created ${join(agentDir, ".agents", "skills")} (empty; an Executor finds it by searching up from its Ticket directory)`,
+  ]);
+  assert.equal(lines[12], `note  ${join(agentDir, "tickets")} is where new Tickets run; agent/work/ is left alone, because an existing Ticket keeps its stored cwd`);
+  assert.equal(lines[13], "done  12 steps");
+  assert.equal(lines[14], "undo (newest first):");
+  assert.deepEqual(lines.slice(15), [
+    `  rm -rf ${join(agentDir, ".agents")}`,
+    `  chmod 755 ${agentDir}`,
+    `  cp ${join(instructionBackup, "EXECUTOR.md")} ${join(botDir, "EXECUTOR.md")} && rm ${join(agentDir, "AGENTS.md")}`,
+    `  cp ${join(instructionBackup, "SOUL.md")} ${join(botDir, "SOUL.md")} && cp ${join(instructionBackup, "MAIN.md")} ${join(botDir, "MAIN.md")} && rm ${join(botDir, "AGENTS.md")}`,
+    `  mv ${join(stateDir, "logs")} ${join(botDir, "logs")}`,
+    `  mv ${join(stateDir, "telemetry.sqlite")} ${join(botDir, "telemetry.sqlite")}`,
+    `  mv ${join(stateDir, "pivot.sqlite")} ${join(botDir, "pivot.sqlite")}`,
+    `  rm -rf ${backupDir}`,
+    "this migration is idempotent: run `npm run migrate -w @pivot/host` again and it reports that there is nothing to change",
+  ]);
+});
+
+test("migrate: a home that never had agent/ gets it, with the Executors' prompt file in it", async () => {
+  const homeDir = await oldHome({ agent: false });
+  const agentDir = join(homeDir, "agent");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  assert.equal(await readFile(join(agentDir, "AGENTS.md"), "utf8").then((text) => text.includes("write clean code")), true);
+  assert.equal(await mode(agentDir), "700");
+  assert.ok(lines.includes(`  rmdir ${agentDir}`), "the undo removes the agent/ the migration created");
+});
+
+test("migrate: running the printed undo lines in order puts a home without agent/ back as it was", async () => {
+  const homeDir = await oldHome({ databases: false, agent: false });
+  const botDir = join(homeDir, "bot");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const undo = lines.slice(lines.indexOf("undo (newest first):") + 1).filter((line) => line.startsWith("  ")).map((line) => line.trim());
+  for (const command of undo) execSync(command, { stdio: "pipe" });
+  assert.equal(await exists(join(homeDir, "agent")), false, "the agent/ the migration made is gone");
+  // The stale operator.sock is removed for good: today's host opens no socket, so the undo does not bring it back.
+  assert.deepEqual((await readdir(botDir)).filter((name) => name !== "state").sort(), ["EXECUTOR.md", "MAIN.md", "SOUL.md", "config.json", "logs"].sort());
+  assert.equal(await readFile(join(botDir, "EXECUTOR.md"), "utf8"), "write clean code\n");
+});
+
+test("migrate: following the undo lines puts every prompt file back where it was", async () => {
+  const homeDir = await oldHome({ databases: false });
+  const botDir = join(homeDir, "bot");
+  const { code, lines, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const restores = lines.filter((line) => line.startsWith("  cp "));
+  const targets = restores.flatMap((line) => [...line.matchAll(/cp \S+ (\S+)/g)].map((m) => m[1]!));
+  assert.deepEqual(targets.sort(), [join(botDir, "EXECUTOR.md"), join(botDir, "MAIN.md"), join(botDir, "SOUL.md")].sort());
+});
 
 test("migrate: moves state to bot/state, keeps every row, and writes one AGENTS.md per role", async () => {
   const homeDir = await oldHome();
@@ -271,6 +345,29 @@ test("migrate: the plugins key becomes extensions, keeping the entries and their
   const second = await migrate(homeDir);
   assert.equal(second.code, 0, second.out);
   assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
+});
+
+test("migrate: keeps legacy plugin entries when moving builtin skills", async () => {
+  const homeDir = join(dir, `settings-skills-${counter++}`);
+  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
+  const configPath = join(homeDir, "bot", "config.json");
+  const skills = { package: "@pivot/agent-skills", enabled: false, settings: { paths: ["current"] } };
+  await writeFile(configPath, JSON.stringify({
+    plugins: { chat: { package: "@pivot/plugin-messenger" }, skills, watch: { package: "other-plugin-pack" } },
+    executors: { builtin: { maxTurns: 7, skills: { paths: ["legacy"], enabled: true } } },
+  }));
+
+  const { code, out } = await migrate(homeDir);
+  assert.equal(code, 0, out);
+  const next = JSON.parse(await readFile(configPath, "utf8"));
+  assert.equal(next.plugins, undefined);
+  assert.deepEqual(Object.keys(next.extensions), ["chat", "skills", "watch"]);
+  assert.deepEqual(next.extensions, {
+    chat: { package: "@pivot/extension-messenger" },
+    skills: { ...skills, settings: { enabled: true, paths: ["current"] } },
+    watch: { package: "other-plugin-pack" },
+  });
+  assert.deepEqual(next.executors, { builtin: { maxTurns: 7 } });
 });
 
 test("migrate --settings-only: rewrites the key while a host runs, and leaves the old layout where it is", async () => {

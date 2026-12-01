@@ -896,8 +896,9 @@ test("when the Executor commits its change, the reviewer's block lists the files
   const input = reviewInputs(r)[0]!;
   const block = input.slice(input.indexOf(COMMITTED_HEADING), input.indexOf("Scratch directory for this review"));
   assert.ok(input.includes(GIT_HEADING));
-  assert.match(block, /^M	a\.txt$/m);
-  assert.match(block, /^A	c\.txt$/m);
+  const lines = block.split("\n");
+  assert.ok(lines.includes("M\ta.txt"));
+  assert.ok(lines.includes("A\tc.txt"));
   assert.match(block, /a\.txt\s+\|\s+1 \+/);
   assert.match(block, /\+EXEC-LINE/);
   assert.ok(!block.includes("BASE-EDIT-BEFORE-PASS"));
@@ -909,7 +910,7 @@ test("an uncommitted change after the base shows the same files, and the status 
   const r = await run(commitSteps("echo EXEC-LINE >> a.txt"), { setup: baseRepo });
   const input = reviewInputs(r)[0]!;
   const block = input.slice(input.indexOf(COMMITTED_HEADING), input.indexOf("Scratch directory for this review"));
-  assert.match(block, /^M	a\.txt$/m);
+  assert.ok(block.split("\n").includes("M\ta.txt"));
   assert.match(block, /a\.txt\s+\|\s+1 \+/);
   assert.match(block, /^ M a\.txt$/m);
 });

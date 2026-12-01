@@ -1,24 +1,24 @@
 {
  "name": "sb-energy-ac-optimal-power-flow",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-ac-optimal-power-flow",
+ "src": "data/skillsbench/tasks/energy-ac-optimal-power-flow",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 146.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-ac-optimal-power-flow__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-ac-optimal-power-flow__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-ac-optimal-power-flow__oracle/sb-energy-ac-optimal-power-flow__9aQwwRz"
+  "job": "gate-jobs/sb-energy-ac-optimal-power-flow__oracle",
+  "log": "bench/gate/logs/sb-energy-ac-optimal-power-flow__oracle.log",
+  "trial": "gate-jobs/sb-energy-ac-optimal-power-flow__oracle/sb-energy-ac-optimal-power-flow__9aQwwRz"
  },
  "nop": 0,
  "nop_seconds": 80.3,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-ac-optimal-power-flow__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-energy-ac-optimal-power-flow__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-energy-ac-optimal-power-flow__nop/sb-energy-ac-optimal-power-flow__YeCNgiE"
+  "job": "gate-jobs/sb-energy-ac-optimal-power-flow__nop",
+  "log": "bench/gate/logs/sb-energy-ac-optimal-power-flow__nop.log",
+  "trial": "gate-jobs/sb-energy-ac-optimal-power-flow__nop/sb-energy-ac-optimal-power-flow__YeCNgiE"
  }
 }

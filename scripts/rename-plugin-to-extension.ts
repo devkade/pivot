@@ -79,6 +79,7 @@ export function renameWord(text: string): string {
     .replaceAll(/plugin/gi, (match) => casedLike(match, "extension"))
     // "a plugin" became "a extension"; the article follows the new word, here and on a second run.
     .replaceAll(/\b([Aa]) extension/g, (_whole, article: string) => `${article}n extension`);
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits the masked spans; source text never contains it.
   return renamed.replaceAll(/\u0000(\d+)\u0000/g, (_whole, index: string) => kept[Number(index)] ?? "");
 }
 

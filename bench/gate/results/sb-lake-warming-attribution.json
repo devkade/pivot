@@ -1,24 +1,24 @@
 {
  "name": "sb-lake-warming-attribution",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lake-warming-attribution",
+ "src": "data/skillsbench/tasks/lake-warming-attribution",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 96.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lake-warming-attribution__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lake-warming-attribution__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lake-warming-attribution__oracle/sb-lake-warming-attribution__eJZrU4o"
+  "job": "gate-jobs/sb-lake-warming-attribution__oracle",
+  "log": "bench/gate/logs/sb-lake-warming-attribution__oracle.log",
+  "trial": "gate-jobs/sb-lake-warming-attribution__oracle/sb-lake-warming-attribution__eJZrU4o"
  },
  "nop": 0,
  "nop_seconds": 69.8,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lake-warming-attribution__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lake-warming-attribution__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lake-warming-attribution__nop/sb-lake-warming-attribution__iQhHQf6"
+  "job": "gate-jobs/sb-lake-warming-attribution__nop",
+  "log": "bench/gate/logs/sb-lake-warming-attribution__nop.log",
+  "trial": "gate-jobs/sb-lake-warming-attribution__nop/sb-lake-warming-attribution__iQhHQf6"
  }
 }

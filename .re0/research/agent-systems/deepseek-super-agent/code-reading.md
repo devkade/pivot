@@ -4,7 +4,7 @@
 
 ## 0. 방법과 검증 수준
 
-- 대상: `/tmp/dsh-sa` (HEAD `8c32a9dc`, 2026-10-31). `src` 약 15,200줄(UI `client` 약 3,500줄 포함), `tests` 약 7,000줄.
+- Source: the dsh-superagent prototype checkout (HEAD `8c32a9dc`, 2026-10-31). Approximately 15,200 lines in `src` (including about 3,500 in the UI `client`) and 7,000 in `tests`.
 - 읽기 방식: 영역을 여섯으로 나눠 읽기 전용 에이전트 여섯이 병렬로 읽었다(핵심 도메인, Executor와 Session, 앱 접합부와 모델 인터페이스, Source 계층, 테스트와 운영 스크립트, 쿡북·프롬프트·커스터마이징). 보고는 모두 파일:줄 인용을 달게 했다.
 - 제가 직접 소스에서 재확인한 것은 **✔**로 표시한다. 표시가 없는 것은 읽기 에이전트의 보고이며, 신뢰도를 함께 적었다.
 - 읽지 않은 것: `src/client`(UI), `src/app/migration.ts`, `docs/006`의 대부분, 의존하는 DSH 하네스 코드(프리셋, steer, inbox, 압축 등). 하네스 동작에 기대는 부분은 "하네스 쪽"으로 표시한다.

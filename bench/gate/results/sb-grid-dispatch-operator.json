@@ -1,24 +1,24 @@
 {
  "name": "sb-grid-dispatch-operator",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/grid-dispatch-operator",
+ "src": "data/skillsbench/tasks/grid-dispatch-operator",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 153.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-grid-dispatch-operator__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-grid-dispatch-operator__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-grid-dispatch-operator__oracle/sb-grid-dispatch-operator__aigTKc5"
+  "job": "gate-jobs/sb-grid-dispatch-operator__oracle",
+  "log": "bench/gate/logs/sb-grid-dispatch-operator__oracle.log",
+  "trial": "gate-jobs/sb-grid-dispatch-operator__oracle/sb-grid-dispatch-operator__aigTKc5"
  },
  "nop": 0,
  "nop_seconds": 102.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-grid-dispatch-operator__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-grid-dispatch-operator__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-grid-dispatch-operator__nop/sb-grid-dispatch-operator__5pbGQGm"
+  "job": "gate-jobs/sb-grid-dispatch-operator__nop",
+  "log": "bench/gate/logs/sb-grid-dispatch-operator__nop.log",
+  "trial": "gate-jobs/sb-grid-dispatch-operator__nop/sb-grid-dispatch-operator__5pbGQGm"
  }
 }

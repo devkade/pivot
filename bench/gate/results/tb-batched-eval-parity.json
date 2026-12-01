@@ -1,24 +1,24 @@
 {
  "name": "tb-batched-eval-parity",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/batched-eval-parity",
+ "src": "data/terminal-bench/tasks/batched-eval-parity",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 172.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-batched-eval-parity__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-batched-eval-parity__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-batched-eval-parity__oracle/tb-batched-eval-parity__r8qEgbd"
+  "job": "gate-jobs/tb-batched-eval-parity__oracle",
+  "log": "bench/gate/logs/tb-batched-eval-parity__oracle.log",
+  "trial": "gate-jobs/tb-batched-eval-parity__oracle/tb-batched-eval-parity__r8qEgbd"
  },
  "nop": 0,
  "nop_seconds": 77.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-batched-eval-parity__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-batched-eval-parity__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-batched-eval-parity__nop/tb-batched-eval-parity__rmUFfJk"
+  "job": "gate-jobs/tb-batched-eval-parity__nop",
+  "log": "bench/gate/logs/tb-batched-eval-parity__nop.log",
+  "trial": "gate-jobs/tb-batched-eval-parity__nop/tb-batched-eval-parity__rmUFfJk"
  }
 }

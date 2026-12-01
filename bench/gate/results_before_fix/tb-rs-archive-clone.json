@@ -1,16 +1,16 @@
 {
  "name": "tb-rs-archive-clone",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/rs-archive-clone",
+ "src": "$TMPDIR/hb/tb/tasks/rs-archive-clone",
  "workdir": "/app",
  "oracle": 0,
  "oracle_seconds": 150.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-rs-archive-clone__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle/tb-rs-archive-clone__QAsxyWK"
+  "job": "gate-jobs/tb-rs-archive-clone__oracle",
+  "log": "bench/gate/logs/tb-rs-archive-clone__oracle.log",
+  "trial": "gate-jobs/tb-rs-archive-clone__oracle/tb-rs-archive-clone__QAsxyWK"
  },
  "nop": null,
  "nop_seconds": null,

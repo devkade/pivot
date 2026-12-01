@@ -193,6 +193,11 @@ export function createPersistentDiscord(path: string, options: PersistentDiscord
         .messages.filter((m) => BigInt(m.id) > after)
         .slice(0, limit);
     },
+    async getMessage(channelId, messageId) {
+      const found = channel(channelId).messages.find((m) => m.id === messageId);
+      if (!found) throw new DiscordGoneError(`unknown message ${messageId}`);
+      return found;
+    },
     async getChannel(channelId) {
       const c = channel(channelId);
       return { id: channelId, ...(c.parentId !== undefined ? { parentId: c.parentId } : {}), ...(c.ownerId !== undefined ? { ownerId: c.ownerId } : {}) };

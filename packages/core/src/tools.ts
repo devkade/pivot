@@ -69,6 +69,29 @@ function triggerFailure(error: unknown, ref: string) {
 // the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
 // was given when no Ticket answers.
 const idOf = (shown: string): string => ticketIdFrom(shown);
+
+type ListArgs = { readonly [K in "text" | "threadKey" | "cursor"]?: string | undefined } & { readonly limit?: number; readonly status?: readonly (typeof TICKET_STATUSES)[number][] };
+
+// The `tickets` query of `read_tickets`' list mode. No filter at all is the question "what is going on": the unfinished
+// Tickets, the listing this tool absorbed when list_tickets was removed. Any filter searches every Ticket, finished ones included.
+function listQuery(args: ListArgs) {
+  const words = args.text?.trim() ?? "";
+  const statuses = args.status ?? [];
+  const unfiltered = words === "" && args.threadKey === undefined && statuses.length === 0;
+  return {
+    kind: "tickets" as const,
+    activity: true,
+    where: unfiltered
+      ? { status: LIVE_STATUSES }
+      : {
+          ...(words === "" ? {} : { text: words }),
+          ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
+          ...(statuses.length === 0 ? {} : { status: statuses }),
+        },
+    ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+  };
+}
 async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
   return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
 }
@@ -122,12 +145,16 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             "Ids of the ticket's open questions this message answers, as listed on the candidate card. Only when the message plainly answers them; never guess. Omit for an ordinary follow-up.",
         }),
       ),
+      context: opt(str({ description: "Your own reading of the message in a few sentences: what it points back at and what the person wants. Shown to the executor as your interpretation, after the person's words" })),
+      pointsAt: opt(str({ description: `The triggerRef of an earlier message this one points back at, ${TRIGGER_REF_SHAPE}; its text is quoted to the executor` })),
     }),
     replay: "safe",
     async execute(args) {
       const runtime = runtimeOf();
       const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
       if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
+      const pointsAt = args.pointsAt === undefined ? undefined : parseTriggerRef(args.pointsAt, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+      if (args.pointsAt !== undefined && !pointsAt) return text(`invalid_input: pointsAt must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.deliver({
           ticketId: idOf(args.ticketId),
@@ -135,6 +162,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           triggerId: parsed.triggerId,
           ...(args.attachThread === undefined ? {} : { attachThread: args.attachThread }),
           ...(args.answers === undefined ? {} : { answers: args.answers }),
+          ...(args.context === undefined ? {} : { context: args.context }),
+          ...(pointsAt === undefined ? {} : { pointsAt }),
         });
         const follows = result.attached ? "; this thread now follows the ticket" : "";
         const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;
@@ -195,27 +224,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
   const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
 
-  const readTicketTool = defineTool({
-    name: "read_ticket",
-    description: readPrompt("tools/read_ticket.md"),
-    parameters: obj({ ticketId: str({ description: "The ticket id: the slug-id a card, a relay or a list showed, or its bare id" }) }),
-    replay: "safe",
-    async execute(args) {
-      try {
-        const runtime = runtimeOf();
-        const view = await runtime.api.read({ kind: "ticket", ticketId: idOf(args.ticketId) });
-        if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
-        return text(formatTicket(view, runtime.timeZone));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  });
-
-  const findTicketsTool = defineTool({
-    name: "find_tickets",
-    description: readPrompt("tools/find_tickets.md"),
+  // One tool for both questions Main asks about Tickets: "what is there" (no ticketId: list or search) and "what is this one
+  // doing" (a ticketId: the detail with its live activity). Two tools made Main pick between them; one does not.
+  const readTicketsTool = defineTool({
+    name: "read_tickets",
+    description: readPrompt("tools/read_tickets.md"),
     parameters: obj({
+      ticketId: opt(str({ description: "One ticket to read in detail: the slug-id a card, a relay or a list showed, or its bare id. The other arguments are then ignored" })),
       text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
       threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
       status: opt(arr(oneOf(TICKET_STATUSES), { description: "Only tickets with one of these statuses" })),
@@ -224,26 +239,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     }),
     replay: "safe",
     async execute(args) {
-      const words = args.text?.trim() ?? "";
-      const statuses = args.status ?? [];
-      // No filter at all is the question "what is going on": the unfinished Tickets, the listing this tool absorbed
-      // when list_tickets was removed. Any filter searches every Ticket, finished ones included.
-      const unfiltered = words === "" && args.threadKey === undefined && statuses.length === 0;
       try {
         const runtime = runtimeOf();
-        const page = await runtime.api.read({
-          kind: "tickets",
-          where: unfiltered
-            ? { status: LIVE_STATUSES }
-            : {
-            ...(words === "" ? {} : { text: words }),
-            ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
-            ...(statuses.length === 0 ? {} : { status: statuses }),
-          },
-          ...(args.limit === undefined ? {} : { limit: args.limit }),
-          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
-        });
-        return text(formatPage(page, runtime.timeZone));
+        if (args.ticketId !== undefined && args.ticketId.trim() !== "") {
+          const view = await runtime.api.read({ kind: "ticket", ticketId: idOf(args.ticketId.trim()), activity: true });
+          if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
+          return text(formatTicket(view, runtime.now(), runtime.timeZone));
+        }
+        return text(formatPage(await runtime.api.read(listQuery(args)), runtime.timeZone));
       } catch (error) {
         return failure(error);
       }
@@ -347,8 +350,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  // What the shell tool's Main runner hands over when a command outlives its call. Tool-only (`callers`), because it is
-  // the seam between an extension and the core's job records, never something a model decides to call.
   const shellJobOpenTool = defineTool({
     name: SHELL_JOB_OPEN,
     description: "Records a shell command that is already running as a background job owned by this conversation.",
@@ -368,25 +369,27 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
       if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
       const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
-      const jobId = await api.commit(
-        async (tx) =>
-          openJobIn(tx, {
-            command: args.command,
-            process: job,
-            owner: { kind: "main" },
-            origin: await originOf(tx, api.conversationId),
-            startedAtMs: args.startedAtMs,
-            handoverAtMs,
-          }),
-        context,
-      );
-      // Never abandoned on a restart (the default for a tool that is not replay-safe): re-adopting the process from
-      // its record after a restart is the whole restart story of a job.
-      await api.createTask(tasks.Job, { jobId }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false }, context);
-      // Already past the threshold when the call let go: the same handover the watch phase would make a second later,
-      // made here so the result can name the Ticket a person is about to see a start notice for.
-      const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
-      const ticket = handed?.kind === "ticket" ? await shownId(runtime, handed.ticketId) : undefined;
+      // Adopt the process and its restart-safe observer atomically, or Main still owns cleanup.
+      const jobId = await api.commit(async (tx) => {
+        const id = await openJobIn(tx, {
+          command: args.command,
+          process: job,
+          owner: { kind: "main" },
+          origin: await originOf(tx, api.conversationId),
+          startedAtMs: args.startedAtMs,
+          handoverAtMs,
+        });
+        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
+        return id;
+      }, context);
+      let ticket: string | undefined;
+      try {
+        const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
+        if (handed?.kind === "ticket") ticket = await shownId(runtime, handed.ticketId);
+      } catch (error) {
+        // Adoption already committed; reporting optional work must not send Main down its cleanup path.
+        runtime.reportExtension(error);
+      }
       return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
     },
   });
@@ -394,7 +397,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.

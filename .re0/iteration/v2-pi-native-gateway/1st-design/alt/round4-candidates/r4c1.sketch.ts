@@ -28,7 +28,7 @@
  *   step, facts, verify, lane  <-  job ;  facts, protocol  <-  egress ;  job, egress, lead  <-  gateway  <-  index
  *   plugin.ts imports protocol/view TYPES only. Plugins never import durable internals except the public `Extension` type for lane tools.
  *
- * DURABLE/CHORD FACTS relied on (checked in /tmp/arch-1st/ground 1.4.0 README + d.ts unless marked UNVERIFIED)
+ * DURABLE/CHORD FACTS relied on (checked in 1.4.0 package READMEs and declarations unless marked UNVERIFIED)
  *   requestId dedupes per conversation; input entry:{kind,data}; write with `model` is placed at next boundary and starts no run; kind/data-only writes are invisible to the model;
  *   background task boundary; sleepUntil survives restart; restartLimit -> parked + onReport task_parked; scanConversations({ownerTaskId}); reset(handoff) and compact();
  *   ExecutionEnv.exec(argv) runs a program without a shell; no harness-wide default model; sections read documents only; Tx.entry is a READ; doc roots are JsonObject.

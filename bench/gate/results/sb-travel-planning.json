@@ -1,24 +1,24 @@
 {
  "name": "sb-travel-planning",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/travel-planning",
+ "src": "data/skillsbench/tasks/travel-planning",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 69.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-travel-planning__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-travel-planning__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-travel-planning__oracle/sb-travel-planning__uTD2WRR"
+  "job": "gate-jobs/sb-travel-planning__oracle",
+  "log": "bench/gate/logs/sb-travel-planning__oracle.log",
+  "trial": "gate-jobs/sb-travel-planning__oracle/sb-travel-planning__uTD2WRR"
  },
  "nop": 0,
  "nop_seconds": 63.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-travel-planning__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-travel-planning__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-travel-planning__nop/sb-travel-planning__utwdfey"
+  "job": "gate-jobs/sb-travel-planning__nop",
+  "log": "bench/gate/logs/sb-travel-planning__nop.log",
+  "trial": "gate-jobs/sb-travel-planning__nop/sb-travel-planning__utwdfey"
  }
 }

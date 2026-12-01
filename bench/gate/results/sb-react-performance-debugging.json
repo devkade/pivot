@@ -1,24 +1,24 @@
 {
  "name": "sb-react-performance-debugging",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/react-performance-debugging",
+ "src": "data/skillsbench/tasks/react-performance-debugging",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 794.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-react-performance-debugging__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-react-performance-debugging__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-react-performance-debugging__oracle/sb-react-performance-debugging__A2L7G9X"
+  "job": "gate-jobs/sb-react-performance-debugging__oracle",
+  "log": "bench/gate/logs/sb-react-performance-debugging__oracle.log",
+  "trial": "gate-jobs/sb-react-performance-debugging__oracle/sb-react-performance-debugging__A2L7G9X"
  },
  "nop": 0,
  "nop_seconds": 430.1,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-react-performance-debugging__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-react-performance-debugging__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-react-performance-debugging__nop/sb-react-performance-debugging__Qe3eSdc"
+  "job": "gate-jobs/sb-react-performance-debugging__nop",
+  "log": "bench/gate/logs/sb-react-performance-debugging__nop.log",
+  "trial": "gate-jobs/sb-react-performance-debugging__nop/sb-react-performance-debugging__Qe3eSdc"
  }
 }

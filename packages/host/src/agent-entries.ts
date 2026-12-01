@@ -5,7 +5,7 @@
 // names no entry with that id. The file wins whenever it does: `"tool-bash": {"package": "@pivot/coding-tools", "enabled":
 // false}` is how one tool is switched off, and nothing else in the deployment changes.
 import type { AgentAPI, AssignmentNote } from "@pivot/extension-api";
-import { ConfigError } from "./config.ts";
+import { ConfigError } from "./config-error.ts";
 
 export interface DefaultAgentEntry {
   readonly package: string;

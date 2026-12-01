@@ -1,24 +1,24 @@
 {
  "name": "sb-pptx-reference-formatting",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pptx-reference-formatting",
+ "src": "data/skillsbench/tasks/pptx-reference-formatting",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 91.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pptx-reference-formatting__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pptx-reference-formatting__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pptx-reference-formatting__oracle/sb-pptx-reference-formatting__3LJ2tqe"
+  "job": "gate-jobs/sb-pptx-reference-formatting__oracle",
+  "log": "bench/gate/logs/sb-pptx-reference-formatting__oracle.log",
+  "trial": "gate-jobs/sb-pptx-reference-formatting__oracle/sb-pptx-reference-formatting__3LJ2tqe"
  },
  "nop": 0,
  "nop_seconds": 80.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pptx-reference-formatting__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pptx-reference-formatting__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pptx-reference-formatting__nop/sb-pptx-reference-formatting__tKMJp2z"
+  "job": "gate-jobs/sb-pptx-reference-formatting__nop",
+  "log": "bench/gate/logs/sb-pptx-reference-formatting__nop.log",
+  "trial": "gate-jobs/sb-pptx-reference-formatting__nop/sb-pptx-reference-formatting__tKMJp2z"
  }
 }

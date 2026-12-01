@@ -1,5 +1,5 @@
 {
-  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/openmausbot/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/openmausbot",
+  "command": "node architecture-deps.mjs <checkout>",
   "cycles": [
     [
       "companion",
@@ -229,6 +229,7 @@
     "SCCs computed with Tarjan's algorithm over the unit-level edge graph.",
     "Deterministic output: units, edges, entrypoints and externals sorted; no timestamps."
   ],
+  "repo": "milind-soni/OpenMausBot",
   "sha": "7e28ea4174e1bd8e23175293862f011c469eb453",
   "units": [
     {

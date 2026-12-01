@@ -426,15 +426,15 @@ pages"* — the ambiguity is *not* visible in the request text.
 
 ### 5.2 Examples
 
-`8630912480840635425` — *"Why did the st louis cardinals move to arizona?"* → disambiguated rewrites
+Example 1 — *"Why did the st louis cardinals move to arizona?"* → disambiguated rewrites
 *"What ability caused…"*, *"What physical issue caused…"*, *"What fan issue caused…"* with three
 different answers.
 
-`5780388869788119926` — *"Who is the current chairman of african union commission?"* → *"Who is the 4th
+Example 2 — *"Who is the current chairman of african union commission?"* → *"Who is the 4th
 chairman…"* (Moussa Faki), *"3rd…"* (Dlamini-Zuma), *"2nd…"* (Jean Ping). The resolving information
 ("which term") is absent from the question and present in the world.
 
-`-962065981949449467` — *"Who won the final hoh big brother 20?"* → the American *Big Brother 20*
+Example 3 — *"Who won the final hoh big brother 20?"* → the American *Big Brother 20*
 (Kaycee Clark) vs the British *Celebrity Big Brother 20* (Sarah Harding). Same surface string, two
 shows — the direct analogue of "which thread / which repo".
 

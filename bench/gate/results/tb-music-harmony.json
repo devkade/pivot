@@ -1,24 +1,24 @@
 {
  "name": "tb-music-harmony",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/music-harmony",
+ "src": "data/terminal-bench/tasks/music-harmony",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 74.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-music-harmony__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-music-harmony__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-music-harmony__oracle/tb-music-harmony__4EjxJLo"
+  "job": "gate-jobs/tb-music-harmony__oracle",
+  "log": "bench/gate/logs/tb-music-harmony__oracle.log",
+  "trial": "gate-jobs/tb-music-harmony__oracle/tb-music-harmony__4EjxJLo"
  },
  "nop": 0,
  "nop_seconds": 55.3,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-music-harmony__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-music-harmony__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-music-harmony__nop/tb-music-harmony__x99BnSC"
+  "job": "gate-jobs/tb-music-harmony__nop",
+  "log": "bench/gate/logs/tb-music-harmony__nop.log",
+  "trial": "gate-jobs/tb-music-harmony__nop/tb-music-harmony__x99BnSC"
  }
 }

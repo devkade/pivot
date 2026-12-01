@@ -10,7 +10,7 @@ FULL=1 ./run.sh       # 3개 메시지 기준선(약 4,300만 상태, 약 4분)�
 ./run.sh trace NAME | python3 trace.py   # 한 검사의 반례를 단계별 변경분으로 본다
 ```
 
-Java(`brew install openjdk@21`)와 `tla2tools.jar` 1.7.4(`~/.cache/pivot-verification/`, SHA-256 확인)를 쓴다. TLC 2.19.
+Use Java and `tla2tools.jar` 1.7.4 (TLC 2.19); the runner verifies the JAR’s SHA-256.
 
 ## 무엇을 모델링했나
 

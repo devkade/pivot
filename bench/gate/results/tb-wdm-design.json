@@ -1,24 +1,24 @@
 {
  "name": "tb-wdm-design",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/wdm-design",
+ "src": "data/terminal-bench/tasks/wdm-design",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 231.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-wdm-design__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-wdm-design__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-wdm-design__oracle/tb-wdm-design__SYhmkSC"
+  "job": "gate-jobs/tb-wdm-design__oracle",
+  "log": "bench/gate/logs/tb-wdm-design__oracle.log",
+  "trial": "gate-jobs/tb-wdm-design__oracle/tb-wdm-design__SYhmkSC"
  },
  "nop": 0,
  "nop_seconds": 59.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-wdm-design__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-wdm-design__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-wdm-design__nop/tb-wdm-design__ruNQNJV"
+  "job": "gate-jobs/tb-wdm-design__nop",
+  "log": "bench/gate/logs/tb-wdm-design__nop.log",
+  "trial": "gate-jobs/tb-wdm-design__nop/tb-wdm-design__ruNQNJV"
  }
 }

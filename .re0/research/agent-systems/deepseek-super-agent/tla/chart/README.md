@@ -18,7 +18,7 @@ java -cp tla2tools.jar tlc2.TLC -deadlock -dump dot,actionlabels dumpB.dot -conf
 python3 project.py        # 두 덤프를 읽어 "identical"이면 일치
 
 # 2. 차트 만들기 (statechart 스킬)
-export TLA2TOOLS=~/.cache/pivot-verification/tla2tools-1.7.4.jar JAVA=/opt/homebrew/opt/openjdk@21/bin/java
+export TLA2TOOLS="${TLA2TOOLS_JAR:?Set TLA2TOOLS_JAR to the TLC JAR path}" JAVA="$(command -v java)"
 statechart TicketLife.tla --config ticket-life.cfg --view ticket-life.view.js --out out-ticket
 statechart MessageJourney.tla --config message-journey.cfg --view message-journey.view.js --out out-message
 ```
@@ -38,6 +38,8 @@ statechart MessageJourney.tla --config message-journey.cfg --view message-journe
 SVG는 Pele 1.9.0으로 렌더링했고, 라이트/다크 설정을 따르며 배경을 자체 포함한다.
 
 ```bash
-mkdir -p ~/.cache/pele && cd ~/.cache/pele && npm init -y && npm install pele@1.9.0
-cp render.mjs ~/.cache/pele/ && cd ~/.cache/pele && node render.mjs <path>/ticket-life.mmd <path>/message-journey.mmd
+chart_dir="$PWD" # Run from the chart directory.
+render_dir=$(mktemp -d)
+cp render.mjs "$render_dir/"
+(cd "$render_dir" && npm init -y && npm install pele@1.9.0 && node render.mjs "$chart_dir/ticket-life.mmd" "$chart_dir/message-journey.mmd")
 ```

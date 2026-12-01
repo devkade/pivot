@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ACK_PREFIX, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
-import { HELLO, resultFor } from "./scenarios.ts";
+import { HELLO } from "./scenarios.ts";
 
 export interface PointContext {
   readonly ctx: Loaded;

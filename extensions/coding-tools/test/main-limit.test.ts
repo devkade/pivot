@@ -2,11 +2,13 @@
 // `mainCommandSeconds`, and one that outlives its call keeps running as a background job instead of being killed. The
 // job's owner and its end are the core's (`packages/core/test/jobs-*.test.ts`); what is checked here is the runner.
 import assert from "node:assert/strict";
-import { readdir } from "node:fs/promises";
-import { mkdtemp } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { watch } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -17,9 +19,13 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@ear
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { jobsDirOf, MAIN_COMMAND_SECONDS, pivotExtension } from "../src/index.ts";
+import { mainShell } from "../src/main-shell.ts";
 
 const ctx = BACKGROUND_CONTEXT;
-const INSTANCE = "main-limit-test";
+// One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
+// concurrent runs of this file delete each other's files and fail the "leaves no files" check below.
+const INSTANCE = `main-limit-test-${process.pid}`;
+after(() => rm(`${tmpdir()}/pivot-${INSTANCE}`, { recursive: true, force: true }));
 
 const alive = (pid: number): boolean => {
   try {
@@ -30,15 +36,51 @@ const alive = (pid: number): boolean => {
   }
 };
 
+// Live processes as `ps` lists them, zombies left out: a killed group leader stays a zombie until Node reaps it, and
+// `kill(pid, 0)` still finds a zombie.
+function liveProcesses(): { readonly pgid: number; readonly command: string }[] {
+  return execFileSync("ps", ["-A", "-ww", "-o", "pgid=,stat=,command="], { encoding: "utf8" })
+    .split("\n")
+    .flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      return match === null || match[2]!.startsWith("Z") ? [] : [{ pgid: Number(match[1]), command: match[3]! }];
+    });
+}
+const groupRunning = (pgid: number): boolean => liveProcesses().some((process) => process.pgid === pgid);
+
+// Resolves once the runner's wrapper has written an exit code to `path`. Subscribed before the caller lets the command
+// end, so the write cannot be missed.
+function exitWritten(path: string): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const check = (): void => {
+    readFile(path, "utf8").then(
+      (text) => {
+        if (/^\d+$/.test(text.trim())) resolve();
+      },
+      () => {},
+    );
+  };
+  const watcher = watch(dirname(path), check);
+  const timer = setTimeout(() => reject(new Error(`no exit code in ${path} within 5 s`)), 5000);
+  check();
+  return promise.finally(() => {
+    watcher.close();
+    clearTimeout(timer);
+  });
+}
+
 // allow-comment: the runner is under test here, and Main's read-only guard would stop these commands before it ran
 // Main access is "full" so that what these tests exercise is the runner, not the guard.
 function bashExtension(settings: { readonly mainCommandSeconds?: number; readonly executorCommandSeconds?: number }, agentHome: string) {
   return pivotExtension.create({ tool: "bash", mainAccess: "full", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
 }
 
+type OpenArgs = { readonly command: string; readonly pid: number; readonly startedAt: string; readonly out: string; readonly exit: string };
+
 // Stands in for the core's own tool-only `shell_job_open`, so this file can check the runner without a running Pivot.
-const opened: { command: string; pid: number; startedAt: string; out: string; exit: string }[] = [];
-function fakeCore(ticket?: string) {
+// `refuse` makes it answer as the core does for a pid it will not record, after running that step first.
+const opened: OpenArgs[] = [];
+function fakeCore(ticket?: string, refuse?: (args: OpenArgs) => Promise<void>) {
   const shellJobOpen = defineTool({
     name: "shell_job_open",
     description: "test stand-in",
@@ -47,6 +89,10 @@ function fakeCore(ticket?: string) {
     structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
     async execute(args) {
       opened.push({ command: args.command, pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit });
+      if (refuse !== undefined) {
+        await refuse(args);
+        return { output: [{ type: "text", text: `Refused: pid ${args.pid} is not a running process group the shell runner started.` }], isError: true };
+      }
       const jobId = `j${opened.length}`;
       return { output: [{ type: "text", text: jobId }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
     },
@@ -55,13 +101,15 @@ function fakeCore(ticket?: string) {
 }
 
 // Runs one bash call in a conversation that selects the core's extension of `role` (none: outside Pivot) and returns
-// the tool result's text, its error flag and how long the run took. `queueAfterMs` sends a follow-up mid-command.
+// the tool result's text, its error flag and how long the run took. `queueAfterMs` sends a follow-up mid-command;
+// `refuse` makes the stand-in core refuse the handoff.
 async function runBash(options: {
   readonly role: "main" | "executor" | undefined;
   readonly args: { readonly command: string; readonly timeout?: number };
   readonly mainCommandSeconds?: number;
   readonly queueAfterMs?: number;
   readonly ticket?: string;
+  readonly refuse?: (args: OpenArgs) => Promise<void>;
 }) {
   const work = await mkdtemp(join(tmpdir(), "pivot-main-limit-"));
   const models = createModels();
@@ -86,7 +134,7 @@ async function runBash(options: {
     },
   ]);
   const bash = bashExtension(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }, work);
-  const core = options.role === "main" ? [fakeCore(options.ticket)] : options.role === "executor" ? [defineExtension({ name: CORE_EXTENSION_NAMES.executor })] : [];
+  const core = options.role === "main" ? [fakeCore(options.ticket, options.refuse)] : options.role === "executor" ? [defineExtension({ name: CORE_EXTENSION_NAMES.executor })] : [];
   const registry = createRegistry();
   for (const extension of [...core, bash]) registry.install(extension);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
@@ -160,6 +208,61 @@ test("in Main, a message queued during the command frees the call at once", asyn
   assert.equal(opened.length, 1);
   assert.ok(alive(opened[0]!.pid), "the process keeps running");
   process.kill(-opened[0]!.pid, "SIGKILL");
+});
+
+test("in Main, a refused handoff stops the command and says so instead of promising a result", async () => {
+  opened.length = 0;
+  const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
+  const { text, isError } = await runBash({ role: "main", args: { command: "echo started; sleep 10" }, mainCommandSeconds: 1, refuse: async () => {} });
+  assert.equal(isError, true, text);
+  assert.match(text, /started/, "the output so far is kept");
+  assert.match(text, /could not be handed over as a background job, so it was stopped: Refused: pid \d+/);
+  assert.doesNotMatch(text, /keeps running|arrives as a message/);
+  assert.equal(opened.length, 1);
+  assert.equal(groupRunning(opened[0]!.pid), false, "no process is left running that no job record names");
+  assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
+});
+
+test("in Main, a command that ends just before its handoff returns its own result", async () => {
+  opened.length = 0;
+  const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
+  const gate = join(await mkdtemp(join(tmpdir(), "pivot-main-race-")), "go");
+  // The window between the runner's last poll and the core's check, held open: the command ends only once the handoff
+  // has started, and the core answers only after the exit code is written, refusing a pid that is gone as it does.
+  const endFirst = async (job: OpenArgs): Promise<void> => {
+    const written = exitWritten(job.exit);
+    await writeFile(gate, "");
+    await written;
+  };
+  const command = `echo started; until [ -e ${gate} ]; do sleep 0.05; done; echo finished`;
+  const { text, isError } = await runBash({ role: "main", args: { command }, mainCommandSeconds: 1, refuse: endFirst });
+  assert.equal(isError, false, text);
+  assert.match(text, /started\nfinished/, "the output written after the last poll is there too");
+  assert.doesNotMatch(text, /keeps running|could not be handed over/);
+  assert.equal(opened.length, 1);
+  assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
+});
+
+test("in Main, a throw before the handoff ends the command with the call", async () => {
+  const jobsDir = await mkdtemp(join(tmpdir(), "pivot-main-throw-"));
+  const { createBashTool } = await import("@earendil-works/pi-durable/tools");
+  const tool = mainShell(createBashTool(), { limitSeconds: 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
+  const marker = `sleep 30 # ${randomUUID()}`;
+  let group: number | undefined;
+  // Durable's inbox watch throws this way for a call whose invocation has ended, as an abort through /api/abort does.
+  const api = {
+    agent: async () => ({ extensions: [{ name: CORE_EXTENSION_NAMES.main }], cwd: jobsDir }),
+    now: () => Date.now(),
+    conversationId: "c1",
+    watchDoc: async () => {
+      group = liveProcesses().find((process) => process.command.includes(marker))?.pgid;
+      throw new Error("the call invocation has ended");
+    },
+  };
+  await assert.rejects(tool.execute({ command: marker }, api as never, ctx), /invocation has ended/);
+  assert.ok(group !== undefined, "the command was running when the call ended");
+  assert.equal(groupRunning(group), false, "no process is left running that no job record names");
+  assert.deepEqual(await readdir(jobsDir), [], "its output and exit files are deleted");
 });
 
 test("in Main, an explicit timeout above the limit is refused without running", async () => {

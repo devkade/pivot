@@ -24,9 +24,9 @@ const CHANGED_LINE = "Review changed the work: files differ from before the revi
 const HEAD = /^review (pass|fail) ([0-9a-f]{64})$/;
 
 export function parseReviewHead(text: string): ReviewOutcome | undefined {
-  const match = HEAD.exec(text.split("\n", 1)[0] ?? "");
-  if (match === null) return undefined;
-  return { verdict: match[1] as "pass" | "fail", digest: match[2]! };
+  const [, verdict, digest] = HEAD.exec(text.split("\n", 1)[0] ?? "") ?? [];
+  if ((verdict !== "pass" && verdict !== "fail") || digest === undefined) return undefined;
+  return { verdict, digest };
 }
 
 export interface ReviewHistory {
@@ -204,8 +204,8 @@ export interface ReviewDeps {
 async function lastVerdict(api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<Verdict | undefined> {
   const results = toolResults(await entriesOf(api, childId, context));
   for (let index = results.length - 1; index >= 0; index -= 1) {
-    const result = results[index]!;
-    if (result.toolName !== "verdict" || result.isError) continue;
+    const result = results[index];
+    if (result === undefined || result.toolName !== "verdict" || result.isError) continue;
     const verdict = parseVerdict(result.text);
     if (verdict !== undefined) return verdict;
   }
@@ -217,8 +217,8 @@ const RETRY_INPUT = "The previous attempt failed at the model provider. Continue
 async function endedInProviderError(api: ToolExecutionApi, childId: ConversationId, context: Context): Promise<boolean> {
   const entries = await entriesOf(api, childId, context);
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]!;
-    if (entry.kind !== "pi.assistant") continue;
+    const entry = entries[index];
+    if (entry?.kind !== "pi.assistant") continue;
     const last = (entry.model ?? []).filter((message) => message.role === "assistant").at(-1);
     return last?.stopReason === "error";
   }

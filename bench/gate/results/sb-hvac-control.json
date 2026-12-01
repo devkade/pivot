@@ -1,24 +1,24 @@
 {
  "name": "sb-hvac-control",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/hvac-control",
+ "src": "data/skillsbench/tasks/hvac-control",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 85.1,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-hvac-control__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-hvac-control__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-hvac-control__oracle/sb-hvac-control__qQ9AK8e"
+  "job": "gate-jobs/sb-hvac-control__oracle",
+  "log": "bench/gate/logs/sb-hvac-control__oracle.log",
+  "trial": "gate-jobs/sb-hvac-control__oracle/sb-hvac-control__qQ9AK8e"
  },
  "nop": 0,
  "nop_seconds": 61.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-hvac-control__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-hvac-control__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-hvac-control__nop/sb-hvac-control__8LcHQRM"
+  "job": "gate-jobs/sb-hvac-control__nop",
+  "log": "bench/gate/logs/sb-hvac-control__nop.log",
+  "trial": "gate-jobs/sb-hvac-control__nop/sb-hvac-control__8LcHQRM"
  }
 }

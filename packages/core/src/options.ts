@@ -95,6 +95,10 @@ export interface PivotCoreOptions {
   mainPromptSuffix?: string;
   executorPromptSuffix?: string;
   testHooks?: PivotTestHooks;
+  // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
+  // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the
+  // host turns it on.
+  replyNudge?: boolean;
   restartLimit?: number;
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
   compaction?: CompactionSettings;
@@ -113,7 +117,7 @@ export interface PivotCoreOptions {
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
-  // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
+  // The zone the read tools render times in (`read_health`, `read_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at
@@ -129,7 +133,8 @@ export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
-  readonly maxTurns?: number;
+  /** Null clears the override and restores the built-in default. */
+  readonly maxTurns?: number | null;
   // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
   readonly mainPromptSuffix?: string;
   // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a

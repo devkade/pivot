@@ -8,7 +8,7 @@ import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { SOURCE_EXTENSION } from "./server/source.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
-import { loadPivotRegistry, type NamedFacet } from "./registry.ts";
+import { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
 
 // Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
@@ -38,6 +38,8 @@ export interface HostConfig {
   readonly env?: HarnessOptions["env"];
   // Prompt layers, composed by the host and appended after the core's own text. Absent or empty: unchanged.
   readonly mainPromptSuffix?: string;
+  // The reply nudge (core reply-nudge.ts): on unless false; a host test that scripts Main's text turns it off.
+  readonly replyNudge?: boolean;
   readonly executorPromptSuffix?: string;
   readonly loop?: RunPivotOptions;
   // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
@@ -77,9 +79,8 @@ export interface PivotHost {
   // Applies live settings to the running core (models, thinking level, the built-in Executor's turn limit).
   reconfigure(live: LiveSettings): Promise<void>;
   // Hot reload of the extension code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
-  // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart when the reload would change what the
-  // core was built with (a messenger or Executor extension added, removed or renamed): only a restart applies that. Any
-  // other failure puts the previous extensions back and rethrows.
+  // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart if the new shape needs a restart or
+  // if the previous extensions cannot be restored. A failure with a successful rollback rethrows the original error.
   reloadExtensions(next: ExtensionSet): Promise<void>;
   // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
@@ -107,8 +108,8 @@ export interface ExtensionSet {
 
 // An extension reload this process cannot apply: a new process can. Its message names no settings value.
 export class ReloadNeedsRestart extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "ReloadNeedsRestart";
   }
 }
@@ -122,8 +123,43 @@ function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
   return undefined;
 }
 
+async function replaceExtensions(loaded: PivotRegistry, running: RunningPivot, previous: ExtensionSet, next: ExtensionSet): Promise<void> {
+  try {
+    await loaded.reload(next.extensions);
+    await running.restartSources({ watchdogs: next.watchdogs ?? [] });
+  } catch (error) {
+    try {
+      await loaded.reload(previous.extensions);
+      await running.restartSources({ watchdogs: previous.watchdogs ?? [] });
+    } catch (rollbackError) {
+      // A Watchdog that failed to stop may still be active, even though it can no longer deliver Triggers.
+      throw new ReloadNeedsRestart("the extension reload failed and rollback could not restore the previous extensions", {
+        cause: new AggregateError([error, rollbackError]),
+      });
+    }
+    throw error;
+  }
+}
+
 const reportWatchdogError = (error: unknown): void =>
   console.error(`pivot: watchdog error (${error instanceof Error ? error.name : "non-Error value"})`);
+
+async function shutdownHost(
+  server: HostServer | undefined,
+  stopCore: () => Promise<void> | undefined,
+  done: Promise<void>,
+  stopLate: () => Promise<void> | undefined,
+  stopRegistry: () => Promise<void>,
+): Promise<void> {
+  const [serverEnd] = await Promise.allSettled([server?.close()]);
+  const [coreEnd, loopEnd] = await Promise.allSettled([stopCore(), done]);
+  const [lateEnd] = await Promise.allSettled([stopLate()]);
+  const [registryEnd] = await Promise.allSettled([stopRegistry()]);
+  // Always shut down the registry, but keep the first shutdown failure as the cause.
+  for (const end of [serverEnd, coreEnd, lateEnd, loopEnd, registryEnd]) {
+    if (end.status === "rejected") throw end.reason;
+  }
+}
 
 // Prepare and open in one call: what a test, a script and a directly run main.ts want.
 export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
@@ -151,7 +187,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     env: config.env ?? workDirEnv,
     ...(config.mainPromptSuffix ? { mainPromptSuffix: config.mainPromptSuffix } : {}),
     ...(config.executorPromptSuffix ? { executorPromptSuffix: config.executorPromptSuffix } : {}),
-    ...(config.testHooks ? { testHooks: config.testHooks } : {}),
+    ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
@@ -200,6 +236,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
   };
 
   async function open(): Promise<PivotHost> {
+    let lateClose: Promise<void> | undefined;
     const done = runPivot(
       async () => {
         if (closing) throw new Error("Pivot host is closing");
@@ -207,10 +244,14 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       },
       {
         ...config.loop,
+        isClosing: () => closing,
         onOpen(running, attempt) {
           current = running;
           markOpen();
-          if (closing) void running.close();
+          if (closing) {
+            lateClose = running.close();
+            void lateClose.catch(() => undefined); // Joined by close() after the loop stops opening sessions.
+          }
           config.loop?.onOpen?.(running, attempt);
         },
       },
@@ -232,16 +273,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
         if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
         const running = current;
         if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
-        const previous = installed;
-        try {
-          await loaded.reload(next.extensions);
-          await running.restartSources({ watchdogs: next.watchdogs ?? [] });
-          installed = next;
-        } catch (error) {
-          await loaded.reload(previous.extensions).catch(() => undefined);
-          await running.restartSources({ watchdogs: previous.watchdogs ?? [] }).catch(() => undefined);
-          throw error;
-        }
+        await replaceExtensions(loaded, running, installed, next);
+        installed = next;
       });
       reloading = run.catch(() => undefined);
       return run;
@@ -253,16 +286,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       reconfigure: (live) => core.reconfigure(live),
       reloadExtensions,
       close() {
-        closed ??= (async () => {
-          closing = true;
-          await server?.close();
-          await current?.close();
-          try {
-            await done;
-          } finally {
-            await loaded.close();
-          }
-        })();
+        closing = true;
+        closed ??= shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close());
         return closed;
       },
     };

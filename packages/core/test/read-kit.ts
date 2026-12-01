@@ -34,7 +34,7 @@ export function clockAt(start = T0): Clock {
 }
 
 // What a Ticket's scripted Executor does with its brief.
-export type Kind = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "resumable" | "verbose" | "wide";
+export type Kind = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "resumable" | "verbose" | "wide" | "news";
 
 const HOLDS = new Set<Kind>(["working", "stopped"]);
 
@@ -47,13 +47,18 @@ function untilAborted(signal: AbortSignal | undefined, release: Promise<void>): 
 }
 
 export const VERBOSE_QUESTIONS = 8;
+export const NEWS_NOTE = "the brief's premise changed: the config file is gone";
 
 // `working` and `stopped` Tickets hold their model call until the conversation is aborted or `release` settles;
-// `resumable` completes once and holds the run that a follow-up starts; `verbose` reports eight long questions in one round.
+// `resumable` completes once and holds the run that a follow-up starts; `verbose` reports eight long questions in one round;
+// `news` sends a news report (the progress tool's `note`) and then completes.
 export function execForReads(kinds: ReadonlyMap<string, Kind>, release: Promise<void>): ExecQ {
   const inner = execForQuestions((context) => {
+    if (kinds.get(context.brief) === "news" && context.toolResults === 1) return rep({ state: "ready", text: "done after the note", evidence: "checked" });
     if (!context.first) return undefined;
     switch (kinds.get(context.brief)) {
+      case "news":
+        return call("progress", { step: "reading the brief", note: NEWS_NOTE });
       case "attention":
         return rep({ state: "progress", text: "did the easy part", question: QUESTION });
       case "blocked":
@@ -109,7 +114,7 @@ export interface MainReads extends Scripted {
 
 // Besides everything mainForAnswers does:
 //   CALL:<tool> <json args>   call that tool once, then reply in the message's thread with its result text
-//   STATUS?                   call find_tickets with no arguments, then reply `ids: <the ticket ids it listed>`
+//   STATUS?                   call read_tickets with no arguments, then reply `ids: <the ticket ids it listed>`
 export function mainForReads(): MainReads {
   const answers = mainForAnswers();
   const calls: Last[] = [];
@@ -160,7 +165,7 @@ export function mainForReads(): MainReads {
       }
       if (message.startsWith("STATUS?")) {
         pending = { thread: trigger.thread, mode: "ids" };
-        return call("find_tickets", {});
+        return call("read_tickets", {});
       }
     }
     return answers.factory(...args);

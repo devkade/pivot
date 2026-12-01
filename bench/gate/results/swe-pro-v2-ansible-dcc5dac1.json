@@ -1,24 +1,24 @@
 {
  "name": "swe-pro-v2-ansible-dcc5dac1",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
+ "src": "data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 317.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-dcc5dac1__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-ansible-dcc5dac1__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-dcc5dac1__oracle/swe-pro-v2-ansible-dcc5dac1__a38wBPa"
+  "job": "gate-jobs/swe-pro-v2-ansible-dcc5dac1__oracle",
+  "log": "bench/gate/logs/swe-pro-v2-ansible-dcc5dac1__oracle.log",
+  "trial": "gate-jobs/swe-pro-v2-ansible-dcc5dac1__oracle/swe-pro-v2-ansible-dcc5dac1__a38wBPa"
  },
  "nop": 0,
  "nop_seconds": 275.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-dcc5dac1__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-ansible-dcc5dac1__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-ansible-dcc5dac1__nop/swe-pro-v2-ansible-dcc5dac1__HVcU3Mw"
+  "job": "gate-jobs/swe-pro-v2-ansible-dcc5dac1__nop",
+  "log": "bench/gate/logs/swe-pro-v2-ansible-dcc5dac1__nop.log",
+  "trial": "gate-jobs/swe-pro-v2-ansible-dcc5dac1__nop/swe-pro-v2-ansible-dcc5dac1__HVcU3Mw"
  }
 }

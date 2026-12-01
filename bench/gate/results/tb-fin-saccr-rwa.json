@@ -1,24 +1,24 @@
 {
  "name": "tb-fin-saccr-rwa",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/fin-saccr-rwa",
+ "src": "data/terminal-bench/tasks/fin-saccr-rwa",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 87.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-fin-saccr-rwa__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-fin-saccr-rwa__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-fin-saccr-rwa__oracle/tb-fin-saccr-rwa__cqkRxJr"
+  "job": "gate-jobs/tb-fin-saccr-rwa__oracle",
+  "log": "bench/gate/logs/tb-fin-saccr-rwa__oracle.log",
+  "trial": "gate-jobs/tb-fin-saccr-rwa__oracle/tb-fin-saccr-rwa__cqkRxJr"
  },
  "nop": 0,
  "nop_seconds": 61.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-fin-saccr-rwa__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-fin-saccr-rwa__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-fin-saccr-rwa__nop/tb-fin-saccr-rwa__7bp5See"
+  "job": "gate-jobs/tb-fin-saccr-rwa__nop",
+  "log": "bench/gate/logs/tb-fin-saccr-rwa__nop.log",
+  "trial": "gate-jobs/tb-fin-saccr-rwa__nop/tb-fin-saccr-rwa__7bp5See"
  }
 }

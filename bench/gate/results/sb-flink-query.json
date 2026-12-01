@@ -1,16 +1,16 @@
 {
  "name": "sb-flink-query",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/flink-query",
+ "src": "data/skillsbench/tasks/flink-query",
  "workdir": "/app/workspace",
  "oracle": 0,
  "oracle_seconds": 225.7,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flink-query__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-flink-query__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-flink-query__oracle/sb-flink-query__xZdLLAi"
+  "job": "gate-jobs/sb-flink-query__oracle",
+  "log": "bench/gate/logs/sb-flink-query__oracle.log",
+  "trial": "gate-jobs/sb-flink-query__oracle/sb-flink-query__xZdLLAi"
  },
  "nop": null,
  "nop_seconds": null,

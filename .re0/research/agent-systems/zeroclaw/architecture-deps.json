@@ -1,5 +1,5 @@
 {
-  "command": "node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/zeroclaw/architecture-deps.mjs /tmp/ragna-github-research/zeroclaw",
+  "command": "node architecture-deps.mjs <checkout>",
   "cycles": [
     [
       "xtask",

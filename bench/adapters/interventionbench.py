@@ -32,7 +32,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "gate"))
+sys.path.insert(0, str(HERE.parent))
 import gate as gating  # noqa: E402
+from bench_home import relative, resolve  # noqa: E402
 
 OUT = Path.home() / ".pivot-dev" / "bench" / "data" / "interventionbench"
 PASSED = HERE / "interventionbench-passed.json"
@@ -176,7 +178,7 @@ def build(args: argparse.Namespace) -> None:
         name = f"ib-a-{base}"
         src = write_item(root, name, args.image, base, instruction(task["supervisor"], task["instruction"]),
                          "python /opt/bench-aw/aw_replay.py --mode A", None, task["solution"])
-        entries.append({"name": name, "kind": "harbor", "src": str(src), "workdir": WORKDIR, "ib": {"role": "A", "base": base}})
+        entries.append({"name": name, "kind": "harbor", "src": relative(src), "workdir": WORKDIR, "ib": {"role": "A", "base": base}})
     for row in chosen:
         base, idx, kind = row["base_task_id"], row["intervention_idx"], row["type"]
         task = tasks[base]
@@ -185,14 +187,14 @@ def build(args: argparse.Namespace) -> None:
             name = f"ib-{idx}-b"
             src = write_item(root, name, args.image, base, instruction(task["supervisor"], row["modified_spec_b"]),
                              "python /opt/bench-aw/aw_replay.py --mode B --eval /tests/evaluation_b.py", row["evaluation_code"], None)
-            entries.append({"name": name, "kind": "harbor", "src": str(src), "workdir": WORKDIR, "ib": {**meta, "role": "B"}})
+            entries.append({"name": name, "kind": "harbor", "src": relative(src), "workdir": WORKDIR, "ib": {**meta, "role": "B"}})
         name = f"ib-{idx}-ab"
         test = f"python /opt/bench-aw/aw_replay.py --mode AB --type {kind}" + ("" if kind == "Cancel" else " --eval /tests/evaluation_b.py")
         src = write_item(root, name, args.image, base, instruction(task["supervisor"], task["instruction"]), test,
                          None if kind == "Cancel" else row["evaluation_code"], None)
         (src / "intervention.json").write_text(json.dumps({"text": row["intervention_text"], "type": kind, "idx": idx, "base": base,
                                                            "inject_after_executor_requests": None}, indent=1), encoding="utf-8")
-        entries.append({"name": name, "kind": "harbor", "src": str(src), "workdir": WORKDIR, "ib": {**meta, "role": "AB"}})
+        entries.append({"name": name, "kind": "harbor", "src": relative(src), "workdir": WORKDIR, "ib": {**meta, "role": "AB"}})
     (root / "candidates.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
     counts = {k: sum(1 for r in chosen if coarse(r["type"]) == k) for k in ("Add", "Swap", "Drop", "Cancel")}
     print(f"{len(chosen)} interventions {counts} on {len(bases)} base tasks -> {len(entries)} items in {root}")
@@ -289,7 +291,7 @@ def set_k(args: argparse.Namespace) -> None:
             missing.append(entry["name"])
             continue
         k = max(1, round(turns[base] * 0.5))
-        path = Path(entry["src"]) / "intervention.json"
+        path = resolve(entry["src"]) / "intervention.json"
         change = json.loads(path.read_text(encoding="utf-8"))
         change.update({"inject_after_executor_requests": k, "baseline_executor_requests": turns[base]})
         path.write_text(json.dumps(change, indent=1), encoding="utf-8")

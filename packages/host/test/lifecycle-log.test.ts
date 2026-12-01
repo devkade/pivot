@@ -48,6 +48,8 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 2, error: "Invalid Form Body:\nMust be 2000 or fewer in length" }),
     lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 8, error: "Invalid Form Body", final: true }),
     lifecycleLine({ kind: "ticket-finished", ticketId: "k1", outcome: "stopped" }),
+    lifecycleLine({ kind: "reply-nudged", threadKeys: ["chat:1"] }),
+    lifecycleLine({ kind: "answer-not-sent", threadKeys: ["chat:1", "chat:2"] }),
   ];
   assert.deepEqual(lines, [
     "pivot: trigger received source=chat trigger=t1 addressed=no duplicate",
@@ -57,5 +59,7 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     "pivot: receipt failed message=m2 thread=chat:1 attempts=2 error=Invalid Form Body: Must be 2000 or fewer in length",
     "pivot: receipt failed message=m2 thread=chat:1 attempts=8 error=Invalid Form Body final",
     "pivot: ticket finished ticket=k1 outcome=stopped",
+    "pivot: reply nudged threads=chat:1",
+    "pivot: answer not sent threads=chat:1,chat:2",
   ]);
 });

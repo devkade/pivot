@@ -1,24 +1,24 @@
 {
  "name": "tb-interleaved-vigenere",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/interleaved-vigenere",
+ "src": "data/terminal-bench/tasks/interleaved-vigenere",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 105.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-interleaved-vigenere__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-interleaved-vigenere__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-interleaved-vigenere__oracle/tb-interleaved-vigenere__MoxJEcZ"
+  "job": "gate-jobs/tb-interleaved-vigenere__oracle",
+  "log": "bench/gate/logs/tb-interleaved-vigenere__oracle.log",
+  "trial": "gate-jobs/tb-interleaved-vigenere__oracle/tb-interleaved-vigenere__MoxJEcZ"
  },
  "nop": 0,
  "nop_seconds": 59.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-interleaved-vigenere__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-interleaved-vigenere__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-interleaved-vigenere__nop/tb-interleaved-vigenere__imdBJCG"
+  "job": "gate-jobs/tb-interleaved-vigenere__nop",
+  "log": "bench/gate/logs/tb-interleaved-vigenere__nop.log",
+  "trial": "gate-jobs/tb-interleaved-vigenere__nop/tb-interleaved-vigenere__imdBJCG"
  }
 }

@@ -1,24 +1,24 @@
 {
  "name": "tb-protein-autointerp-disulfide",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/protein-autointerp-disulfide",
+ "src": "data/terminal-bench/tasks/protein-autointerp-disulfide",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 147.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-protein-autointerp-disulfide__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-protein-autointerp-disulfide__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-protein-autointerp-disulfide__oracle/tb-protein-autointerp-disulfide__adK2S2W"
+  "job": "gate-jobs/tb-protein-autointerp-disulfide__oracle",
+  "log": "bench/gate/logs/tb-protein-autointerp-disulfide__oracle.log",
+  "trial": "gate-jobs/tb-protein-autointerp-disulfide__oracle/tb-protein-autointerp-disulfide__adK2S2W"
  },
  "nop": 0,
  "nop_seconds": 60.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-protein-autointerp-disulfide__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-protein-autointerp-disulfide__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-protein-autointerp-disulfide__nop/tb-protein-autointerp-disulfide__KCGCi6a"
+  "job": "gate-jobs/tb-protein-autointerp-disulfide__nop",
+  "log": "bench/gate/logs/tb-protein-autointerp-disulfide__nop.log",
+  "trial": "gate-jobs/tb-protein-autointerp-disulfide__nop/tb-protein-autointerp-disulfide__KCGCi6a"
  }
 }

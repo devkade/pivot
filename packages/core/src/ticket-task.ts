@@ -3,7 +3,7 @@ import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } 
 import { CORE_EXTENSION_NAMES, profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
+import { TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { killJobsOfTicket } from "./jobs.ts";
 import { appendPrompt, workDirText } from "./messages.ts";

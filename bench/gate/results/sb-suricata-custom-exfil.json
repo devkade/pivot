@@ -1,24 +1,24 @@
 {
  "name": "sb-suricata-custom-exfil",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/suricata-custom-exfil",
+ "src": "data/skillsbench/tasks/suricata-custom-exfil",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 186.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-suricata-custom-exfil__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-suricata-custom-exfil__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-suricata-custom-exfil__oracle/sb-suricata-custom-exfil__s962Qo3"
+  "job": "gate-jobs/sb-suricata-custom-exfil__oracle",
+  "log": "bench/gate/logs/sb-suricata-custom-exfil__oracle.log",
+  "trial": "gate-jobs/sb-suricata-custom-exfil__oracle/sb-suricata-custom-exfil__s962Qo3"
  },
  "nop": 0,
  "nop_seconds": 77.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-suricata-custom-exfil__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-suricata-custom-exfil__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-suricata-custom-exfil__nop/sb-suricata-custom-exfil__5q5ref8"
+  "job": "gate-jobs/sb-suricata-custom-exfil__nop",
+  "log": "bench/gate/logs/sb-suricata-custom-exfil__nop.log",
+  "trial": "gate-jobs/sb-suricata-custom-exfil__nop/sb-suricata-custom-exfil__5q5ref8"
  }
 }

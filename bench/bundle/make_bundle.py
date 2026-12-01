@@ -8,7 +8,8 @@ Commands reach an item's container through the /bridge volume (bridge/bx), which
 
 usage: make_bundle.py <spec.json> <out-dir>
 
-spec.json: {"name": str, "items": [{"name": "item-1", "kind": "harbor" | "skillsbench", "src": <task dir>,
+spec.json: {"name": str, "items": [{"name": "item-1", "kind": "harbor" | "skillsbench",
+                                     "src": <task dir, relative to the bench home (bench_home.py) or absolute>,
                                      "workdir": "/app", "outputs": ["harmony.mxl"]}]}
 
 An item may also carry, from its gated list:
@@ -39,6 +40,8 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from bench_home import resolve  # noqa: E402
 # A hang guard for a session whose item has no budget of its own (its dataset sets none): 12 hours.
 NO_BUDGET_BACKSTOP_SEC = 12 * 3600
 # Review time is outside an item's budget; the runner stops an item whose reviews pass this (spec item `review_budget_sec`).
@@ -86,7 +89,7 @@ def budget_sec(item: dict) -> float | None:
     """
     if item.get("budget_sec") is not None:
         return float(item["budget_sec"])
-    src = Path(item["src"])
+    src = resolve(item["src"])
     if item["kind"] == "skillsbench":
         text = (src / "task.md").read_text(encoding="utf-8")
         front = text.split("\n---\n", 1)[0] if text.startswith("---") else ""
@@ -103,7 +106,7 @@ def budget_turns(item: dict) -> int | None:
     """The item's budget in Executor model requests (task.toml `[agent] max_executor_requests`), when it has one.
 
     InterventionBench gives an AppWorld task 40 steps; its adapter writes that limit here."""
-    toml = Path(item["src"]) / "task.toml"
+    toml = resolve(item["src"]) / "task.toml"
     if not toml.exists():
         return None
     value = tomllib.loads(toml.read_text(encoding="utf-8")).get("agent", {}).get("max_executor_requests")
@@ -115,13 +118,13 @@ def intervention_of(item: dict) -> dict | None:
 
     `text` is the message, `type` its InterventionBench type, and `inject_after_executor_requests` the point it is sent:
     once the item's Executor has made that many model requests."""
-    path = Path(item["src"]) / "intervention.json"
+    path = resolve(item["src"]) / "intervention.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def item_paths(item: dict) -> dict:
     """Where an item's environment, oracle, tests and instruction live, per dataset layout."""
-    src = Path(item["src"])
+    src = resolve(item["src"])
     if item["kind"] == "harbor":
         return {
             "env": src / "environment",
@@ -202,7 +205,7 @@ def tree_digest(root: Path) -> str:
 def collect_commands(item: dict) -> list[str]:
     """A Terminal-Bench task's [[verifier.collect]] commands: they build what the verifier reads (a diff of the agent's
     work, for one) in the agent's container, after the agent and before the files are carried."""
-    toml = Path(item["src"]) / "task.toml"
+    toml = resolve(item["src"]) / "task.toml"
     if item["kind"] != "harbor" or not toml.exists():
         return []
     hooks = tomllib.loads(toml.read_text(encoding="utf-8")).get("verifier", {}).get("collect", [])

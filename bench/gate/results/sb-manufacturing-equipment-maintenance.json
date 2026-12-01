@@ -1,24 +1,24 @@
 {
  "name": "sb-manufacturing-equipment-maintenance",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-equipment-maintenance",
+ "src": "data/skillsbench/tasks/manufacturing-equipment-maintenance",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 82.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-equipment-maintenance__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-equipment-maintenance__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-equipment-maintenance__oracle/sb-manufacturing-equipment-maint__4YvUX62"
+  "job": "gate-jobs/sb-manufacturing-equipment-maintenance__oracle",
+  "log": "bench/gate/logs/sb-manufacturing-equipment-maintenance__oracle.log",
+  "trial": "gate-jobs/sb-manufacturing-equipment-maintenance__oracle/sb-manufacturing-equipment-maint__4YvUX62"
  },
  "nop": 0,
  "nop_seconds": 66.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-equipment-maintenance__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-manufacturing-equipment-maintenance__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-manufacturing-equipment-maintenance__nop/sb-manufacturing-equipment-maint__oi82UyE"
+  "job": "gate-jobs/sb-manufacturing-equipment-maintenance__nop",
+  "log": "bench/gate/logs/sb-manufacturing-equipment-maintenance__nop.log",
+  "trial": "gate-jobs/sb-manufacturing-equipment-maintenance__nop/sb-manufacturing-equipment-maint__oi82UyE"
  }
 }

@@ -1,0 +1,6 @@
+{
+  "constant-assert": {},
+  "unwired-fake": {
+    "packages/extension-api/test/definition.test.ts": 1
+  }
+}

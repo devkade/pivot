@@ -1,16 +1,16 @@
 {
  "name": "sb-python-scala-translation",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/python-scala-translation",
+ "src": "data/skillsbench/tasks/python-scala-translation",
  "workdir": "/root",
  "oracle": null,
  "oracle_seconds": 68.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-python-scala-translation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-python-scala-translation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-python-scala-translation__oracle/sb-python-scala-translation__YJfw7gV"
+  "job": "gate-jobs/sb-python-scala-translation__oracle",
+  "log": "bench/gate/logs/sb-python-scala-translation__oracle.log",
+  "trial": "gate-jobs/sb-python-scala-translation__oracle/sb-python-scala-translation__YJfw7gV"
  },
  "nop": null,
  "nop_seconds": null,

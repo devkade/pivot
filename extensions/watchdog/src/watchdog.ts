@@ -64,6 +64,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
   let stopped = false;
   let lastStatus: TickSummary["status"] | undefined;
   let lastTickAt = 0;
+  let lastUnknownThreads = 0;
 
   async function runTick(take: Receive): Promise<TickSummary> {
     const now = clock.now();
@@ -105,12 +106,17 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       }
       todo.push(finding);
     }
-    const batch = todo.slice(0, config.maxNoticesPerTick);
+    // Only a candidate whose Thread exists takes the budget: an unknown one is skipped every tick until its Thread
+    // appears, so counting it would let a few of them hold every slot and starve the notices behind them.
     const done: string[] = [];
-    for (const finding of batch) {
+    let taken = 0;
+    let unknownThreads = 0;
+    for (const finding of todo) {
+      if (taken >= Math.floor(config.maxNoticesPerTick)) break; // Preserve the old slice limit for direct callers.
       const key = finding.threadKey as string;
       try {
         if ((await reader.thread(key)) === undefined) {
+          unknownThreads += 1;
           emit({ type: "skipped-unknown-thread", id: finding.id, threadKey: key });
           continue;
         }
@@ -118,6 +124,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
         emit({ type: "read-failed", error });
         return { status: "read-failed", findings: findings.length, raised: done };
       }
+      taken += 1;
       let accepted = false;
       try {
         await hooks.beforeRaise?.(finding);
@@ -132,7 +139,8 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       }
     }
     for (const id of [...raised]) if (!found.has(id)) raised.delete(id);
-    emit({ type: "tick-done", findings: findings.length, raised: done.length, deferred: todo.length - batch.length });
+    lastUnknownThreads = unknownThreads;
+    emit({ type: "tick-done", findings: findings.length, raised: done.length, deferred: todo.length - taken - unknownThreads });
     return { status: "done", findings: findings.length, raised: done };
   }
 
@@ -176,7 +184,9 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
     },
     health() {
       if (lastStatus === undefined) return [];
-      return [{ key: "tick", status: lastStatus === "read-failed" ? "degraded" : "ok", updatedAt: lastTickAt }];
+      const skipped = lastStatus === "done" ? lastUnknownThreads : 0;
+      const status = lastStatus === "read-failed" || skipped > 0 ? "degraded" : "ok";
+      return [{ key: "tick", status, ...(skipped > 0 ? { detail: `${skipped} notice(s) skipped: unknown Thread` } : {}), updatedAt: lastTickAt }];
     },
   };
   return watchdog;

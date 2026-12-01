@@ -1,24 +1,24 @@
 {
  "name": "swe-pro-v2-qutebrowser-c41f152f",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
+ "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 229.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-qutebrowser-c41f152f__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-qutebrowser-c41f152f__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-qutebrowser-c41f152f__oracle/swe-pro-v2-qutebrowser-c41f152f__jmWTHcV"
+  "job": "gate-jobs/swe-pro-v2-qutebrowser-c41f152f__oracle",
+  "log": "bench/gate/logs/swe-pro-v2-qutebrowser-c41f152f__oracle.log",
+  "trial": "gate-jobs/swe-pro-v2-qutebrowser-c41f152f__oracle/swe-pro-v2-qutebrowser-c41f152f__jmWTHcV"
  },
  "nop": 0,
  "nop_seconds": 109.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-qutebrowser-c41f152f__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-qutebrowser-c41f152f__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/swe-pro-v2-qutebrowser-c41f152f__nop/swe-pro-v2-qutebrowser-c41f152f__uDThMLR"
+  "job": "gate-jobs/swe-pro-v2-qutebrowser-c41f152f__nop",
+  "log": "bench/gate/logs/swe-pro-v2-qutebrowser-c41f152f__nop.log",
+  "trial": "gate-jobs/swe-pro-v2-qutebrowser-c41f152f__nop/swe-pro-v2-qutebrowser-c41f152f__uDThMLR"
  }
 }

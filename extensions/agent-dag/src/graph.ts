@@ -101,8 +101,7 @@ function reaches(nodes: readonly CriterionNode[], from: string, to: string): boo
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const seen = new Set<string>();
   const stack = [...(byId.get(from)?.dependsOn ?? [])];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
     if (id === to) return true;
     if (seen.has(id)) continue;
     seen.add(id);

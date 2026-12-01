@@ -1,24 +1,24 @@
 {
  "name": "tb-nextjs-performance",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/nextjs-performance",
+ "src": "data/terminal-bench/tasks/nextjs-performance",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 329.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-nextjs-performance__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-nextjs-performance__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-nextjs-performance__oracle/tb-nextjs-performance__Kzd8bSB"
+  "job": "gate-jobs/tb-nextjs-performance__oracle",
+  "log": "bench/gate/logs/tb-nextjs-performance__oracle.log",
+  "trial": "gate-jobs/tb-nextjs-performance__oracle/tb-nextjs-performance__Kzd8bSB"
  },
  "nop": 0,
  "nop_seconds": 125.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-nextjs-performance__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-nextjs-performance__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-nextjs-performance__nop/tb-nextjs-performance__rP7hx55"
+  "job": "gate-jobs/tb-nextjs-performance__nop",
+  "log": "bench/gate/logs/tb-nextjs-performance__nop.log",
+  "trial": "gate-jobs/tb-nextjs-performance__nop/tb-nextjs-performance__rP7hx55"
  }
 }

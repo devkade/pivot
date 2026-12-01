@@ -1,24 +1,24 @@
 {
  "name": "sb-lab-unit-harmonization",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lab-unit-harmonization",
+ "src": "data/skillsbench/tasks/lab-unit-harmonization",
  "workdir": "/root",
  "oracle": 1.0,
  "oracle_seconds": 113.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lab-unit-harmonization__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lab-unit-harmonization__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lab-unit-harmonization__oracle/sb-lab-unit-harmonization__4Z6UkB8"
+  "job": "gate-jobs/sb-lab-unit-harmonization__oracle",
+  "log": "bench/gate/logs/sb-lab-unit-harmonization__oracle.log",
+  "trial": "gate-jobs/sb-lab-unit-harmonization__oracle/sb-lab-unit-harmonization__4Z6UkB8"
  },
  "nop": 0.0,
  "nop_seconds": 66.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lab-unit-harmonization__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lab-unit-harmonization__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-lab-unit-harmonization__nop/sb-lab-unit-harmonization__MPySXTj"
+  "job": "gate-jobs/sb-lab-unit-harmonization__nop",
+  "log": "bench/gate/logs/sb-lab-unit-harmonization__nop.log",
+  "trial": "gate-jobs/sb-lab-unit-harmonization__nop/sb-lab-unit-harmonization__MPySXTj"
  }
 }

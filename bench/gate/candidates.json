@@ -2,7 +2,7 @@
  {
   "name": "sb-3d-scan-calc",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/3d-scan-calc",
+  "src": "data/skillsbench/tasks/3d-scan-calc",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -13,7 +13,7 @@
  {
   "name": "sb-ada-bathroom-plan-repair",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/ada-bathroom-plan-repair",
+  "src": "data/skillsbench/tasks/ada-bathroom-plan-repair",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -24,7 +24,7 @@
  {
   "name": "sb-adaptive-cruise-control",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/adaptive-cruise-control",
+  "src": "data/skillsbench/tasks/adaptive-cruise-control",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -35,7 +35,7 @@
  {
   "name": "sb-azure-bgp-oscillation-route-leak",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/azure-bgp-oscillation-route-leak",
+  "src": "data/skillsbench/tasks/azure-bgp-oscillation-route-leak",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -46,7 +46,7 @@
  {
   "name": "sb-bike-rebalance",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/bike-rebalance",
+  "src": "data/skillsbench/tasks/bike-rebalance",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -57,7 +57,7 @@
  {
   "name": "sb-citation-check",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/citation-check",
+  "src": "data/skillsbench/tasks/citation-check",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -68,7 +68,7 @@
  {
   "name": "sb-civ6-adjacency-optimizer",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/civ6-adjacency-optimizer",
+  "src": "data/skillsbench/tasks/civ6-adjacency-optimizer",
   "workdir": "/root",
   "extra_dirs": [
    "/output"
@@ -82,7 +82,7 @@
  {
   "name": "sb-court-form-filling",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/court-form-filling",
+  "src": "data/skillsbench/tasks/court-form-filling",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -93,7 +93,7 @@
  {
   "name": "sb-crystallographic-wyckoff-position-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/crystallographic-wyckoff-position-analysis",
+  "src": "data/skillsbench/tasks/crystallographic-wyckoff-position-analysis",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -104,7 +104,7 @@
  {
   "name": "sb-dapt-intrusion-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dapt-intrusion-detection",
+  "src": "data/skillsbench/tasks/dapt-intrusion-detection",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -115,7 +115,7 @@
  {
   "name": "sb-data-to-d3",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/data-to-d3",
+  "src": "data/skillsbench/tasks/data-to-d3",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -126,7 +126,7 @@
  {
   "name": "sb-debug-trl-grpo",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/debug-trl-grpo",
+  "src": "data/skillsbench/tasks/debug-trl-grpo",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -137,7 +137,7 @@
  {
   "name": "sb-dialogue-parser",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dialogue-parser",
+  "src": "data/skillsbench/tasks/dialogue-parser",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -148,7 +148,7 @@
  {
   "name": "sb-drone-planning-control",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/drone-planning-control",
+  "src": "data/skillsbench/tasks/drone-planning-control",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -159,7 +159,7 @@
  {
   "name": "sb-dynamic-object-aware-egomotion",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dynamic-object-aware-egomotion",
+  "src": "data/skillsbench/tasks/dynamic-object-aware-egomotion",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -170,7 +170,7 @@
  {
   "name": "sb-earthquake-phase-association",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-phase-association",
+  "src": "data/skillsbench/tasks/earthquake-phase-association",
   "workdir": "/root",
   "dockerfile_after_from": [
    "RUN pip install --no-cache-dir \"setuptools<81\""
@@ -184,7 +184,7 @@
  {
   "name": "sb-earthquake-plate-calculation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/earthquake-plate-calculation",
+  "src": "data/skillsbench/tasks/earthquake-plate-calculation",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -195,7 +195,7 @@
  {
   "name": "sb-econ-detrending-correlation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/econ-detrending-correlation",
+  "src": "data/skillsbench/tasks/econ-detrending-correlation",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -206,7 +206,7 @@
  {
   "name": "sb-edit-pdf",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/edit-pdf",
+  "src": "data/skillsbench/tasks/edit-pdf",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -217,7 +217,7 @@
  {
   "name": "sb-energy-ac-optimal-power-flow",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-ac-optimal-power-flow",
+  "src": "data/skillsbench/tasks/energy-ac-optimal-power-flow",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -228,7 +228,7 @@
  {
   "name": "sb-energy-market-pricing",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-market-pricing",
+  "src": "data/skillsbench/tasks/energy-market-pricing",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -239,7 +239,7 @@
  {
   "name": "sb-energy-unit-commitment",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/energy-unit-commitment",
+  "src": "data/skillsbench/tasks/energy-unit-commitment",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -250,7 +250,7 @@
  {
   "name": "sb-enterprise-information-search",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/enterprise-information-search",
+  "src": "data/skillsbench/tasks/enterprise-information-search",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -261,7 +261,7 @@
  {
   "name": "sb-exam-block-sequencing",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exam-block-sequencing",
+  "src": "data/skillsbench/tasks/exam-block-sequencing",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -272,7 +272,7 @@
  {
   "name": "sb-exceltable-in-ppt",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exceltable-in-ppt",
+  "src": "data/skillsbench/tasks/exceltable-in-ppt",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -283,7 +283,7 @@
  {
   "name": "sb-exoplanet-detection-period",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exoplanet-detection-period",
+  "src": "data/skillsbench/tasks/exoplanet-detection-period",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -294,7 +294,7 @@
  {
   "name": "sb-financial-modeling-qa",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/financial-modeling-qa",
+  "src": "data/skillsbench/tasks/financial-modeling-qa",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -305,40 +305,40 @@
  {
   "name": "sb-fix-build-agentops",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-build-agentops",
+  "src": "data/skillsbench/tasks/fix-build-agentops",
   "workdir": "/home/github/build",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 761.6,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-build-agentops__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-fix-build-agentops__oracle.log"
  },
  {
   "name": "sb-fix-build-google-auto",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-build-google-auto",
+  "src": "data/skillsbench/tasks/fix-build-google-auto",
   "workdir": "/home/travis",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 704.2,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-build-google-auto__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-fix-build-google-auto__oracle.log"
  },
  {
   "name": "sb-fix-druid-loophole-cve",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-druid-loophole-cve",
+  "src": "data/skillsbench/tasks/fix-druid-loophole-cve",
   "workdir": "/root",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 601.4,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-fix-druid-loophole-cve__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-fix-druid-loophole-cve__oracle.log"
  },
  {
   "name": "sb-fix-erlang-ssh-cve",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-erlang-ssh-cve",
+  "src": "data/skillsbench/tasks/fix-erlang-ssh-cve",
   "workdir": "/app/workspace",
   "oracle": 1,
   "nop": 0,
@@ -349,7 +349,7 @@
  {
   "name": "sb-fix-visual-stability",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/fix-visual-stability",
+  "src": "data/skillsbench/tasks/fix-visual-stability",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -360,18 +360,18 @@
  {
   "name": "sb-flink-query",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/flink-query",
+  "src": "data/skillsbench/tasks/flink-query",
   "workdir": "/app/workspace",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 225.7,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-flink-query__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-flink-query__oracle.log"
  },
  {
   "name": "sb-flood-risk-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/flood-risk-analysis",
+  "src": "data/skillsbench/tasks/flood-risk-analysis",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -382,7 +382,7 @@
  {
   "name": "sb-glm-lake-mendota",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/glm-lake-mendota",
+  "src": "data/skillsbench/tasks/glm-lake-mendota",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -393,7 +393,7 @@
  {
   "name": "sb-gravitational-wave-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/gravitational-wave-detection",
+  "src": "data/skillsbench/tasks/gravitational-wave-detection",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -404,7 +404,7 @@
  {
   "name": "sb-grid-dispatch-operator",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/grid-dispatch-operator",
+  "src": "data/skillsbench/tasks/grid-dispatch-operator",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -415,7 +415,7 @@
  {
   "name": "sb-hvac-control",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/hvac-control",
+  "src": "data/skillsbench/tasks/hvac-control",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -426,7 +426,7 @@
  {
   "name": "sb-invoice-fraud-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/invoice-fraud-detection",
+  "src": "data/skillsbench/tasks/invoice-fraud-detection",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -437,7 +437,7 @@
  {
   "name": "sb-jax-computing-basics",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jax-computing-basics",
+  "src": "data/skillsbench/tasks/jax-computing-basics",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -448,7 +448,7 @@
  {
   "name": "sb-jpg-ocr-stat",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/jpg-ocr-stat",
+  "src": "data/skillsbench/tasks/jpg-ocr-stat",
   "workdir": "/app/workspace",
   "oracle": 1,
   "nop": 0,
@@ -459,7 +459,7 @@
  {
   "name": "sb-lab-unit-harmonization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lab-unit-harmonization",
+  "src": "data/skillsbench/tasks/lab-unit-harmonization",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -470,7 +470,7 @@
  {
   "name": "sb-lake-warming-attribution",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lake-warming-attribution",
+  "src": "data/skillsbench/tasks/lake-warming-attribution",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -481,7 +481,7 @@
  {
   "name": "sb-latex-formula-extraction",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/latex-formula-extraction",
+  "src": "data/skillsbench/tasks/latex-formula-extraction",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -492,18 +492,18 @@
  {
   "name": "sb-lean4-proof",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/lean4-proof",
+  "src": "data/skillsbench/tasks/lean4-proof",
   "workdir": "/app/workspace",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 737.3,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-lean4-proof__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-lean4-proof__oracle.log"
  },
  {
   "name": "sb-llm-prefix-cache-replay",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/llm-prefix-cache-replay",
+  "src": "data/skillsbench/tasks/llm-prefix-cache-replay",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -514,7 +514,7 @@
  {
   "name": "sb-manufacturing-codebook-normalization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-codebook-normalization",
+  "src": "data/skillsbench/tasks/manufacturing-codebook-normalization",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -525,7 +525,7 @@
  {
   "name": "sb-manufacturing-equipment-maintenance",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-equipment-maintenance",
+  "src": "data/skillsbench/tasks/manufacturing-equipment-maintenance",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -536,7 +536,7 @@
  {
   "name": "sb-manufacturing-fjsp-optimization",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/manufacturing-fjsp-optimization",
+  "src": "data/skillsbench/tasks/manufacturing-fjsp-optimization",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -547,7 +547,7 @@
  {
   "name": "sb-mario-coin-counting",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/mario-coin-counting",
+  "src": "data/skillsbench/tasks/mario-coin-counting",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -558,7 +558,7 @@
  {
   "name": "sb-mars-clouds-clustering",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/mars-clouds-clustering",
+  "src": "data/skillsbench/tasks/mars-clouds-clustering",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -569,18 +569,18 @@
  {
   "name": "sb-multilingual-video-dubbing",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/multilingual-video-dubbing",
+  "src": "data/skillsbench/tasks/multilingual-video-dubbing",
   "workdir": "/root",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 140.8,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-multilingual-video-dubbing__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/sb-multilingual-video-dubbing__oracle.log"
  },
  {
   "name": "sb-offer-letter-generator",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/offer-letter-generator",
+  "src": "data/skillsbench/tasks/offer-letter-generator",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -591,7 +591,7 @@
  {
   "name": "sb-organize-messy-files",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/organize-messy-files",
+  "src": "data/skillsbench/tasks/organize-messy-files",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -602,7 +602,7 @@
  {
   "name": "sb-paper-anonymizer",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/paper-anonymizer",
+  "src": "data/skillsbench/tasks/paper-anonymizer",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -613,7 +613,7 @@
  {
   "name": "sb-parallel-tfidf-search",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/parallel-tfidf-search",
+  "src": "data/skillsbench/tasks/parallel-tfidf-search",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -624,7 +624,7 @@
  {
   "name": "sb-paratransit-routing",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/paratransit-routing",
+  "src": "data/skillsbench/tasks/paratransit-routing",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -635,7 +635,7 @@
  {
   "name": "sb-pddl-airport-planning",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-airport-planning",
+  "src": "data/skillsbench/tasks/pddl-airport-planning",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -646,7 +646,7 @@
  {
   "name": "sb-pddl-tpp-planning",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-tpp-planning",
+  "src": "data/skillsbench/tasks/pddl-tpp-planning",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -657,7 +657,7 @@
  {
   "name": "sb-pdf-excel-diff",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pdf-excel-diff",
+  "src": "data/skillsbench/tasks/pdf-excel-diff",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -668,7 +668,7 @@
  {
   "name": "sb-powerlifting-coef-calc",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/powerlifting-coef-calc",
+  "src": "data/skillsbench/tasks/powerlifting-coef-calc",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -679,7 +679,7 @@
  {
   "name": "sb-pptx-reference-formatting",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pptx-reference-formatting",
+  "src": "data/skillsbench/tasks/pptx-reference-formatting",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -690,7 +690,7 @@
  {
   "name": "sb-protein-expression-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/protein-expression-analysis",
+  "src": "data/skillsbench/tasks/protein-expression-analysis",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -701,18 +701,18 @@
  {
   "name": "sb-python-scala-translation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/python-scala-translation",
+  "src": "data/skillsbench/tasks/python-scala-translation",
   "workdir": "/root",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 68.8,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-python-scala-translation__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/sb-python-scala-translation__oracle.log"
  },
  {
   "name": "sb-quantum-numerical-simulation",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/quantum-numerical-simulation",
+  "src": "data/skillsbench/tasks/quantum-numerical-simulation",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -723,7 +723,7 @@
  {
   "name": "sb-r2r-mpc-control",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/r2r-mpc-control",
+  "src": "data/skillsbench/tasks/r2r-mpc-control",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -734,7 +734,7 @@
  {
   "name": "sb-radar-vital-signs",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/radar-vital-signs",
+  "src": "data/skillsbench/tasks/radar-vital-signs",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -745,7 +745,7 @@
  {
   "name": "sb-react-performance-debugging",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/react-performance-debugging",
+  "src": "data/skillsbench/tasks/react-performance-debugging",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -756,18 +756,18 @@
  {
   "name": "sb-reserves-at-risk-calc",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/reserves-at-risk-calc",
+  "src": "data/skillsbench/tasks/reserves-at-risk-calc",
   "workdir": "/root",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 425.2,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-reserves-at-risk-calc__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-reserves-at-risk-calc__oracle.log"
  },
  {
   "name": "sb-sales-pivot-analysis",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sales-pivot-analysis",
+  "src": "data/skillsbench/tasks/sales-pivot-analysis",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -778,7 +778,7 @@
  {
   "name": "sb-sec-financial-report",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/sec-financial-report",
+  "src": "data/skillsbench/tasks/sec-financial-report",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -789,7 +789,7 @@
  {
   "name": "sb-seismic-phase-picking",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/seismic-phase-picking",
+  "src": "data/skillsbench/tasks/seismic-phase-picking",
   "workdir": "/root",
   "dockerfile_after_from": [
    "RUN pip install --no-cache-dir \"setuptools<81\""
@@ -803,7 +803,7 @@
  {
   "name": "sb-setup-fuzzing-py",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/setup-fuzzing-py",
+  "src": "data/skillsbench/tasks/setup-fuzzing-py",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -814,7 +814,7 @@
  {
   "name": "sb-shock-analysis-demand",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-demand",
+  "src": "data/skillsbench/tasks/shock-analysis-demand",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -825,7 +825,7 @@
  {
   "name": "sb-shock-analysis-supply",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-supply",
+  "src": "data/skillsbench/tasks/shock-analysis-supply",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -836,7 +836,7 @@
  {
   "name": "sb-simpo-code-reproduction",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/simpo-code-reproduction",
+  "src": "data/skillsbench/tasks/simpo-code-reproduction",
   "workdir": "/root",
   "verifier_env": {
    "UV_INDEX_STRATEGY": "unsafe-best-match"
@@ -845,12 +845,12 @@
   "nop": null,
   "oracle_seconds": 124.8,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-simpo-code-reproduction__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-simpo-code-reproduction__oracle.log"
  },
  {
   "name": "sb-software-dependency-audit",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/software-dependency-audit",
+  "src": "data/skillsbench/tasks/software-dependency-audit",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -861,7 +861,7 @@
  {
   "name": "sb-spring-boot-jakarta-migration",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/spring-boot-jakarta-migration",
+  "src": "data/skillsbench/tasks/spring-boot-jakarta-migration",
   "workdir": "/workspace",
   "oracle": 1,
   "nop": 0,
@@ -872,7 +872,7 @@
  {
   "name": "sb-suricata-custom-exfil",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/suricata-custom-exfil",
+  "src": "data/skillsbench/tasks/suricata-custom-exfil",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -883,7 +883,7 @@
  {
   "name": "sb-syzkaller-ppdev-syzlang",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/syzkaller-ppdev-syzlang",
+  "src": "data/skillsbench/tasks/syzkaller-ppdev-syzlang",
   "workdir": "/root",
   "extra_dirs": [
    "/opt/syzkaller"
@@ -892,12 +892,12 @@
   "nop": null,
   "oracle_seconds": 217.9,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-syzkaller-ppdev-syzlang__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/sb-syzkaller-ppdev-syzlang__oracle.log"
  },
  {
   "name": "sb-threejs-structure-parser",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-structure-parser",
+  "src": "data/skillsbench/tasks/threejs-structure-parser",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -908,7 +908,7 @@
  {
   "name": "sb-threejs-to-obj",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-to-obj",
+  "src": "data/skillsbench/tasks/threejs-to-obj",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -919,7 +919,7 @@
  {
   "name": "sb-tictoc-unnecessary-abort-detection",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
+  "src": "data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -930,7 +930,7 @@
  {
   "name": "sb-travel-planning",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/travel-planning",
+  "src": "data/skillsbench/tasks/travel-planning",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -941,7 +941,7 @@
  {
   "name": "sb-video-silence-remover",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/video-silence-remover",
+  "src": "data/skillsbench/tasks/video-silence-remover",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -952,7 +952,7 @@
  {
   "name": "sb-weighted-gdp-calc",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/weighted-gdp-calc",
+  "src": "data/skillsbench/tasks/weighted-gdp-calc",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -963,7 +963,7 @@
  {
   "name": "sb-xlsx-recover-data",
   "kind": "skillsbench",
-  "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/xlsx-recover-data",
+  "src": "data/skillsbench/tasks/xlsx-recover-data",
   "workdir": "/root",
   "oracle": 1,
   "nop": 0,
@@ -974,7 +974,7 @@
  {
   "name": "swe-live-go-mage-544",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-live/items/magefile__mage-544",
+  "src": "data/swe-live/items/magefile__mage-544",
   "workdir": "/testbed",
   "oracle": 1,
   "nop": 0,
@@ -985,7 +985,7 @@
  {
   "name": "swe-pro-v2-ansible-0fae2383",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -996,7 +996,7 @@
  {
   "name": "swe-pro-v2-ansible-3fffddc1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-106909db8b730480615f4a33de0eb5b710944e78-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-106909db8b730480615f4a33de0eb5b710944e78-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1007,7 +1007,7 @@
  {
   "name": "swe-pro-v2-ansible-dcc5dac1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1018,7 +1018,7 @@
  {
   "name": "swe-pro-v2-element-web-2d0319ec",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-8f3c8b35153d2227af45f32e46bd1e15bd60b71f-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-8f3c8b35153d2227af45f32e46bd1e15bd60b71f-vnan",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1029,7 +1029,7 @@
  {
   "name": "swe-pro-v2-element-web-90801eb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-b7fea97bb68c6628a644580076f840109132f074-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-b7fea97bb68c6628a644580076f840109132f074-vnan",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1040,7 +1040,7 @@
  {
   "name": "swe-pro-v2-flipt-266e5e14",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-756f00f79ba8abf9fe53f3c6c818123b42eb7355",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-756f00f79ba8abf9fe53f3c6c818123b42eb7355",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1051,7 +1051,7 @@
  {
   "name": "swe-pro-v2-flipt-324b9ed5",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1062,7 +1062,7 @@
  {
   "name": "swe-pro-v2-flipt-edc61fb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-6fe76d024ee0c50ddb09c86f4ae0bd4c208fd65f",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-6fe76d024ee0c50ddb09c86f4ae0bd4c208fd65f",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1073,7 +1073,7 @@
  {
   "name": "swe-pro-v2-navidrome-257ccc5f",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-3853c3318f67b41a9e4cb768618315ff77846fdb",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-3853c3318f67b41a9e4cb768618315ff77846fdb",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1084,7 +1084,7 @@
  {
   "name": "swe-pro-v2-navidrome-2f90fc9b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1095,7 +1095,7 @@
  {
   "name": "swe-pro-v2-navidrome-8a56584a",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-8383527aaba1ae8fa9765e995a71a86c129ef626",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-8383527aaba1ae8fa9765e995a71a86c129ef626",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1106,7 +1106,7 @@
  {
   "name": "swe-pro-v2-nodebb-50e1a1a7",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-84e065752f6d7fbe5c08cbf50cb173ffb866b8fa-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-84e065752f6d7fbe5c08cbf50cb173ffb866b8fa-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1117,7 +1117,7 @@
  {
   "name": "swe-pro-v2-nodebb-be86d8ef",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-bad15643013ca15affe408b75eba9e47cc604bb2-vd59a5728dfc977f44533186ace531248c2917516",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-bad15643013ca15affe408b75eba9e47cc604bb2-vd59a5728dfc977f44533186ace531248c2917516",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1128,7 +1128,7 @@
  {
   "name": "swe-pro-v2-openlibrary-1e32ae3e",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-08ac40d050a64e1d2646ece4959af0c42bf6b7b5-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-08ac40d050a64e1d2646ece4959af0c42bf6b7b5-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1139,7 +1139,7 @@
  {
   "name": "swe-pro-v2-openlibrary-4a17636a",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-bdba0af0f6cbaca8b5fc3be2a3080f38156d9c92-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-bdba0af0f6cbaca8b5fc3be2a3080f38156d9c92-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1150,7 +1150,7 @@
  {
   "name": "swe-pro-v2-openlibrary-facafbe7",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-5069b09e5f64428dce59b33455c8bb17fe577070-v8717e18970bcdc4e0d2cea3b1527752b21e74866",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-5069b09e5f64428dce59b33455c8bb17fe577070-v8717e18970bcdc4e0d2cea3b1527752b21e74866",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1161,7 +1161,7 @@
  {
   "name": "swe-pro-v2-qutebrowser-0df09852",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-54bcdc1eefa86cc20790973d6997b60c3bba884c-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-54bcdc1eefa86cc20790973d6997b60c3bba884c-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1172,7 +1172,7 @@
  {
   "name": "swe-pro-v2-qutebrowser-71451483",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1183,7 +1183,7 @@
  {
   "name": "swe-pro-v2-qutebrowser-c41f152f",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1194,7 +1194,7 @@
  {
   "name": "swe-pro-v2-teleport-103f3de2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1205,7 +1205,7 @@
  {
   "name": "swe-pro-v2-teleport-79f7d4b1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-59d39dee5a8a66e5b8a18a9085a199d369b1fba8-v626ec2a48416b10a88641359a169d99e935ff037",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-59d39dee5a8a66e5b8a18a9085a199d369b1fba8-v626ec2a48416b10a88641359a169d99e935ff037",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1216,7 +1216,7 @@
  {
   "name": "swe-pro-v2-teleport-a51596d8",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-6eaaf3a27e64f4ef4ef855bd35d7ec338cf17460-v626ec2a48416b10a88641359a169d99e935ff037",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-6eaaf3a27e64f4ef4ef855bd35d7ec338cf17460-v626ec2a48416b10a88641359a169d99e935ff037",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1227,18 +1227,18 @@
  {
   "name": "swe-pro-v2-tutanota-376d4f29",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
   "workdir": "/app",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 422.0,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/swe-pro-v2-tutanota-376d4f29__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/swe-pro-v2-tutanota-376d4f29__oracle.log"
  },
  {
   "name": "swe-pro-v2-tutanota-a834bd49",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1249,7 +1249,7 @@
  {
   "name": "swe-pro-v2-vuls-43b46cb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-b8db2e0b74f60cb7d45f710f255e061f054b6afc",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-b8db2e0b74f60cb7d45f710f255e061f054b6afc",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1260,7 +1260,7 @@
  {
   "name": "swe-pro-v2-vuls-514eb714",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-d576b6c6c15e56c47cc3e26f5878867677d4a9ea",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-d576b6c6c15e56c47cc3e26f5878867677d4a9ea",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1271,7 +1271,7 @@
  {
   "name": "swe-pro-v2-vuls-bfe0db77",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-ad2edbb8448e2c41a097f1c0b52696c0f6c5924d",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-ad2edbb8448e2c41a097f1c0b52696c0f6c5924d",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1282,7 +1282,7 @@
  {
   "name": "swe-pro-v2-webclients-8b68951e",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-ac23d1efa1a6ab7e62724779317ba44c28d78cfd",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-ac23d1efa1a6ab7e62724779317ba44c28d78cfd",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1293,7 +1293,7 @@
  {
   "name": "swe-pro-v2-webclients-94dc494b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-d494a66038112b239a381f49b3914caf8d2ef3b4",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-d494a66038112b239a381f49b3914caf8d2ef3b4",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1304,7 +1304,7 @@
  {
   "name": "tb-atrx-vep-crispr",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/atrx-vep-crispr",
+  "src": "data/terminal-bench/tasks/atrx-vep-crispr",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1315,7 +1315,7 @@
  {
   "name": "tb-batched-eval-parity",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/batched-eval-parity",
+  "src": "data/terminal-bench/tasks/batched-eval-parity",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1326,7 +1326,7 @@
  {
   "name": "tb-biped-contact-dynamics",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/biped-contact-dynamics",
+  "src": "data/terminal-bench/tasks/biped-contact-dynamics",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1337,7 +1337,7 @@
  {
   "name": "tb-bun-sourcemap-leak",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/bun-sourcemap-leak",
+  "src": "data/terminal-bench/tasks/bun-sourcemap-leak",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1348,18 +1348,18 @@
  {
   "name": "tb-cad-model",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cad-model",
+  "src": "data/terminal-bench/tasks/cad-model",
   "workdir": "/app",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 54.5,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cad-model__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/tb-cad-model__oracle.log"
  },
  {
   "name": "tb-cargo-flight-dispatch",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cargo-flight-dispatch",
+  "src": "data/terminal-bench/tasks/cargo-flight-dispatch",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1370,7 +1370,7 @@
  {
   "name": "tb-coq-block-bound",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/coq-block-bound",
+  "src": "data/terminal-bench/tasks/coq-block-bound",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1381,18 +1381,18 @@
  {
   "name": "tb-ctr-optimization",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ctr-optimization",
+  "src": "data/terminal-bench/tasks/ctr-optimization",
   "workdir": "/shared",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 177.9,
   "nop_seconds": null,
-  "notes": "oracle=0.0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-ctr-optimization__oracle.log"
+  "notes": "oracle=0.0; nop=None; log=bench/gate/logs/tb-ctr-optimization__oracle.log"
  },
  {
   "name": "tb-cumulative-layout-shift",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cumulative-layout-shift",
+  "src": "data/terminal-bench/tasks/cumulative-layout-shift",
   "workdir": "/app",
   "outputs": [],
   "extra_dirs": [
@@ -1407,7 +1407,7 @@
  {
   "name": "tb-data-anonymization",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/data-anonymization",
+  "src": "data/terminal-bench/tasks/data-anonymization",
   "workdir": "/app",
   "outputs": [
    "anon.py",
@@ -1422,7 +1422,7 @@
  {
   "name": "tb-distributed-dedup",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/distributed-dedup",
+  "src": "data/terminal-bench/tasks/distributed-dedup",
   "workdir": "/app",
   "outputs": [
    "submission/src/main/scala/tb/dedup/submission/SubmissionDedup.scala"
@@ -1436,7 +1436,7 @@
  {
   "name": "tb-embedding-drift-monitor",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/embedding-drift-monitor",
+  "src": "data/terminal-bench/tasks/embedding-drift-monitor",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1447,7 +1447,7 @@
  {
   "name": "tb-fin-saccr-rwa",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/fin-saccr-rwa",
+  "src": "data/terminal-bench/tasks/fin-saccr-rwa",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1458,7 +1458,7 @@
  {
   "name": "tb-foodstuff-beta-activity",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/foodstuff-beta-activity",
+  "src": "data/terminal-bench/tasks/foodstuff-beta-activity",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1469,7 +1469,7 @@
  {
   "name": "tb-formal-crypto",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/formal-crypto",
+  "src": "data/terminal-bench/tasks/formal-crypto",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1480,7 +1480,7 @@
  {
   "name": "tb-freecad-impeller",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-impeller",
+  "src": "data/terminal-bench/tasks/freecad-impeller",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1491,7 +1491,7 @@
  {
   "name": "tb-freecad-platform-drawing",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-platform-drawing",
+  "src": "data/terminal-bench/tasks/freecad-platform-drawing",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1502,7 +1502,7 @@
  {
   "name": "tb-freecad-spring-clip",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freecad-spring-clip",
+  "src": "data/terminal-bench/tasks/freecad-spring-clip",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1513,18 +1513,18 @@
  {
   "name": "tb-freight-dispatch-shift",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/freight-dispatch-shift",
+  "src": "data/terminal-bench/tasks/freight-dispatch-shift",
   "workdir": "/workspace",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 153.6,
   "nop_seconds": null,
-  "notes": "oracle=0.0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-freight-dispatch-shift__oracle.log"
+  "notes": "oracle=0.0; nop=None; log=bench/gate/logs/tb-freight-dispatch-shift__oracle.log"
  },
  {
   "name": "tb-glycan-ms2-elucidation",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/glycan-ms2-elucidation",
+  "src": "data/terminal-bench/tasks/glycan-ms2-elucidation",
   "workdir": "/app",
   "extra_dirs": [
    "/results"
@@ -1538,29 +1538,29 @@
  {
   "name": "tb-gsea-proteomics",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/gsea-proteomics",
+  "src": "data/terminal-bench/tasks/gsea-proteomics",
   "workdir": "/results",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 127.6,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-gsea-proteomics__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/tb-gsea-proteomics__oracle.log"
  },
  {
   "name": "tb-heat-pump-warranty",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/heat-pump-warranty",
+  "src": "data/terminal-bench/tasks/heat-pump-warranty",
   "workdir": "/audit",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 91.3,
   "nop_seconds": null,
-  "notes": "oracle=0.0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-heat-pump-warranty__oracle.log"
+  "notes": "oracle=0.0; nop=None; log=bench/gate/logs/tb-heat-pump-warranty__oracle.log"
  },
  {
   "name": "tb-hof-topology-interpenetration",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/hof-topology-interpenetration",
+  "src": "data/terminal-bench/tasks/hof-topology-interpenetration",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1571,7 +1571,7 @@
  {
   "name": "tb-html-js-filter",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/html-js-filter",
+  "src": "data/terminal-bench/tasks/html-js-filter",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1582,7 +1582,7 @@
  {
   "name": "tb-interleaved-vigenere",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/interleaved-vigenere",
+  "src": "data/terminal-bench/tasks/interleaved-vigenere",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1593,40 +1593,40 @@
  {
   "name": "tb-intrastat-meldung",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/intrastat-meldung",
+  "src": "data/terminal-bench/tasks/intrastat-meldung",
   "workdir": "/workspace",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 156.6,
   "nop_seconds": null,
-  "notes": "oracle=0.0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-intrastat-meldung__oracle.log"
+  "notes": "oracle=0.0; nop=None; log=bench/gate/logs/tb-intrastat-meldung__oracle.log"
  },
  {
   "name": "tb-ks-solver-cpp",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ks-solver-cpp",
+  "src": "data/terminal-bench/tasks/ks-solver-cpp",
   "workdir": "/app",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 135.7,
   "nop_seconds": null,
-  "notes": "oracle=0 verifier-error=['item-1']; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-ks-solver-cpp__oracle.log"
+  "notes": "oracle=0 verifier-error=['item-1']; nop=None; log=bench/gate/logs/tb-ks-solver-cpp__oracle.log"
  },
  {
   "name": "tb-kv-live-surgery",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/kv-live-surgery",
+  "src": "data/terminal-bench/tasks/kv-live-surgery",
   "workdir": "/results",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 3600.0,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-kv-live-surgery__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/tb-kv-live-surgery__oracle.log"
  },
  {
   "name": "tb-lake-temp-glm",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/lake-temp-glm",
+  "src": "data/terminal-bench/tasks/lake-temp-glm",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1637,7 +1637,7 @@
  {
   "name": "tb-layout-config-recreation",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation",
+  "src": "data/terminal-bench/tasks/layout-config-recreation",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1648,7 +1648,7 @@
  {
   "name": "tb-layout-config-recreation2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/layout-config-recreation2",
+  "src": "data/terminal-bench/tasks/layout-config-recreation2",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1659,40 +1659,40 @@
  {
   "name": "tb-legacy-utility-triage",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/legacy-utility-triage",
+  "src": "data/terminal-bench/tasks/legacy-utility-triage",
   "workdir": "/audit",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 250.4,
   "nop_seconds": null,
-  "notes": "oracle=0.0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-legacy-utility-triage__oracle.log"
+  "notes": "oracle=0.0; nop=None; log=bench/gate/logs/tb-legacy-utility-triage__oracle.log"
  },
  {
   "name": "tb-live-database-cutover",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/live-database-cutover",
+  "src": "data/terminal-bench/tasks/live-database-cutover",
   "workdir": "/tmp",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 3600.0,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-live-database-cutover__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/tb-live-database-cutover__oracle.log"
  },
  {
   "name": "tb-medical-claims-processing",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/medical-claims-processing",
+  "src": "data/terminal-bench/tasks/medical-claims-processing",
   "workdir": "/shared",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 292.5,
   "nop_seconds": null,
-  "notes": "oracle=0; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-medical-claims-processing__oracle.log"
+  "notes": "oracle=0; nop=None; log=bench/gate/logs/tb-medical-claims-processing__oracle.log"
  },
  {
   "name": "tb-mp-checkpoint-consolidation",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mp-checkpoint-consolidation",
+  "src": "data/terminal-bench/tasks/mp-checkpoint-consolidation",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1703,7 +1703,7 @@
  {
   "name": "tb-music-harmony",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/music-harmony",
+  "src": "data/terminal-bench/tasks/music-harmony",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1714,7 +1714,7 @@
  {
   "name": "tb-mvcc-lsm-compaction",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mvcc-lsm-compaction",
+  "src": "data/terminal-bench/tasks/mvcc-lsm-compaction",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1725,7 +1725,7 @@
  {
   "name": "tb-nextjs-performance",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/nextjs-performance",
+  "src": "data/terminal-bench/tasks/nextjs-performance",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1736,7 +1736,7 @@
  {
   "name": "tb-ontology-kg-querying",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ontology-kg-querying",
+  "src": "data/terminal-bench/tasks/ontology-kg-querying",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1747,18 +1747,18 @@
  {
   "name": "tb-payments-pipeline-fix",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/payments-pipeline-fix",
+  "src": "data/terminal-bench/tasks/payments-pipeline-fix",
   "workdir": "/app",
   "oracle": null,
   "nop": null,
   "oracle_seconds": 3600.0,
   "nop_seconds": null,
-  "notes": "oracle=None; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-payments-pipeline-fix__oracle.log"
+  "notes": "oracle=None; nop=None; log=bench/gate/logs/tb-payments-pipeline-fix__oracle.log"
  },
  {
   "name": "tb-photonic-waveguide-routing",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/photonic-waveguide-routing",
+  "src": "data/terminal-bench/tasks/photonic-waveguide-routing",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1769,7 +1769,7 @@
  {
   "name": "tb-pretrain-shard-corruption",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/pretrain-shard-corruption",
+  "src": "data/terminal-bench/tasks/pretrain-shard-corruption",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1780,7 +1780,7 @@
  {
   "name": "tb-production-planning",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/production-planning",
+  "src": "data/terminal-bench/tasks/production-planning",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1791,7 +1791,7 @@
  {
   "name": "tb-protein-autointerp-disulfide",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/protein-autointerp-disulfide",
+  "src": "data/terminal-bench/tasks/protein-autointerp-disulfide",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1802,7 +1802,7 @@
  {
   "name": "tb-react-lead-form",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/react-lead-form",
+  "src": "data/terminal-bench/tasks/react-lead-form",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1813,7 +1813,7 @@
  {
   "name": "tb-retro-console-soc",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/retro-console-soc",
+  "src": "data/terminal-bench/tasks/retro-console-soc",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1824,7 +1824,7 @@
  {
   "name": "tb-risk-scorer-replay",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/risk-scorer-replay",
+  "src": "data/terminal-bench/tasks/risk-scorer-replay",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1835,7 +1835,7 @@
  {
   "name": "tb-roy-polymorph-cn",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/roy-polymorph-cn",
+  "src": "data/terminal-bench/tasks/roy-polymorph-cn",
   "workdir": "/results",
   "oracle": 1,
   "nop": 0,
@@ -1846,7 +1846,7 @@
  {
   "name": "tb-rs-archive-clone",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/rs-archive-clone",
+  "src": "data/terminal-bench/tasks/rs-archive-clone",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1857,7 +1857,7 @@
  {
   "name": "tb-satb-audio-transcription",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/satb-audio-transcription",
+  "src": "data/terminal-bench/tasks/satb-audio-transcription",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1868,7 +1868,7 @@
  {
   "name": "tb-session-window-debug",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/session-window-debug",
+  "src": "data/terminal-bench/tasks/session-window-debug",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1879,7 +1879,7 @@
  {
   "name": "tb-sglang-qwen-burst",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sglang-qwen-burst",
+  "src": "data/terminal-bench/tasks/sglang-qwen-burst",
   "workdir": "/app/sglang",
   "oracle": 1,
   "nop": 0,
@@ -1890,7 +1890,7 @@
  {
   "name": "tb-shadow-relay",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/shadow-relay",
+  "src": "data/terminal-bench/tasks/shadow-relay",
   "workdir": "/app",
   "outputs": [],
   "extra_dirs": [
@@ -1905,7 +1905,7 @@
  {
   "name": "tb-sound-change-cascade",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sound-change-cascade",
+  "src": "data/terminal-bench/tasks/sound-change-cascade",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1916,7 +1916,7 @@
  {
   "name": "tb-takens-embedding-lean",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/takens-embedding-lean",
+  "src": "data/terminal-bench/tasks/takens-embedding-lean",
   "workdir": "/task",
   "oracle": 1,
   "nop": 0,
@@ -1927,7 +1927,7 @@
  {
   "name": "tb-telecom-entity-resolution",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/telecom-entity-resolution",
+  "src": "data/terminal-bench/tasks/telecom-entity-resolution",
   "workdir": "/app",
   "outputs": [
    "output/customer_clusters.json"
@@ -1941,7 +1941,7 @@
  {
   "name": "tb-uefi-bootkit",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/uefi-bootkit",
+  "src": "data/terminal-bench/tasks/uefi-bootkit",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1952,7 +1952,7 @@
  {
   "name": "tb-vba-userform-port",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vba-userform-port",
+  "src": "data/terminal-bench/tasks/vba-userform-port",
   "workdir": "/workspace",
   "oracle": 1,
   "nop": 0,
@@ -1963,7 +1963,7 @@
  {
   "name": "tb-vf2-speedup-networkx",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vf2-speedup-networkx",
+  "src": "data/terminal-bench/tasks/vf2-speedup-networkx",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -1974,7 +1974,7 @@
  {
   "name": "tb-vllm-deepseek-streaming",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vllm-deepseek-streaming",
+  "src": "data/terminal-bench/tasks/vllm-deepseek-streaming",
   "workdir": "/app/vllm",
   "oracle": 1,
   "nop": 0,
@@ -1985,18 +1985,18 @@
  {
   "name": "tb-vpp-loss-divergence",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vpp-loss-divergence",
+  "src": "data/terminal-bench/tasks/vpp-loss-divergence",
   "workdir": "/usr",
   "oracle": 0,
   "nop": null,
   "oracle_seconds": 545.2,
   "nop_seconds": null,
-  "notes": "oracle=0 verifier-error=['item-1']; nop=None; log=/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vpp-loss-divergence__oracle.log"
+  "notes": "oracle=0 verifier-error=['item-1']; nop=None; log=bench/gate/logs/tb-vpp-loss-divergence__oracle.log"
  },
  {
   "name": "tb-wal-recovery-ordering",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/wal-recovery-ordering",
+  "src": "data/terminal-bench/tasks/wal-recovery-ordering",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,
@@ -2007,7 +2007,7 @@
  {
   "name": "tb-wdm-design",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/wdm-design",
+  "src": "data/terminal-bench/tasks/wdm-design",
   "workdir": "/app",
   "oracle": 1,
   "nop": 0,

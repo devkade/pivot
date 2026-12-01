@@ -1,16 +1,16 @@
 {
  "name": "tb-sglang-qwen-burst",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sglang-qwen-burst",
+ "src": "data/terminal-bench/tasks/sglang-qwen-burst",
  "workdir": "/app/sglang",
  "oracle": 0,
  "oracle_seconds": 208.1,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sglang-qwen-burst__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-sglang-qwen-burst__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sglang-qwen-burst__oracle/tb-sglang-qwen-burst__frEGBMW"
+  "job": "gate-jobs/tb-sglang-qwen-burst__oracle",
+  "log": "bench/gate/logs/tb-sglang-qwen-burst__oracle.log",
+  "trial": "gate-jobs/tb-sglang-qwen-burst__oracle/tb-sglang-qwen-burst__frEGBMW"
  },
  "nop": null,
  "nop_seconds": null,

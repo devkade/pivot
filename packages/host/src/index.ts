@@ -1,6 +1,7 @@
 export { preparePivotHost, ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type PreparedHost, type ExtensionSet } from "./assemble.ts";
 export { createPortProxy, DEFAULT_MAX_PENDING, type PortProxy, type PortProxyOptions, type Stall } from "./proxy.ts";
-export { classifyChange, createSupervisor, type ChildProcess, type ProxyControl, type Supervisor, type SupervisorDeps } from "./supervisor.ts";
+export type { ChildProcess } from "./supervisor-child.ts";
+export { classifyChange, createSupervisor, type ProxyControl, type Supervisor, type SupervisorDeps } from "./supervisor.ts";
 export { isChildMessage, isSupervisorMessage, type ChildMessage, type ReloadResult, type SupervisorMessage } from "./supervisor-protocol.ts";
 export { CONFIG_SCHEMA_FILE, configJsonSchema, writeConfigSchema } from "./config-schema.ts";
 export { checkConfig, type CheckConfigOptions, type CheckLine } from "./check-config.ts";
@@ -16,17 +17,16 @@ export { formatStatus, readStatusOf, StatusError } from "./status.ts";
 export {
   CONFIG_EXIT_CODE,
   CONFIG_VERSION,
-  ConfigError,
   configPath,
   loadPivotConfig,
   loadExtensionEntries,
   modelsSchema,
-  type ConfigErrorCode,
   type LoadConfigOptions,
   type LoadedConfig,
   type LoadedEntry,
   type ModelsConfig,
 } from "./config.ts";
+export { ConfigError, type ConfigErrorCode } from "./config-error.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
 export { LOG_DIR, pivotPaths, stateDirOf, type PivotPaths } from "./paths.ts";
 export { buildModels, DEFAULT_THINKING_LEVEL, openPiModels, type HostModels, type PiModelPaths } from "./models.ts";

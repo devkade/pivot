@@ -15,7 +15,7 @@
  * Gateway, 1st milestone -- candidate c3
  *
  * Status: design sketch. Bodies throw `not implemented`. Nothing here was compiled against the packages.
- * Verified against /tmp/arch-1st/ground (1.4.0 .d.ts/README): Harness.open/resume/inspect/abortTask/retryTask,
+ * Verified against the Durable and Chord 1.4.0 package declarations and READMEs: Harness.open/resume/inspect/abortTask/retryTask,
  *   Conversation.submit/commit/context, SubmissionDraft{requestId,whenBusy:"followUp"|"steer"|"reject",entry}, defineDoc(+checkpointWhen),
  *   defineTask/TaskRuntime (commit, memo, models, signal, context(), report), TaskOptions{background,ownership},
  *   Tx.createTask/scanEntries/scanTasks/entry, defineExtension/defineTool(replay:"safe")/section/hook, HarnessOptions{telemetry,onReport,settings.restartLimit},

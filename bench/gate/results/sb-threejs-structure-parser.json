@@ -1,24 +1,24 @@
 {
  "name": "sb-threejs-structure-parser",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/threejs-structure-parser",
+ "src": "data/skillsbench/tasks/threejs-structure-parser",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 204.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-structure-parser__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-threejs-structure-parser__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-structure-parser__oracle/sb-threejs-structure-parser__tfcSsSS"
+  "job": "gate-jobs/sb-threejs-structure-parser__oracle",
+  "log": "bench/gate/logs/sb-threejs-structure-parser__oracle.log",
+  "trial": "gate-jobs/sb-threejs-structure-parser__oracle/sb-threejs-structure-parser__tfcSsSS"
  },
  "nop": 0,
  "nop_seconds": 82.8,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-structure-parser__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-threejs-structure-parser__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-threejs-structure-parser__nop/sb-threejs-structure-parser__uEtzGTa"
+  "job": "gate-jobs/sb-threejs-structure-parser__nop",
+  "log": "bench/gate/logs/sb-threejs-structure-parser__nop.log",
+  "trial": "gate-jobs/sb-threejs-structure-parser__nop/sb-threejs-structure-parser__uEtzGTa"
  }
 }

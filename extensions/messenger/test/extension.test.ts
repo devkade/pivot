@@ -36,6 +36,16 @@ describe("discord messenger", () => {
     await handle.stop();
   });
 
+  it("pin: a channel watched through a thread parent (inScope) stays watched for a later message too", async () => {
+    const { transport, triggers, handle } = await started();
+    transport.addChannel("777", CHANNEL_ID);
+    await transport.post("777", { content: "first in thread" });
+    await transport.post("777", { content: "second in thread" });
+    assert.deepEqual(triggers.map((t) => t.text), ["first in thread", "second in thread"]);
+    assert.equal(triggers[0]!.threadKeys[0], discordThreadKey("777"));
+    await handle.stop();
+  });
+
   it("addressed: mention, reply to a bot message, reply to the bot author, or any message in a Pivot thread", async () => {
     const { transport, extension, triggers, handle } = await started();
     await transport.post(CHANNEL_ID, { content: "plain" });
@@ -58,6 +68,43 @@ describe("discord messenger", () => {
       "reply-other": false,
       "in pivot thread": true,
     });
+    await handle.stop();
+  });
+
+  it("replyTo: an embedded target, a target read over REST, a failed read, a forward, and Pivot's own message", async () => {
+    const { transport, extension, triggers, handle } = await started();
+    const earlier = await transport.post(CHANNEL_ID, { content: "the original question", author: { id: "person-2", name: "Bea" } });
+    await transport.post(CHANNEL_ID, {
+      content: "embedded",
+      reference: { messageId: earlier.id, authorId: "person-2", message: { author: { id: "person-2", name: "Bea" }, content: "the original question" } },
+    });
+    await transport.post(CHANNEL_ID, { content: "looked-up", reference: { messageId: earlier.id } });
+    transport.failNextMessageLookup(new Error("fake Discord: 503"));
+    await transport.post(CHANNEL_ID, { content: "lookup-failed", reference: { messageId: earlier.id, authorId: "person-2" } });
+    await transport.post(CHANNEL_ID, { content: "deleted", reference: { messageId: "gone-1", message: null } });
+    await transport.post(CHANNEL_ID, { content: "forwarded", reference: { messageId: earlier.id, forward: true } });
+    await extension.send(discordThreadKey(CHANNEL_ID), "bot says", "m-1");
+    const botMessage = transport.messagesIn(CHANNEL_ID).find((m) => m.author.id === BOT_ID)!;
+    await transport.post(CHANNEL_ID, { content: "to-pivot", reference: { messageId: botMessage.id } });
+    await transport.post(CHANNEL_ID, { content: "plain" });
+    const replyTo = Object.fromEntries(triggers.map((t) => [t.text, t.replyTo]));
+    const bea = { messageId: earlier.id, author: { id: "person-2", name: "Bea" }, text: "the original question" };
+    assert.deepEqual(replyTo, {
+      "the original question": undefined,
+      embedded: bea,
+      "looked-up": bea,
+      "lookup-failed": { messageId: earlier.id, author: { id: "person-2" } },
+      deleted: { messageId: "gone-1" },
+      forwarded: undefined,
+      "to-pivot": { messageId: botMessage.id, author: { id: BOT_ID, name: "Pivot" }, text: "bot says", fromPivot: true },
+      plain: undefined,
+    });
+    assert.deepEqual(
+      transport.messageReads.map((read) => read.messageId),
+      [earlier.id, earlier.id, botMessage.id],
+      "only a reply without an embedded target is read, and a deleted one is not",
+    );
+    assert.equal(triggers.find((t) => t.text === "lookup-failed")!.addressed, false, "a failed read still delivers the message");
     await handle.stop();
   });
 
@@ -106,7 +153,7 @@ describe("discord messenger", () => {
   it("derives a stable nonce of at most 25 chars from messageId", async () => {
     assert.equal(nonceFor("r_abc"), nonceFor("r_abc"));
     assert.notEqual(nonceFor("r_abc"), nonceFor("r_abd"));
-    assert.ok(nonceFor("ack:" + "x".repeat(200)).length <= 25);
+    assert.ok(nonceFor(`ack:${"x".repeat(200)}`).length <= 25);
     const { transport, extension, handle } = await started();
     const thread = discordThreadKey(CHANNEL_ID);
     await extension.send(thread, "hi", "ack:t1");

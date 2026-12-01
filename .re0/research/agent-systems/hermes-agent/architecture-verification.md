@@ -4,7 +4,7 @@
 
 ## 범위와 방법
 
-- SHA 게이트: `git -C /tmp/ragna-github-research/hermes-agent rev-parse HEAD`가 기준 커밋과 정확히 일치했다.
+- Revision check: `git -C "$checkout" rev-parse HEAD` matched the pinned commit.
 - 근거는 checkout 안의 소스, docs, 설정, 테스트 파일로만 한정했다. 웹과 외부 문서는 쓰지 않았다.
 - checkout은 읽기만 했다. 설치, 빌드, 테스트 실행, 스크립트 실행은 하지 않았다. 테스트 파일은 읽었지만 실행하지 않았으므로 테스트 assertion 근거는 "읽은 내용"일 뿐이고 통과 여부를 뜻하지 않는다.
 - 근거 종류는 문장에서 나눠 적었다. **문서상 의도**는 docstring과 주석, **reachable source path**는 정의와 호출 위치, **테스트 assertion**은 읽은 테스트 내용이다.
@@ -136,9 +136,9 @@
 
 ## deps 재현
 
-- 명령: `node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/hermes-agent/architecture-deps.mjs /tmp/ragna-github-research/hermes-agent > /tmp/sb-verify-hermes-agent.json`
+- Command (from this report’s directory, with `checkout` set to the pinned source checkout): `node architecture-deps.mjs "$checkout" > deps-reproduced.json`.
 - 결과: 종료 코드 0, stderr 없음, 출력 23423 bytes.
-- `cmp /tmp/sb-verify-hermes-agent.json /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/hermes-agent/architecture-deps.json`: 종료 코드 0, 출력 없음. **두 파일은 identical**이다.
+- `cmp deps-reproduced.json architecture-deps.json`: exit 0 with no output in the original verification.
 - 같은 재실행을 두 번 했고 두 번 모두 동일했다.
 
 ## 링크 점검

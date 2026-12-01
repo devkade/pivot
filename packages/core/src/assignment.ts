@@ -3,7 +3,7 @@ import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { overLimit } from "./executor-sessions.ts";
+import { finishReservation, reserveSession, type SessionAdmission, type SessionLimit } from "./executor-sessions.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn } from "./ticket-lookup.ts";
@@ -37,16 +37,23 @@ async function isStopping(runtime: Runtime, ticketId: string): Promise<boolean> 
   }, CTX);
 }
 
-// P7's count limit as a refusal a person hears: the Ticket gets a `failed` Report instead of a silent wait. Called after
-// the stop guard and before the context, so `isStopping` and `executor.start` stay one step apart (verify-ticket-periods).
-async function refuseOverLimit(runtime: Runtime, input: TicketInput, executor: { readonly id: string; readonly maxSessions: number }): Promise<boolean> {
-  if (!(await overLimit(runtime, executor, input.ticketId))) return false;
+// A refusal is a failed Report, so the person hears why no Assignment started.
+export async function reportSessionLimit(runtime: Runtime, ticketId: string, executor: SessionLimit): Promise<void> {
   await report(runtime, {
-    ticketId: input.ticketId,
+    ticketId,
     state: "failed",
     text: `The Executor "${executor.id}" already runs its limit of ${executor.maxSessions} Tickets; this one did not start.`,
   });
-  return true;
+}
+
+async function reportStartFailure(runtime: Runtime, ticketId: string, reserved: TaskId | undefined, error: unknown, onError: (error: unknown) => void): Promise<void> {
+  await finishReservation(runtime, reserved, false);
+  onError(error);
+  await report(runtime, {
+    ticketId,
+    state: "failed",
+    text: `The Executor could not start the Assignment: ${error instanceof Error ? error.message : String(error)}`,
+  });
 }
 
 // Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`. A Ticket whose
@@ -57,27 +64,32 @@ export async function startRetry(
   entry: { readonly number: number; readonly text: string },
   lane: ConversationId | undefined,
   onError: (error: unknown) => void,
+  admitted?: Extract<SessionAdmission, { kind: "admitted" }>,
 ): Promise<void> {
   const executor = runtime.executors.of(input);
-  if (!executor) return;
-  // The stop guard comes first, then the limit; the context (a work directory, a claim store) is built only for a start
-  // that will happen, so a stopped Ticket never pays for it or touches a task that ended (verify-ticket-periods).
-  if (await isStopping(runtime, input.ticketId)) return;
-  if (await refuseOverLimit(runtime, input, executor)) return;
-  // Both guards await (a commit, and the limit's scan is one), so a stop intent can commit after them: only a check with
-  // no await between it and `executor.start` proves anything. The start path takes no rt.lock (verify-ticket-periods F2).
-  if (await isStopping(runtime, input.ticketId)) return;
-  const context = executorContextFor(runtime, input, lane);
+  if (!executor) {
+    await finishReservation(runtime, admitted?.reserved, false);
+    return;
+  }
+  // Build the context only for a start that will happen (verify-ticket-periods).
+  if (await isStopping(runtime, input.ticketId)) {
+    await finishReservation(runtime, admitted?.reserved, false);
+    return;
+  }
+  const session = admitted ?? await reserveSession(runtime, executor, input.ticketId);
+  if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
+  // The capacity check can await a scan commit, so re-check stop with no await between it and `executor.start`.
+  if (await isStopping(runtime, input.ticketId)) {
+    await finishReservation(runtime, session.reserved, false);
+    return;
+  }
   try {
+    const context = executorContextFor(runtime, input, lane);
     await executor.extension.start(retryAssignmentOf(input.ticketId, entry), context);
   } catch (error) {
-    onError(error);
-    await report(runtime, {
-      ticketId: input.ticketId,
-      state: "failed",
-      text: `The Executor could not start the Assignment: ${error instanceof Error ? error.message : String(error)}`,
-    });
+    return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
   }
+  await finishReservation(runtime, session.reserved, true);
 }
 
 // Used by the start phase and by Recovery. The extension must treat a repeated start of the same Assignment as one.
@@ -90,18 +102,18 @@ export async function startAssignment(
   const executor = runtime.executors.of(input);
   if (!executor) return;
   if (await isStopping(runtime, input.ticketId)) return;
-  if (await refuseOverLimit(runtime, input, executor)) return;
-  if (await isStopping(runtime, input.ticketId)) return;
-  const context = executorContextFor(runtime, input, lane);
-  runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
+  const session = await reserveSession(runtime, executor, input.ticketId);
+  if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
+  if (await isStopping(runtime, input.ticketId)) {
+    await finishReservation(runtime, session.reserved, false);
+    return;
+  }
   try {
+    const context = executorContextFor(runtime, input, lane);
+    runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
     await executor.extension.start(assignmentOf(input), context);
   } catch (error) {
-    onError(error);
-    await report(runtime, {
-      ticketId: input.ticketId,
-      state: "failed",
-      text: `The Executor could not start the Assignment: ${error instanceof Error ? error.message : String(error)}`,
-    });
+    return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
   }
+  await finishReservation(runtime, session.reserved, true);
 }

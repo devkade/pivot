@@ -16,6 +16,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "bench"))
+from bench_home import relative  # noqa: E402
+
 GEN = ROOT / "bench" / "bundle" / "make_bundle.py"
 GATE = ROOT / "bench" / "gate"
 JOBS = Path.home() / ".pivot-dev" / "bench" / "gate-jobs"
@@ -58,7 +61,8 @@ def run(name: str, agent: str, timeout: int = 3600) -> dict:
         except subprocess.TimeoutExpired:
             rc = -9
     elapsed = time.time() - started
-    return {"agent": agent, "rc": rc, "seconds": round(elapsed, 1), "job": str(job), "log": str(log), **_read_reward(job)}
+    # Results are kept in the repository: the job relative to the bench home, the log relative to the checkout.
+    return {"agent": agent, "rc": rc, "seconds": round(elapsed, 1), "job": relative(job), "log": relative(log, ROOT), **_read_reward(job)}
 
 
 def _read_reward(job: Path) -> dict:
@@ -66,7 +70,7 @@ def _read_reward(job: Path) -> dict:
     rewards, missing, trial_dir = {}, [], None
     if job.exists():
         for d in sorted(p for p in job.iterdir() if p.is_dir() and (p / "verifier").is_dir()):
-            trial_dir = str(d)
+            trial_dir = relative(d)
             rj = d / "verifier" / "reward.json"
             if rj.exists():
                 try:
@@ -81,7 +85,7 @@ def _read_reward(job: Path) -> dict:
 
 def gate(name: str, kind: str, src: str, workdir: str, skip_nop_on_oracle_fail: bool = False, extra: dict | None = None) -> dict:
     build(name, kind, src, workdir, extra)
-    out = {"name": name, "kind": kind, "src": src, "workdir": workdir, **(extra or {})}
+    out = {"name": name, "kind": kind, "src": relative(src), "workdir": workdir, **(extra or {})}
     for agent in ("oracle", "nop"):
         if agent == "nop" and skip_nop_on_oracle_fail and out.get("oracle") != 1:
             # A nop run cannot add information once the oracle already misses: the item is dropped either way.

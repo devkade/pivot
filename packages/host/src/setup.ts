@@ -1,10 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+// Run an extension's setup and persist the resulting settings entry.
 import { compile } from "@earendil-works/pi-schema";
 import type { PivotExtensionDefinition, ExtensionSetup, SetupChoice } from "@pivot/extension-api";
 import { CONFIG_SCHEMA_FILE, writeConfigSchema } from "./config-schema.ts";
 import { withDefaultAgentEntries } from "./agent-entries.ts";
 import { CONFIG_VERSION, loadExtensionEntries } from "./config.ts";
+import { readSettingsSnapshot, SettingsRefused, writeCliSettings, type SettingsSnapshot } from "./settings-file.ts";
 
 // Messages name files, flags and entries, never a value from them.
 export class HostSetupError extends Error {
@@ -48,37 +48,44 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
   return { entryId, flags };
 }
 
-async function readJsonObject(path: string, what: string): Promise<Record<string, unknown> | undefined> {
-  let text: string;
+async function readConfigSnapshot(path: string): Promise<SettingsSnapshot | undefined> {
   try {
-    text = await readFile(path, "utf8");
+    return await readSettingsSnapshot(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new HostSetupError(`${what} ${path} cannot be read`);
+    throw new HostSetupError(`Settings file ${path} cannot be read`);
   }
+}
+
+function parseConfig(text: string, path: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
   } catch {
     // Falls through: the parser's message can quote the file.
   }
-  throw new HostSetupError(`${what} ${path} is not a JSON object; fix or remove it first`);
+  throw new HostSetupError(`Settings file ${path} is not a JSON object; fix or remove it first`);
 }
 
-export async function runSetup(deps: SetupDeps): Promise<void> {
-  const { entryId, flags } = parseArgs(deps.argv);
-  const { package: packageFlag, instance: instanceFlag, ...options } = flags;
-  const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
-
-  const config = await readJsonObject(deps.configPath, "Settings file");
-  const entries = (config?.extensions ?? {}) as Record<string, { package?: unknown } | undefined>;
-  const packageName = packageFlag ?? (typeof entries[entryId]?.package === "string" ? (entries[entryId]!.package as string) : undefined);
-  if (packageName === undefined) throw new HostSetupError(`entry "${entryId}" is not in the settings file; pass --package <name>`);
-  const instance = typeof config?.instance === "string" ? config.instance : instanceFlag;
-  if (instance === undefined || instance === "") {
-    throw new HostSetupError("the settings file has no instance yet; pass --instance <name>");
+function configuredEntry(current: Record<string, unknown> | undefined, packageName: string, settings: unknown) {
+  const entry: Record<string, unknown> = { ...current, package: packageName, settings };
+  const reset: string[] = [];
+  if (typeof current?.package === "string" && current.package !== packageName) {
+    // These options describe the old package's attach points; the replacement starts with its own defaults.
+    for (const key of ["provides", "description", "model"]) {
+      if (!(key in entry)) continue;
+      delete entry[key];
+      reset.push(key);
+    }
   }
+  return { entry, reset };
+}
 
+async function configurePackage(
+  packageName: string,
+  importPackage: NonNullable<SetupDeps["importPackage"]>,
+  context: Parameters<ExtensionSetup>[0],
+): Promise<unknown> {
   let loaded: { pivotExtension?: PivotExtensionDefinition; setup?: ExtensionSetup };
   try {
     loaded = (await importPackage(packageName)) as typeof loaded;
@@ -88,21 +95,47 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   if (typeof loaded.setup !== "function") throw new HostSetupError(`package "${packageName}" exports no setup`);
   if (loaded.pivotExtension === undefined) throw new HostSetupError(`package "${packageName}" exports no pivotExtension`);
 
-  const result = await loaded.setup({ entryId, homeDir: deps.homeDir, options, choose: deps.choose });
+  const result = await loaded.setup(context);
   const validate = compile(loaded.pivotExtension.settingsSchema);
   if (!validate.check(result.settings)) {
     throw new HostSetupError(`setup of "${packageName}" produced settings that fail the extension's own schema`);
   }
+  return result.settings;
+}
 
+export async function runSetup(deps: SetupDeps): Promise<void> {
+  const { entryId, flags } = parseArgs(deps.argv);
+  const { package: packageFlag, instance: instanceFlag, ...options } = flags;
+  const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
+
+  const snapshot = await readConfigSnapshot(deps.configPath);
+  const config = snapshot === undefined ? undefined : parseConfig(snapshot.text, deps.configPath);
+  const entries = (config?.extensions ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const current = entries[entryId];
+  const currentPackage = typeof current?.package === "string" ? current.package : undefined;
+  const packageName = packageFlag ?? currentPackage;
+  if (packageName === undefined) throw new HostSetupError(`entry "${entryId}" is not in the settings file; pass --package <name>`);
+  const instance = typeof config?.instance === "string" ? config.instance : instanceFlag;
+  if (instance === undefined || instance === "") {
+    throw new HostSetupError("the settings file has no instance yet; pass --instance <name>");
+  }
+
+  const settings = await configurePackage(packageName, importPackage, { entryId, homeDir: deps.homeDir, options, choose: deps.choose });
+  const { entry, reset } = configuredEntry(current, packageName, settings);
   const next = {
     ...config,
     $schema: typeof config?.$schema === "string" ? config.$schema : `./${CONFIG_SCHEMA_FILE}`,
     version: CONFIG_VERSION,
     instance,
-    extensions: { ...entries, [entryId]: { package: packageName, settings: result.settings } },
+    extensions: { ...entries, [entryId]: entry },
   };
-  await mkdir(dirname(deps.configPath), { recursive: true });
-  await writeFile(deps.configPath, `${JSON.stringify(next, null, 2)}\n`);
+  try {
+    await writeCliSettings(deps.configPath, next, snapshot);
+  } catch (error) {
+    if (error instanceof SettingsRefused) throw new HostSetupError(`${error.message}; run setup again`);
+    throw error;
+  }
+  if (reset.length > 0) deps.log(`setup: reset ${reset.join(", ")} for extensions.${entryId} after changing its package`);
   try {
     await writeConfigSchema(deps.configPath, await loadExtensionEntries(withDefaultAgentEntries(next.extensions as never), deps.configPath, importPackage));
   } catch (error) {

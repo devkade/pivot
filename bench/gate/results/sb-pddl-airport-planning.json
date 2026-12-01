@@ -1,24 +1,24 @@
 {
  "name": "sb-pddl-airport-planning",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/pddl-airport-planning",
+ "src": "data/skillsbench/tasks/pddl-airport-planning",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 101.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-airport-planning__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pddl-airport-planning__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-airport-planning__oracle/sb-pddl-airport-planning__CSBiUCR"
+  "job": "gate-jobs/sb-pddl-airport-planning__oracle",
+  "log": "bench/gate/logs/sb-pddl-airport-planning__oracle.log",
+  "trial": "gate-jobs/sb-pddl-airport-planning__oracle/sb-pddl-airport-planning__CSBiUCR"
  },
  "nop": 0,
  "nop_seconds": 83.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-airport-planning__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-pddl-airport-planning__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-pddl-airport-planning__nop/sb-pddl-airport-planning__Kkj9rez"
+  "job": "gate-jobs/sb-pddl-airport-planning__nop",
+  "log": "bench/gate/logs/sb-pddl-airport-planning__nop.log",
+  "trial": "gate-jobs/sb-pddl-airport-planning__nop/sb-pddl-airport-planning__Kkj9rez"
  }
 }

@@ -16,6 +16,9 @@ import sys
 import textwrap
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench_home import relative  # noqa: E402
+
 BASE = "python:3.12-slim"
 
 TASKS = [
@@ -115,7 +118,7 @@ def main() -> None:
     items = []
     for task in TASKS:
         write(task, root)
-        items.append({"name": task["name"], "kind": "harbor", "src": str(root / task["name"]), "workdir": "/app"})
+        items.append({"name": task["name"], "kind": "harbor", "src": relative(root / task["name"]), "workdir": "/app"})
     (root / "passed-candidates.json").write_text(json.dumps(items, indent=1))
     print(f"{len(items)} tasks in {root}")
 

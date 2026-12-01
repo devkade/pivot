@@ -2,6 +2,8 @@
 // Raw Discord messages of a channel or thread, oldest first, read as the driver bot. Unlike `agent-discordbot message
 // list` this keeps author.id, reactions and message_reference, which the proofs need. Never prints a token.
 //   node messages.ts <channel-or-thread-id> [limit=100]
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { DiscordBotClient, DiscordBotCredentialManager } from "agent-messenger/discordbot";
 
 const [channel, limitArg] = process.argv.slice(2);
@@ -9,10 +11,13 @@ if (!channel) {
   console.error("usage: node messages.ts <channel-or-thread-id> [limit]");
   process.exit(2);
 }
-const driver = process.env.PIVOT_VERIFY_DRIVER ?? "1522155576123985950";
-const creds = await new DiscordBotCredentialManager(process.env.AGENT_MESSENGER_CONFIG_DIR).getCredentials(driver);
+const [driver, messengerDir] = execFileSync("bash", [
+  "-c", 'source "$1"; require_discord_settings; printf "%s\\0%s" "$DRIVER_BOT" "$MESSENGER_DIR"',
+  "verify-pivot", fileURLToPath(new URL("./env.sh", import.meta.url)),
+], { encoding: "utf8" }).split("\0");
+const creds = await new DiscordBotCredentialManager(messengerDir).getCredentials(driver);
 if (!creds?.token) {
-  console.error(`driver bot ${driver} is not registered in agent-messenger`);
+  console.error("the configured driver bot is not registered in agent-messenger");
   process.exit(1);
 }
 const client = await new DiscordBotClient().login({ token: creds.token });

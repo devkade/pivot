@@ -32,9 +32,12 @@ export type TicketInput = {
     source: { entry: EntryId };
     triggerId: string;
     threadKey: string;
-    // resumeText(trigger, after): the Assignment's brief.
+    // resumeText(trigger, after, extra): the Assignment's brief.
     text: string;
     after: Exclude<Ended, "stopped">;
+    // What Main added to the resuming delivery (its reading; the triggerRef it quoted). Absent when it added nothing.
+    context?: string;
+    pointsAt?: string;
   };
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
   retry?: null | { text: string; after: "faulted" | "failed" };

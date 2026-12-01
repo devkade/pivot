@@ -1,7 +1,7 @@
 {
  "name": "tb-ks-solver-cpp",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ks-solver-cpp",
+ "src": "data/terminal-bench/tasks/ks-solver-cpp",
  "workdir": "/app",
  "oracle": 0,
  "oracle_seconds": 135.7,
@@ -10,9 +10,9 @@
   "verifier_errors": [
    "item-1"
   ],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ks-solver-cpp__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-ks-solver-cpp__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ks-solver-cpp__oracle/tb-ks-solver-cpp__Z3kofAA"
+  "job": "gate-jobs/tb-ks-solver-cpp__oracle",
+  "log": "bench/gate/logs/tb-ks-solver-cpp__oracle.log",
+  "trial": "gate-jobs/tb-ks-solver-cpp__oracle/tb-ks-solver-cpp__Z3kofAA"
  },
  "nop": null,
  "nop_seconds": null,

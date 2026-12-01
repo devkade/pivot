@@ -7,7 +7,6 @@ import {
   countIn,
   deliverInput,
   execForFollowUps,
-  FAULT_APOLOGY,
   mainForFollowUps,
   newTicket,
   periodsSettled,

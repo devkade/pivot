@@ -36,6 +36,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path.home() / ".pivot-dev" / "bench" / "data" / "swe-live"
+sys.path.insert(0, str(ROOT / "bench"))
+from bench_home import relative  # noqa: E402
 PARQUET = "https://huggingface.co/api/datasets/SWE-bench-Live/MultiLang/parquet/default/{lang}/0.parquet"
 # The published images are linux/amd64 only; the host may be arm64, where OrbStack emulates it.
 PLATFORM = "linux/amd64"
@@ -243,7 +245,7 @@ def _write_item(row: dict, item: Path, lang: str, workdir: str) -> dict:
     return {
         "name": item_name(row, lang),
         "kind": "harbor",
-        "src": str(item.resolve()),
+        "src": relative(item),
         "workdir": workdir,
     }
 

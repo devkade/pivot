@@ -12,7 +12,7 @@ The last section answers the design question and names the cheap detectors for f
 
 ## Collection trace
 
-All commands run 2026-11-13 from `/tmp` unless noted; repo reads from `/Users/devkade/.pi/agent/wt/pivot-benchmark`.
+All commands run 2026-11-13 from `/tmp` unless noted; repo reads from `<repo>`.
 
 | Command | Observed |
 |---|---|
@@ -233,10 +233,10 @@ excluded: items where the null agent passes (C1), items where the oracle fails (
 - https://arxiv.org/abs/2606.09863 — "From Confident Closing to Silent Failure: Characterizing False Success in LLM Agents". Accessed 2026-11-13. Quote: "45–48% of failures in single-control tau2-bench domains, 3% in dual-control telecom, and 75.8% among AppWorld ..."; "no configuration across 5 judges, 5 prompt strategies, and full task specifications exceeds AUROC 0.65 on tau2-bench".
 - https://arxiv.org/abs/2609.20812 — "Quantifying Overclaiming Propensity in Frontier LLM Agents" (OverclaimBench). Accessed 2026-11-13. Quote: "80.4% of incomplete runs were misleading, and the rate exceeded 50% for every model (59.0% for Claude Opus 5 to 96.2% for GPT-5.6-luna)"; "from the transcript alone and involve no model judgment".
 - https://github.com/no-hup/false-completion-bench — "False-Completion Bench (v0)". Accessed 2026-11-13. Quote: "Every run emits claims.json with a complete flag. A run that asserts complete: true while getting zero sub-cases right is scored as a false completion." Licence: "This repository is dual-licensed. CODE (harness/, schema/) — MIT License".
-- /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/e2e/eval/routing/external/adapt.ts:123-133 — converter with built-in positive/negative control; `const ok = known.accept.p === 1 && known.forbid.k === 0 && wrong.accept.p !== null && wrong.accept.p < 1; ... process.exit(bad === 0 ? 0 : 1)`.
-- /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/e2e/eval/routing/scenes.ts:1-35 — Scene/SceneExpect/PolicyAction types; the fields a converted item must populate.
-- /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/e2e/test/s1a.e2e.test.ts:29 — `mkdtemp` per run, "the built-in Executor with a real shell in a temp directory".
-- /Users/devkade/.pi/agent/wt/pivot-benchmark/packages/core/src/report.ts:14 — report states `progress, idle, ready, blocked, failed, dropped` (the claim/collapse boundary for false completion).
+- packages/e2e/eval/routing/external/adapt.ts:123-133 — converter with built-in positive/negative control; `const ok = known.accept.p === 1 && known.forbid.k === 0 && wrong.accept.p !== null && wrong.accept.p < 1; ... process.exit(bad === 0 ? 0 : 1)`.
+- packages/e2e/eval/routing/scenes.ts:1-35 — Scene/SceneExpect/PolicyAction types; the fields a converted item must populate.
+- packages/e2e/test/s1a.e2e.test.ts:29 — `mkdtemp` per run, "the built-in Executor with a real shell in a temp directory".
+- packages/core/src/report.ts:14 — report states `progress, idle, ready, blocked, failed, dropped` (the claim/collapse boundary for false completion).
 
 ## CLAIMS
 

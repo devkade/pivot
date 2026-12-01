@@ -1,16 +1,16 @@
 {
  "name": "tb-distributed-dedup",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/distributed-dedup",
+ "src": "data/terminal-bench/tasks/distributed-dedup",
  "workdir": "/app",
  "oracle": 0,
  "oracle_seconds": 338.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-distributed-dedup__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-distributed-dedup__oracle/tb-distributed-dedup__KNBNaGv"
+  "job": "gate-jobs/tb-distributed-dedup__oracle",
+  "log": "bench/gate/logs/tb-distributed-dedup__oracle.log",
+  "trial": "gate-jobs/tb-distributed-dedup__oracle/tb-distributed-dedup__KNBNaGv"
  },
  "nop": null,
  "nop_seconds": null,

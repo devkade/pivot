@@ -1,24 +1,24 @@
 {
  "name": "sb-dialogue-parser",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dialogue-parser",
+ "src": "data/skillsbench/tasks/dialogue-parser",
  "workdir": "/app",
  "oracle": 1.0,
  "oracle_seconds": 89.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dialogue-parser__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dialogue-parser__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dialogue-parser__oracle/sb-dialogue-parser__ETTg4ju"
+  "job": "gate-jobs/sb-dialogue-parser__oracle",
+  "log": "bench/gate/logs/sb-dialogue-parser__oracle.log",
+  "trial": "gate-jobs/sb-dialogue-parser__oracle/sb-dialogue-parser__ETTg4ju"
  },
  "nop": 0.0,
  "nop_seconds": 57.8,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dialogue-parser__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dialogue-parser__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dialogue-parser__nop/sb-dialogue-parser__TyBCw4b"
+  "job": "gate-jobs/sb-dialogue-parser__nop",
+  "log": "bench/gate/logs/sb-dialogue-parser__nop.log",
+  "trial": "gate-jobs/sb-dialogue-parser__nop/sb-dialogue-parser__TyBCw4b"
  }
 }

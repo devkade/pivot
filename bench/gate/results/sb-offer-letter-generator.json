@@ -1,24 +1,24 @@
 {
  "name": "sb-offer-letter-generator",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/offer-letter-generator",
+ "src": "data/skillsbench/tasks/offer-letter-generator",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 132.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-offer-letter-generator__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-offer-letter-generator__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-offer-letter-generator__oracle/sb-offer-letter-generator__b2ohhzG"
+  "job": "gate-jobs/sb-offer-letter-generator__oracle",
+  "log": "bench/gate/logs/sb-offer-letter-generator__oracle.log",
+  "trial": "gate-jobs/sb-offer-letter-generator__oracle/sb-offer-letter-generator__b2ohhzG"
  },
  "nop": 0,
  "nop_seconds": 78.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-offer-letter-generator__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-offer-letter-generator__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-offer-letter-generator__nop/sb-offer-letter-generator__eBhwMW5"
+  "job": "gate-jobs/sb-offer-letter-generator__nop",
+  "log": "bench/gate/logs/sb-offer-letter-generator__nop.log",
+  "trial": "gate-jobs/sb-offer-letter-generator__nop/sb-offer-letter-generator__eBhwMW5"
  }
 }

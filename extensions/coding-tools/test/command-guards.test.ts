@@ -180,7 +180,13 @@ test("an Executor's command past the default is stopped, keeps its output and sa
 
 test("a call that asks for more than 60 minutes runs with 60, and the default is what a call without one gets", async () => {
   const seen: unknown[] = [];
-  const inner = { name: "bash", execute: async (args: unknown) => (seen.push(args), { output: [] }) } as never;
+  const inner = {
+    name: "bash",
+    execute: async (args: unknown) => {
+      seen.push(args);
+      return { output: [] };
+    },
+  } as never;
   const api = { agent: async () => ({ extensions: [] }) } as never;
   const tool = withCommandTimeout(inner, COMMAND_TIMEOUT_SECONDS);
   await tool.execute({ command: "make", timeout: 99_999 }, api, ctx as never);

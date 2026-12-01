@@ -1,24 +1,24 @@
 {
  "name": "sb-drone-planning-control",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/drone-planning-control",
+ "src": "data/skillsbench/tasks/drone-planning-control",
  "workdir": "/root",
  "oracle": 1.0,
  "oracle_seconds": 211.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-drone-planning-control__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-drone-planning-control__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-drone-planning-control__oracle/sb-drone-planning-control__YHCYdh2"
+  "job": "gate-jobs/sb-drone-planning-control__oracle",
+  "log": "bench/gate/logs/sb-drone-planning-control__oracle.log",
+  "trial": "gate-jobs/sb-drone-planning-control__oracle/sb-drone-planning-control__YHCYdh2"
  },
  "nop": 0.0,
  "nop_seconds": 82.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-drone-planning-control__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-drone-planning-control__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-drone-planning-control__nop/sb-drone-planning-control__LJF5TWj"
+  "job": "gate-jobs/sb-drone-planning-control__nop",
+  "log": "bench/gate/logs/sb-drone-planning-control__nop.log",
+  "trial": "gate-jobs/sb-drone-planning-control__nop/sb-drone-planning-control__LJF5TWj"
  }
 }

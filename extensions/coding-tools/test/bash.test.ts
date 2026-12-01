@@ -27,7 +27,7 @@ test("shellEnv keeps only the allowlist plus extraEnv and forces HOME", () => {
     { PATH: "/bin", HOME: "/Users/me", LANG: "C", TMPDIR: "/t", PIVOT_TEST_SECRET: SECRET, EXTRA: "x", OTHER: "y" },
     { agentHome: "/agent", extraEnv: ["EXTRA", "MISSING"] },
   );
-  assert.deepEqual(env, { PATH: "/bin", HOME: "/agent", LANG: "C", TMPDIR: "/t", EXTRA: "x" });
+  assert.deepEqual(env, { PATH: "/bin", HOME: "/agent", LANG: "C", TMPDIR: "/t", EXTRA: "x", PIVOT_AGENT_SESSION: "1" });
 });
 
 test("a faux session's bash call runs env without the planted secret", async () => {
@@ -63,6 +63,7 @@ test("a faux session's bash call runs env without the planted secret", async () 
     const output = toolOutputs.join("\n");
     assert.match(output, /PATH=/, "env ran and printed the allowlist");
     assert.match(output, new RegExp(`HOME=${work}`));
+    assert.match(output, /^PIVOT_AGENT_SESSION=1$/m);
     assert.ok(!output.includes("PIVOT_TEST_SECRET"), "planted key absent");
     assert.ok(!output.includes(SECRET), "planted value absent");
   } finally {

@@ -25,6 +25,15 @@ Open questions still waiting for an answer
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.
 
+## main-context
+Main's reading of this message (Main's interpretation, not the person's words)
+
+## points-at
+The message it points back at, quoted from its record
+
+## context-rule
+The person's words above are the request; Main's reading only helps you find what they point at. Where the two conflict, the person's words win. If they disagree, or what the message refers to is still unclear, ask with progress and a question before you act on it.
+
 ## plain-answer
 answer in plain text in this conversation
 
@@ -48,3 +57,6 @@ Files and links the message names
 
 ## assumptions-head
 Main's assumptions (Main's own reading, not the person's words; check each against the message before you rely on it):
+
+## reply-nudge
+Your last message was not delivered: text you write in this conversation reaches no one. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.

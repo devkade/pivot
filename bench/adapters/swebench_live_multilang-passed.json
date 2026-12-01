@@ -2,7 +2,7 @@
  {
   "name": "swe-live-go-mage-544",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-live/items/magefile__mage-544",
+  "src": "data/swe-live/items/magefile__mage-544",
   "workdir": "/testbed"
  }
 ]

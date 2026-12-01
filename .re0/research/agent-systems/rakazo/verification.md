@@ -2,7 +2,7 @@
 
 ## 범위와 방법
 
-대상은 `elie222/rakazo`의 고정 커밋 `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08`뿐이다. 첫 명령으로 `git -C /Users/devkade/src/lab/supervisor-bot/rakazo rev-parse HEAD`를 실행해 이 SHA와 일치함을 확인했다. 검증한 문서는 `report.md`와 `architecture.md`이고, 입력 4개(`report.md`, `architecture.md`, `architecture-deps.json`, `architecture-deps.mjs`)가 모두 있었다. 문서 안의 모든 서술은 주장으로 취급했고 체크아웃의 source, 문서, 테스트, 설정만 근거로 삼았다. 웹, 외부 문서, 의존성 저장소는 보지 않았다.
+Verification used only `elie222/rakazo` at `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08`, confirmed by `git rev-parse HEAD`. The inputs were `report.md`, `architecture.md`, `architecture-deps.json`, and `architecture-deps.mjs`. Claims were checked against checkout source, docs, tests, and configuration, not external websites, documentation, or dependency repositories.
 
 체크아웃은 읽기만 했다(`cat`/`git show`/`git grep`). 수정, 설치, 빌드, 대상 저장소의 테스트나 스크립트 실행은 하지 않았다. deps 재현에서 실행한 것은 검증 대상 문서 쪽의 `architecture-deps.mjs`뿐이고, 이 스크립트는 파일을 텍스트로 읽기만 한다. 테스트 파일은 단언을 읽기만 했고 실행하지 않았다.
 
@@ -100,8 +100,8 @@
 실행한 명령은 다음과 같다.
 
 ```text
-node /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/rakazo/architecture-deps.mjs /Users/devkade/src/lab/supervisor-bot/rakazo > /tmp/sb-verify-rakazo.json
-cmp /Users/devkade/.pi/agent/extensions/ragna-mode-experimental/.re0/research/agent-systems/rakazo/architecture-deps.json /tmp/sb-verify-rakazo.json
+node architecture-deps.mjs "$checkout" > deps-reproduced.json
+cmp architecture-deps.json deps-reproduced.json
 ```
 
 결과: 스크립트 종료 코드 0, `cmp`는 차이를 출력하지 않았다. **두 파일은 바이트 단위로 동일하다**(재현 파일 14,450 bytes). 스크립트 실행 뒤 `git status --short`는 비어 있어 체크아웃은 변하지 않았다. JSON의 `sha`는 `ee157300cf5ef2bfc1ae5fd7ba08ea7423a94e08`다. 재현된 JSON을 기준으로 architecture.md의 수치를 따로 대조했다: mermaid 40개 edge의 방향과 count가 전부 일치, 컴포넌트 표 20행의 files/LOC가 전부 일치, unit 20개, edge 72개(자기 edge `ui-web>ui-web` 58 포함), cycle은 `api`와 `testkit` 하나. 어긋난 것은 수치가 아니라 해석 한 곳(adapters 비중, 판정 D의 반박 행)이다.

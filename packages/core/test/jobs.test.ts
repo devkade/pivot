@@ -2,13 +2,14 @@
 // keeps running after the call lets go of it, and its end reaches whoever owns it by then.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Started } from "./kit.ts";
+import { basename, join } from "node:path";
+import type { StartConfig, Started } from "./kit.ts";
 import { call, say, scripted, startPivot, withTimeout, type Last } from "./kit.ts";
-import { profileExecutor } from "./recovery-kit.ts";
+import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 
 const TEST_OPTIONS = { timeout: 60_000 };
 const LIMIT_SECONDS = 2;
@@ -41,7 +42,7 @@ function mainThatRuns() {
   });
 }
 
-async function startJobs(options: { readonly storage?: Started["storage"]; readonly limitSeconds?: number } = {}) {
+async function startJobs(options: Pick<StartConfig, "storage" | "testHooks" | "onReport" | "instance"> & { readonly limitSeconds?: number } = {}) {
   const executor = profileExecutor({ submit: true });
   const exec = scripted(() => say("working"));
   const main = mainThatRuns();
@@ -50,7 +51,7 @@ async function startJobs(options: { readonly storage?: Started["storage"]; reado
     exec,
     executor: executor.extension,
     codingTools: [{ tool: "bash", scope: "main", mainCommandSeconds: options.limitSeconds ?? LIMIT_SECONDS, mainAccess: "full" }],
-    ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...options,
   });
   return { pivot, executor, exec, main };
 }
@@ -197,7 +198,7 @@ test("JB6: abortMain stops the run and leaves the queue, which is answered next"
 });
 
 test("JB7: killJob stops a running job's process group", TEST_OPTIONS, async () => {
-  const { pivot, main } = await startJobs();
+  const { pivot } = await startJobs();
   try {
     await pivot.messenger.emit({ text: "RUN sleep 60", addressed: true });
     await pivot.messenger.emit({ text: "detach it", addressed: true });
@@ -253,3 +254,78 @@ test("JB10: an ended job that falls out of the recent list is queued for its fil
   retire(index, `j${JOBS_KEPT + 2}`);
   assert.deepEqual(index.dropped, ["j1", "j2"], "retiring the same job again drops nothing more");
 });
+
+test("JB11: a Pivot that dies after recording a kill and before the kill stops the process group when it reopens", TEST_OPTIONS, async () => {
+  // The kill is committed before the group is signalled; a crash in between leaves a `killed` record over a live group
+  // (issue #47). The reopened Pivot's job task must finish that kill from the record.
+  const base = new MemoryStorage();
+  const crash = crashAt("job.after-kill-commit");
+  let pid = 0;
+  {
+    const { pivot } = await startJobs({ storage: crash.wrap(base), testHooks: crash.hooks });
+    await pivot.messenger.emit({ text: "RUN sleep 60", addressed: true });
+    await pivot.messenger.emit({ text: "detach it", addressed: true });
+    await until(async () => (await runningJob(pivot)) !== undefined, "the job record");
+    const job = (await runningJob(pivot))!;
+    pid = job.pid;
+    await pivot.core.killJob({ jobId: job.id }).catch(() => undefined);
+    await fell(pivot, crash);
+  }
+  const { pivot } = await startJobs({ storage: shield(base) });
+  try {
+    await until(async () => !alive(pid), "the reopened Pivot to kill the group its record says was killed");
+    const [record] = await pivot.core.jobs();
+    assert.equal(record?.state.kind, "killed");
+  } finally {
+    kill(pid);
+    await pivot.stop();
+  }
+});
+
+for (const failure of ["handover", "ticket lookup"] as const) {
+  test(`#105: ${failure} failure after adoption leaves the process and files with its observer`, TEST_OPTIONS, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "pivot-105-"));
+    const go = join(dir, "go");
+    const instance = basename(dir);
+    const error = new Error(`temporary ${failure} failure`);
+    const reports: unknown[] = [];
+    const { pivot, main, exec } = await startJobs({
+      instance,
+      limitSeconds: 1,
+      onReport: (report) => {
+        if (report.kind === "extension_error") reports.push(report.error);
+      },
+      testHooks: {
+        async failpoint(name, hit) {
+          if (failure === "handover" && name === "create.after-open-thread" && hit === 1) throw error;
+        },
+      },
+    });
+    if (failure === "ticket lookup") {
+      // Fail only the display-id read at the public API boundary; the real handover can still run.
+      t.mock.method(pivot.core, "read", async () => {
+        throw error;
+      });
+    }
+    try {
+      await pivot.messenger.emit({ text: `RUN echo before-detach; for ((i=0; i<300; i++)); do if [ -f '${go}' ]; then echo after-detach; exit 0; fi; sleep 0.1; done; exit 1`, addressed: true });
+      await until(async () => main.conversations.flat().some((item) => item.role === "toolResult"), "Main to see the shell result");
+      const reply = main.conversations.flat().find((item) => item.role === "toolResult")!.text;
+      const [job] = await pivot.core.jobs();
+      assert.ok(job, "the job was durably recorded before optional work failed");
+      assert.match(reply, /Job j1 keeps running in the background/);
+      assert.ok(alive(job.pid), "Main did not kill the adopted process");
+      assert.equal(await readFile(job.out, "utf8"), "before-detach\n");
+      assert.deepEqual(reports, [error]);
+
+      await writeFile(go, "");
+      await until(() => Promise.resolve([...main.calls, ...exec.calls].some((item) => /\[job j1 finished\] exit 0\nbefore-detach\nafter-detach/.test(item.text))), "the observer to deliver the command's real result");
+      assert.deepEqual((await pivot.core.jobs())[0]?.state, { kind: "finished", exitCode: 0 });
+    } finally {
+      await writeFile(go, "");
+      await pivot.stop();
+      await rm(dir, { recursive: true, force: true });
+      await rm(join(tmpdir(), `pivot-${instance}`), { recursive: true, force: true });
+    }
+  });
+}

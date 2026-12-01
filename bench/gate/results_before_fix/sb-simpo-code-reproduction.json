@@ -1,16 +1,16 @@
 {
  "name": "sb-simpo-code-reproduction",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/simpo-code-reproduction",
+ "src": "data/skillsbench/tasks/simpo-code-reproduction",
  "workdir": "/root",
  "oracle": 0,
  "oracle_seconds": 138.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-simpo-code-reproduction__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-simpo-code-reproduction__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-simpo-code-reproduction__oracle/sb-simpo-code-reproduction__bWiiKjk"
+  "job": "gate-jobs/sb-simpo-code-reproduction__oracle",
+  "log": "bench/gate/logs/sb-simpo-code-reproduction__oracle.log",
+  "trial": "gate-jobs/sb-simpo-code-reproduction__oracle/sb-simpo-code-reproduction__bWiiKjk"
  },
  "nop": null,
  "nop_seconds": null,

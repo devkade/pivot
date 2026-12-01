@@ -1,24 +1,24 @@
 {
  "name": "sb-bike-rebalance",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/bike-rebalance",
+ "src": "data/skillsbench/tasks/bike-rebalance",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 452.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-bike-rebalance__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-bike-rebalance__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-bike-rebalance__oracle/sb-bike-rebalance__RQGcRAQ"
+  "job": "gate-jobs/sb-bike-rebalance__oracle",
+  "log": "bench/gate/logs/sb-bike-rebalance__oracle.log",
+  "trial": "gate-jobs/sb-bike-rebalance__oracle/sb-bike-rebalance__RQGcRAQ"
  },
  "nop": 0,
  "nop_seconds": 56.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-bike-rebalance__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-bike-rebalance__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-bike-rebalance__nop/sb-bike-rebalance__L5HYkwW"
+  "job": "gate-jobs/sb-bike-rebalance__nop",
+  "log": "bench/gate/logs/sb-bike-rebalance__nop.log",
+  "trial": "gate-jobs/sb-bike-rebalance__nop/sb-bike-rebalance__L5HYkwW"
  }
 }

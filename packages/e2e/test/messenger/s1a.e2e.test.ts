@@ -17,7 +17,7 @@ import { entryId, threadKey, type ExecutorConversation, type ExecutorExtension }
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { CHANNEL_ID, createFakeDiscord, type FakeDiscord } from "./discord-fake.ts";
 import { withTimeout } from "../kit.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg, type ObservedTelemetry } from "../kit.ts";
+import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
 
 const SOURCE = { entry: entryId(DISCORD_EXTENSION_NAME) };
 const TOKEN_PLACEHOLDER = "discord-token-placeholder-e2e";
@@ -117,7 +117,7 @@ async function startE2E(setup: Setup) {
     telemetry,
     extensions: [
       { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
-      { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension(executorConfig) }) },
+      { name: "test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name, durable: builtinExecutorExtension() }) },
       bash.facet,
     ],
     executors: { test: { extension: builtin.name } },

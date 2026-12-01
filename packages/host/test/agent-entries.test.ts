@@ -99,7 +99,7 @@ async function executorBundle(path: string): Promise<{ profile: readonly string[
   const options = { ...composed.builtinExecutor, ...(bundles.executor.length === 0 ? {} : { agentExtensions: bundles.executor }) };
   const registry = createRegistry();
   for (const agent of composed.agents.values()) registry.install(agent.durable);
-  registry.install(builtinExecutorExtension(options));
+  registry.install(builtinExecutorExtension());
   const profile = createBuiltinExecutor(options).agentProfile!({ ticketId: "t", brief: "b" } as never);
   const selected = new Set(profile.extensions);
   const snapshot = registry.snapshot();

@@ -1,24 +1,24 @@
 {
  "name": "sb-invoice-fraud-detection",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/invoice-fraud-detection",
+ "src": "data/skillsbench/tasks/invoice-fraud-detection",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 137.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-invoice-fraud-detection__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-invoice-fraud-detection__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-invoice-fraud-detection__oracle/sb-invoice-fraud-detection__SRqn6Ro"
+  "job": "gate-jobs/sb-invoice-fraud-detection__oracle",
+  "log": "bench/gate/logs/sb-invoice-fraud-detection__oracle.log",
+  "trial": "gate-jobs/sb-invoice-fraud-detection__oracle/sb-invoice-fraud-detection__SRqn6Ro"
  },
  "nop": 0,
  "nop_seconds": 71.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-invoice-fraud-detection__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-invoice-fraud-detection__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-invoice-fraud-detection__nop/sb-invoice-fraud-detection__9Vz4CKG"
+  "job": "gate-jobs/sb-invoice-fraud-detection__nop",
+  "log": "bench/gate/logs/sb-invoice-fraud-detection__nop.log",
+  "trial": "gate-jobs/sb-invoice-fraud-detection__nop/sb-invoice-fraud-detection__9Vz4CKG"
  }
 }

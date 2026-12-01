@@ -1,7 +1,7 @@
 {
  "name": "tb-shadow-relay",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/shadow-relay",
+ "src": "data/terminal-bench/tasks/shadow-relay",
  "workdir": "/app",
  "extra_dirs": [
   "/tmp"
@@ -12,9 +12,9 @@
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-shadow-relay__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__oracle/tb-shadow-relay__7C4rY6D"
+  "job": "gate-jobs/tb-shadow-relay__oracle",
+  "log": "bench/gate/logs/tb-shadow-relay__oracle.log",
+  "trial": "gate-jobs/tb-shadow-relay__oracle/tb-shadow-relay__7C4rY6D"
  },
  "nop": 0,
  "nop_seconds": 74.0,
@@ -23,8 +23,8 @@
   "verifier_errors": [
    "item-1"
   ],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-shadow-relay__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-shadow-relay__nop/tb-shadow-relay__3hU8od7"
+  "job": "gate-jobs/tb-shadow-relay__nop",
+  "log": "bench/gate/logs/tb-shadow-relay__nop.log",
+  "trial": "gate-jobs/tb-shadow-relay__nop/tb-shadow-relay__3hU8od7"
  }
 }

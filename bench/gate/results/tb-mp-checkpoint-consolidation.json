@@ -1,24 +1,24 @@
 {
  "name": "tb-mp-checkpoint-consolidation",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/mp-checkpoint-consolidation",
+ "src": "data/terminal-bench/tasks/mp-checkpoint-consolidation",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 182.1,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mp-checkpoint-consolidation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-mp-checkpoint-consolidation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mp-checkpoint-consolidation__oracle/tb-mp-checkpoint-consolidation__X3YMhzm"
+  "job": "gate-jobs/tb-mp-checkpoint-consolidation__oracle",
+  "log": "bench/gate/logs/tb-mp-checkpoint-consolidation__oracle.log",
+  "trial": "gate-jobs/tb-mp-checkpoint-consolidation__oracle/tb-mp-checkpoint-consolidation__X3YMhzm"
  },
  "nop": 0,
  "nop_seconds": 69.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mp-checkpoint-consolidation__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-mp-checkpoint-consolidation__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-mp-checkpoint-consolidation__nop/tb-mp-checkpoint-consolidation__RSrM9aV"
+  "job": "gate-jobs/tb-mp-checkpoint-consolidation__nop",
+  "log": "bench/gate/logs/tb-mp-checkpoint-consolidation__nop.log",
+  "trial": "gate-jobs/tb-mp-checkpoint-consolidation__nop/tb-mp-checkpoint-consolidation__RSrM9aV"
  }
 }

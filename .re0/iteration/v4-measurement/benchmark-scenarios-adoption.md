@@ -4,7 +4,7 @@
 
 **2026-11-13 갱신.** fan-out(`routing.fanout`)은 `structure` 병합으로 코드에서 제거됐다(`9f2bf80`, 코드는 `experiment/fanout-routing` 브랜치에 남음). 그래서 4.3·4.4절과 4.7절 1번(fan-out 비교 세트)은 지금 만들 대상이 아니다. fan-out을 다시 검토할 때 쓸 기록으로 남긴다. 지금 구조에 해당하는 것은 4.2절(두 구조에서 정답이 같은 것)과 4.5절(agent 구조에서만 생기는 것)이다. `packages/e2e/eval/fanout`도 함께 사라졌다.
 
-원 기록은 `doc/ulw-research/20261112-194226/`에 있다(분야별 수집 기록 `wave-*.md`, 주장 그래프, 반론 기록). 수집 기록: 축 4개(출처 재검증, 빠진 벤치마크 가족, 타당성 반론, Pivot 대응), 수집 단계 2번(1단계 6개 작업, 2단계 5개 작업), 출처 51개([출처 목록](../../../doc/ulw-research/20261112-194226/sources-ledger.md)), 리드가 직접 다시 센 관측 9건(O-L1~O-L9, [관측 기록](../../../doc/ulw-research/20261112-194226/observation-manifest.md)), 반론 검토 12건([반론 기록](../../../doc/ulw-research/20261112-194226/debate-log.md)). 모델을 실제로 돌린 롤아웃은 없다. 데이터 파일을 세고, 논문과 코드를 읽었다.
+원 기록은 `doc/ulw-research/benchmark-situations/`에 있다(분야별 수집 기록 `wave-*.md`, 주장 그래프, 반론 기록). 수집 기록: 축 4개(출처 재검증, 빠진 벤치마크 가족, 타당성 반론, Pivot 대응), 수집 단계 2번(1단계 6개 작업, 2단계 5개 작업), 출처 51개([출처 목록](../../../doc/ulw-research/benchmark-situations/sources-ledger.md)), 리드가 직접 다시 센 관측 9건(O-L1~O-L9, [관측 기록](../../../doc/ulw-research/benchmark-situations/observation-manifest.md)), 반론 검토 12건([반론 기록](../../../doc/ulw-research/benchmark-situations/debate-log.md)). 모델을 실제로 돌린 롤아웃은 없다. 데이터 파일을 세고, 논문과 코드를 읽었다.
 
 표기: **MEASURED** 파일에서 직접 셈 · **PAPER** 논문이 말함 · **INFERRED** 추론. `[S#]`은 출처 목록 번호다.
 
@@ -107,7 +107,7 @@ Pivot은 항상 켜져 있고 사람과 사건이 아무 때나 온다. 1차 상
 
 Pivot의 Recovery 정의는 "사람이 다시 설명하지 않아도 되고, 멈춘 티켓은 다시 시작하지 않는다"이다(GLOSSARY). 2026년 복구 연구 두 개를 이 정의에 대 보았다 [S36][S37].
 
-- **Pivot의 복구 평면은 강하다.** Resume Means Resume의 성질 9개 중 3개(앞부분 이어가기, 효과의 무해한 재전달, 복구 결정성)는 이름 있는 테스트로 충족된다. 한 프로세스 안의 소비 횟수도 충족된다. 실패 지점 33개, SIGKILL 지점 26개 × 반복 5회 테스트가 있다([복구 기록](../../../doc/ulw-research/20261112-194226/wave-2-recovery-contract.md), 실행하지는 않음).
+- **Pivot의 복구 평면은 강하다.** Resume Means Resume의 성질 9개 중 3개(앞부분 이어가기, 효과의 무해한 재전달, 복구 결정성)는 이름 있는 테스트로 충족된다. 한 프로세스 안의 소비 횟수도 충족된다. 실패 지점 33개, SIGKILL 지점 26개 × 반복 5회 테스트가 있다([복구 기록](../../../doc/ulw-research/benchmark-situations/wave-2-recovery-contract.md), 실행하지는 않음).
 - **경계는 Executor의 셸에서 끝난다.** 기본 Executor는 도구에 재실행 안전 표시를 하지 않는다(`builtin-executor.ts`에 `replay` 0회, O-L 재확인). 그래서 크래시가 셸 명령 도중에 나면 모델은 "중단됨"만 받는다. 명령이 실행됐는지 알 길도 없고, 재시도를 멱등으로 만들 키도 없다. UndoBench에서 모든 비검증 방법이 0%를 낸 바로 그 칸이다(변경 도중 장애) [S37].
 - **사람 쪽에서 재는 테스트가 없다.** 지금 테스트는 "한 번의 요청이 새 디렉터리에서" 복구되는지 센다. 사람이 대화 도중에 있을 때 크래시가 나고, 그 사람이 무엇을 다시 해야 했는지는 세지 않는다.
 
@@ -244,7 +244,7 @@ fan-out을 켜고 끌 때 **같은 장면을 두 번 돌려 비교**해야 하�
 - 사용자 편집, 다자 대화, 시간 관련 수치는 모두 PAPER다.
 - Executor 압축이 모델 요약을 쓴다는 것은 코드 배선으로 추론했고 실행하지 않았다.
 - Pivot의 실제 사용 빈도는 모른다. 위 우선순위는 벤치마크 안의 빈도와 결정 연결에 기댄다.
-- 미루어 둔 리드: ABC 부록 D의 벤치마크별 점검, τ² 판정 감사의 판정자 계열 편향, When2Call 라벨의 사람 검증, SWE-rebench의 "에이전트 자체 테스트 통과" 열(침묵 오류 분해에 쓸 수 있음). [확장 기록](../../../doc/ulw-research/20261112-194226/expansion-log.md)에 남겼다.
+- 미루어 둔 리드: ABC 부록 D의 벤치마크별 점검, τ² 판정 감사의 판정자 계열 편향, When2Call 라벨의 사람 검증, SWE-rebench의 "에이전트 자체 테스트 통과" 열(침묵 오류 분해에 쓸 수 있음). [확장 기록](../../../doc/ulw-research/benchmark-situations/expansion-log.md)에 남겼다.
 
 ## 수렴
 

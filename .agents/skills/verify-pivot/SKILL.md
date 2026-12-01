@@ -1,6 +1,6 @@
 ---
 name: verify-pivot
-description: "Drive the real Pivot host end to end through Discord and capture proof: launch an isolated instance on #pivot-verify, post as a person (the ManDori bot), wait for Pivot's thread, ack and result, and save transcripts, telemetry spans and the Executor's files. Use before calling a change to the host, core, messenger or executor extension done, when asked to check that Pivot actually works, or to reproduce a bug a person saw in Discord."
+description: "Verify a Pivot release candidate end to end through real Discord and the configured model provider in an isolated host. Run only during release verification as specified in docs/environments.md; ordinary PRs use local tests and CI and record this journey as not run."
 ---
 
 # Verify Pivot
@@ -17,7 +17,7 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 | `PIVOT_VERIFY_SUPERVISOR=1 launch.sh` | Same, under the supervisor as launchd runs it: saved changes reload extensions or swap the process (`docs/environments.md`) |
 | `PIVOT_VERIFY_PROMPTS=<dir> launch.sh` | Same, seeded with prompt files (`fixtures/prompts`, `features/prompts.md`) |
 | `doctor.sh` | Read-only health check of the current run |
-| `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the person (ManDori); @mentions Pivot unless `--plain`; prints the message id |
+| `say.sh [--in <thread>] [--plain] [--reply <msg>] <text>` | Post as the driver bot; @mentions Pivot unless `--plain`; prints the message id |
 | `wait-for.sh <thread-or-channel> <regex> [--after <msg>] [--timeout <s>]` | Wait for a Pivot post matching the regex; prints it as JSON. A target that never becomes a channel or thread fails after `--grace` (default 60 s) instead of the timeout |
 | `wait-ticket.sh <thread> <ticket> <ack-id> [--timeout <s>]` | Wait for a Ticket's result: once the run's status shows the Ticket ended, print the newest Pivot post after `<ack-id>` as JSON; prints the stage every minute meanwhile. Call it before the next message in that thread, or a later answer is returned |
 | `messages.ts <thread-or-channel> [limit]` | Raw messages, oldest first, with author ids, reactions, reply targets, thread starts (`node messages.ts ...`) |
@@ -28,29 +28,35 @@ All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywher
 
 ## Isolation (read before launching)
 
-A live Pivot already runs on this Mac (`npm start` in this repo, `~/.pivot/bot/`, channel #pivot-test `1567251965082210424`, bot `pivot` `1483863754218405928`). The verify host runs as the dev bot `pivot-dev` `1503647432913846372` on #pivot-verify and never touches it. The standing dev instance (`PIVOT_HOME=~/.pivot-dev`, channel #pivot-dev `1502217737911668778`) can run at the same time: verify runs are throwaway and copy their settings from it, but use another channel:
+Export these settings in the shell that runs the release verification helpers. No Discord destination or bot is selected automatically.
 
-- **Channel:** it watches #pivot-verify `1567571108138319872`. The messenger only ingests its own channel and threads whose parent is that channel, so the two hosts do not see each other's work. `launch.sh` refuses if the verify channel equals the live or the standing dev instance's channel, or if the verify bot equals the live bot.
-- **Bot:** the run's config gets `botId` of `pivot-dev`, so the live bot and the verify host never hold the same gateway session. The standing dev instance uses the same bot on its own channel. Its token is read from agent-messenger by that id. Override with `PIVOT_VERIFY_PIVOT_BOT`.
-- **State:** `PIVOT_HOME=<run>/pivot`, so `<run>/pivot/bot` (SQLite, telemetry) and `<run>/pivot/agent` (Executor work) are per run; `HOME` stays real. `PIVOT_CONFIG=<run>/config.json` is the standing dev instance's config (`~/.pivot-dev/bot/config.json`, override `PIVOT_DEV_CONFIG`) with `instance: pivot-verify` and the verify channel.
-- **Secrets:** model logins are Pi's own (`~/.pi/agent`), read in place and never copied; `AGENT_MESSENGER_CONFIG_DIR` points at the real agent-messenger store so the bot token is read in place.
-- **One at a time:** `launch.sh` refuses while another verify run is alive. Two verify hosts on one channel would both answer.
-- Never stop, restart or edit the live instance, its `~/.pivot/bot/`, or #pivot-test. Never kill by process name: every script acts only on the pid in `<run>/pid`, after checking its command line and `PIVOT_HOME`.
+| Setting | Value |
+|---|---|
+| `PIVOT_VERIFY_CHANNEL` | ID of a dedicated verification channel, distinct from the production and template channels |
+| `PIVOT_VERIFY_PIVOT_BOT` | ID of the bot that runs the verification host; never the production bot |
+| `PIVOT_VERIFY_DRIVER` | ID of a separate bot with permission to read and post in the verification channel and its threads; REST only |
+| `PIVOT_DEV_CONFIG` | Absolute path to a non-production `config.json` template with the models and extensions to test |
+| `PIVOT_LIVE_CONFIG` | Read-only production config used to detect bot or channel collisions; defaults to `$PIVOT_PROD_ROOT/bot/config.json` |
+| `PIVOT_PROD_ROOT` | Production home to protect; defaults to `$PIVOT_VERIFY_REAL_HOME/.pivot` |
+| `PIVOT_VERIFY_ROOT` | Parent directory for verification runs; defaults to `$PIVOT_VERIFY_REAL_HOME/.local/state/pivot/verify`, outside the production home |
+| `AGENT_MESSENGER_CONFIG_DIR` | Credential store where both configured bots are registered; defaults to `$PIVOT_VERIFY_REAL_HOME/.config/agent-messenger` |
 
-The person is the second registered bot, ManDori `1522155576123985950`. Pivot drops only its own bot's messages, so ManDori's messages are handled like a person's. Settings can be overridden with `PIVOT_VERIFY_CHANNEL`, `PIVOT_VERIFY_DRIVER`, `PIVOT_VERIFY_ROOT`, `PIVOT_PROD_ROOT`, `PIVOT_LIVE_CONFIG` (see `scripts/env.sh`).
+`PIVOT_VERIFY_REAL_HOME` defaults to `HOME`. Pi model logins are read in place, not copied. Supply the actual production config and home if the deployment uses non-default paths. Do not commit operator settings or credentials.
 
-- **Never in prod home:** runs live under the dev home (`~/.pivot-dev/verify`) and `launch.sh` refuses a `VERIFY_ROOT` inside `~/.pivot`. A run directory is evidence, not instance state; prod home gains nothing from a verification.
+Use a verification bot that is not already connected to a gateway. Send only in the configured verification channel or its threads. Never change or restart the production deployment. Run one verification host at a time, including across different run roots.
+
+The host uses `PIVOT_HOME=<run>/pivot` for state and working directories and `PIVOT_CONFIG=<run>/config.json` for the template copy. The copy sets `instance: pivot-verify`, watches only the configured channel, and drops the template's server and prompt settings. The process helpers check the run's saved PID, command line and `PIVOT_HOME` before signaling it.
 
 ## Launch
 
 ```bash
 S=.agents/skills/verify-pivot/scripts
-$S/launch.sh          # new run in ~/.pivot-dev/verify/<YYYYMMDD-HHMMSS>/, empty state
+$S/launch.sh          # new run with empty state; save its last output line as RUN
 ```
 
-Ready means the host logged `pivot: open (attempt 1)` (Durable opened, Recovery ran, the Discord gateway connected and the channel cursor was seeded). The script waits up to 90 s and prints the run directory last. `~/.pivot-dev/verify/current` links to the newest run, and every other script acts on it (or on `PIVOT_VERIFY_RUN=<dir>`).
+Ready means the host logged `pivot: open (attempt 1)` (Durable opened, Recovery ran, the Discord gateway connected and the channel cursor was seeded). The script waits up to 90 s and prints the run directory last. Save it as `RUN` when following a recipe that references it. Helpers that need a run use `PIVOT_VERIFY_RUN` if set, otherwise the `current` link under the verification root.
 
-If the host exits early, `launch.sh` prints the log tail. Exit 78 is a settings or auth problem and the message names the file. The usual causes are the live `config.json` changing shape, the chosen provider missing from Pi's registry or logged out of Pi, or a bot that is not registered in agent-messenger.
+If the host exits early, `launch.sh` prints the log tail. A host exit of 78 signals a settings or auth problem. Check the template, the model provider's Pi registration and login, and the configured bot's agent-messenger registration.
 
 The first start seeds the channel cursor at the newest message, so messages posted before launch are never ingested. Post only after `ready`.
 
@@ -60,16 +66,16 @@ The first start seeds the channel cursor at the newest message, so messages post
 $S/doctor.sh
 ```
 
-Read-only. It checks that our pid is alive with our `PIVOT_HOME`, that the host opened with no `session failed` or `giving up` since its last start, that the running commit matches the checkout (a `warn` means relaunch to test new code), that the run watches #pivot-verify and not the live channel, that both bot tokens are valid, that the driver can read the channel, and that every model provider answers `/models` with 200. Run it first whenever a wait times out.
+Read-only, but contacts Discord and configured model endpoints. It checks the process and its last startup log, warns if the checkout differs from the running commit, checks bot and channel isolation, authenticates both bots, tests the driver's channel access, and probes `/models` for providers with a custom base URL in Pi's `models.json`. Run it when a live wait times out.
 
 ## Drive
 
 The person's path is: post in the channel with a mention → Pivot reacts 👀, opens a thread **whose id is the id of the person's message**, posts the ack, later the result. Follow-ups go into that thread; inside a Pivot thread a message counts as addressed without a mention (`say.sh --in <thread> --plain`).
 
-Two behaviours in main change what the person sees, so read the thread, not one post:
+Read the thread, not just one post:
 
-- Core never posts on Main's behalf (`8caa427`): a Main turn's own text reaches nobody, so a request that also asks a question gets the ack in the new thread and no explanation beside it. The ack is `create_ticket`'s own start notice; every answer, result and question a person is meant to read is a `reply` call in the thread the card names (the card's `reply-channel` section says so). A second `On it` and a result in the channel are still the negative check.
-- A result longer than Discord's 2,000-character limit arrives as several posts (`264f83d`: the messenger cuts a text at 1,900 characters on line boundaries and sends the pieces in order, one Receipt, one `pivot.outbox.send` span). `wait-ticket.sh` prints the newest post, so on a long answer it prints the last piece: read `transcript-<name>.txt` for the whole result.
+- Core never posts on Main's behalf. The ack is `create_ticket`'s own start notice; Main must use `reply` for any visible answer. Check for neither a second `On it` nor a result in the channel.
+- The messenger splits text at 1,900 characters on line boundaries and sends the pieces in order under one Receipt and one `pivot.outbox.send` span. `wait-ticket.sh` prints the last piece; read `transcript-<name>.txt` for the whole result.
 
 ```bash
 MID=$($S/say.sh "Write hello.txt containing hi and tell me when done.")
@@ -92,7 +98,7 @@ Everything goes into `<run>/evidence/` and survives `stop.sh`:
 | File | What it proves |
 |---|---|
 | `meta.txt` | Commit (`head=`), dirty file count, channel and bots, each restart |
-| `config.json` | The exact settings the host ran with (no secrets) |
+| `config.json` | The settings the host ran with; keep this copy private |
 | `host.log` | Host stdout/stderr, crash and restart markers |
 | `actions.jsonl` | Every message the person posted (`say.sh`), with id and time |
 | `transcript-<name>.{json,txt}` | The thread or channel as Discord shows it: authors, 👀 reactions, reply targets, thread owner (`transcript.sh`) |
@@ -105,20 +111,20 @@ Proof standards:
 - Drive the person's path, through Discord. Do not call `core.*` or core tools directly. The `packages/e2e` harnesses do that already.
 - Capture the action and the resulting state: the person's message (`actions.jsonl`), what Pivot posted (`transcript`), what Pivot recorded (`spans.txt`), and what the work changed (`work/`). A screenshot-style "the last message looks right" is not a proof.
 - Check side effects separately from what Pivot says. A result post that claims `hello.txt` was written is a claim; `evidence/work/<ticket>/hello.txt` is the proof.
-- Check for things that must *not* happen: a second `On it`, a second thread, a `pivot.receive` with `result: duplicate` that still produced a post, and an answer nobody received. `pivot.outbox.send` carries `result` `sent`, `gone` or `failed` per attempt, and a failed attempt is retried, so a `failed` line alone is not a finding; a Receipt that ends `failed` is. Since `264f83d` a Receipt that runs out of its 8 attempts ends `failed` instead of pending for ever, keeps Discord's own error, and is listed by `npm run status` (`failedReceipts`) and by Main's `read_health` as `core/answer-not-delivered:<messageId>`. Report that as the finding rather than waiting for a `sent` span that will not come.
-- Real model provider (from the live config), real Discord. Nothing is mocked.
+- Check for a second `On it`, a second thread, a `pivot.receive` with `result: duplicate` that still produced a post, and an answer nobody received. `pivot.outbox.send` carries `result` `sent`, `gone` or `failed` per attempt. Report a Receipt that ends `failed`, not an individual failed attempt that was retried. Check `npm run status` (`failedReceipts`) or Main's `read_health` (`core/answer-not-delivered:<messageId>`).
+- The workflow uses real Discord and the model provider selected in the template. Keep evidence private: it can include local settings, identities, and message text.
 
 ## Cleanup
 
 ```bash
 $S/transcript.sh "$MID" new-ticket; $S/spans.sh   # capture first, while state exists
 $S/stop.sh
-ls ~/.pivot-dev/verify/<run>/evidence                 # the proof is still there
+ls "$RUN/evidence"                                # RUN is the path printed by launch.sh
 ```
 
 `stop.sh` sends SIGTERM to the run's pid (SIGKILL after 30 s), copies `pivot.sqlite`, `telemetry.sqlite`, `agent/tickets/` (as `evidence/work/`) and, if the run made one, `agent/work/` (as `evidence/work-legacy/`), then deletes `<run>/pivot` and `<run>/config.json`. A Ticket's cwd is `agent/tickets/<id>` since the role split; `agent/work/` only holds Tickets created before the migration. Run it after every failed attempt too, so no verify host stays connected to Discord.
 
-The messages stay in #pivot-verify. That is intended: the channel is a visible log of verify runs. A new run never reads them, because the cursor is seeded at the newest message. Old runs under `~/.pivot-dev/verify/` are only evidence, and deleting them is safe. Runs an older version left under `~/.pivot/verify/` are only evidence too; this skill lists them, it never deletes them.
+Messages remain in the operator's verification channel. A fresh run seeds its cursor at the newest message. The run's evidence remains under the configured verification root.
 
 ## Gotchas
 
@@ -126,4 +132,3 @@ The messages stay in #pivot-verify. That is intended: the channel is a visible l
 - `agent-discordbot message list` prints authors as display names and drops reactions. Use `messages.ts` and the scripts built on it, which match by author id.
 - The 👀 reaction appears on the person's message in the channel, not in the thread.
 - Telemetry spans are written when they end: a `pivot.ticket` span appears only after the Ticket ended.
-- ManDori is also the user's Dori bot. Keep verify messages in #pivot-verify so its own agent has nothing to react to.

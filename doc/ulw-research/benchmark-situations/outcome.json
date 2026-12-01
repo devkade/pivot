@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 1,
+	"sessionDir": "doc/ulw-research/benchmark-situations",
+	"startedAt": "2026-11-12T10:42:26.000Z",
+	"finishedAt": "2026-11-12T11:23:11.914Z",
+	"elapsedMinutes": 41,
+	"lane": "edit-existing",
+	"interview": null,
+	"deliverables": [
+		{
+			"format": "md",
+			"status": "delivered",
+			"promised": true,
+			"updatedAt": "2026-11-12T11:23:11.712Z",
+			"path": ".re0/iteration/v4-measurement/benchmark-scenarios-adoption.md",
+			"bytes": 36900
+		},
+		{
+			"format": "post",
+			"status": "delivered",
+			"promised": true,
+			"updatedAt": "2026-11-12T11:23:11.744Z",
+			"path": "doc/ulw-research/benchmark-situations/SYNTHESIS.md",
+			"bytes": 32207
+		}
+	],
+	"renders": [],
+	"gates": {
+		"static": "not_run",
+		"layout": "not_run",
+		"visual": "not_run",
+		"proofread": "pass"
+	},
+	"residualDefects": [],
+	"repair": null,
+	"sources": {
+		"total": 51,
+		"domains": 9
+	}
+}

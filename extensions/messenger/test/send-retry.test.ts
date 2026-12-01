@@ -54,14 +54,88 @@ describe("discord messenger restart-safe send", () => {
     await b.handle.stop();
   });
 
-  it("after the window posts once when the history shows the attempt never landed", async () => {
+  it("after the window finds a landed reply beyond the recovery history cap (#100)", async (t) => {
     const transport = createFakeTransport();
     const at = transport.now();
+    for (let i = 0; i < 500; i++) await transport.post(CHANNEL_ID, { content: "other message" });
+    const a = await startOn(transport);
+    try {
+      await a.extension.send(thread, "result", "reply:past-cap");
+    } finally {
+      await a.handle.stop();
+    }
+    transport.expireNonces();
+    transport.advance(10 * 60_000);
+    const b = await startOn(transport);
+    t.after(() => b.handle.stop());
+    assert.equal(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["result"]);
+  });
+
+  it("after the window posts once when a short page confirms the attempt never landed", async (t) => {
+    const transport = createFakeTransport();
+    const at = transport.now();
+    for (let i = 0; i < 100; i++) await transport.post(CHANNEL_ID, { content: "other message" });
     transport.advance(10 * 60_000);
     const { extension, handle } = await startOn(transport);
+    t.after(() => handle.stop());
+    const readsBefore = transport.historyReads.length;
     assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
     assert.equal(await extension.send(thread, "never landed", "reply:2", { earlierAttemptAt: at }), "sent");
     assert.deepEqual(botTexts(transport), ["never landed"]);
+    assert.equal(transport.historyReads.length - readsBefore, 2);
+  });
+
+  // Issue #56: the history lookup matched on author and text only, so a short reply that never landed was taken for
+  // another Receipt's message with the same words.
+  it("after the window another Receipt's message with the same text does not count as this one", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    const at = transport.now();
+    transport.advance(1_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    transport.advance(10 * 60_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
+    await handle.stop();
+  });
+
+  it("after the window another Receipt's message whose send answer was lost is known by the gateway's nonce", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    const at = transport.now();
+    transport.advance(1_000);
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (channelId, text, nonce, replyTo) => {
+      await post(channelId, text, nonce, replyTo);
+      throw new Error("socket hang up");
+    };
+    await assert.rejects(extension.send(thread, "Done.", "reply:other"), /socket hang up/);
+    transport.sendMessage = post;
+    transport.advance(10 * 60_000);
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
+    await handle.stop();
+  });
+
+  it("after the window finds its own landed message among same-text messages of other Receipts", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    assert.equal(await extension.send(thread, "Done.", "reply:other"), "sent");
+    const at = transport.now();
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (channelId, text, nonce, replyTo) => {
+      await post(channelId, text, nonce, replyTo);
+      throw new Error("socket hang up");
+    };
+    await assert.rejects(extension.send(thread, "Done.", "reply:mine"), /socket hang up/);
+    transport.sendMessage = post;
+    transport.expireNonces();
+    transport.advance(10 * 60_000);
+    const sendsBefore = transport.sends.length;
+    assert.equal(await extension.send(thread, "Done.", "reply:mine", { earlierAttemptAt: at }), "sent");
+    assert.equal(transport.sends.length, sendsBefore);
+    assert.deepEqual(botTexts(transport), ["Done.", "Done."]);
     await handle.stop();
   });
 

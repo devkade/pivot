@@ -82,8 +82,7 @@ export function profilePrompt(profile: ExecutorAgentProfile): string {
 
 declare const pathBrand: unique symbol;
 // A file inside a Ticket's work directory. Only `ticketPath` mints one, so a tool can never be handed "../../.ssh" or
-// an absolute path: the defect verify-pivot found (run 20261112-130715: the built-in Executor wrote `hello.txt` into
-// the work root instead of its own Ticket directory) was an absolute path reaching a file tool unchecked.
+// an absolute path. A release verification found an unchecked absolute tool path writing into the work root.
 export type TicketPath = string & { readonly [pathBrand]: true };
 // Rejects "", an absolute path, and anything that normalizes outside the Ticket directory ("..", "a/../.."). `ticketId`
 // names nothing in the returned string; it is here only so a refusal says which Ticket it was for.

@@ -23,7 +23,7 @@ Nothing runs in the background. The checkout needs its own `npm ci`; in a git wo
 `scripts/doctor.sh` prints one line per check and exits 1 when the checkout cannot be measured (node older than 24, not the Pivot repository, `@pivot/*` linked to another tree). Warnings do not stop it but say what they spoil:
 
 - uncommitted files: the numbers describe the working tree, and the report title says how many;
-- 1-minute load above the core count, or other `node --test` processes: timings are inflated. This Mac often runs another checkout's e2e suite (load near 200); measure static numbers then, and time the branches later;
+- 1-minute load above the core count, or other `node --test` processes: timings are inflated; measure static numbers now and time the branches later;
 - no Java runtime: the TLA+ branches stay listed as not run.
 
 ## Drive
@@ -31,7 +31,7 @@ Nothing runs in the background. The checkout needs its own `npm ci`; in a git wo
 | Mode | Runs | Takes |
 |---|---|---|
 | `--tests none` | static size, structure, branch inventory | seconds |
-| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths` and each unit area, one after another | about 30 s on an idle machine |
+| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths`, `check:internal-config`, `check:tests`, `check:size` and each unit area, one after another | about 30 s on an idle machine |
 | `--tests full` | plus the e2e suite at `PIVOT_KILL_REPEATS=1` with the compile cache, as CI runs it | about 20 s more on an idle machine |
 
 Branches run one at a time, so per-branch times add up to more than `npm run check`, which runs the unit areas in one parallel `node --test`. Compare a branch with the same branch of an earlier report, never with `check`'s total.
@@ -47,7 +47,7 @@ What the numbers are and are not:
 
 ## Evidence
 
-Each run writes `~/.pivot-dev/verify-codebase/<UTC time>-<sha>/` (or `--out`):
+Each run writes `$HOME/.local/state/pivot/verify-codebase/<UTC time>-<sha>/` (or `--out`):
 
 - `metrics.json`: every number, for a later `--baseline`;
 - `metrics.md`: the report a person reads;

@@ -1,24 +1,24 @@
 {
  "name": "tb-vf2-speedup-networkx",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/vf2-speedup-networkx",
+ "src": "data/terminal-bench/tasks/vf2-speedup-networkx",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 339.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vf2-speedup-networkx__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vf2-speedup-networkx__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vf2-speedup-networkx__oracle/tb-vf2-speedup-networkx__B5Nd2DH"
+  "job": "gate-jobs/tb-vf2-speedup-networkx__oracle",
+  "log": "bench/gate/logs/tb-vf2-speedup-networkx__oracle.log",
+  "trial": "gate-jobs/tb-vf2-speedup-networkx__oracle/tb-vf2-speedup-networkx__B5Nd2DH"
  },
  "nop": 0,
  "nop_seconds": 83.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vf2-speedup-networkx__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-vf2-speedup-networkx__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-vf2-speedup-networkx__nop/tb-vf2-speedup-networkx__uW9UXTd"
+  "job": "gate-jobs/tb-vf2-speedup-networkx__nop",
+  "log": "bench/gate/logs/tb-vf2-speedup-networkx__nop.log",
+  "trial": "gate-jobs/tb-vf2-speedup-networkx__nop/tb-vf2-speedup-networkx__uW9UXTd"
  }
 }

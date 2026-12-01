@@ -1,24 +1,24 @@
 {
  "name": "tb-pretrain-shard-corruption",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/pretrain-shard-corruption",
+ "src": "data/terminal-bench/tasks/pretrain-shard-corruption",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 251.2,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-pretrain-shard-corruption__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-pretrain-shard-corruption__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-pretrain-shard-corruption__oracle/tb-pretrain-shard-corruption__tCNgskC"
+  "job": "gate-jobs/tb-pretrain-shard-corruption__oracle",
+  "log": "bench/gate/logs/tb-pretrain-shard-corruption__oracle.log",
+  "trial": "gate-jobs/tb-pretrain-shard-corruption__oracle/tb-pretrain-shard-corruption__tCNgskC"
  },
  "nop": 0,
  "nop_seconds": 70.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-pretrain-shard-corruption__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-pretrain-shard-corruption__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-pretrain-shard-corruption__nop/tb-pretrain-shard-corruption__4R6eLPB"
+  "job": "gate-jobs/tb-pretrain-shard-corruption__nop",
+  "log": "bench/gate/logs/tb-pretrain-shard-corruption__nop.log",
+  "trial": "gate-jobs/tb-pretrain-shard-corruption__nop/tb-pretrain-shard-corruption__4R6eLPB"
  }
 }

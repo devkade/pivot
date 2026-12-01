@@ -1,24 +1,24 @@
 {
  "name": "sb-tictoc-unnecessary-abort-detection",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
+ "src": "data/skillsbench/tasks/tictoc-unnecessary-abort-detection",
  "workdir": "/root",
  "oracle": 1.0,
  "oracle_seconds": 55.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-tictoc-unnecessary-abort-detection__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-tictoc-unnecessary-abort-detection__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-tictoc-unnecessary-abort-detection__oracle/sb-tictoc-unnecessary-abort-dete__HCZWPX7"
+  "job": "gate-jobs/sb-tictoc-unnecessary-abort-detection__oracle",
+  "log": "bench/gate/logs/sb-tictoc-unnecessary-abort-detection__oracle.log",
+  "trial": "gate-jobs/sb-tictoc-unnecessary-abort-detection__oracle/sb-tictoc-unnecessary-abort-dete__HCZWPX7"
  },
  "nop": 0,
  "nop_seconds": 52.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-tictoc-unnecessary-abort-detection__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-tictoc-unnecessary-abort-detection__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-tictoc-unnecessary-abort-detection__nop/sb-tictoc-unnecessary-abort-dete__eMskNSc"
+  "job": "gate-jobs/sb-tictoc-unnecessary-abort-detection__nop",
+  "log": "bench/gate/logs/sb-tictoc-unnecessary-abort-detection__nop.log",
+  "trial": "gate-jobs/sb-tictoc-unnecessary-abort-detection__nop/sb-tictoc-unnecessary-abort-dete__eMskNSc"
  }
 }

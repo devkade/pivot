@@ -47,6 +47,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path.home() / ".pivot-dev" / "bench" / "data" / "swe-pro-v2"
+sys.path.insert(0, str(ROOT / "bench"))
+from bench_home import relative  # noqa: E402
 PARQUET = "https://huggingface.co/api/datasets/ScaleAI/SWE-bench_Pro/parquet/default/test/0.parquet"
 HARNESS_REPO = "https://github.com/scaleapi/SWE-bench_Pro-os.git"
 TASKS = "v2/tasks"
@@ -250,7 +252,7 @@ def _write_item(row: dict, src: Path, item: Path, sums: dict[str, str]) -> dict:
         encoding="utf-8",
     )
 
-    return {"name": item_name(row), "kind": "harbor", "src": str(item.resolve()), "workdir": workdir}
+    return {"name": item_name(row), "kind": "harbor", "src": relative(item), "workdir": workdir}
 
 
 def build(args) -> None:

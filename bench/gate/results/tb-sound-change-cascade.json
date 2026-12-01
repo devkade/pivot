@@ -1,24 +1,24 @@
 {
  "name": "tb-sound-change-cascade",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/sound-change-cascade",
+ "src": "data/terminal-bench/tasks/sound-change-cascade",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 63.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sound-change-cascade__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-sound-change-cascade__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sound-change-cascade__oracle/tb-sound-change-cascade__WmtjkiP"
+  "job": "gate-jobs/tb-sound-change-cascade__oracle",
+  "log": "bench/gate/logs/tb-sound-change-cascade__oracle.log",
+  "trial": "gate-jobs/tb-sound-change-cascade__oracle/tb-sound-change-cascade__WmtjkiP"
  },
  "nop": 0,
  "nop_seconds": 61.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sound-change-cascade__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-sound-change-cascade__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-sound-change-cascade__nop/tb-sound-change-cascade__jPTGeFV"
+  "job": "gate-jobs/tb-sound-change-cascade__nop",
+  "log": "bench/gate/logs/tb-sound-change-cascade__nop.log",
+  "trial": "gate-jobs/tb-sound-change-cascade__nop/tb-sound-change-cascade__jPTGeFV"
  }
 }

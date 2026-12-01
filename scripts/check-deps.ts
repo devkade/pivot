@@ -1,10 +1,11 @@
+import { existsSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -23,8 +24,16 @@ const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
-// Any @pivot/extension-* except the extension API, which core and the host may use.
+// The extension naming convention: any @pivot/extension-* except the extension API, which core and the host may use.
+// B1 and B2 also match every package under extensions/ by its real name (extensionPackages), whatever it is called.
 const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
+
+// B2's one exception, by file and package: `npm run prompts` lists the skills an Executor would get with the skills
+// extension's own loader, because no extension interface exposes that listing; the running host loads every extension
+// by the package name in the settings file.
+const HOST_EXTENSION_IMPORTS: readonly { readonly file: string; readonly pkg: string }[] = [
+  { file: join("packages", "host", "src", "prompts-cli.ts"), pkg: "@pivot/agent-skills" },
+];
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;
 const INSTANCE_LITERAL_RE = /\binstance\s*:\s*(["'`])(?!\1)/;
@@ -51,11 +60,11 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["supervisor.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+const SUPERVISOR_FILES = new Set(["supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
-const PERIOD_TOOL_NAMES = new Set(["create_ticket", "deliver", "reply", "stop_ticket", "read_ticket", "find_tickets", "read_health", "report", "progress"]);
+const PERIOD_TOOL_NAMES = new Set(["create_ticket", "deliver", "reply", "stop_ticket", "read_tickets", "read_health", "report", "progress"]);
 
 // B14: the /webhooks/ prefix a webhook route is mounted under; server/webhooks.ts is the only file that spells it.
 const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhooks.ts");
@@ -63,6 +72,41 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
+
+// B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
+// binding or type of that name, so a copy cannot drift from its owner. A directory entry means each of its top-level
+// modules but index.ts. The extension API is the contract every package shares; the core and host modules hold the
+// vocabulary (the core API, ids, period tool names, the config schema, the home layout, the supervisor protocol) another
+// package would otherwise retype.
+const CANONICAL_MODULES: readonly string[] = [
+  "packages/extension-api/src/",
+  "packages/core/src/api.ts",
+  "packages/core/src/ids.ts",
+  "packages/core/src/ticket-types.ts",
+  "packages/core/src/tools.ts",
+  "packages/host/src/config.ts",
+  "packages/host/src/config-schema.ts",
+  "packages/host/src/paths.ts",
+  "packages/host/src/supervisor-protocol.ts",
+];
+// The copies B17 allows, each with its owner and the reason the owner's name cannot be imported or is implemented there.
+// The list only shrinks: an allowance fails once its file no longer declares the name or its owner no longer exports it.
+interface CanonicalCopy {
+  readonly file: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly why: string;
+}
+const CANONICAL_COPIES: readonly CanonicalCopy[] = [
+  { file: "packages/core/src/errors.ts", name: "CoreError", owner: "packages/core/src/api.ts", why: "the class that implements the core API's CoreError interface" },
+  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
+  { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", owner: "packages/host/src/config.ts", why: "B12: the supervisor imports only node:*" },
+  { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", owner: "packages/host/src/config.ts", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
+  { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+  { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+];
+const EXPORTED_DECLARATION_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
+const TOP_LEVEL_DECLARATION_RE = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 
 interface Lexed {
   // The source with comments blanked to spaces; strings and regex literals kept, so indexes match the source.
@@ -139,9 +183,13 @@ export function lex(src: string): Lexed {
       while (i < n && src[i] !== "\n") {
         const ch = src[i]!;
         if (ch === "\\") i += 2;
-        else if (ch === "[") (inClass = true), i++;
-        else if (ch === "]") (inClass = false), i++;
-        else if (ch === "/" && !inClass) break;
+        else if (ch === "[") {
+          inClass = true;
+          i++;
+        } else if (ch === "]") {
+          inClass = false;
+          i++;
+        } else if (ch === "/" && !inClass) break;
         else i++;
       }
       if (src[i] === "/") i++;
@@ -158,7 +206,7 @@ export function lex(src: string): Lexed {
 }
 
 async function listTsFiles(dir: string): Promise<string[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch {
@@ -172,6 +220,20 @@ async function listTsFiles(dir: string): Promise<string[]> {
     else if (entry.isFile() && entry.name.endsWith(".ts")) out.push(full);
   }
   return out;
+}
+
+// The package names of the extensions/* workspaces, read from their package.json.
+async function extensionPackages(root: string): Promise<readonly string[]> {
+  const names: string[] = [];
+  for (const dir of await subdirs(join(root, "extensions"))) {
+    try {
+      const { name } = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: string };
+      if (name !== undefined) names.push(name);
+    } catch {
+      // A directory without a package.json is not a workspace package.
+    }
+  }
+  return names;
 }
 
 async function subdirs(dir: string): Promise<string[]> {
@@ -192,7 +254,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
   if (spec === "@pivot/core" || spec.startsWith("@pivot/core/")) return "imports @pivot/core";
   if (spec.startsWith(".") || spec.startsWith("/")) {
     const rel = relative(pkgDir, resolve(dirname(file), spec));
-    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return "relative path leaves its package";
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
@@ -205,7 +267,7 @@ function intoCore(root: string, file: string, spec: string): boolean {
   if (spec.startsWith("@pivot/core/")) return true;
   if (!spec.startsWith(".") && !spec.startsWith("/")) return false;
   const rel = relative(join(root, "packages", "core"), resolve(dirname(file), spec));
-  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 // Test support that ships inside src: it is written like tests, so B4 and B6 leave it alone.
@@ -214,10 +276,166 @@ function isTestSupport(file: string): boolean {
   return parts.includes("testing") || parts[parts.length - 1] === "testing.ts";
 }
 
+// B17's owners: each name a canonical module exports with that module, the names each module exports, and a name two
+// canonical modules both export, which has no single owner and is reported at the second.
+interface CanonicalOwners {
+  readonly owner: Map<string, string>;
+  readonly exported: Map<string, Set<string>>;
+  readonly offenders: Offender[];
+}
+async function canonicalOwners(root: string, posix: (file: string) => string): Promise<CanonicalOwners> {
+  const modules: string[] = [];
+  for (const entry of CANONICAL_MODULES) {
+    if (!entry.endsWith("/")) modules.push(entry);
+    else for (const file of await listTsFiles(resolve(root, entry))) if (dirname(file) === resolve(root, entry) && !file.endsWith(`${sep}index.ts`)) modules.push(posix(file));
+  }
+  const owner = new Map<string, string>();
+  const exported = new Map<string, Set<string>>();
+  const offenders: Offender[] = [];
+  for (const module of modules) {
+    if (!existsSync(join(root, module))) continue;
+    const { code } = lex(await readFile(join(root, module), "utf8"));
+    const names = new Set<string>();
+    exported.set(module, names);
+    for (const m of code.matchAll(EXPORTED_DECLARATION_RE)) {
+      const name = m[1] ?? "";
+      names.add(name);
+      const first = owner.get(name);
+      if (first === undefined) owner.set(name, module);
+      else if (first !== module) offenders.push({ file: module, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `exports ${name}, which ${first} also exports; one canonical module owns a name` });
+    }
+  }
+  return { owner, exported, offenders };
+}
+
+// B17: every top-level declaration, in any package's src, of a name a canonical module exports, outside the canonical
+// modules that export it and the allowed copies; and every allowance that went stale.
+async function canonicalCopies(root: string): Promise<Offender[]> {
+  const posix = (file: string): string => relative(root, file).split(sep).join("/");
+  const { owner, exported, offenders } = await canonicalOwners(root, posix);
+  const used = new Set<CanonicalCopy>();
+  for (const pkg of [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))]) {
+    for (const file of await listTsFiles(join(pkg, "src"))) {
+      const path = posix(file);
+      const { code } = lex(await readFile(file, "utf8"));
+      for (const m of code.matchAll(TOP_LEVEL_DECLARATION_RE)) {
+        const name = m[1] ?? "";
+        const module = owner.get(name);
+        if (module === undefined || exported.get(path)?.has(name)) continue;
+        const copy = CANONICAL_COPIES.find((c) => c.file === path && c.name === name && c.owner === module);
+        if (copy !== undefined) used.add(copy);
+        else offenders.push({ file: path, line: lineOf(code, m.index ?? 0), rule: "B17", reason: `declares ${name}, which ${module} owns; import it from there` });
+      }
+    }
+  }
+  for (const copy of CANONICAL_COPIES) {
+    if (!existsSync(join(root, copy.owner)) || !existsSync(join(root, copy.file))) continue;
+    if (owner.get(copy.name) !== copy.owner) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `${copy.owner} no longer owns ${copy.name}; remove it from CANONICAL_COPIES` });
+    else if (!used.has(copy)) offenders.push({ file: copy.file, line: 1, rule: "B17", reason: `no longer declares ${copy.name}; remove it from CANONICAL_COPIES` });
+  }
+  return offenders;
+}
+
+// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding;
+// a type-only cycle vanishes at runtime, so it is allowed. Modules are joined across packages, through the relative
+// specifier a source file writes and the @pivot/<pkg> entry its package.json names.
+interface ImportGraph {
+  readonly edges: Map<string, Set<string>>;
+  readonly sites: Map<string, { file: string; line: number }>;
+}
+
+async function importGraph(root: string): Promise<ImportGraph> {
+  const entries = new Map<string, string>();
+  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
+  for (const pkgDir of packages) {
+    try {
+      const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string; exports?: unknown };
+      if (manifest.name === undefined) continue;
+      // Every entry the package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
+      // through a subpath import is a cycle too.
+      const exported = typeof manifest.exports === "object" && manifest.exports !== null ? Object.entries(manifest.exports) : [];
+      for (const [key, target] of exported) {
+        if (typeof target !== "string") continue;
+        entries.set(key === "." ? manifest.name : `${manifest.name}/${key.replace(/^\.\//, "")}`, join(pkgDir, target));
+      }
+      if (!entries.has(manifest.name)) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
+    } catch {}
+  }
+  const edges = new Map<string, Set<string>>();
+  const sites = new Map<string, { file: string; line: number }>();
+  const TYPE_ONLY = /^import\s+type\b/;
+  const resolveSpec = (file: string, spec: string): string | undefined => {
+    if (spec.startsWith(".")) {
+      const base = resolve(dirname(file), spec);
+      for (const candidate of [base, `${base.replace(/\.ts$/, "")}.ts`, join(base, "index.ts")]) {
+        if (candidate.endsWith(".ts") && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
+      }
+      return undefined;
+    }
+    return entries.get(spec);
+  };
+  for (const pkgDir of packages) {
+    for (const file of await listTsFiles(join(pkgDir, "src"))) {
+      const source = await readFile(file, "utf8");
+      const { code } = lex(source);
+      const targets = edges.get(file) ?? new Set<string>();
+      edges.set(file, targets);
+      for (const m of code.matchAll(SPEC_RE)) {
+        const start = m.index ?? 0;
+        const lineStart = code.lastIndexOf("\n", start) + 1;
+        const lineEnd = code.indexOf("\n", start);
+        const statement = code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd);
+        if (TYPE_ONLY.test(statement.trim())) continue;
+        const target = resolveSpec(file, m[1] ?? "");
+        if (target === undefined || target === file) continue;
+        targets.add(target);
+        const key = `${file}\u0000${target}`;
+        if (!sites.has(key)) sites.set(key, { file, line: lineOf(code, start) });
+      }
+    }
+  }
+  return { edges, sites };
+}
+
+// Tarjan's strongly connected components: every component of two or more modules is one cycle.
+function cyclesIn({ edges }: ImportGraph): string[][] {
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const found: string[][] = [];
+  let counter = 0;
+  const visit = (v: string): void => {
+    index.set(v, counter);
+    low.set(v, counter);
+    counter += 1;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of edges.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v)!, low.get(w)!));
+      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const component: string[] = [];
+    let w: string;
+    do {
+      w = stack.pop()!;
+      onStack.delete(w);
+      component.push(w);
+    } while (w !== v);
+    if (component.length > 1) found.push(component.sort());
+  };
+  for (const v of edges.keys()) if (!index.has(v)) visit(v);
+  return found;
+}
+
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
   const messengerDir = join(root, "extensions", "messenger");
+  const extensions = await extensionPackages(root);
   const add = (file: string, text: string, index: number, rule: Rule, reason: string, spec?: string): void =>
     void offenders.push({ file: relative(root, file), line: lineOf(text, index), rule, reason, ...(spec !== undefined ? { spec } : {}) });
 
@@ -235,8 +453,8 @@ export async function checkTree(root: string): Promise<CheckResult> {
     }
   }
 
-  // B12: the supervisor stays small (01, answer 5): supervisor.ts, supervisor-protocol.ts and proxy.ts import only node:* or
-  // each other, never a config, settings or core module that would let judgment creep in.
+  // B12: supervisor modules import only node:* or each other, never a config, settings or core module
+  // that would let judgment creep in.
   for (const pkgDir of await subdirs(join(root, "packages"))) {
     for (const file of await listTsFiles(join(pkgDir, "src"))) {
       if (!SUPERVISOR_FILES.has(file.split(sep).pop() ?? "")) continue;
@@ -296,13 +514,15 @@ export async function checkTree(root: string): Promise<CheckResult> {
       const support = isTestSupport(file);
       if (area === "core" || area === "api") {
         for (const s of strings) {
-          if (EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
+          if (extensions.some((pkg) => s.value.includes(pkg)) || EXTENSION_PACKAGE_RE.test(s.value)) add(file, code, s.index, "B1", "names an extension package", s.value);
         }
       }
       if (area === "host") {
         for (const m of code.matchAll(SPEC_RE)) {
           const spec = m[1] ?? "";
-          if (EXTENSION_PACKAGE_RE.test(spec)) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
+          const imported = extensions.find((pkg) => spec === pkg || spec.startsWith(`${pkg}/`)) ?? (EXTENSION_PACKAGE_RE.test(spec) ? spec : undefined);
+          const allowed = HOST_EXTENSION_IMPORTS.some((exception) => exception.file === relative(root, file) && exception.pkg === imported);
+          if (imported !== undefined && !allowed) add(file, code, m.index ?? 0, "B2", "imports an extension package by name", spec);
           // B3': only the one storage module may open pivot.sqlite.
           if (SQLITE_SPEC_RE.test(spec) && relative(root, file) !== SQLITE_ALLOWED) {
             add(file, code, m.index ?? 0, "B3'", "opens pivot.sqlite outside the one storage module (packages/host/src/storage.ts)", spec);
@@ -353,6 +573,23 @@ export async function checkTree(root: string): Promise<CheckResult> {
         const word = PLATFORM_WORD_RE.exec(code);
         if (word) add(file, code, word.index, "B5", `platform word "${word[0]}" outside the messenger extension`);
       }
+    }
+  }
+  offenders.push(...(await canonicalCopies(root)));
+  // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
+  const graph = await importGraph(root);
+  for (const component of cyclesIn(graph)) {
+    const members = new Set(component);
+    const shown = component.map((module) => relative(root, module)).join(" <-> ");
+    for (const module of component) {
+      const back = [...(graph.edges.get(module) ?? [])].find((target) => members.has(target));
+      const site = graph.sites.get(`${module}\u0000${back ?? ""}`);
+      offenders.push({
+        file: relative(root, module),
+        line: site?.line ?? 1,
+        rule: "B16",
+        reason: `a runtime import cycle; the load order decides which module sees an unset binding: ${shown}`,
+      });
     }
   }
   return { offenders, scanned: seen.size };

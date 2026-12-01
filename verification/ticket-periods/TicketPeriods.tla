@@ -117,9 +117,9 @@ PhStart(p) ==
                    resultRelays, stopReturned>>
 
 \* Code: ticket-task.ts after the start commit: startAssignment() (assignment.ts), then runtime.started.add(task.id).
-\* startAssignment awaits isStopping() (one commit), then refuseOverLimit() (overLimit's scan commit when the Executor
-\* has a session limit, and two awaits even when it has none), re-reads isStopping(), then calls executor.start.  Other
-\* actions run between StartCheck and StartCall; nothing awaits between StartCall's re-check and the call.  Neither
+\* startAssignment awaits isStopping() (one commit), then reserves capacity (a scan commit for a limited Executor).
+\* It emits a failed Report on refusal; otherwise it re-reads isStopping(), then calls executor.start. Other
+\* actions run between StartCheck and StartCall; nothing awaits between StartCall's re-check and the call. Neither
 \* takes rt.lock.
 StartCheck(p) ==
     /\ cont[p] /\ pst[p] \in {"settle", "stopped"}
@@ -146,7 +146,7 @@ StartCall(p) ==
                    laneSealed, lk, stopPc, drv, delPending, needRecovery, crashes, stops, relayAfterStop,
                    resultRelays, stopReturned>>
 
-\* Code: assignment.ts refuseOverLimit, on the start path after the first stop check: an Executor already running its
+\* Code: assignment.ts reportSessionLimit, on the start path after the first stop check: an Executor already running its
 \* limit of other Tickets gets a failed Report for this one and no start.  The failed Report ends the period (report.ts
 \* ticket-finished outcome failed), so trips below must accept "failed" as an end.
 \* The other Tickets are not modelled: OverLimit is an unconstrained flag for the situation.
@@ -165,6 +165,7 @@ StartRefuse(p) ==
 
 \* Code: assignment.ts startRetry, whose stop check and executor.start are one step for the same reason as StartCall.
 \* A retry starts inside an open period; the period and its result are unchanged.
+\* Admission, the retry ledger, and reservation cleanup after the call do not affect this start/stop safety step.
 RetryStart(p) ==
     /\ np > 0 /\ p = np /\ pst[p] = "settle" /\ ~needRecovery
     /\ ~(StartAssignChecksStop /\ stopping[p])

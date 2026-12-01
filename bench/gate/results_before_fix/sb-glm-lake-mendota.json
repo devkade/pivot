@@ -1,16 +1,16 @@
 {
  "name": "sb-glm-lake-mendota",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/glm-lake-mendota",
+ "src": "data/skillsbench/tasks/glm-lake-mendota",
  "workdir": "/root",
  "oracle": null,
  "oracle_seconds": 244.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-glm-lake-mendota__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-glm-lake-mendota__oracle/sb-glm-lake-mendota__E7sHibx"
+  "job": "gate-jobs/sb-glm-lake-mendota__oracle",
+  "log": "bench/gate/logs/sb-glm-lake-mendota__oracle.log",
+  "trial": "gate-jobs/sb-glm-lake-mendota__oracle/sb-glm-lake-mendota__E7sHibx"
  },
  "nop": null,
  "nop_seconds": null,

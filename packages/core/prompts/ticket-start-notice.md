@@ -1,0 +1,1 @@
+Pivot sends the start notice in the ticket's thread. Do not send another start notice, in the request channel or anywhere else. If nothing else needs a reply, end your turn with no text; the ticket's report comes in a later turn.

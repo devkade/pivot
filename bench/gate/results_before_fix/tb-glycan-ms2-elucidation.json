@@ -1,16 +1,16 @@
 {
  "name": "tb-glycan-ms2-elucidation",
  "kind": "harbor",
- "src": "/var/folders/ld/xy9_7d2d6fq_zzwb_81tf5l80000gn/T/hb/tb/tasks/glycan-ms2-elucidation",
+ "src": "$TMPDIR/hb/tb/tasks/glycan-ms2-elucidation",
  "workdir": "/results",
  "oracle": 0,
  "oracle_seconds": 68.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-glycan-ms2-elucidation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-glycan-ms2-elucidation__oracle/tb-glycan-ms2-elucidation__qGZYyUT"
+  "job": "gate-jobs/tb-glycan-ms2-elucidation__oracle",
+  "log": "bench/gate/logs/tb-glycan-ms2-elucidation__oracle.log",
+  "trial": "gate-jobs/tb-glycan-ms2-elucidation__oracle/tb-glycan-ms2-elucidation__qGZYyUT"
  },
  "nop": null,
  "nop_seconds": null,

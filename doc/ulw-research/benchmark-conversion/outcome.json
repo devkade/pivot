@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 1,
+	"sessionDir": "doc/ulw-research/benchmark-conversion",
+	"startedAt": "2026-11-12T17:10:09.000Z",
+	"finishedAt": "2026-11-12T17:34:50.716Z",
+	"elapsedMinutes": 25,
+	"lane": "edit-existing",
+	"interview": null,
+	"deliverables": [
+		{
+			"format": "md",
+			"status": "delivered",
+			"promised": true,
+			"updatedAt": "2026-11-12T17:34:50.521Z",
+			"path": ".re0/iteration/v4-measurement/benchmark-conversion.md",
+			"bytes": 26166
+		},
+		{
+			"format": "post",
+			"status": "delivered",
+			"promised": true,
+			"updatedAt": "2026-11-12T17:34:50.550Z",
+			"path": "doc/ulw-research/benchmark-conversion/SYNTHESIS.md",
+			"bytes": 8542
+		}
+	],
+	"renders": [],
+	"gates": {
+		"static": "not_run",
+		"layout": "not_run",
+		"visual": "not_run",
+		"proofread": "pass"
+	},
+	"residualDefects": [],
+	"repair": null,
+	"sources": {
+		"total": 155,
+		"domains": 28
+	}
+}

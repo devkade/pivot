@@ -3,12 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakePaneDriver, createMemoryClaimStore } from "@pivot/extension-api/testing";
-import type { ExecutorContext } from "@pivot/extension-api";
+import { createFakeExecutor, createFakePaneDriver, createMemoryClaimStore } from "@pivot/extension-api/testing";
+import type { ExecutorContext, ExecutorExtension } from "@pivot/extension-api";
+import { CoreError } from "../src/errors.ts";
+import type { PivotEvent } from "../src/events.ts";
 import { mayStart } from "../src/executor-sessions.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { recordProgress } from "../src/progress-latch.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, say, scripted, withPivot, workDirEnv } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, say, scripted, type Started, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -39,7 +41,7 @@ test("an accepted progress Report moves the Ticket's progress latch", OPTIONS, a
   const dir = mkdtempSync(join(tmpdir(), "pivot-progress-"));
   try {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
-    const exec = scripted((last, index) => {
+    const exec = scripted((_last, index) => {
       if (index === 0) return call("report", { state: "progress", text: "checking the build" });
       return say("finished");
     });
@@ -73,6 +75,107 @@ test("a Ticket past the Executor's maxSessions gets a failed Report instead of s
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Issue #50: a refused Ticket stays open (a `failed` Report ends no period) but never started, so it holds no session.
+// One Executor with a single session: A runs behind a gate, every later Ticket is refused while A runs, then A ends.
+// `when` resolves on `started:<ticketId>` (the Executor's `start`), `failed:<ticketId>` (a refusal's `failed` Report)
+// and `completed:<ticketId>` (the period sealed), whether it fired before or after the call.
+async function withOneSessionBusy(
+  refused: readonly string[],
+  body: (pivot: { readonly core: Started["core"]; readonly started: () => string[]; readonly when: (key: string) => Promise<string> }) => Promise<void>,
+  whileBusy?: (core: Started["core"]) => Promise<void>,
+): Promise<void> {
+  const fired = new Set<string>();
+  const waiting = new Map<string, () => void>();
+  const fire = (key: string): void => {
+    fired.add(key);
+    waiting.get(key)?.();
+  };
+  const when = (key: string): Promise<string> => {
+    if (fired.has(key)) return Promise.resolve(key);
+    const signal = deferred<string>();
+    waiting.set(key, () => signal.resolve(key));
+    return signal.promise;
+  };
+  const fake = createFakeExecutor({ maxSessions: 1 });
+  const executor: ExecutorExtension = {
+    ...fake,
+    async start(assignment, context) {
+      await fake.start(assignment, context);
+      fire(`started:${assignment.ticketId}`);
+    },
+  };
+  const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const gate = deferred();
+  fake.script(ticketA, [{ state: "ready", text: "done A" }], { gate: gate.promise });
+  const onEvent = (event: PivotEvent): void => {
+    if (event.kind === "ticket-finished") fire(`${event.outcome}:${event.ticketId}`);
+  };
+  await withPivot({ main: mainThatAnswersInText(), executor, messengerless: true, onEvent }, async ({ core }) => {
+    await core.receive(consoleTrigger("a", "first piece of work"));
+    await withTimeout(when(`started:${ticketA}`), "A to start");
+    for (const triggerId of refused) {
+      await core.receive(consoleTrigger(triggerId, `refused piece of work ${triggerId}`));
+      await withTimeout(when(`failed:${ticketIdOf(CONSOLE_SOURCE, triggerId, 0)}`), `${triggerId} to be refused`);
+    }
+    await whileBusy?.(core);
+    gate.resolve();
+    await withTimeout(when(`completed:${ticketA}`), "A to end");
+    await body({ core, started: () => fake.started.map((assignment) => `${assignment.reason}:${assignment.ticketId}`), when });
+  });
+}
+
+test("a refused Ticket holds no session: after the running one ends, the next Ticket starts", OPTIONS, async () => {
+  await withOneSessionBusy(["b"], async ({ core, when }) => {
+    const ticketC = ticketIdOf(CONSOLE_SOURCE, "c", 0);
+    await core.receive(consoleTrigger("c", "third piece of work"));
+    const first = await withTimeout(Promise.race([when(`started:${ticketC}`), when(`failed:${ticketC}`)]), "C to start or be refused");
+    assert.equal(first, `started:${ticketC}`, "C started: the refused B holds no session");
+  });
+});
+
+test("two refused Tickets do not count each other: a retry of one starts once the running one ends", OPTIONS, async () => {
+  await withOneSessionBusy(["b", "c"], async ({ core, started }) => {
+    const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+    const ticketB = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+    // `retry` returns after its start or its refusal, so what started is known when it answers.
+    assert.equal((await core.retry({ ticketId: ticketB })).result, "retried");
+    assert.deepEqual(started(), [`start:${ticketA}`, `retry:${ticketB}`], "B's retry started: the refused C holds no session");
+  });
+});
+
+test("a retry refused for capacity can start after a session frees", OPTIONS, async () => {
+  const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const ticketB = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+  await withOneSessionBusy(["b"], async ({ core, started }) => {
+    assert.deepEqual(await core.retry({ ticketId: ticketB }), { result: "retried", ticketId: ticketB, assignment: 2 });
+    assert.deepEqual(started(), [`start:${ticketA}`, `retry:${ticketB}`], "the retry starts after A ends");
+  }, async (core) => {
+    await assert.rejects(core.retry({ ticketId: ticketB }), (error) => error instanceof CoreError && error.code === "unavailable" && error.retryable);
+    assert.equal((await core.read({ kind: "ticket", ticketId: ticketB }))?.assignments, 1);
+  });
+});
+
+test("a thrown start does not keep a session that was only reserved", OPTIONS, async () => {
+  const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const ticketB = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+  const fake = createFakeExecutor({ maxSessions: 1 });
+  const executor: ExecutorExtension = {
+    ...fake,
+    async start(assignment, context) {
+      if (assignment.ticketId === ticketA) throw new Error("could not start A");
+      await fake.start(assignment, context);
+    },
+  };
+  await withPivot({ main: mainThatAnswersInText(), executor, messengerless: true }, async ({ core }) => {
+    await core.receive(consoleTrigger("a", "first piece of work"));
+    const latestReport = async (ticketId: string) => (await core.read({ kind: "ticket", ticketId }))?.latestReport;
+    await until(async () => (await latestReport(ticketA))?.state === "failed", "A's start failure");
+    await core.receive(consoleTrigger("b", "second piece of work"));
+    await until(async () => fake.started.length > 0 || (await latestReport(ticketB))?.state === "failed", "B's start or refusal");
+    assert.deepEqual(fake.started.map((assignment) => assignment.ticketId), [ticketB], "B can use the released session");
+  });
 });
 
 test("a pane the dead generation left alive is killed by reconcile on open, and an open Ticket's pane is left alone", OPTIONS, async () => {

@@ -1,4 +1,4 @@
-import type { Trigger, ThreadKey } from "@pivot/extension-api";
+import type { ReplyTarget, Trigger, ThreadKey } from "@pivot/extension-api";
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Tx } from "@earendil-works/pi-durable";
 import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
@@ -11,6 +11,7 @@ import {
   TicketStateDoc,
   TicketThreadsDoc,
   TriggerDoc,
+  type ReplyState,
   type TriggerState,
 } from "./docs.ts";
 import type { ChannelAPI } from "@pivot/extension-api";
@@ -19,9 +20,21 @@ import { ackMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, tr
 import { ackText, titleOf } from "./messages.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
 import { deliverReceipt } from "./outbox.ts";
+import { readPrompt } from "./prompt-files.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
+
+const START_NOTICE_GUIDANCE = readPrompt("ticket-start-notice.md");
+
+function replyOf(state: ReplyState): ReplyTarget {
+  return {
+    messageId: state.messageId,
+    ...(state.author === null ? {} : { author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name } }),
+    ...(state.text === null ? {} : { text: state.text }),
+    ...(state.fromPivot ? { fromPivot: true } : {}),
+  };
+}
 
 export function triggerFromState(state: Readonly<TriggerState>): Trigger {
   const keys = state.threadKeys.map((key) => makeThreadKey(key));
@@ -33,6 +46,7 @@ export function triggerFromState(state: Readonly<TriggerState>): Trigger {
     text: state.text,
     addressed: state.addressed,
     receivedAt: state.receivedAt,
+    ...(state.replyTo === undefined ? {} : { replyTo: replyOf(state.replyTo) }),
     raw: state.raw,
   };
 }
@@ -61,7 +75,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${announced ? "" : `\n${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
+          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}\n${announced ? START_NOTICE_GUIDANCE : `${ackText(displayIdOf(ticket.ticketId, ticket.slug), title)} (recorded here only: this source has no messenger)`}`,
           timestamp: rt.now(),
         },
       ],
@@ -147,7 +161,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
     const executor = rt.executors.choose(input.executor, "createTicket");
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
-    if (!stored || !stored.received) {
+    if (!stored?.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
     }
     // A Disposition of kind "ticket" means the user typed this Trigger straight into that Ticket (`receive`'s `deliverTo`),

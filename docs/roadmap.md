@@ -1,6 +1,6 @@
 # Roadmap
 
-Planning is tracked here until the 1st milestone starts; GitHub issues are created only then. Design: [architecture overview](architecture/overview.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
+Planning is tracked here until the 1st milestone starts; single pieces of work are GitHub issues ([issue tracker](agents/issue-tracker.md)). Design: [architecture overview](architecture/overview.md). Terms: [GLOSSARY.md](../GLOSSARY.md).
 
 ## Milestones
 
@@ -10,7 +10,7 @@ Planning is tracked here until the 1st milestone starts; GitHub issues are creat
 
 ## Experiment: fan-out (branch `experiment/fanout-routing`)
 
-The 2nd milestone lists Fan-out as an option. The experiment ([plan.md](../.re0/iteration/v3-superagent-fanout/plan.md), [report.md](../.re0/iteration/v3-superagent-fanout/report.md)) put a `routing.fanout` switch, off by default, in front of a follow-up going straight to a Ticket's Executor. It never ran a real-model A/B, prod and dev never turned it on, and its release rule cost seven rounds of bugs. Its code (fan-out routing and the Executor's `handback`) is out of `main` as of 2026-11-11 and lives on `experiment/fanout-routing`; the measured case for removing it is in [.scratch/core-tools/review.md](../.scratch/core-tools/review.md). Reviving it means reviving the release path and verifying it again.
+The 2nd milestone lists Fan-out as an option. The experiment ([plan.md](../.re0/iteration/v3-superagent-fanout/plan.md), [report.md](../.re0/iteration/v3-superagent-fanout/report.md)) put a `routing.fanout` switch, off by default, in front of a follow-up going straight to a Ticket's Executor. It never ran a real-model A/B, prod and dev never turned it on, and its release rule cost seven rounds of bugs. Its code (fan-out routing and the Executor's `handback`) is out of `main` as of 2026-11-11 and lives on `experiment/fanout-routing`; the measured case for removing it is in [core-tools/review.md](https://github.com/devkade/pivot/blob/5d140ad/.scratch/core-tools/review.md) (no longer tracked; linked at the last commit that had it). Reviving it means reviving the release path and verifying it again.
 
 ## Experiment: codemode in the Executor Session
 

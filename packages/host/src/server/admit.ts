@@ -28,6 +28,10 @@ export const proxied = (headers: Headers): boolean => FORWARDED.some((key) => he
 // 127.0.0.1 (DNS rebinding) is same-origin to the browser, but its Host is still that domain.
 const loopbackHost = (host: string | undefined, port: number): boolean => host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 
+// A browser drops HTTPS's default port; the bare Host and the Host with :443 name the same authority.
+const tailnetHost = (host: string | undefined, dns: string, port: number): boolean => host === `${dns}:${port}` || (port === 443 && host === dns);
+const HTTPS = "https://";
+
 export function admit(headers: Headers, door: Door): Admission {
   const remote = proxied(headers);
   if (door.kind === "funnel") {
@@ -40,12 +44,13 @@ export function admit(headers: Headers, door: Door): Admission {
     return { kind: "local", originOk: origin === `http://127.0.0.1:${door.port}` || origin === `http://localhost:${door.port}` };
   }
   if (door.kind === "loopback") return { kind: "refused", why: "this door serves loopback only" };
-  const authority = `${door.dns}:${door.port}`;
-  if (headers.host !== authority) return { kind: "refused", why: "the Host is not this tailnet authority" };
+  if (!tailnetHost(headers.host, door.dns, door.port)) return { kind: "refused", why: "the Host is not this tailnet authority" };
   const login = headers["tailscale-user-login"];
   if (typeof login !== "string" || !door.allow.includes(login)) return { kind: "refused", why: "the Tailscale login is not allowed here" };
   const origin = headers.origin;
-  if (origin !== undefined && origin !== `https://${authority}`) return { kind: "refused", why: "the Origin is not this tailnet authority" };
+  if (origin !== undefined && !(origin.startsWith(HTTPS) && tailnetHost(origin.slice(HTTPS.length), door.dns, door.port))) {
+    return { kind: "refused", why: "the Origin is not this tailnet authority" };
+  }
   return { kind: "tailnet", login, originOk: origin !== undefined };
 }
 

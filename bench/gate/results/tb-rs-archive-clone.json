@@ -1,24 +1,24 @@
 {
  "name": "tb-rs-archive-clone",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/rs-archive-clone",
+ "src": "data/terminal-bench/tasks/rs-archive-clone",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 167.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-rs-archive-clone__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__oracle/tb-rs-archive-clone__vbi2Uqy"
+  "job": "gate-jobs/tb-rs-archive-clone__oracle",
+  "log": "bench/gate/logs/tb-rs-archive-clone__oracle.log",
+  "trial": "gate-jobs/tb-rs-archive-clone__oracle/tb-rs-archive-clone__vbi2Uqy"
  },
  "nop": 0,
  "nop_seconds": 62.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-rs-archive-clone__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-rs-archive-clone__nop/tb-rs-archive-clone__pZ7H5Jj"
+  "job": "gate-jobs/tb-rs-archive-clone__nop",
+  "log": "bench/gate/logs/tb-rs-archive-clone__nop.log",
+  "trial": "gate-jobs/tb-rs-archive-clone__nop/tb-rs-archive-clone__pZ7H5Jj"
  }
 }

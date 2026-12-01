@@ -3,7 +3,7 @@
 ## 커밋과 조사 범위
 
 - 저장소: `nightly-labs/openbot`, 고정 커밋 `5a3d08067ccda426ca16b05830ba5030f1555110`.
-- 로컬 체크아웃 `/Users/devkade/src/lab/supervisor-bot/openbot`의 HEAD가 이 SHA와 같음을 `git rev-parse HEAD`로 확인했다. 체크아웃은 읽기만 했고 설치, 빌드, 테스트, 스크립트 실행은 하지 않았다.
+- `git rev-parse HEAD` confirmed the checkout was at the pinned revision. The checkout was read-only; no installation, build, tests, or repository scripts were run.
 - 입력: `slice-1.md`~`slice-6.md`, `architecture.md`. 이들은 주장으로 다뤘고, 아래에 남긴 주요 주장은 이번에 고정 SHA의 소스 줄을 다시 읽어 확인한 것만 인용한다. 재확인하지 못한 slice 주장은 "slice 주장"으로 표시하거나 뺐다.
 - 근거 표기: **[문서]** 문서나 주석의 의도, **[경로]** 실제 호출 체인, **[테스트]** 읽은 테스트가 단언하는 내용(실행하지 않음).
 

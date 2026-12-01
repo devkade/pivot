@@ -217,7 +217,7 @@ const external_top = [...extTotal.entries()]
 const out = {
   repo: 'zeroclaw-labs/zeroclaw',
   sha: '30fabebc7056dd38a946aaa7c47696d10253416d',
-  command: `node ${import.meta.url.replace('file://', '')} ${REPO}`,
+  command: 'node architecture-deps.mjs <checkout>',
   units: units
     .map(u => ({
       name: u.name, path: u.path, kind: u.kind, files: u.files, loc: u.loc,

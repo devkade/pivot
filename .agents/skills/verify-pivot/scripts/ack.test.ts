@@ -1,5 +1,4 @@
-// The ack regex and id-extraction snippet documented in SKILL.md's "Drive" recipe, run offline against real ack
-// text, so a future slug format change is caught here instead of burning a live Discord run's timeout.
+// Check the ack regex and id extraction documented in SKILL.md using synthetic ack text.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,9 +6,9 @@ const ACK_REGEX = /^On it: .+ \(ticket (?:[a-z0-9-]+-)?[0-9a-f]{16}\)$/;
 const ID_REGEX = /\(ticket (?:[a-z0-9-]+-)?([0-9a-f]{16})\)/;
 
 test("ack regex matches a slugged id", () => {
-  const ack = "On it: Write hello.txt containing hi and tell me when done. (ticket write-hello-625c2f9330818bfc)";
+  const ack = "On it: Write hello.txt containing hi and tell me when done. (ticket write-hello-abcdef0123456789)";
   assert.equal(ACK_REGEX.test(ack), true);
-  assert.equal(ack.match(ID_REGEX)?.[1], "625c2f9330818bfc");
+  assert.equal(ack.match(ID_REGEX)?.[1], "abcdef0123456789");
 });
 
 test("ack regex matches a bare id", () => {

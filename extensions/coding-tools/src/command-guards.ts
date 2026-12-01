@@ -109,7 +109,7 @@ export function isReadOnlyCommand(command: string): boolean {
 
 // allow-comment: getopt_long takes any unique prefix of a long option, so `--outp` is `--output`
 function namesFlag(arg: string, flags: readonly string[]): boolean {
-  const name = arg.split("=")[0]!;
+  const name = arg.split("=", 1)[0] ?? arg;
   return flags.some(
     (flag) => name === flag || (flag.startsWith("--") && name.startsWith("--") && name.length >= 3 && flag.startsWith(name)) || (flag.length === 2 && !arg.startsWith("--") && arg.startsWith("-") && arg.slice(1).includes(flag.slice(1))),
   );
@@ -138,7 +138,8 @@ function sedOnlyPrints(args: readonly string[]): boolean {
   const explicit = args.some((arg) => arg === "-e" || arg === "--expression" || arg.startsWith("--expression="));
   let files = 0;
   for (let at = 0; at < args.length; at += 1) {
-    const arg = args[at]!;
+    const arg = args[at];
+    if (arg === undefined) return false;
     if (arg === "-e" || arg === "--expression") {
       const script = args[at + 1];
       if (script === undefined) return false;

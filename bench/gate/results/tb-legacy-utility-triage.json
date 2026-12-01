@@ -1,16 +1,16 @@
 {
  "name": "tb-legacy-utility-triage",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/legacy-utility-triage",
+ "src": "data/terminal-bench/tasks/legacy-utility-triage",
  "workdir": "/audit",
  "oracle": 0.0,
  "oracle_seconds": 250.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-legacy-utility-triage__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-legacy-utility-triage__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-legacy-utility-triage__oracle/tb-legacy-utility-triage__DJL8kme"
+  "job": "gate-jobs/tb-legacy-utility-triage__oracle",
+  "log": "bench/gate/logs/tb-legacy-utility-triage__oracle.log",
+  "trial": "gate-jobs/tb-legacy-utility-triage__oracle/tb-legacy-utility-triage__DJL8kme"
  },
  "nop": null,
  "nop_seconds": null,

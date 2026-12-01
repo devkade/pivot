@@ -34,6 +34,7 @@ export const FAILPOINTS = [
   "recovery.after-assignments",
   "compaction.before-summary",
   "compaction.after-summary",
+  "job.after-kill-commit",
 ] as const;
 
 export type FailpointName = (typeof FAILPOINTS)[number];

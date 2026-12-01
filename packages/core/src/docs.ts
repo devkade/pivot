@@ -13,6 +13,8 @@ export type DispositionState =
   // The user typed into this Ticket's Executor (`receive`'s `deliverTo`); Main never saw the Trigger as a message to route.
   | { kind: "ticket"; ticketId: string };
 
+export type ReplyState = { messageId: string; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
+
 export type TriggerState = {
   received: boolean;
   source: { entry: EntryId };
@@ -26,9 +28,14 @@ export type TriggerState = {
   disposition: DispositionState | null;
   // Threads the text pointed at when it was received (the trigger's references), own Threads removed.
   references: string[];
+  // The message the Trigger replied to (`Trigger.replyTo`). Absent on a plain message and on every record written before
+  // the field existed, which read as a plain message: no migration is needed.
+  replyTo?: ReplyState;
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[] }[];
+  // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
+  // earlier message it quoted); absent when Main added nothing and on every record written before the fields existed.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; context?: string; pointsAt?: string }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -96,6 +103,11 @@ export type ReceiptState = {
   updatedAt: number;
   createdAt: number;
   lastAttemptAt: number;
+  // When the first attempt began. Any attempt may have posted (a send that failed cannot tell a lookup that failed
+  // before posting from a piece that landed), so nothing of this Receipt on the platform is older than this, and the
+  // Channel measures its doubt from it, not from lastAttemptAt, which every attempt moves. Absent before the first
+  // attempt and on rows written before this field existed (no migration: the next attempt takes lastAttemptAt).
+  firstAttemptAt?: number;
   // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
   // before this field existed (no migration: absent reads as "no error recorded").
   lastError?: string;
@@ -199,7 +211,8 @@ export type TicketStateValue = {
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
   idle: boolean;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
-  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[] }[];
+  // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
+  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
@@ -221,6 +234,11 @@ export type TicketStateValue = {
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
   // until the first accepted progress.
   lastProgressAt?: number;
+  // P7's count limit: whether this period holds one of its Executor's sessions, written by the limit check in the same
+  // commit that counts the other Tickets (executor-sessions.ts). A reserved slot counts before dispatch and across a
+  // crash; a successful start changes it to true. False after a refusal or a failed start without an earlier session.
+  // An unchecked period (undefined) counts so concurrent starts cannot both take the last slot.
+  holdsSession?: boolean | "reserved";
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

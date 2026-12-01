@@ -1,24 +1,24 @@
 {
  "name": "sb-debug-trl-grpo",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/debug-trl-grpo",
+ "src": "data/skillsbench/tasks/debug-trl-grpo",
  "workdir": "/app",
  "oracle": 1.0,
  "oracle_seconds": 177.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-debug-trl-grpo__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-debug-trl-grpo__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-debug-trl-grpo__oracle/sb-debug-trl-grpo__dZuhwhr"
+  "job": "gate-jobs/sb-debug-trl-grpo__oracle",
+  "log": "bench/gate/logs/sb-debug-trl-grpo__oracle.log",
+  "trial": "gate-jobs/sb-debug-trl-grpo__oracle/sb-debug-trl-grpo__dZuhwhr"
  },
  "nop": 0.0,
  "nop_seconds": 74.0,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-debug-trl-grpo__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-debug-trl-grpo__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-debug-trl-grpo__nop/sb-debug-trl-grpo__gQXxnDc"
+  "job": "gate-jobs/sb-debug-trl-grpo__nop",
+  "log": "bench/gate/logs/sb-debug-trl-grpo__nop.log",
+  "trial": "gate-jobs/sb-debug-trl-grpo__nop/sb-debug-trl-grpo__gQXxnDc"
  }
 }

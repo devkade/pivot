@@ -2,13 +2,13 @@
  {
   "name": "swe-pro-v2-navidrome-2f90fc9b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-71451483",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
   "workdir": "/app"
  }
 ]

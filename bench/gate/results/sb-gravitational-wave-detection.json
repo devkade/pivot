@@ -1,24 +1,24 @@
 {
  "name": "sb-gravitational-wave-detection",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/gravitational-wave-detection",
+ "src": "data/skillsbench/tasks/gravitational-wave-detection",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 265.7,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-gravitational-wave-detection__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-gravitational-wave-detection__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-gravitational-wave-detection__oracle/sb-gravitational-wave-detection__rAUfrch"
+  "job": "gate-jobs/sb-gravitational-wave-detection__oracle",
+  "log": "bench/gate/logs/sb-gravitational-wave-detection__oracle.log",
+  "trial": "gate-jobs/sb-gravitational-wave-detection__oracle/sb-gravitational-wave-detection__rAUfrch"
  },
  "nop": 0,
  "nop_seconds": 71.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-gravitational-wave-detection__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-gravitational-wave-detection__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-gravitational-wave-detection__nop/sb-gravitational-wave-detection__iaPH9us"
+  "job": "gate-jobs/sb-gravitational-wave-detection__nop",
+  "log": "bench/gate/logs/sb-gravitational-wave-detection__nop.log",
+  "trial": "gate-jobs/sb-gravitational-wave-detection__nop/sb-gravitational-wave-detection__iaPH9us"
  }
 }

@@ -1,6 +1,6 @@
 {
   "name": "pivot",
-  "version": "0.0.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,8 +12,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "biome lint --diagnostic-level=error",
-    "lint:debt": "biome lint --diagnostic-level=warn",
+    "lint": "biome lint --error-on-warnings",
     "test": "node scripts/test-unit.ts && npm run test:e2e",
     "test:unit": "node scripts/test-unit.ts",
     "test:e2e": "NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test 'packages/e2e/test/**/*.test.ts'",
@@ -22,20 +21,26 @@
     "start": "node packages/host/src/supervisor-cli.ts",
     "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/supervisor-cli.ts",
     "start:direct": "node packages/host/src/main.ts",
-    "check": "npm run typecheck && npm run check:comments && npm run check:deps && npm run check:stale-paths && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
+    "check": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
     "check:soak": "PIVOT_KILL_REPEATS=5 PIVOT_KILL_SET=all npm run check",
-    "check:fast": "npm run typecheck && npm run check:comments && npm run check:deps && npm run check:stale-paths && npm run test:unit",
-    "check:dev": "npm run typecheck && npm run check:comments && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts --dev",
+    "check:fast": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && npm run test:unit",
+    "check:dev": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && node scripts/affected.ts --dev",
     "check:stale-paths": "node scripts/check-stale-paths.ts",
     "check:comments": "node scripts/check-no-comments.ts",
+    "check:internal-config": "node scripts/check-internal-config.ts",
+    "check:tests": "node scripts/check-tests.ts",
+    "check:size": "node scripts/check-size.ts",
+    "check:changelog": "node scripts/check-changelog.ts",
+    "check:release": "node scripts/check-release.ts",
+    "release:notes": "node scripts/release-notes.ts",
     "issues": "node scripts/issues.ts",
     "issues:frontier": "node scripts/issues.ts --frontier",
     "issues:blockers": "node scripts/issues.ts --blockers",
-    "check:changed": "npm run typecheck && npm run check:comments && npm run check:deps && npm run check:stale-paths && node scripts/affected.ts"
+    "check:changed": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && node scripts/affected.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
-    "@types/node": "^24.19.2",
-    "typescript": "^7.0.2"
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
   }
 }

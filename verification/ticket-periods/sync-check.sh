@@ -22,7 +22,7 @@ anchor() {
 
 echo "Guards the model copied from the code (flag = the constant that removes it):"
 anchor StartCommitChecksStop          packages/core/src/ticket-task.ts 1 'if (state.stopping === true) {'
-anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await isStopping(runtime, input.ticketId)) return;'
+anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await isStopping(runtime, input.ticketId))'
 anchor ReportChecksStopping           packages/core/src/report.ts      1 'if (state.stopping === true) return { kind: "ignored", stage: "stopped" };'
 anchor ReportNeedsStartCommit         packages/core/src/report.ts      1 'if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };'
 anchor DeliverChecksStopping          packages/core/src/deliver.ts     1 'if (state?.stopping === true) throw new CoreError("ticket_stopped"'

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyChange, createSupervisor, SETTLE_MS, type ChildProcess, type ProxyControl, type SupervisorDeps } from "../src/supervisor.ts";
+import { type ChildProcess, STOP_GRACE_MS } from "../src/supervisor-child.ts";
+import { classifyChange, createSupervisor, RELOAD_WAIT_MS, SETTLE_MS, type ProxyControl, type Supervisor, type SupervisorDeps } from "../src/supervisor.ts";
 import type { Stall } from "../src/proxy.ts";
 import type { ChildMessage, SupervisorMessage } from "../src/supervisor-protocol.ts";
 
@@ -20,6 +21,8 @@ function harness(
     gate?: boolean;
     paused?: boolean;
     reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
+    gateWait?: Promise<void>;
+    exitOnSignal?: boolean;
     release?: "released" | "none";
     restartOnlySettingsChanged?: () => readonly string[];
   } = {},
@@ -66,7 +69,7 @@ function harness(
         },
         kill(signal) {
           child.signals.push(signal);
-          if (signal === "SIGTERM" || signal === "SIGKILL") resolveExit({ code: 0, signal: null });
+          if (options.exitOnSignal !== false && (signal === "SIGTERM" || signal === "SIGKILL")) resolveExit({ code: 0, signal: null });
         },
         onMessage(next) {
           listener = next;
@@ -81,6 +84,7 @@ function harness(
     },
     async gate() {
       gates++;
+      await options.gateWait;
       return state.gate ? { ok: true, output: "" } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
@@ -94,7 +98,10 @@ function harness(
   const supervisor = createSupervisor(deps);
   // Fires the pending delays of `ms` (the crash restart waits), as if that much time passed.
   const fire = (ms: number): void => {
-    for (const timer of timers.splice(0).filter((t) => (t.ms === ms ? (t.resolve(), false) : true))) timers.push(timer);
+    for (const timer of timers.splice(0)) {
+      if (timer.ms === ms) timer.resolve();
+      else timers.push(timer);
+    }
   };
   // Lets the queued steps (the gate, a handshake answer) run without waiting for a delay nobody fired.
   const flush = async (): Promise<void> => {
@@ -262,6 +269,50 @@ test("a generation that cannot prepare leaves the old one serving and never move
   assert.deepEqual(h.routed.at(-1), "activate:5302", "a later change still swaps");
 });
 
+test("a replacement that exits right after preparing leaves the old generation serving", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5301);
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.flush();
+  const candidate = h.children[1]!;
+  candidate.prepare(5302);
+  candidate.exit(1);
+  await h.supervisor.idle();
+
+  assert.deepEqual(h.children[0]!.sent, [], "the old generation was never asked to release");
+  assert.deepEqual(h.routed, ["hold", "activate:5301"]);
+  assert.deepEqual(candidate.sent, []);
+});
+
+test("a replacement that exits during handover is not promoted and a fresh generation serves", async () => {
+  const h = harness({ release: "none" });
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5301);
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.flush();
+  const candidate = h.children[1]!;
+  candidate.prepare(5302);
+  await h.flush();
+  assert.deepEqual(old.sent, [{ type: "release" }]);
+  candidate.exit(1);
+  await h.flush();
+  assert.equal(h.children.length, 2, "recovery waits for database release");
+  old.emit({ type: "released" });
+  old.exit(0);
+  await h.supervisor.idle();
+
+  assert.deepEqual(candidate.sent, [], "the exited child never receives go");
+  assert.equal(h.children.length, 3);
+  assert.equal(h.routed.at(-1), "hold", "requests wait until a live process opens");
+  const recovery = h.children[2]!;
+  recovery.prepare(5303);
+  assert.deepEqual(recovery.sent, [{ type: "go" }]);
+  recovery.open(5303);
+  assert.equal(h.routed.at(-1), "activate:5303");
+});
+
 test("a generation that binds nothing makes the port answer the disabled 503", async () => {
   const h = harness();
   h.supervisor.start();
@@ -343,6 +394,85 @@ test("while deploy holds the pause marker a change is not applied", async () => 
   assert.equal(h.gates(), 0);
 });
 
+for (const [name, change] of [
+  ["extension reload", (supervisor: Supervisor) => supervisor.changed("extensions/messenger/src/rest.ts")],
+  ["core swap", (supervisor: Supervisor) => supervisor.changed("packages/core/src/runtime.ts")],
+  ["requested swap", (supervisor: Supervisor) => supervisor.requestSwap("settings changed")],
+] as const) {
+  test(`deploy pause during the gate prevents ${name}`, async () => {
+    const gate = Promise.withResolvers<void>();
+    const h = harness({ gateWait: gate.promise });
+    h.supervisor.start();
+    const old = h.children[0]!;
+    old.open(5001);
+    change(h.supervisor);
+    await h.flush();
+    assert.equal(h.gates(), 1);
+    h.state.paused = true;
+    gate.resolve();
+    await h.flush();
+
+    assert.deepEqual(old.sent, [], "no reload reaches the running child");
+    assert.equal(h.children.length, 1, "no swap child is started");
+    assert.deepEqual(h.routed, ["hold", "activate:5001"]);
+  });
+}
+
+test("deploy pause during a reload prevents its fallback swap", async () => {
+  const h = harness({ reloadAnswer: "none" });
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5001);
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
+  await h.flush();
+  assert.deepEqual(old.sent, [{ type: "reload-extensions", id: 1 }]);
+  h.state.paused = true;
+  h.fire(RELOAD_WAIT_MS);
+  await h.flush();
+
+  assert.equal(h.children.length, 1);
+  assert.deepEqual(h.routed, ["hold", "activate:5001"]);
+});
+
+test("deploy pause during preparation stops the replacement without releasing the old generation", async () => {
+  const h = harness();
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5001);
+  h.supervisor.requestSwap("settings changed");
+  await h.flush();
+  const candidate = h.children[1]!;
+  h.state.paused = true;
+  candidate.prepare(5002);
+  await h.supervisor.idle();
+
+  assert.deepEqual(old.sent, []);
+  assert.deepEqual(candidate.sent, []);
+  await candidate.exited;
+  assert.deepEqual(h.routed, ["hold", "activate:5001"]);
+});
+
+test("deploy pause after database release starts does not interrupt the handover", async () => {
+  const h = harness({ release: "none" });
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5001);
+  h.supervisor.requestSwap("settings changed");
+  await h.flush();
+  const candidate = h.children[1]!;
+  candidate.prepare(5002);
+  await h.flush();
+  assert.deepEqual(old.sent, [{ type: "release" }]);
+
+  h.state.paused = true;
+  old.emit({ type: "released" });
+  old.exit(0);
+  await h.supervisor.idle();
+  assert.deepEqual(candidate.sent, [{ type: "go" }]);
+  candidate.open(5002);
+  assert.equal(h.routed.at(-1), "activate:5002");
+});
+
 test("a crashed process restarts after a delay; three starts that never open wait for a change, which starts it again", async () => {
   const h = harness();
   h.supervisor.start();
@@ -397,6 +527,51 @@ test("stop closes the process and nothing restarts after it", async () => {
   h.fire(1_000);
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
+});
+
+test("stop terminates a preparing replacement and waits for its exit after the grace period", async () => {
+  const h = harness({ exitOnSignal: false });
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5001);
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.flush();
+  const candidate = h.children[1]!;
+
+  let stopped = false;
+  const stopping = h.supervisor.stop().then(() => {
+    stopped = true;
+  });
+  old.exit(0);
+  await h.flush();
+  assert.equal(stopped, false, "shutdown must still be waiting for the candidate");
+  assert.deepEqual(candidate.signals, ["SIGTERM"]);
+
+  h.fire(STOP_GRACE_MS);
+  await h.flush();
+  assert.equal(stopped, false, "sending SIGKILL is not the same as observing exit");
+  assert.deepEqual(candidate.signals, ["SIGTERM", "SIGKILL"]);
+  candidate.exit(null, "SIGKILL");
+  await stopping;
+  await h.supervisor.idle();
+  assert.equal(h.children.length, 2);
+  assert.deepEqual(candidate.sent, []);
+});
+
+test("stop during the gate prevents a later requested swap from starting a child", async () => {
+  const gate = Promise.withResolvers<void>();
+  const h = harness({ gateWait: gate.promise });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.requestSwap("settings changed");
+  await h.flush();
+  assert.equal(h.gates(), 1);
+  await h.supervisor.stop();
+  gate.resolve();
+  await h.supervisor.idle();
+
+  assert.equal(h.children.length, 1);
+  assert.deepEqual(h.routed, ["hold", "activate:5001", "hold"], "no swap touches the proxy after shutdown");
 });
 
 test("a generation that asks for a swap (the page changed its settings) gets one after the gate; the gate and the pause can refuse it", async () => {

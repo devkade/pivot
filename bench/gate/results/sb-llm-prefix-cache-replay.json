@@ -1,24 +1,24 @@
 {
  "name": "sb-llm-prefix-cache-replay",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/llm-prefix-cache-replay",
+ "src": "data/skillsbench/tasks/llm-prefix-cache-replay",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 54.0,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-llm-prefix-cache-replay__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__oracle/sb-llm-prefix-cache-replay__2gmesZs"
+  "job": "gate-jobs/sb-llm-prefix-cache-replay__oracle",
+  "log": "bench/gate/logs/sb-llm-prefix-cache-replay__oracle.log",
+  "trial": "gate-jobs/sb-llm-prefix-cache-replay__oracle/sb-llm-prefix-cache-replay__2gmesZs"
  },
  "nop": 0,
  "nop_seconds": 50.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-llm-prefix-cache-replay__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-llm-prefix-cache-replay__nop/sb-llm-prefix-cache-replay__Lp8tkg5"
+  "job": "gate-jobs/sb-llm-prefix-cache-replay__nop",
+  "log": "bench/gate/logs/sb-llm-prefix-cache-replay__nop.log",
+  "trial": "gate-jobs/sb-llm-prefix-cache-replay__nop/sb-llm-prefix-cache-replay__Lp8tkg5"
  }
 }

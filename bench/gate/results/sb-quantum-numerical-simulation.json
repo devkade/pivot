@@ -1,24 +1,24 @@
 {
  "name": "sb-quantum-numerical-simulation",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/quantum-numerical-simulation",
+ "src": "data/skillsbench/tasks/quantum-numerical-simulation",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 2351.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-quantum-numerical-simulation__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-quantum-numerical-simulation__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-quantum-numerical-simulation__oracle/sb-quantum-numerical-simulation__99F4znr"
+  "job": "gate-jobs/sb-quantum-numerical-simulation__oracle",
+  "log": "bench/gate/logs/sb-quantum-numerical-simulation__oracle.log",
+  "trial": "gate-jobs/sb-quantum-numerical-simulation__oracle/sb-quantum-numerical-simulation__99F4znr"
  },
  "nop": 0,
  "nop_seconds": 73.9,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-quantum-numerical-simulation__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-quantum-numerical-simulation__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-quantum-numerical-simulation__nop/sb-quantum-numerical-simulation__qJnNqVb"
+  "job": "gate-jobs/sb-quantum-numerical-simulation__nop",
+  "log": "bench/gate/logs/sb-quantum-numerical-simulation__nop.log",
+  "trial": "gate-jobs/sb-quantum-numerical-simulation__nop/sb-quantum-numerical-simulation__qJnNqVb"
  }
 }

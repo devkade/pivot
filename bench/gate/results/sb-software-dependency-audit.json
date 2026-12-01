@@ -1,24 +1,24 @@
 {
  "name": "sb-software-dependency-audit",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/software-dependency-audit",
+ "src": "data/skillsbench/tasks/software-dependency-audit",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 130.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-software-dependency-audit__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-software-dependency-audit__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-software-dependency-audit__oracle/sb-software-dependency-audit__YXvhXxR"
+  "job": "gate-jobs/sb-software-dependency-audit__oracle",
+  "log": "bench/gate/logs/sb-software-dependency-audit__oracle.log",
+  "trial": "gate-jobs/sb-software-dependency-audit__oracle/sb-software-dependency-audit__YXvhXxR"
  },
  "nop": 0,
  "nop_seconds": 73.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-software-dependency-audit__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-software-dependency-audit__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-software-dependency-audit__nop/sb-software-dependency-audit__wEg4r4D"
+  "job": "gate-jobs/sb-software-dependency-audit__nop",
+  "log": "bench/gate/logs/sb-software-dependency-audit__nop.log",
+  "trial": "gate-jobs/sb-software-dependency-audit__nop/sb-software-dependency-audit__wEg4r4D"
  }
 }

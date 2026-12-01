@@ -1,24 +1,24 @@
 {
  "name": "sb-exceltable-in-ppt",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/exceltable-in-ppt",
+ "src": "data/skillsbench/tasks/exceltable-in-ppt",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 398.1,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exceltable-in-ppt__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exceltable-in-ppt__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exceltable-in-ppt__oracle/sb-exceltable-in-ppt__TSx3Ztt"
+  "job": "gate-jobs/sb-exceltable-in-ppt__oracle",
+  "log": "bench/gate/logs/sb-exceltable-in-ppt__oracle.log",
+  "trial": "gate-jobs/sb-exceltable-in-ppt__oracle/sb-exceltable-in-ppt__TSx3Ztt"
  },
  "nop": 0,
  "nop_seconds": 97.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exceltable-in-ppt__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-exceltable-in-ppt__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-exceltable-in-ppt__nop/sb-exceltable-in-ppt__tTakPT8"
+  "job": "gate-jobs/sb-exceltable-in-ppt__nop",
+  "log": "bench/gate/logs/sb-exceltable-in-ppt__nop.log",
+  "trial": "gate-jobs/sb-exceltable-in-ppt__nop/sb-exceltable-in-ppt__tTakPT8"
  }
 }

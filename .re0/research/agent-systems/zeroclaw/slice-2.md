@@ -2,7 +2,7 @@
 
 ## 범위와 읽기 기준
 
-검토 레벨: medium. `/tmp/ragna-github-research/zeroclaw`의 HEAD는 요청한 `30fabebc7056dd38a946aaa7c47696d10253416d`이며 작업 트리는 깨끗했다. 지정된 저장소 안의 `crates/zeroclaw-runtime/src/tools/delegate.rs`, `crates/zeroclaw-runtime/src/control_plane/{task_registry.rs,task_store_sqlite.rs,reaper.rs}`, `crates/zeroclaw-infra/src/session_queue.rs`, 관련 테스트 및 저장소 문서를 대상으로 읽기 전용 조사했다. 외부 자료, 실행, 설치는 없다. 아래는 문서의 주장과 코드에서 추적한 경로를 구별한다. 링크는 모두 불변 SHA의 공식 GitHub blob이다. 인용한 코드는 실행하지 않았다.
+The read-only checkout was clean at `30fabebc7056dd38a946aaa7c47696d10253416d`. The inspection covered `crates/zeroclaw-runtime/src/tools/delegate.rs`, `crates/zeroclaw-runtime/src/control_plane/{task_registry.rs,task_store_sqlite.rs,reaper.rs}`, `crates/zeroclaw-infra/src/session_queue.rs`, related tests, and repository docs. It distinguishes documented intent from reachable code paths and cites immutable upstream blobs. No external materials, installation, or execution were used.
 
 ## 책임 지도
 

@@ -5,9 +5,10 @@ import { ThreadDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
-import { ticketView } from "./read.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { activityField } from "./ticket-activity.ts";
+import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
 
 const LIST_DEFAULT_LIMIT = 10;
@@ -49,7 +50,14 @@ function summaryOf(view: TicketView): TicketSummary {
     assignments: view.assignments,
     ...(latest === undefined ? {} : { latest: clip(latest, CARD_TEXT_MAX) }),
     questions: view.questions.map((question) => ({ ...question, text: clip(question.text, CARD_TEXT_MAX) })),
+    ...(view.activity === undefined ? {} : { activity: view.activity }),
   };
+}
+
+// Activity is read only for the page shown: it costs a few reads per open Ticket, and only the page needs it.
+async function withActivity(rt: ReadRuntime, records: readonly TicketRecord[], views: readonly TicketView[]): Promise<TicketView[]> {
+  const byId = new Map(records.map((record) => [inputOf(record).ticketId, record]));
+  return Promise.all(views.map(async (view) => ({ ...view, ...(await activityField(rt, byId.get(view.ticketId)!)) })));
 }
 
 function parseCursor(cursor: string): { readonly updatedAt: number; readonly ticketId: string } {
@@ -80,7 +88,7 @@ function newestPeriods(records: readonly TicketRecord[]): TicketRecord[] {
 
 export async function searchTickets(
   rt: ReadRuntime,
-  query: { readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string },
+  query: { readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string; readonly activity?: boolean },
 ): Promise<TicketPage> {
   const limit = query.limit ?? LIST_DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX_LIMIT) throw invalid(`limit must be an integer from 1 to ${LIST_MAX_LIMIT}`);
@@ -111,7 +119,7 @@ export async function searchTickets(
     .sort((a, b) => b.updatedAt - a.updatedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0));
   const remaining =
     after === undefined ? selected : selected.filter((view) => view.updatedAt < after.updatedAt || (view.updatedAt === after.updatedAt && view.ticketId > after.ticketId));
-  const page = remaining.slice(0, limit);
+  const page = query.activity === true ? await withActivity(rt, records, remaining.slice(0, limit)) : remaining.slice(0, limit);
   const last = page.at(-1);
   return {
     items: page.map(summaryOf),

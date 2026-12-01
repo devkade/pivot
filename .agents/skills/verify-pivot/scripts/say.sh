@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Post as the "person" (ManDori). Mentions Pivot unless --plain. Prints the new message id.
+# Post as the driver bot in the verify channel or its threads. Mentions Pivot unless --plain. Prints the message id.
 #   say.sh [--in <thread-or-channel-id>] [--plain] [--reply <message-id>] <text>
 source "$(dirname "$0")/env.sh"
+require_discord_settings
 RUN="$(resolve_run)"
+check_run_discord_settings "$RUN"
 target="$VERIFY_CHANNEL"; mention=1; extra=()
 while [[ $# -gt 1 ]]; do
   case "$1" in

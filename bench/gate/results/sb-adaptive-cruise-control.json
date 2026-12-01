@@ -1,24 +1,24 @@
 {
  "name": "sb-adaptive-cruise-control",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/adaptive-cruise-control",
+ "src": "data/skillsbench/tasks/adaptive-cruise-control",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 128.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-adaptive-cruise-control__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-adaptive-cruise-control__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-adaptive-cruise-control__oracle/sb-adaptive-cruise-control__m9Yby7V"
+  "job": "gate-jobs/sb-adaptive-cruise-control__oracle",
+  "log": "bench/gate/logs/sb-adaptive-cruise-control__oracle.log",
+  "trial": "gate-jobs/sb-adaptive-cruise-control__oracle/sb-adaptive-cruise-control__m9Yby7V"
  },
  "nop": 0,
  "nop_seconds": 61.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-adaptive-cruise-control__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-adaptive-cruise-control__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-adaptive-cruise-control__nop/sb-adaptive-cruise-control__xPoGUG3"
+  "job": "gate-jobs/sb-adaptive-cruise-control__nop",
+  "log": "bench/gate/logs/sb-adaptive-cruise-control__nop.log",
+  "trial": "gate-jobs/sb-adaptive-cruise-control__nop/sb-adaptive-cruise-control__xPoGUG3"
  }
 }

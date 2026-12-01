@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { resultPath } from "../recovery/events.ts";
 import { expectExit, REPEATS, runChild } from "../recovery/harness.ts";
-import { RESULT_TEXT } from "./shared.ts";
 import { soakOnly } from "../kill-set.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).pathname;

@@ -22,7 +22,7 @@ export function appendPrompt(base: string, suffix: string | undefined): string {
 
 
 // Told to every Executor, builtin or external: the one line naming this Ticket's own directory (not the shared work
-// root every Ticket's sits under). verify-pivot run 20261112-172741 found the built-in Executor writing a file into the
+// root every Ticket's sits under). A release verification found the built-in Executor writing a file into the
 // work root because nothing in the text it reads named its own Ticket's directory; `agentChangeFor` appends this per
 // Ticket, since the work root is fixed at host startup but each Ticket's directory is only known once it is assigned.
 export function workDirText(workDir: string): string {
@@ -35,10 +35,15 @@ export function answerHow(threadKey: string, hasChannel: boolean): string {
 }
 
 // The answer line of a card Main reads for a person's message: call the reply tool in the named thread, or answer in
-// plain text when the source has no messenger. The rule sits next to the message, which is where it held on
-// pivot-dev's flash model when the same rule in main.md alone did not.
+// plain text when the source has no messenger. In a replay the rule held next to the message, but not in main.md alone.
 export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
+}
+
+// The input the reply nudge queues after a Main run that ended in text without calling `reply` (reply-nudge.ts). It names
+// the threads so the model can answer without re-reading the card.
+export function replyNudgeText(threadKeys: readonly string[]): string {
+  return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;
 }
 
 // `displayId`: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug (slug.ts). The line is English
@@ -110,15 +115,73 @@ export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: s
   ].join("\n");
 }
 
-export function deliveryText(trigger: Trigger): string {
+// How much of a replied-to message's text a card quotes. The whole text stays in the Trigger's record.
+export const REPLY_TEXT_MAX = 300;
+
+// What a person replied to, quoted on one line: Main and the Executor read which message the reply points at without
+// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was.
+export function replyOf(trigger: Trigger): string | undefined {
+  const reply = trigger.replyTo;
+  if (reply === undefined) return undefined;
+  const who = reply.author === undefined ? undefined : (reply.author.name ?? reply.author.id);
+  const from = who === undefined ? (reply.fromPivot === true ? " from Pivot" : "") : ` from ${who}${reply.fromPivot === true ? " (Pivot's own message)" : ""}`;
+  const head = `message ${triggerRefOf(trigger.source, reply.messageId)}${from}`;
+  if (reply.text === undefined) return `${head} (its text could not be read)`;
+  const flat = reply.text.replace(/\s+/g, " ").trim();
+  if (flat === "") return `${head} (no text)`;
+  return `${head}: "${flat.length > REPLY_TEXT_MAX ? `${cutGrapheme(flat, REPLY_TEXT_MAX - 3)}...` : flat}"`;
+}
+
+// The trigger card's line for a reply.
+export function replyLine(trigger: Trigger): string | undefined {
+  const reply = replyOf(trigger);
+  return reply === undefined ? undefined : `in reply to: ${reply}`;
+}
+
+// What Main adds to a delivery beside the person's words (`deliver`'s `context` and `pointsAt`). Both are optional, and a
+// delivery with neither renders byte for byte what it did before they existed.
+export interface DeliveryContext {
+  /** Main's own reading: what the message points at and what the person wants. */
+  readonly context?: string;
+  /** The earlier message the delivered one points back at, read from its own Trigger record. */
+  readonly pointsAt?: Trigger;
+}
+
+// How much of a pointed-at message a delivery quotes. A person's design message is often long, but the quote is context,
+// not the mandate, and it lands on every resumed Executor once; the whole text stays in the Trigger's record.
+export const POINTS_AT_TEXT_MAX = 2000;
+
+function pointsAtQuote(trigger: Trigger): string {
   const author = trigger.author.name ?? trigger.author.id;
-  return `The person (${author}) wrote in thread ${trigger.threadKeys[0]} (message ${triggerRefOf(trigger.source, trigger.triggerId)}): ${trigger.text}`;
+  const text = trigger.text;
+  const quoted = text.length > POINTS_AT_TEXT_MAX ? `${cutGrapheme(text, POINTS_AT_TEXT_MAX)}... (first ${POINTS_AT_TEXT_MAX} of ${text.length} characters)` : text;
+  return `${card("points-at")} (message ${triggerRefOf(trigger.source, trigger.triggerId)} from ${author}):\n${quoted}`;
+}
+
+// The labelled block after the person's words: Main's reading, marked as Main's, the quoted earlier message, and the rule
+// that the person's words win. Empty when Main added nothing.
+function contextLines(extra: DeliveryContext | undefined): string[] {
+  const context = extra?.context?.trim();
+  const pointsAt = extra?.pointsAt;
+  if ((context === undefined || context === "") && pointsAt === undefined) return [];
+  return [
+    ...(context === undefined || context === "" ? [] : [`${card("main-context")}: ${context}`]),
+    ...(pointsAt === undefined ? [] : [pointsAtQuote(pointsAt)]),
+    card("context-rule"),
+  ];
+}
+
+export function deliveryText(trigger: Trigger, extra?: DeliveryContext): string {
+  const author = trigger.author.name ?? trigger.author.id;
+  const reply = replyOf(trigger);
+  const message = `message ${triggerRefOf(trigger.source, trigger.triggerId)}${reply === undefined ? "" : `, in reply to ${reply}`}`;
+  return [`The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`, ...contextLines(extra)].join("\n");
 }
 
 // The text of an answer: every answered question with its id and text, then the person's words.
-export function answerText(trigger: Trigger, questions: readonly { readonly id: string; readonly text: string }[]): string {
+export function answerText(trigger: Trigger, questions: readonly { readonly id: string; readonly text: string }[], extra?: DeliveryContext): string {
   const answered = questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ");
-  return [`This answers your question${questions.length === 1 ? "" : "s"}: ${answered}`, deliveryText(trigger)].join("\n");
+  return [`This answers your question${questions.length === 1 ? "" : "s"}: ${answered}`, deliveryText(trigger, extra)].join("\n");
 }
 
 // Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
@@ -192,9 +255,9 @@ export function executorsLine(executors: readonly { readonly id: string; readonl
 
 const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;
 
-export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS): string {
+export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS, extra?: DeliveryContext): string {
   return [
-    deliveryText(trigger),
+    deliveryText(trigger, extra),
     `Your earlier work on this ticket ${ENDED_WORDS[after]}. ${card("resume-continue")}`,
   ].join("\n");
 }

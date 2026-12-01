@@ -2,313 +2,313 @@
  {
   "name": "swe-pro-v2-nodebb-50e1a1a7",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-84e065752f6d7fbe5c08cbf50cb173ffb866b8fa-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-84e065752f6d7fbe5c08cbf50cb173ffb866b8fa-vf2cf3cbd463b7ad942381f1c6d077626485a1e9e",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-nodebb-be86d8ef",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-bad15643013ca15affe408b75eba9e47cc604bb2-vd59a5728dfc977f44533186ace531248c2917516",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-bad15643013ca15affe408b75eba9e47cc604bb2-vd59a5728dfc977f44533186ace531248c2917516",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-0fae2383",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-5e369604e1930b1a2e071fecd7ec5276ebd12cb1-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-3fffddc1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-106909db8b730480615f4a33de0eb5b710944e78-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-106909db8b730480615f4a33de0eb5b710944e78-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-dcc5dac1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-d33bedc48fdd933b5abd65a77c081876298e2f07-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-element-web-2d0319ec",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-8f3c8b35153d2227af45f32e46bd1e15bd60b71f-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-8f3c8b35153d2227af45f32e46bd1e15bd60b71f-vnan",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-element-web-90801eb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-b7fea97bb68c6628a644580076f840109132f074-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-b7fea97bb68c6628a644580076f840109132f074-vnan",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-flipt-324b9ed5",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-b68b8960b8a08540d5198d78c665a7eb0bea4008",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-flipt-edc61fb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-6fe76d024ee0c50ddb09c86f4ae0bd4c208fd65f",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-6fe76d024ee0c50ddb09c86f4ae0bd4c208fd65f",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-flipt-266e5e14",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-756f00f79ba8abf9fe53f3c6c818123b42eb7355",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-756f00f79ba8abf9fe53f3c6c818123b42eb7355",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-vuls-43b46cb3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-b8db2e0b74f60cb7d45f710f255e061f054b6afc",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-b8db2e0b74f60cb7d45f710f255e061f054b6afc",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-vuls-bfe0db77",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-ad2edbb8448e2c41a097f1c0b52696c0f6c5924d",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-ad2edbb8448e2c41a097f1c0b52696c0f6c5924d",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-vuls-514eb714",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-d576b6c6c15e56c47cc3e26f5878867677d4a9ea",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-d576b6c6c15e56c47cc3e26f5878867677d4a9ea",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-teleport-103f3de2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-b5d8169fc0a5e43fee2616c905c6d32164654dc6",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-teleport-79f7d4b1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-59d39dee5a8a66e5b8a18a9085a199d369b1fba8-v626ec2a48416b10a88641359a169d99e935ff037",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-59d39dee5a8a66e5b8a18a9085a199d369b1fba8-v626ec2a48416b10a88641359a169d99e935ff037",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-teleport-a51596d8",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-6eaaf3a27e64f4ef4ef855bd35d7ec338cf17460-v626ec2a48416b10a88641359a169d99e935ff037",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-6eaaf3a27e64f4ef4ef855bd35d7ec338cf17460-v626ec2a48416b10a88641359a169d99e935ff037",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-openlibrary-facafbe7",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-5069b09e5f64428dce59b33455c8bb17fe577070-v8717e18970bcdc4e0d2cea3b1527752b21e74866",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-5069b09e5f64428dce59b33455c8bb17fe577070-v8717e18970bcdc4e0d2cea3b1527752b21e74866",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-openlibrary-1e32ae3e",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-08ac40d050a64e1d2646ece4959af0c42bf6b7b5-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-08ac40d050a64e1d2646ece4959af0c42bf6b7b5-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-openlibrary-4a17636a",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-bdba0af0f6cbaca8b5fc3be2a3080f38156d9c92-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-bdba0af0f6cbaca8b5fc3be2a3080f38156d9c92-ve8c8d62a2b60610a3c4631f5f23ed866bada9818",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-navidrome-2f90fc9b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-0130c6dc13438b48cf0fdfab08a89e357b5517c9",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-navidrome-8a56584a",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-8383527aaba1ae8fa9765e995a71a86c129ef626",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-8383527aaba1ae8fa9765e995a71a86c129ef626",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-navidrome-257ccc5f",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-3853c3318f67b41a9e4cb768618315ff77846fdb",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-3853c3318f67b41a9e4cb768618315ff77846fdb",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-webclients-94dc494b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-d494a66038112b239a381f49b3914caf8d2ef3b4",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-d494a66038112b239a381f49b3914caf8d2ef3b4",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-webclients-8b68951e",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-ac23d1efa1a6ab7e62724779317ba44c28d78cfd",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-ac23d1efa1a6ab7e62724779317ba44c28d78cfd",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-71451483",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-01d1d1494411380d97cac14614a829d3a69cecaf-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-0df09852",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-54bcdc1eefa86cc20790973d6997b60c3bba884c-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-54bcdc1eefa86cc20790973d6997b60c3bba884c-v2ef375ac784985212b1805e1d0431dc8f1b3c171",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-c41f152f",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5cef49ff3074f9eab1da6937a141a39a20828502-v02ad04386d5238fe2d1a1be450df257370de4b6a",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-tutanota-a834bd49",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-f373ac3808deefce8183dad8d16729839cc330c1-v2939aa9f4356f0dc9f523ee5ce19d09e08ab979b",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-tutanota-376d4f29",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-nodebb-779c73ea",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-82562bec444940608052f3e4149e0c61ec80bf3f-vd59a5728dfc977f44533186ace531248c2917516",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-82562bec444940608052f3e4149e0c61ec80bf3f-vd59a5728dfc977f44533186ace531248c2917516",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-nodebb-163c977d",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_NodeBB__NodeBB-f083cd559d69c16481376868c8da65172729c0ca-vnan",
+  "src": "data/swe-pro-v2/items/instance_NodeBB__NodeBB-f083cd559d69c16481376868c8da65172729c0ca-vnan",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-a870e7d0",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-5f4e332e3762999d94af27746db29ff1729252c1-v0f01c69f1e2528b935359cfe578530722bca2c59",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-5f4e332e3762999d94af27746db29ff1729252c1-v0f01c69f1e2528b935359cfe578530722bca2c59",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-08da8f49",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-b748edea457a4576847a10275678127895d2f02f-v1055803c3a812189a1133297f7f5468579283f86",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-b748edea457a4576847a10275678127895d2f02f-v1055803c3a812189a1133297f7f5468579283f86",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-element-web-6da3cc8c",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-4c6b0d35add7ae8d58f71ea1711587e31081444b-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-4c6b0d35add7ae8d58f71ea1711587e31081444b-vnan",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-element-web-19b81d25",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_element-hq__element-web-923ad4323b2006b2b180544429455ffe7d4a6cc3-vnan",
+  "src": "data/swe-pro-v2/items/instance_element-hq__element-web-923ad4323b2006b2b180544429455ffe7d4a6cc3-vnan",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-flipt-dbe26396",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-c1fd7a81ef9f23e742501bfb26d914eb683262aa",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-c1fd7a81ef9f23e742501bfb26d914eb683262aa",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-flipt-962f8d02",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_flipt-io__flipt-cf06f4ebfab7fa21eed3e5838592e8e44566957f",
+  "src": "data/swe-pro-v2/items/instance_flipt-io__flipt-cf06f4ebfab7fa21eed3e5838592e8e44566957f",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-vuls-847c6438",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-abd80417728b16c6502067914d27989ee575f0ee",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-abd80417728b16c6502067914d27989ee575f0ee",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-vuls-61c39637",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_future-architect__vuls-e4728e388120b311c4ed469e4f942e0347a2689b-v264a82e2f4818e30f5a25e4da53b27ba119f62b5",
+  "src": "data/swe-pro-v2/items/instance_future-architect__vuls-e4728e388120b311c4ed469e4f942e0347a2689b-v264a82e2f4818e30f5a25e4da53b27ba119f62b5",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-teleport-39cd6e2e",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-65438e6e44b6ce51458d09b7bb028a2797cfb0ea-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-65438e6e44b6ce51458d09b7bb028a2797cfb0ea-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-teleport-85addfbd",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_gravitational__teleport-b4e7cd3a5e246736d3fe8d6886af55030b232277",
+  "src": "data/swe-pro-v2/items/instance_gravitational__teleport-b4e7cd3a5e246736d3fe8d6886af55030b232277",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-openlibrary-2e2140e2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-53e02a22972e9253aeded0e1981e6845e1e521fe-vfa6ff903cb27f336e17654595dd900fa943dcd91",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-53e02a22972e9253aeded0e1981e6845e1e521fe-vfa6ff903cb27f336e17654595dd900fa943dcd91",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-openlibrary-e9e9d8be",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_internetarchive__openlibrary-910b08570210509f3bcfebf35c093a48243fe754-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
+  "src": "data/swe-pro-v2/items/instance_internetarchive__openlibrary-910b08570210509f3bcfebf35c093a48243fe754-v0f5aece3601a5b4419f7ccec1dbda2071be28ee4",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-navidrome-aafd5a95",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-1e96b858a91c640fe64e84c5e5ad8cc0954ea38d",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-1e96b858a91c640fe64e84c5e5ad8cc0954ea38d",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-navidrome-213ceeca",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_navidrome__navidrome-87d4db7638b37eeb754b217440ab7a372f669205",
+  "src": "data/swe-pro-v2/items/instance_navidrome__navidrome-87d4db7638b37eeb754b217440ab7a372f669205",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-webclients-7c7e6689",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-944adbfe06644be0789f59b78395bdd8567d8547",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-944adbfe06644be0789f59b78395bdd8567d8547",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-webclients-738b22f1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_protonmail__webclients-d3e513044d299d04e509bf8c0f4e73d812030246",
+  "src": "data/swe-pro-v2/items/instance_protonmail__webclients-d3e513044d299d04e509bf8c0f4e73d812030246",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-4df7aedf",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5e0d6dc1483cb3336ea0e3dcbd4fe4aa00fc1742-v5149fcda2a9a6fe1d35dfed1bade1444a11ef271",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5e0d6dc1483cb3336ea0e3dcbd4fe4aa00fc1742-v5149fcda2a9a6fe1d35dfed1bade1444a11ef271",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-qutebrowser-cb596193",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5fdc83e5da6222fe61163395baaad7ae57fa2cb4-v363c8a7e5ccdf6968fc7ab84a2053ac78036691d",
+  "src": "data/swe-pro-v2/items/instance_qutebrowser__qutebrowser-5fdc83e5da6222fe61163395baaad7ae57fa2cb4-v363c8a7e5ccdf6968fc7ab84a2053ac78036691d",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-tutanota-dac77208",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-51818218c6ae33de00cbea3a4d30daac8c34142e-vc4e41fd0029957297843cb9dec4a25c7c756f029",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-51818218c6ae33de00cbea3a4d30daac8c34142e-vc4e41fd0029957297843cb9dec4a25c7c756f029",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-tutanota-cf4bcf0b",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_tutao__tutanota-de49d486feef842101506adf040a0f00ded59519-v10a26bfb45a064b93f4fc044a0254925037b88f1",
+  "src": "data/swe-pro-v2/items/instance_tutao__tutanota-de49d486feef842101506adf040a0f00ded59519-v10a26bfb45a064b93f4fc044a0254925037b88f1",
   "workdir": "/app"
  },
  {
   "name": "swe-pro-v2-ansible-034e9b02",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/swe-pro-v2/items/instance_ansible__ansible-be2c376ab87e3e872ca21697508f12c6909cf85a-vba6da65a0f3baefda7a058ebbd0a8dcafb8512f5",
+  "src": "data/swe-pro-v2/items/instance_ansible__ansible-be2c376ab87e3e872ca21697508f12c6909cf85a-vba6da65a0f3baefda7a058ebbd0a8dcafb8512f5",
   "workdir": "/app"
  }
 ]

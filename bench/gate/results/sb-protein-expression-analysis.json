@@ -1,24 +1,24 @@
 {
  "name": "sb-protein-expression-analysis",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/protein-expression-analysis",
+ "src": "data/skillsbench/tasks/protein-expression-analysis",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 280.8,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-protein-expression-analysis__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-protein-expression-analysis__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-protein-expression-analysis__oracle/sb-protein-expression-analysis__8d5Dq6y"
+  "job": "gate-jobs/sb-protein-expression-analysis__oracle",
+  "log": "bench/gate/logs/sb-protein-expression-analysis__oracle.log",
+  "trial": "gate-jobs/sb-protein-expression-analysis__oracle/sb-protein-expression-analysis__8d5Dq6y"
  },
  "nop": 0,
  "nop_seconds": 82.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-protein-expression-analysis__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-protein-expression-analysis__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-protein-expression-analysis__nop/sb-protein-expression-analysis__m6aRyNk"
+  "job": "gate-jobs/sb-protein-expression-analysis__nop",
+  "log": "bench/gate/logs/sb-protein-expression-analysis__nop.log",
+  "trial": "gate-jobs/sb-protein-expression-analysis__nop/sb-protein-expression-analysis__m6aRyNk"
  }
 }

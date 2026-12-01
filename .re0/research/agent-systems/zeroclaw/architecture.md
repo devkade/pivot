@@ -2,7 +2,7 @@
 
 ## 커밋과 범위
 
-- 저장소: `zeroclaw-labs/zeroclaw`, 고정 SHA `30fabebc7056dd38a946aaa7c47696d10253416d`. 로컬 checkout `/tmp/ragna-github-research/zeroclaw`의 `git rev-parse HEAD`가 이 값과 일치했다.
+- Source: `zeroclaw-labs/zeroclaw` at `30fabebc7056dd38a946aaa7c47696d10253416d`, confirmed by `git rev-parse HEAD`.
 - 읽은 것: 측정된 import graph `architecture-deps.json`(29 units, 122 edges), 같은 디렉터리의 `report.md`·`verification.md`, 그리고 아래에 인용한 소스·Cargo.toml·clippy.toml·주석. 용어(Agent turn, DelegateTool, control plane task store, ACP checkpoint)는 `report.md`를 따른다.
 - 실행한 것 없음: 빌드, 설치, 테스트, 스크립트를 하나도 실행하지 않았다. 테스트 코드는 읽기만 했다. 웹·외부 문서·dependency repo는 보지 않았다.
 - 근거는 세 가지로 나눠 쓴다. **문서 의도**(주석/doc), **도달 가능한 소스 경로**(호출부), **테스트 단언**(읽은 테스트). 성능·RAM·보안 보장은 구조에서 끌어내지 않는다.

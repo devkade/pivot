@@ -1,24 +1,24 @@
 {
  "name": "sb-spring-boot-jakarta-migration",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/spring-boot-jakarta-migration",
+ "src": "data/skillsbench/tasks/spring-boot-jakarta-migration",
  "workdir": "/workspace",
  "oracle": 1,
  "oracle_seconds": 284.1,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-spring-boot-jakarta-migration__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__oracle/sb-spring-boot-jakarta-migration__ujgJyCs"
+  "job": "gate-jobs/sb-spring-boot-jakarta-migration__oracle",
+  "log": "bench/gate/logs/sb-spring-boot-jakarta-migration__oracle.log",
+  "trial": "gate-jobs/sb-spring-boot-jakarta-migration__oracle/sb-spring-boot-jakarta-migration__ujgJyCs"
  },
  "nop": 0,
  "nop_seconds": 100.3,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-spring-boot-jakarta-migration__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-spring-boot-jakarta-migration__nop/sb-spring-boot-jakarta-migration__vyBekUN"
+  "job": "gate-jobs/sb-spring-boot-jakarta-migration__nop",
+  "log": "bench/gate/logs/sb-spring-boot-jakarta-migration__nop.log",
+  "trial": "gate-jobs/sb-spring-boot-jakarta-migration__nop/sb-spring-boot-jakarta-migration__vyBekUN"
  }
 }

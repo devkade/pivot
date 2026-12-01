@@ -1,88 +1,140 @@
 #!/usr/bin/env bash
-# Deploy a release tag to the prod instance (the default ~/.pivot, run by the ai.pivot.bot LaunchAgent).
-# Run it from the prod checkout, never from a dev worktree:   scripts/deploy.sh <tag>
-# Steps: checkout tag, npm ci, back up the settings file and migrate its keys, check, check-config, back up
-# pivot.sqlite, restart, confirm the host opened.
-# Any failure rolls back to the previous commit, restores the settings file and, if the service was restarted, the
-# database backup.
+# Internal activation boundary. Use pivot install, update or rollback, not this script directly.
 set -euo pipefail
+umask 077
 
-tag="${1:-}"
-[[ -n "$tag" ]] || { echo "usage: scripts/deploy.sh <tag>" >&2; exit 2; }
-[[ -z "${PIVOT_HOME:-}" ]] || { echo "refusing: PIVOT_HOME is set; deploy only targets the default instance" >&2; exit 2; }
-
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo"
-label="ai.pivot.bot"
+mode="${1:-}"
+root="${2:-}"
+tag="${3:-}"
+expected_oid="${4:-}"
+expected_commit="${5:-}"
+fail() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
+[[ $# == 5 && ( "$mode" == install || "$mode" == update ) && "$root" == /* && "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$expected_oid" =~ ^[0-9a-f]{40}$ && "$expected_commit" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid activation arguments'
+[[ -z "${PIVOT_HOME:-}${PIVOT_CONFIG:-}" ]] || fail 'unset PIVOT_HOME and PIVOT_CONFIG'
+label="${PIVOT_LAUNCH_AGENT_LABEL:?}"
+[[ "$label" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || fail 'invalid LaunchAgent label'
+node="${PIVOT_DEPLOY_NODE:?}"
 domain="gui/$(id -u)"
+target="$domain/$label"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 bot="$HOME/.pivot/bot"
-db="$bot/state/pivot.sqlite"
+state="$bot/state"
 config="$bot/config.json"
-log="$bot/state/logs/pivot.out.log"
-backup="$HOME/.pivot/bot/state/backups/$(date +%Y%m%d-%H%M%S)"
-# The supervisor applies changes to this checkout as they land; while this file exists it only notes them, so the switch
-# below (checkout, npm ci) is never applied half done. The restart at the end runs the new tag as a whole.
-pause="$bot/state/supervisor.paused"
+db="$state/pivot.sqlite"
+log="$state/logs/pivot.out.log"
+current="$root/current"
+retained="$root/previous"
+release="$root/releases/$tag"
+entry="packages/host/src/supervisor-cli.ts"
 
-[[ -z "$(git status --porcelain)" ]] || { echo "refusing: the prod checkout has local changes" >&2; exit 1; }
-[[ -f "$plist" ]] || { echo "refusing: $plist is missing; run 'npm run launchd -w @pivot/host -- install --yes' first" >&2; exit 1; }
+[[ -d "$root/.install-lock" && ! -L "$release" ]] || fail 'release is not staged in an installation transaction'
+cd "$release"
+"$node" --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const { format, tag, oid, commit } = JSON.parse(readFileSync("pivot-release.json", "utf8"));
+  if (format !== 1 || [tag, oid, commit].some((value, i) => value !== process.argv[i + 1])) process.exit(1);
+' "$tag" "$expected_oid" "$expected_commit" || fail 'staged release no longer matches the selected tag object and commit'
+[[ -f "$config" && ! -L "$config" ]] || fail 'config.json must be a regular file'
+open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
+[[ "$open_timeout" =~ ^[1-9][0-9]*$ ]] || fail 'invalid readiness timeout'
 
-previous="$(git rev-parse HEAD)"
-restarted=0
+previous=''
+if [[ "$mode" == update ]]; then
+  previous="$(readlink "$current")"
+  [[ "$previous" == releases/* && -d "$current" ]] || fail 'current is not an installed release'
+  [[ -f "$plist" && ! -L "$plist" ]] || fail 'LaunchAgent plist is missing or not a regular file'
+  loaded="$(launchctl print "$target")" || fail 'LaunchAgent is not loaded'
+  [[ "$(plutil -extract WorkingDirectory raw -o - "$plist")" == "$current" && \
+     "$(plutil -extract ProgramArguments.1 raw -o - "$plist")" == "$current/$entry" ]] || fail 'LaunchAgent plist does not point at the active installation'
+  grep -Fqx "working directory = $current" <<< "$(printf '%s\n' "$loaded" | sed 's/^[[:space:]]*//')" || fail 'loaded LaunchAgent does not point at the active installation'
+else
+  [[ ! -e "$current" && ! -L "$current" && ! -e "$plist" && ! -L "$plist" ]] || fail 'installation or LaunchAgent already exists'
+  # Distinguish an absent service from a missing command.
+  command -v launchctl >/dev/null || fail 'launchctl is required'
+  if launchctl print "$target" >/dev/null 2>&1; then fail 'LaunchAgent already exists'; fi
+fi
+
+mkdir -p "$state/backups" "$(dirname "$plist")"
+backup="$(mktemp -d "$state/backups/deploy.XXXXXXXX")"
+echo "backup: $backup"
+cp -p "$config" "$backup/config.json"
+stopped=0
+migrating=0
+switched=0
+starting=0
+committed=0
+
+switch_link() {
+  "$node" --input-type=module -e '
+    import { renameSync, symlinkSync } from "node:fs";
+    const [link, path, temporary] = process.argv.slice(1);
+    symlinkSync(link, temporary);
+    renameSync(temporary, path);
+  ' "$1" "$2" "$root/.install-lock/$3"
+}
+
+stop_candidate() {
+  # Never restore the database under a job that might still hold it.
+  if launchctl print "$target" >/dev/null 2>&1; then launchctl bootout "$target" || return; fi
+  if launchctl print "$target" >/dev/null 2>&1; then return 1; fi
+}
 
 rollback() {
-  echo "deploy failed; rolling back to ${previous:0:12}" >&2
-  git checkout --quiet "$previous"
-  npm ci --silent
-  # The settings file is the person's own: the previous release reads the keys it had before the migration.
-  if [[ -f "$backup/config.json" ]]; then cp -p "$backup/config.json" "$config"; fi
-  if [[ $restarted == 1 ]]; then
-    launchctl bootout "$domain/$label" 2>/dev/null || true
-    if [[ -f "$backup/pivot.sqlite" ]]; then
-      rm -f "$db" "$db-wal" "$db-shm"
-      cp -p "$backup/pivot.sqlite" "$db"
-    fi
-    launchctl bootstrap "$domain" "$plist"
+  local rc=$?
+  trap - EXIT
+  [[ $committed == 0 ]] || return "$rc"
+  echo 'deploy failed; rolling back' >&2
+  if [[ $starting == 1 ]]; then stop_candidate || { echo 'rollback could not stop the LaunchAgent' >&2; return "$rc"; }; fi
+  if [[ $switched == 1 ]]; then
+    if [[ -n "$previous" ]]; then switch_link "$previous" "$current" restore || return "$rc"; else rm "$current" || return "$rc"; fi
   fi
-  rm -f "$pause"
-  echo "rolled back; the service runs ${previous:0:12}" >&2
+  if [[ $migrating == 1 ]]; then cp -p "$backup/config.json" "$config" || return "$rc"; fi
+  if [[ $starting == 1 ]]; then
+    rm -f "$db" "$db-wal" "$db-shm" || return "$rc"
+    if [[ -f "$backup/pivot.sqlite" ]]; then cp -p "$backup/pivot.sqlite" "$db" || return "$rc"; fi
+    if [[ "$mode" == install ]]; then rm -f "$plist" || return "$rc"; fi
+  fi
+  if [[ $stopped == 1 ]]; then launchctl bootstrap "$domain" "$plist" || return "$rc"; fi
+  echo 'rollback completed' >&2
+  return "$rc"
 }
-trap 'rollback' ERR
+trap rollback EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-git fetch --tags --quiet
-git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || { trap - ERR; echo "no tag $tag" >&2; exit 1; }
-mkdir -p "$bot/state"
-touch "$pause"
-git checkout --quiet "tags/$tag"
-npm ci --silent
-mkdir -p "$backup"
-if [[ -f "$config" ]]; then cp -p "$config" "$backup/config.json"; fi
-# Settings keys that moved are rewritten before anything reads the file, so new code never meets an old key and the
-# service is never left stopped on exit 78. It is idempotent, and --settings-only touches no state, so it is safe with
-# the service still up; check-config below reads the rewritten file.
-npm run migrate -w @pivot/host -- --settings-only
-# A deploy runs every kill test, not only the merge set: the nightly soak runs on what was pushed, which may not be this.
-PIVOT_KILL_SET=all npm run check
-npm run check-config -w @pivot/host
+if [[ "$mode" == update ]]; then
+  launchctl bootout "$target"
+  stopped=1
+fi
+if [[ -f "$db" ]]; then
+  "$node" --disable-warning=ExperimentalWarning --input-type=module -e '
+    import { backup, DatabaseSync } from "node:sqlite";
+    const database = new DatabaseSync(process.argv[1], { readOnly: true });
+    try { await backup(database, process.argv[2]); } finally { database.close(); }
+  ' "$db" "$backup/pivot.sqlite"
+fi
+migrating=1
+"$node" packages/host/src/migrate-cli.ts --settings-only
+"$node" packages/host/src/check-config-cli.ts
 
-if [[ -f "$db" ]]; then sqlite3 "$db" ".backup '$backup/pivot.sqlite'"; fi
-echo "database backup: $backup"
+start_bytes=0
+if [[ -f "$log" ]]; then start_bytes="$(wc -c < "$log")"; fi
+switch_link "releases/$tag" "$current" activate
+switched=1
+starting=1
+if [[ "$mode" == install ]]; then
+  PIVOT_LAUNCHD_DIR="$current" "$node" packages/host/src/launchd-cli.ts install --yes
+else
+  launchctl bootstrap "$domain" "$plist"
+fi
 
-start_lines="$(wc -l < "$log" 2>/dev/null || echo 0)"
-restarted=1
-launchctl kickstart -k "$domain/$label"
-
-open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
-for _ in $(seq 1 "$open_timeout"); do
-  if tail -n +"$((start_lines + 1))" "$log" 2>/dev/null | grep -q "pivot: open (attempt"; then
-    trap - ERR
-    rm -f "$pause"
-    npm run status -w @pivot/host
-    echo "deployed $tag ($(git rev-parse --short HEAD)); previous ${previous:0:12}; backup $backup"
+for (( attempt=0; attempt<open_timeout; attempt++ )); do
+  if [[ -f "$log" ]] && grep -q 'pivot: open (attempt' <<< "$(tail -c +"$((start_bytes + 1))" "$log")"; then
+    if [[ -n "$previous" ]]; then switch_link "$previous" "$retained" retain; fi
+    committed=1
+    printf 'active: %s (%s)\n' "$tag" "$expected_commit"
     exit 0
   fi
   sleep 1
 done
-echo "the host did not log 'pivot: open' within ${open_timeout} s" >&2
-false
+fail "the host did not log 'pivot: open' within $open_timeout s"

@@ -1,24 +1,24 @@
 {
  "name": "tb-risk-scorer-replay",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/risk-scorer-replay",
+ "src": "data/terminal-bench/tasks/risk-scorer-replay",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 105.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-risk-scorer-replay__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__oracle/tb-risk-scorer-replay__t8aYdaG"
+  "job": "gate-jobs/tb-risk-scorer-replay__oracle",
+  "log": "bench/gate/logs/tb-risk-scorer-replay__oracle.log",
+  "trial": "gate-jobs/tb-risk-scorer-replay__oracle/tb-risk-scorer-replay__t8aYdaG"
  },
  "nop": 0,
  "nop_seconds": 67.1,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-risk-scorer-replay__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-risk-scorer-replay__nop/tb-risk-scorer-replay__9t2qwxE"
+  "job": "gate-jobs/tb-risk-scorer-replay__nop",
+  "log": "bench/gate/logs/tb-risk-scorer-replay__nop.log",
+  "trial": "gate-jobs/tb-risk-scorer-replay__nop/tb-risk-scorer-replay__9t2qwxE"
  }
 }

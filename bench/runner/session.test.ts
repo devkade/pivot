@@ -757,7 +757,7 @@ test("bash entry rewrites an item cwd and leaves Main's alone", () => {
   const decoded = Buffer.from(encoded, "base64").toString("utf8");
   assert.match(decoded, /^cd -- '\/work\/item-2'/);
   assert.match(decoded, /printf 'a b' && pwd/);
-  assert.equal(bridgeCommand("/Users/dev/pivot-bot", "ls"), undefined);
+  assert.equal(bridgeCommand("/srv/pivot-bot", "ls"), undefined);
   assert.equal(bridgeCommand("/work", "ls"), undefined);
   assert.equal(itemOf("/work/item-1/sub", "/work"), "item-1");
   assert.equal(itemOf("/workshop/x", "/work"), undefined);

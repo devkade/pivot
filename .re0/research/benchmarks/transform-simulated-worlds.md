@@ -25,7 +25,7 @@ below is the one that resolved.
    - `sed -n '1,80p' packages/e2e/eval/routing/external/adapt.ts` -> the CLINC/MultiWOZ -> `Scene` adapter this work parallels.
 2. Local machine: `python3 --version` -> 3.11.15; `which docker` -> `/usr/local/bin/docker` (OrbStack running, 17 images,
    none benchmark-related); `df -h /` -> 1.4T free. `python3 -c "import appworld"` -> ModuleNotFoundError.
-   `find / -maxdepth 4 -iname "*toolsandbox*" -o ...` -> only `/Users/devkade/.appworld` (2.1 MB, AppWorld's *test*
+   `find / -maxdepth 4 -iname "*toolsandbox*" -o ...` -> only `~/.appworld` (2.1 MB, AppWorld's *test*
    files only, no `data/`, no package).
 3. Git clones and downloads, all under `/tmp` so nothing in the repo is touched:
    - `git clone --depth 1 https://github.com/apple-aiml-research/ToolSandbox.git tsrepo` (the old `apple/ToolSandbox`

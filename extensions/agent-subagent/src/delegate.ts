@@ -135,10 +135,11 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
       }
 
       const cwd = api.env?.cwd;
-      const graphNode = args.node === undefined ? undefined : await nodeOf(cwd, args.node);
+      const node = args.node;
+      const graphNode = node === undefined ? undefined : await nodeOf(cwd, node);
       if (typeof graphNode === "string") return refused(graphNode);
-      if (args.node !== undefined) {
-        await updateProgress(cwd!, (progress) => ({ ...progress, [args.node!]: { status: "in_progress", note: `delegated to ${chosen.name}` } }));
+      if (cwd !== undefined && node !== undefined) {
+        await updateProgress(cwd, (progress) => ({ ...progress, [node]: { status: "in_progress", note: `delegated to ${chosen.name}` } }));
       }
 
       const missing: string[] = [];
@@ -176,27 +177,27 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         return { output: [{ type: "text", text: `The ${chosen.name} child could not be opened.` }], isError: true };
       }
       const request = { type: "input" as const, content: args.task, requestId: `delegate:${child.id}` };
-      const run = cwd === undefined ? undefined : enter(cwd, args.node);
+      const active = cwd === undefined ? undefined : { cwd, run: enter(cwd, node) };
       try {
-        const before = cwd === undefined ? undefined : await snapshotTree(cwd);
+        const before = active === undefined ? undefined : await snapshotTree(active.cwd);
         let settled: SettledSubmissionRecord;
         try {
           settled = await (await handle.submit(request, context)).wait(context);
         } catch (error) {
-          if (args.node !== undefined) await recordNode(cwd!, args.node, { status: "failed", note: `the ${chosen.name} child threw: ${String(error).slice(0, NOTE_CHARS)}` });
+          if (cwd !== undefined && node !== undefined) await recordNode(cwd, node, { status: "failed", note: `the ${chosen.name} child threw: ${String(error).slice(0, NOTE_CHARS)}` });
           throw error;
         }
 
         const text = await settledText(settled, api, child.id, context);
-        const after = before === undefined ? undefined : await snapshotTree(cwd!);
-        const changed = before === undefined || after === undefined ? undefined : await changedPaths(cwd!, before, after);
-        const siblingsRead = graphNode === undefined && run!.siblings.size > 0 ? await readGraph(cwd!) : undefined;
+        const after = active === undefined || before === undefined ? undefined : await snapshotTree(active.cwd);
+        const changed = active === undefined || before === undefined || after === undefined ? undefined : await changedPaths(active.cwd, before, after);
+        const siblingsRead = graphNode === undefined && active !== undefined && active.run.siblings.size > 0 ? await readGraph(active.cwd) : undefined;
         const nodes = graphNode?.all ?? (siblingsRead?.kind === "graph" ? siblingsRead.graph.nodes : []);
-        const seen = changed === undefined ? undefined : changeLines(run!, graphNode?.found, nodes, changed);
-        if (args.node !== undefined) {
+        const seen = active === undefined || changed === undefined ? undefined : changeLines(active.run, graphNode?.found, nodes, changed);
+        if (cwd !== undefined && node !== undefined) {
           const reason = settled.status === "unanswered" ? text : text === "" ? `the ${chosen.name} child ended without an answer` : undefined;
           const artifact = seen === undefined || seen.mine.length === 0 ? {} : { artifact: listed(seen.mine) };
-          await recordNode(cwd!, args.node, reason === undefined ? { status: "claimed", ...artifact, note: text.slice(0, NOTE_CHARS) } : { status: "failed", ...artifact, note: reason.slice(0, NOTE_CHARS) });
+          await recordNode(cwd, node, reason === undefined ? { status: "claimed", ...artifact, note: text.slice(0, NOTE_CHARS) } : { status: "failed", ...artifact, note: reason.slice(0, NOTE_CHARS) });
         }
         const missingNote =
           missing.length === 0 ? "" : `\n\n(this Executor has no installed tool named ${missing.join(", ")}; check the role file's \`tools:\`)`;
@@ -205,10 +206,10 @@ export function delegateTool(deps: DelegateDeps): ToolRegistration {
         return {
           output: [{ type: "text" as const, text: (text === "" ? `${chosen.name} finished without an answer.` : text) + missingNote + lines }],
           structuredOutput: { conversationId: child.id, subagent: chosen.name, text, ...(missing.length === 0 ? {} : { missingTools: missing }), ...files },
-          details: { conversationId: child.id, subagent: chosen.name, ...(args.node === undefined ? {} : { node: args.node }), ...files },
+          details: { conversationId: child.id, subagent: chosen.name, ...(node === undefined ? {} : { node }), ...files },
         };
       } finally {
-        if (run !== undefined) leave(cwd!, run);
+        if (active !== undefined) leave(active.cwd, active.run);
       }
     },
   });

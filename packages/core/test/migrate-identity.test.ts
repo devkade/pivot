@@ -176,7 +176,7 @@ test("a home from before 02 migrates its stored identity once, on open, and a se
   {
     const run = await startPivot({ main: mainThatCreatesAndReports(), executor: createFakeExecutor(), storage: await openNodeSqliteStorage(file), migrateIdentity: { "fake-messenger": "fake-messenger" } });
     try {
-      const sorted = [...(await run.core.read({ kind: "open-tickets" }))].sort((a, b) => (a.ticketId === ticketId ? -1 : 1));
+      const sorted = [...(await run.core.read({ kind: "open-tickets" }))].sort((a) => (a.ticketId === ticketId ? -1 : 1));
       const [ticket, operatorTicket] = sorted;
       assert.equal(ticket!.ticketId, ticketId, "the Ticket id is unchanged (ids.ts never recomputes it)");
       assert.equal(operatorTicket!.ticketId, operatorTicketId);
@@ -263,15 +263,14 @@ test("a stored row naming an extension no configured entry knows refuses to open
   await assert.rejects(migrateIdentity(storage, {}), (error: unknown) => error instanceof IdentityMigrationError && error.message.includes("gone"));
 });
 
-// The live home's real shape (049067c renamed the code's field names but never migrated stored rows, so every row
-// the live Pivot holds today still says `plugin`, not `extension`): TriggerDoc.source as `{plugin, instance}`,
-// ThreadDoc's bare `plugin` with no `instance` at all, SourceDoc's bare `{plugin, instance}`.
-test("a stored row shaped {plugin, instance} (the live pre-049067c shape) migrates the same as {extension, instance}", OPTIONS, async () => {
+// The legacy field rename changed code before migrating persisted rows: TriggerDoc.source and SourceDoc
+// stored {plugin, instance}, and ThreadDoc stored a bare plugin without an instance.
+test("a stored row shaped {plugin, instance} migrates the same as {extension, instance}", OPTIONS, async () => {
   const storage = new MemoryStorage();
   const writes: StorageWrite[] = [];
 
-  const triggerId = "1567462355573542925";
-  const threadKey = "discord:1567251965082210424";
+  const triggerId = "123456789012345678";
+  const threadKey = "discord:223456789012345678";
 
   const triggerCreate: DocumentCreate = { id: await storage.mintId<DocumentId>(), kind: "pivot.trigger", key: legacyTriggerKey("discord", "pivot", triggerId), scope: { kind: "session" } };
   writes.push({
@@ -339,8 +338,8 @@ test("a stored row shaped {plugin, instance} (the live pre-049067c shape) migrat
 test("parseTriggerRef accepts a pre-03 triggerRef a model may still quote from conversation history", () => {
   const identity = { discord: "discord" } as const;
   const resolveLegacy = (name: string) => resolveLegacyExtension(name, identity);
-  const parsed = parseTriggerRef("discord:pivot:1567462355573542925", resolveLegacy);
-  assert.deepEqual(parsed, { source: { entry: "discord" }, triggerId: "1567462355573542925" });
+  const parsed = parseTriggerRef("discord:pivot:123456789012345678", resolveLegacy);
+  assert.deepEqual(parsed, { source: { entry: "discord" }, triggerId: "123456789012345678" });
 
   const operatorParsed = parseTriggerRef("operator:pivot:op-1", resolveLegacy);
   assert.deepEqual(operatorParsed, { source: { entry: "user" }, triggerId: "op-1" }, '"operator" resolves to "user" even with no entry named that');

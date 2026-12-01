@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
+import { readSettingsSnapshot, writeCliSettings } from "./settings-file.ts";
 import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
@@ -22,9 +23,7 @@ export interface MigrateDeps {
   readonly isHostRunning?: (pidPath: string) => Promise<boolean>;
   // The backup directory's name; injected so a test does not depend on the clock.
   readonly stamp?: string;
-  // Rewrite the settings keys that moved and stop there. Nothing under the home is read or moved, so this is the one
-  // mode that is safe while a host runs on it: scripts/deploy.sh uses it between `npm ci` and check-config, with the
-  // service still up.
+  // Rewrite only settings keys, without moving instance files or opening the database.
   readonly settingsOnly?: boolean;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
@@ -68,6 +67,43 @@ function mergePromptFiles(files: readonly { readonly path: string; readonly name
   return files.map(({ name, text }) => `# From ${name}\n\n${text.trim()}\n`).join("\n");
 }
 
+async function present(sources: readonly { readonly path: string }[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const { path } of sources) if (await exists(path)) found.push(path);
+  return found;
+}
+
+// The refusal checks that must pass before anything moves. A target that already exists is the person's own text and is
+// never appended to behind their back; a state file that is both old and new leaves no way to tell which one holds the
+// work. The first failure is final, so at most one message comes back.
+async function preflightRefusals(params: {
+  readonly mainTarget: string;
+  readonly executorTarget: string;
+  readonly mainSources: readonly { readonly path: string; readonly name: string }[];
+  readonly executorSources: readonly { readonly path: string; readonly name: string }[];
+  readonly botDir: string;
+  readonly stateDir: string;
+  readonly candidates: readonly string[];
+}): Promise<string[]> {
+  const { mainTarget, executorTarget, mainSources, executorSources, botDir, stateDir, candidates } = params;
+  for (const [target, sources] of [
+    [mainTarget, mainSources],
+    [executorTarget, executorSources],
+  ] as const) {
+    if (!(await exists(target))) continue;
+    const beside = await present(sources);
+    if (beside.length === 0) continue;
+    return [`refusing: ${target} already exists beside ${beside.join(", ")}; merge them by hand, then run the migration again`];
+  }
+  for (const name of candidates) {
+    if (!(await exists(join(botDir, name)))) continue;
+    if (!(await exists(join(stateDir, name)))) continue;
+    if (name.endsWith("-wal") || name.endsWith("-shm")) continue;
+    return [`refusing: both bot/${name} and bot/state/${name} exist; nothing was moved. Compare them and remove the one to drop`];
+  }
+  return [];
+}
+
 // A host writes its PID to this file on open and removes it on a clean close (main.ts). A file naming a pid no
 // process holds is a crash's leftover, not a live host, so it is checked against the process table, not just read.
 async function probePidFile(pidPath: string): Promise<boolean> {
@@ -88,6 +124,133 @@ async function probePidFile(pidPath: string): Promise<boolean> {
   }
 }
 
+// The five settings-key moves config.json may need, collapsed to one pure rewrite: a maxTurns move, a skills move, the
+// plugins-to-extensions rename with its package renames, a replyGuard delete, and the socket/console drop. No I/O here;
+// the caller decides whether to write the result and what to log.
+function migrateConfig(root: Record<string, unknown> | undefined): { readonly config: Record<string, unknown> | undefined; readonly moved: readonly string[] } {
+  let next = root;
+  const moved: string[] = [];
+  const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
+  if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
+    const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
+    next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
+    delete (next.executors as Record<string, unknown>).maxTurns;
+    moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
+  }
+  if (next?.plugins !== undefined) {
+    // Renamed in place, so the entries keep the order the person wrote them in.
+    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
+    moved.push('renamed "plugins" to "extensions"');
+  }
+  // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
+  // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
+  const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
+  if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
+    const executorsNow = { ...(next.executors as Record<string, unknown>) };
+    const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
+    delete builtinNow.skills;
+    const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
+    const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
+    entriesNow.skills = {
+      ...existing,
+      package: existing.package === undefined ? "@pivot/agent-skills" : existing.package,
+      settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
+    };
+    next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
+    moved.push("moved executors.builtin.skills to extensions.skills.settings");
+  }
+  // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
+  // package name and is never touched.
+  const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
+  const renamedPackages: string[] = [];
+  if (entries !== undefined) {
+    for (const entry of Object.values(entries)) {
+      if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
+      const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
+      renamedPackages.push(`${entry.package} -> ${renamed}`);
+      entry.package = renamed;
+    }
+  }
+  if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
+  // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
+  // has no replacement to toggle. A main block that held nothing else goes with it.
+  const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
+  if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
+    const rest = { ...mainSettings };
+    delete rest.replyGuard;
+    const withMain = { ...next, main: rest } as Record<string, unknown>;
+    if (Object.keys(rest).length === 0) delete withMain.main;
+    next = withMain;
+    moved.push("deleted main.replyGuard");
+  }
+  // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
+  // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
+  // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
+  const asRecord = next as Record<string, unknown> | undefined;
+  const hadOperatorKey = asRecord?.operator !== undefined;
+  const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
+  if (hadOperatorKey || consoleSettings !== undefined) {
+    const rest = { ...asRecord };
+    delete rest.operator;
+    delete rest.console;
+    const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
+    const carried: string[] = [];
+    for (const [from, to] of [
+      ["tailscale", "tailscale"],
+      ["port", "port"],
+    ] as const) {
+      if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
+      server[to] = consoleSettings[from];
+      carried.push(`console.${from} to server.${to}`);
+    }
+    if (carried.length > 0) rest.server = server;
+    next = rest;
+    const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
+    moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
+  }
+  return { config: next, moved };
+}
+
+// How the settings phase ended: refused stops the command with code 1, done stops it with code 0, continue hands over
+// to the layout moves.
+type SettingsOutcome = { readonly kind: "refused"; readonly message: string } | { readonly kind: "done" } | { readonly kind: "continue" };
+
+// The settings phase: rewrite the keys that moved or were removed (`executors.maxTurns` under `executors.builtin`
+// (builtin-executor issue 04), `plugins` to `extensions`, and `main.replyGuard`, which is gone), then stop when the
+// layout has nothing to do. Every rewrite is independent of the layout, so it runs even on an already-migrated home: a
+// home that only has an old key still needs this command. One write keeps the file's shape when several apply.
+async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDeps): Promise<SettingsOutcome> {
+  const configPath = join(botDir, "config.json");
+  let rewritten = false;
+  if (await exists(configPath)) {
+    const snapshot = await readSettingsSnapshot(configPath);
+    let root: Record<string, unknown> | undefined;
+    try {
+      root = JSON.parse(snapshot.text) as Record<string, unknown>;
+    } catch {
+      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
+    }
+    if (root?.plugins !== undefined && root.extensions !== undefined) {
+      return { kind: "refused", message: `refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again` };
+    }
+    const { config: next, moved } = migrateConfig(root);
+    if (next !== undefined && moved.length > 0) {
+      await writeCliSettings(configPath, next, snapshot);
+      rewritten = true;
+      deps.log(`step 0  ${moved.join(" and ")} in bot/config.json`);
+    }
+  }
+  if (deps.settingsOnly === true) {
+    deps.log(rewritten ? `${homeDir}: the settings keys were rewritten; the layout was left as it is` : `${homeDir}: no settings key to rewrite`);
+    return { kind: "done" };
+  }
+  if ((await legacyFilesOf(botDir)).length === 0) {
+    deps.log(`${homeDir} is already in the current layout; ${rewritten ? "only the settings keys were rewritten" : "nothing to change"}`);
+    return { kind: "done" };
+  }
+  return { kind: "continue" };
+}
+
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
   const home = deps.home ?? homedir();
   const paths = pivotPaths(deps.env ?? process.env, home);
@@ -106,124 +269,13 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 1;
   }
 
-  // Settings keys that moved or were removed: `executors.maxTurns` under `executors.builtin` (builtin-executor issue 04),
-  // `plugins` to `extensions`, and `main.replyGuard`, which is gone. Every rewrite is independent of the layout, so they
-  // run even on an already-migrated home: a home that only has an old key still needs this command. One write keeps the
-  // file's shape when several apply.
-  const configPath = join(botDir, "config.json");
-  let undoConfig: string | undefined;
-  if (await exists(configPath)) {
-    const text = await readFile(configPath, "utf8");
-    let root: Record<string, unknown> | undefined;
-    try {
-      root = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
-    }
-    if (root?.plugins !== undefined && root.extensions !== undefined) {
-      deps.error(`refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again`);
-      return 1;
-    }
-    let next = root;
-    const moved: string[] = [];
-    const executors = (next?.executors ?? undefined) as Record<string, unknown> | undefined;
-    if (next !== undefined && executors !== undefined && executors.maxTurns !== undefined) {
-      const builtin = (executors.builtin ?? {}) as Record<string, unknown>;
-      next = { ...next, executors: { ...executors, builtin: { maxTurns: executors.maxTurns, ...builtin } } };
-      delete (next.executors as Record<string, unknown>).maxTurns;
-      moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
-    }
-    // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
-    // `extensions.skills.settings`, where the package's own schema validates it. Keys the entry does not name are left out.
-    const builtinSkills = ((next?.executors as Record<string, unknown> | undefined)?.builtin as Record<string, unknown> | undefined)?.skills;
-    if (next !== undefined && builtinSkills !== undefined && typeof builtinSkills === "object") {
-      const executorsNow = { ...(next.executors as Record<string, unknown>) };
-      const builtinNow = { ...(executorsNow.builtin as Record<string, unknown>) };
-      delete builtinNow.skills;
-      const entriesNow = { ...((next.extensions ?? {}) as Record<string, unknown>) };
-      const existing = (entriesNow.skills ?? {}) as Record<string, unknown>;
-      entriesNow.skills = {
-        package: "@pivot/agent-skills",
-        settings: { ...(builtinSkills as Record<string, unknown>), ...((existing.settings ?? {}) as Record<string, unknown>) },
-        ...(existing.package === undefined ? {} : { package: existing.package }),
-      };
-      next = { ...next, executors: { ...executorsNow, builtin: builtinNow }, extensions: entriesNow } as Record<string, unknown>;
-      moved.push("moved executors.builtin.skills to extensions.skills.settings");
-    }
-    if (next?.plugins !== undefined) {
-      // Renamed in place, so the entries keep the order the person wrote them in.
-      next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
-      moved.push('renamed "plugins" to "extensions"');
-    }
-    // Pivot's own extension packages were renamed with the word. An entry outside the @pivot scope is someone else's
-    // package name and is never touched.
-    const entries = (next?.extensions ?? undefined) as Record<string, { package?: unknown }> | undefined;
-    const renamedPackages: string[] = [];
-    if (entries !== undefined) {
-      for (const entry of Object.values(entries)) {
-        if (typeof entry?.package !== "string" || !entry.package.startsWith("@pivot/plugin-")) continue;
-        const renamed = entry.package.replace("@pivot/plugin-", "@pivot/extension-");
-        renamedPackages.push(`${entry.package} -> ${renamed}`);
-        entry.package = renamed;
-      }
-    }
-    if (renamedPackages.length > 0) moved.push(`renamed ${renamedPackages.join(", ")}`);
-    // `main.replyGuard` is gone: core never delivers a Main run's final text itself, so the guard the key configured
-    // has no replacement to toggle. A main block that held nothing else goes with it.
-    const mainSettings = (next?.main ?? undefined) as Record<string, unknown> | undefined;
-    if (mainSettings !== undefined && mainSettings.replyGuard !== undefined) {
-      const rest = { ...mainSettings };
-      delete rest.replyGuard;
-      const withMain = { ...next, main: rest } as Record<string, unknown>;
-      if (Object.keys(rest).length === 0) delete withMain.main;
-      next = withMain;
-      moved.push("deleted main.replyGuard");
-    }
-    // The deleted socket's own toggle and the deleted console process's settings are unknown root keys now (structure 11).
-    // The console's two keys that the one server took over move rather than go: its Tailscale block and its port are
-    // now `server.tailscale` and `server.port`. A `server` key the person already wrote wins over the console's.
-    const asRecord = next as Record<string, unknown> | undefined;
-    const hadOperatorKey = asRecord?.operator !== undefined;
-    const consoleSettings = asRecord?.console as Record<string, unknown> | undefined;
-    if (hadOperatorKey || consoleSettings !== undefined) {
-      const rest = { ...asRecord };
-      delete rest.operator;
-      delete rest.console;
-      const server = { ...((rest.server ?? {}) as Record<string, unknown>) };
-      const carried: string[] = [];
-      for (const [from, to] of [
-        ["tailscale", "tailscale"],
-        ["port", "port"],
-      ] as const) {
-        if (consoleSettings?.[from] === undefined || server[to] !== undefined) continue;
-        server[to] = consoleSettings[from];
-        carried.push(`console.${from} to server.${to}`);
-      }
-      if (carried.length > 0) rest.server = server;
-      next = rest;
-      const names = [...(hadOperatorKey ? ["the deleted socket's settings"] : []), ...(consoleSettings === undefined ? [] : ["the deleted console's settings"])];
-      moved.push(`${carried.length === 0 ? "" : `moved ${carried.join(" and ")}; `}dropped ${names.join(" and ")}`);
-    }
-    if (moved.length > 0) {
-      await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
-      undoConfig = `restore ${configPath} (${moved.join("; ")})`;
-      log(`step 0  ${moved.join(" and ")} in bot/config.json`);
-    }
+  const settings = await migrateSettings(paths.homeDir, botDir, deps);
+  if (settings.kind === "refused") {
+    deps.error(settings.message);
+    return 1;
   }
+  if (settings.kind === "done") return 0;
 
-  if (deps.settingsOnly === true) {
-    log(undoConfig === undefined ? `${paths.homeDir}: no settings key to rewrite` : `${paths.homeDir}: the settings keys were rewritten; the layout was left as it is`);
-    return 0;
-  }
-
-  const legacy = await legacyFilesOf(botDir);
-  if (legacy.length === 0) {
-    log(`${paths.homeDir} is already in the current layout; ${undoConfig === undefined ? "nothing to change" : "only the settings keys were rewritten"}`);
-    return 0;
-  }
-
-  // Pre-flight, before anything moves. A target that already exists is the person's own text and is never appended to
-  // behind their back; a state file that is both old and new leaves no way to tell which one holds the work.
   const mainTarget = join(botDir, "AGENTS.md");
   const executorTarget = executorPromptFileOf(agentDir);
   const mainSources = [
@@ -231,31 +283,13 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     { path: join(botDir, "MAIN.md"), name: "MAIN.md" },
   ];
   const executorSources = [{ path: join(botDir, "EXECUTOR.md"), name: "EXECUTOR.md" }];
-
-  const present = async (sources: readonly { readonly path: string }[]): Promise<string[]> => {
-    const found: string[] = [];
-    for (const { path } of sources) if (await exists(path)) found.push(path);
-    return found;
-  };
-  for (const [target, sources] of [
-    [mainTarget, mainSources],
-    [executorTarget, executorSources],
-  ] as const) {
-    if (!(await exists(target))) continue;
-    const beside = await present(sources);
-    if (beside.length === 0) continue;
-    deps.error(`refusing: ${target} already exists beside ${beside.join(", ")}; merge them by hand, then run the migration again`);
-    return 1;
-  }
-
   // Every name the old layout may hold. The list is re-read at move time: a checkpoint or a read can create or remove a
   // -wal or -shm, and moving a stale list either misses a side file or fails on one that is gone.
   const candidates = ["pivot.sqlite", "pivot.sqlite-wal", "pivot.sqlite-shm", "telemetry.sqlite", "telemetry.sqlite-wal", "telemetry.sqlite-shm", "logs"];
-  for (const name of candidates) {
-    if (!(await exists(join(botDir, name)))) continue;
-    if (!(await exists(join(stateDir, name)))) continue;
-    if (name.endsWith("-wal") || name.endsWith("-shm")) continue;
-    deps.error(`refusing: both bot/${name} and bot/state/${name} exist; nothing was moved. Compare them and remove the one to drop`);
+
+  const refusals = await preflightRefusals({ mainTarget, executorTarget, mainSources, executorSources, botDir, stateDir, candidates });
+  if (refusals.length > 0) {
+    for (const refusal of refusals) deps.error(refusal);
     return 1;
   }
 
@@ -323,6 +357,12 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     did("removed the stale bot/operator.sock (today's host opens no socket)");
   }
 
+  // The Executors' prompt file is written into agent/ below, so a home that never had one gets it first.
+  if (!(await exists(agentDir))) {
+    await mkdir(agentDir, { recursive: true, mode: 0o700 });
+    did("created agent/ (mode 0700)", `rmdir ${agentDir}`);
+  }
+
   // 3. One instruction file per role, each paragraph under a heading that names the file it came from.
   for (const [target, sources] of [
     [mainTarget, mainSources],
@@ -333,21 +373,19 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     if (loaded.length === 0) continue;
     await writeFile(target, mergePromptFiles(loaded), { mode: 0o600 });
     for (const { path } of loaded) await rm(path, { force: true });
-    const restore = loaded.map(({ name }) => `cp ${join(instructionBackup, name)} ${join(target, "..", name)}`).join(" && ");
+    const restore = loaded.map(({ path, name }) => `cp ${join(instructionBackup, name)} ${path}`).join(" && ");
     did(`wrote ${target} from ${loaded.map((l) => l.name).join(" and ")}`, `${restore} && rm ${target}`);
   }
 
   // 4. The Executors' side: mode 0700, and the skills directory the standard search finds from a Ticket's cwd.
-  if (!(await exists(agentDir))) {
-    await mkdir(agentDir, { recursive: true, mode: 0o700 });
-    did("created agent/ (mode 0700)", `rmdir ${agentDir}`);
-  }
   await chmod(agentDir, 0o700);
   did("set agent/ to mode 0700", `chmod 755 ${agentDir}`);
   const skillsDir = executorSkillsDirOf(agentDir);
   if (!(await exists(skillsDir))) {
+    // The undo removes what this step created, so an agent/ the migration made can be removed after it.
+    const created = (await exists(dirname(skillsDir))) ? skillsDir : dirname(skillsDir);
     await mkdir(skillsDir, { recursive: true, mode: 0o700 });
-    did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${skillsDir}`);
+    did(`created ${skillsDir} (empty; an Executor finds it by searching up from its Ticket directory)`, `rm -rf ${created}`);
   }
 
   // 5. What the person has to do by hand.

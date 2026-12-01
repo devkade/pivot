@@ -8,7 +8,7 @@ flowchart LR
     TP["timer Source + Watchdog"]
     EXP["Executor: Durable conversation"]
   end
-  subgraph CORE["Pivot core (deterministic, 8 entry points)"]
+  subgraph CORE["Pivot core (deterministic; API: packages/core/src/api.ts)"]
     IN["receive"]
     CMD["createTicket / deliver / reply / stop / retry"]
     REP["report"]

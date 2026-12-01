@@ -2,7 +2,7 @@
  {
   "name": "ib-a-27e1026_1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-27e1026_1",
+  "src": "data/interventionbench/items/ib-a-27e1026_1",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -12,7 +12,7 @@
  {
   "name": "ib-a-29caf6f_2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-29caf6f_2",
+  "src": "data/interventionbench/items/ib-a-29caf6f_2",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -22,7 +22,7 @@
  {
   "name": "ib-a-302c169_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-302c169_3",
+  "src": "data/interventionbench/items/ib-a-302c169_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -32,7 +32,7 @@
  {
   "name": "ib-a-3c13f5a_1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-3c13f5a_1",
+  "src": "data/interventionbench/items/ib-a-3c13f5a_1",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -42,7 +42,7 @@
  {
   "name": "ib-a-530b157_2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-530b157_2",
+  "src": "data/interventionbench/items/ib-a-530b157_2",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -52,7 +52,7 @@
  {
   "name": "ib-a-60d0b5b_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-60d0b5b_3",
+  "src": "data/interventionbench/items/ib-a-60d0b5b_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -62,7 +62,7 @@
  {
   "name": "ib-a-6104387_2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-6104387_2",
+  "src": "data/interventionbench/items/ib-a-6104387_2",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -72,7 +72,7 @@
  {
   "name": "ib-a-6104387_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-6104387_3",
+  "src": "data/interventionbench/items/ib-a-6104387_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -82,7 +82,7 @@
  {
   "name": "ib-a-6bdbc26_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-6bdbc26_3",
+  "src": "data/interventionbench/items/ib-a-6bdbc26_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -92,7 +92,7 @@
  {
   "name": "ib-a-771d8fc_1",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-771d8fc_1",
+  "src": "data/interventionbench/items/ib-a-771d8fc_1",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -102,7 +102,7 @@
  {
   "name": "ib-a-afc0fce_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-afc0fce_3",
+  "src": "data/interventionbench/items/ib-a-afc0fce_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -112,7 +112,7 @@
  {
   "name": "ib-a-df61dc5_3",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-df61dc5_3",
+  "src": "data/interventionbench/items/ib-a-df61dc5_3",
   "workdir": "/app",
   "ib": {
    "role": "A",
@@ -122,7 +122,7 @@
  {
   "name": "ib-a-e7a10f8_2",
   "kind": "harbor",
-  "src": "/Users/devkade/.pivot-dev/bench/data/interventionbench/items/ib-a-e7a10f8_2",
+  "src": "data/interventionbench/items/ib-a-e7a10f8_2",
   "workdir": "/app",
   "ib": {
    "role": "A",

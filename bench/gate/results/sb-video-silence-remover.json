@@ -1,24 +1,24 @@
 {
  "name": "sb-video-silence-remover",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/video-silence-remover",
+ "src": "data/skillsbench/tasks/video-silence-remover",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 145.9,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-video-silence-remover__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-video-silence-remover__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-video-silence-remover__oracle/sb-video-silence-remover__SSa55MA"
+  "job": "gate-jobs/sb-video-silence-remover__oracle",
+  "log": "bench/gate/logs/sb-video-silence-remover__oracle.log",
+  "trial": "gate-jobs/sb-video-silence-remover__oracle/sb-video-silence-remover__SSa55MA"
  },
  "nop": 0,
  "nop_seconds": 70.4,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-video-silence-remover__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-video-silence-remover__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-video-silence-remover__nop/sb-video-silence-remover__CjMtRZq"
+  "job": "gate-jobs/sb-video-silence-remover__nop",
+  "log": "bench/gate/logs/sb-video-silence-remover__nop.log",
+  "trial": "gate-jobs/sb-video-silence-remover__nop/sb-video-silence-remover__CjMtRZq"
  }
 }

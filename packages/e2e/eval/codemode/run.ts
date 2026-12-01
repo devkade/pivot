@@ -6,7 +6,7 @@
 //   node packages/e2e/eval/codemode/run.ts --dry                      offline: a scripted Executor, no model, no network
 //   node packages/e2e/eval/codemode/run.ts --yes [--n 2] [--budget 3] [--turns 30] [--out <dir>]
 //
-// --yes calls the Executor model configured in ~/.pivot/bot/config.json (PIVOT_CONFIG_PATH overrides), read through
+// --yes calls the Executor model configured in ~/.pivot/bot/config.json (PIVOT_CONFIG overrides), read through
 // `loadPivotConfig`/`openPiModels`/`buildModels` exactly as the other evals do. Main is scripted (create the Ticket, answer the
 // report) so no Main token is spent and the A/B measures the Executor alone. Nothing here writes to that directory, runs the
 // live host, or touches Discord.
@@ -164,9 +164,9 @@ if (args.values.explain) {
   const { createFakeHostServices } = await import("@pivot/extension-api/testing");
   // `bash` is its own entry now, so the Executor's callable set is the entry's tool plus the core's own bundle.
   const bash = bashPackage.create({}, createFakeHostServices({ agentHome: "/h" })).agent!.durable;
-  const off = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h" });
+  const off = builtinExecutorExtensions();
   const callable = [...(bash.tools ?? []), ...(off[0]!.tools ?? [])];
-  const on = builtinExecutorExtensions({ workRoot: "/w", agentHome: "/h", codemode: true });
+  const on = builtinExecutorExtensions();
   const codemodeTool = (on[1]!.tools ?? [])[0]!;
   const toolJson = JSON.stringify({ name: codemodeTool.name, description: codemodeTool.description, parameters: codemodeTool.parameters });
   const section = (on[1]!.sections ?? [])[0]!;

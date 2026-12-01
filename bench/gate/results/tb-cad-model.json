@@ -1,16 +1,16 @@
 {
  "name": "tb-cad-model",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/cad-model",
+ "src": "data/terminal-bench/tasks/cad-model",
  "workdir": "/app",
  "oracle": null,
  "oracle_seconds": 54.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cad-model__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-cad-model__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-cad-model__oracle/tb-cad-model__GGoQzUF"
+  "job": "gate-jobs/tb-cad-model__oracle",
+  "log": "bench/gate/logs/tb-cad-model__oracle.log",
+  "trial": "gate-jobs/tb-cad-model__oracle/tb-cad-model__GGoQzUF"
  },
  "nop": null,
  "nop_seconds": null,

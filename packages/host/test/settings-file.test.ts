@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -32,7 +32,7 @@ const entryChange = (r: Record<string, any>): void => void (r.extensions.room.en
 
 test("a model change and an entry change made together both land: the second edit reads the first one's file", async () => {
   const { path, backups } = await fixture();
-  const file = createSettingsFile({ path, backupDir: backups });
+  const file = createSettingsFile({ path, backupDir: backups, now: () => new Date("2026-11-13T01:02:03.000Z") });
   let seenByEntryEdit: unknown;
   await Promise.all([
     edit(file, modelChange, 50),
@@ -46,7 +46,30 @@ test("a model change and an entry change made together both land: the second edi
   const written = JSON.parse(await readFile(path, "utf8"));
   assert.equal(written.models.main, "m2");
   assert.equal(written.extensions.room.enabled, false);
-  assert.equal((await readdir(backups)).length, 2, "one backup per write");
+  assert.equal((await readdir(backups)).length, 2, "one backup per write even at the same timestamp");
+});
+
+test("two writers cannot edit the same config through different paths", async () => {
+  const { path, backups } = await fixture();
+  const alias = join(path, "..", "alias.json");
+  await symlink(path, alias);
+  const first = createSettingsFile({ path, backupDir: backups });
+  const second = createSettingsFile({ path: alias, backupDir: backups });
+  const checking = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const saving = first.exclusive(() => first.replace({ first: true }, async () => {
+    checking.resolve();
+    await finish.promise;
+  }));
+  await Promise.race([checking.promise, saving]);
+  try {
+    await assert.rejects(edit(second, entryChange, 0), { name: "SettingsRefused", message: /being edited/ });
+  } finally {
+    finish.resolve();
+    await saving;
+  }
+  await second.exclusive(async () => second.replace({ ...(await second.read()), second: true }, async () => {}));
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { first: true, second: true });
 });
 
 test("a refused copy leaves the file untouched, names the settings file and frees the queue for the next edit", async () => {

@@ -1,24 +1,24 @@
 {
  "name": "tb-hof-topology-interpenetration",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/hof-topology-interpenetration",
+ "src": "data/terminal-bench/tasks/hof-topology-interpenetration",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 118.4,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-hof-topology-interpenetration__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-hof-topology-interpenetration__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-hof-topology-interpenetration__oracle/tb-hof-topology-interpenetration__3Wmee5K"
+  "job": "gate-jobs/tb-hof-topology-interpenetration__oracle",
+  "log": "bench/gate/logs/tb-hof-topology-interpenetration__oracle.log",
+  "trial": "gate-jobs/tb-hof-topology-interpenetration__oracle/tb-hof-topology-interpenetration__3Wmee5K"
  },
  "nop": 0,
  "nop_seconds": 59.5,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-hof-topology-interpenetration__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-hof-topology-interpenetration__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-hof-topology-interpenetration__nop/tb-hof-topology-interpenetration__zP67VE5"
+  "job": "gate-jobs/tb-hof-topology-interpenetration__nop",
+  "log": "bench/gate/logs/tb-hof-topology-interpenetration__nop.log",
+  "trial": "gate-jobs/tb-hof-topology-interpenetration__nop/tb-hof-topology-interpenetration__zP67VE5"
  }
 }

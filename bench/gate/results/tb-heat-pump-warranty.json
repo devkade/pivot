@@ -1,16 +1,16 @@
 {
  "name": "tb-heat-pump-warranty",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/heat-pump-warranty",
+ "src": "data/terminal-bench/tasks/heat-pump-warranty",
  "workdir": "/audit",
  "oracle": 0.0,
  "oracle_seconds": 91.3,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-heat-pump-warranty__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-heat-pump-warranty__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-heat-pump-warranty__oracle/tb-heat-pump-warranty__kFnKBnZ"
+  "job": "gate-jobs/tb-heat-pump-warranty__oracle",
+  "log": "bench/gate/logs/tb-heat-pump-warranty__oracle.log",
+  "trial": "gate-jobs/tb-heat-pump-warranty__oracle/tb-heat-pump-warranty__kFnKBnZ"
  },
  "nop": null,
  "nop_seconds": null,

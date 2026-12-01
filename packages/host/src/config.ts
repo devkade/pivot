@@ -1,35 +1,24 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
+import { ConfigError } from "./config-error.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
-import { DEFAULT_TAILNET_PORT, publicPortOf } from "./tailnet.ts";
+import { DEFAULT_TAILNET_PORT, publicPortOf, tailnetSettingsOf } from "./tailnet.ts";
 
 export const CONFIG_VERSION = 1;
 // sysexits EX_CONFIG: the process manager sees a configuration failure, not a crash.
 export const CONFIG_EXIT_CODE = 78;
 
-export type ConfigErrorCode = "missing" | "unreadable" | "malformed" | "invalid" | "package" | "definition" | "secret_property" | "extension" | "prompts" | "layout";
-
 // Identity is the entry id (02): reserved so a settings entry can never collide with a synthetic source the core itself
 // emits for its own Triggers (the server's own "user", since 03). `BUILTIN_EXECUTOR_ID` is reserved too, checked
 // separately above so its refusal keeps naming the built-in Executor.
 const RESERVED_ENTRY_IDS: ReadonlySet<string> = new Set(["user"]);
-
-// Messages name the file or the JSON path and the problem, never a value from the file.
-export class ConfigError extends Error {
-  readonly code: ConfigErrorCode;
-  constructor(code: ConfigErrorCode, message: string) {
-    super(message);
-    this.name = "ConfigError";
-    this.code = code;
-  }
-}
 
 export interface LoadedEntry {
   readonly entryId: string;
@@ -129,7 +118,7 @@ const builtinExecutorSchema = obj({
 // `default`: the Executor entry that new Tickets run on; omitted, the built-in Executor.
 // `maxTurns` is the old location of the built-in Executor's turn limit; it is refused after parsing with the migration
 // command, which rewrites it under `builtin` (`pivot migrate`). It stays in the schema so the refusal can say that.
-export const executorsSchema = obj({
+const executorsSchema = obj({
   default: opt(str({ minLength: 1 })),
   maxTurns: opt(int({ minimum: 1 })),
   builtin: opt(builtinExecutorSchema),
@@ -159,7 +148,7 @@ export const DEFAULT_SERVER_MAX_STREAMS = 32;
 // `server`: the one HTTP server the host runs. `port` is the public port, bound by the supervisor's proxy (structure
 // 10); absent means an ephemeral port, so two Pivots on one machine never collide. Pin it to reach the same port
 // every restart.
-export const serverSchema = obj({
+const serverSchema = obj({
   enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
   port: opt(
     int({
@@ -205,7 +194,7 @@ const mainSchema = obj({
 
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
 // 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
-export const runtimeSchema = obj({
+const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
   compaction: opt(
     obj({
@@ -219,11 +208,11 @@ export const runtimeSchema = obj({
 
 // Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
-export const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
 // checks it with Intl after the schema (like prompts.projects' absolute-path check).
-export const timeZoneSchema = str({
+const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
 });
@@ -239,7 +228,7 @@ const extensionEntrySchema = obj({
   ),
 });
 
-const rootSchema = obj({
+export const rootSchema = obj({
   $schema: opt(str()),
   version: lit(CONFIG_VERSION),
   instance: str({ minLength: 1 }),
@@ -371,13 +360,31 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
   };
 }
 
-export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
-  const path = options.path ?? configPath(options.env);
-  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
+async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
   const root = await readRoot(path);
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
+  return root;
+}
+
+function serverConfigOf(input: Static<typeof serverSchema> | undefined): ServerConfig {
+  const { enabled = true, tailscale, maxStreams, maxPending } = input ?? {};
+  const port = publicPortOf(input);
+  return { enabled, ...(port === undefined ? {} : { port }), ...(tailscale === undefined ? {} : { tailscale: tailnetSettingsOf(input) }),
+    ...(maxStreams === undefined ? {} : { maxStreams }), ...(maxPending === undefined ? {} : { maxPending }) };
+}
+
+// Status reports these settings without importing extension packages or opening a serving host.
+export async function readStatusSettings(path = configPath()): Promise<{ timeZone: string; server: ServerConfig }> {
+  const root = await readValidatedRoot(path);
+  return { timeZone: timeZoneOf(root, path), server: serverConfigOf(root.server) };
+}
+
+export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
+  const path = options.path ?? configPath(options.env);
+  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
+  const root = await readValidatedRoot(path);
   const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
@@ -402,9 +409,6 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nexecutors.default: names no executor entry in "extensions"`);
   }
   const builtin = builtinConfigOf(root.executors?.builtin);
-  // The fixed default port with the tailnet on, so `https://<dns>:<port>` survives a restart; the supervisor reads
-  // the same rule off the raw JSON, because the port it binds is the one Serve names.
-  const serverPort = publicPortOf(root.server);
   return {
     path,
     instance: root.instance,
@@ -416,20 +420,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
       ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
     },
     models: promptSource.models,
-    server: {
-      enabled: root.server?.enabled ?? true,
-      ...(serverPort === undefined ? {} : { port: serverPort }),
-      ...(root.server?.tailscale === undefined
-        ? {}
-        : {
-            tailscale: {
-              enabled: root.server.tailscale.enabled ?? false,
-              ...(root.server.tailscale.allow === undefined ? {} : { allow: root.server.tailscale.allow }),
-            },
-          }),
-      ...(root.server?.maxStreams === undefined ? {} : { maxStreams: root.server.maxStreams }),
-      ...(root.server?.maxPending === undefined ? {} : { maxPending: root.server.maxPending }),
-    },
+    server: serverConfigOf(root.server),
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {},
     prompts: promptSource.prompts,
@@ -465,10 +456,7 @@ export interface LiveConfig {
 const LIVE_KEYS = new Set(["models", "$schema"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
-  const root = await readRoot(path);
-  if (!validateRoot.check(root)) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
-  }
+  const root = await readValidatedRoot(path);
   const next = root as unknown as Record<string, unknown>;
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const restartKeys = [...new Set([...Object.keys(next), ...Object.keys(previousRoot)])]
@@ -543,7 +531,7 @@ export async function loadExtensionEntries(
         `${where}.settings: the settings schema of "${entry.package}" declares a secret-shaped property "${secret}"; name a credential instead`,
       );
     }
-    let validate;
+    let validate: Validator;
     try {
       validate = compile(definition.settingsSchema);
     } catch {

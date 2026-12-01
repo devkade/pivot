@@ -222,7 +222,7 @@ predicate:
 | `graph.json` (flat) | allowed | allowed | allowed |
 | `nodes/schema/diff.patch` | allowed | allowed | allowed |
 | `../.pivot/graph.json` | **refused** | allowed | allowed |
-| `/Users/.../tickets/other/x` | **refused** | allowed | allowed |
+| `~/.../tickets/other/x` | **refused** | allowed | allowed |
 
 The source says why, in its own comment: *"Writes are confined, reads are not: an absolute path in `write`/`edit` is what
 put a file in the work root instead of the Ticket's directory, while reading outside it corrupts nothing and a person may

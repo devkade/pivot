@@ -29,15 +29,19 @@ jobs:
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run check:deps
       - run: npm run check:stale-paths
+      - run: npm run check:internal-config
+      - run: npm run check:tests
+      - run: npm run check:size
       # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.
       - if: github.event_name == 'pull_request'
         run: node scripts/affected.ts --list --base origin/${{ github.base_ref }}
@@ -57,10 +61,10 @@ jobs:
       PIVOT_KILL_SET: merge
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: node --test --test-shard=${{ matrix.shard }}/4 'packages/e2e/test/**/*.test.ts'

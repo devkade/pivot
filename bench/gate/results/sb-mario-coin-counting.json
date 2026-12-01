@@ -1,24 +1,24 @@
 {
  "name": "sb-mario-coin-counting",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/mario-coin-counting",
+ "src": "data/skillsbench/tasks/mario-coin-counting",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 343.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-mario-coin-counting__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-mario-coin-counting__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-mario-coin-counting__oracle/sb-mario-coin-counting__wcoptx6"
+  "job": "gate-jobs/sb-mario-coin-counting__oracle",
+  "log": "bench/gate/logs/sb-mario-coin-counting__oracle.log",
+  "trial": "gate-jobs/sb-mario-coin-counting__oracle/sb-mario-coin-counting__wcoptx6"
  },
  "nop": 0,
  "nop_seconds": 116.6,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-mario-coin-counting__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-mario-coin-counting__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-mario-coin-counting__nop/sb-mario-coin-counting__eus2NFZ"
+  "job": "gate-jobs/sb-mario-coin-counting__nop",
+  "log": "bench/gate/logs/sb-mario-coin-counting__nop.log",
+  "trial": "gate-jobs/sb-mario-coin-counting__nop/sb-mario-coin-counting__eus2NFZ"
  }
 }

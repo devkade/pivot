@@ -1,24 +1,24 @@
 {
  "name": "sb-shock-analysis-supply",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/shock-analysis-supply",
+ "src": "data/skillsbench/tasks/shock-analysis-supply",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 251.6,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-supply__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-shock-analysis-supply__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-supply__oracle/sb-shock-analysis-supply__hHviN3q"
+  "job": "gate-jobs/sb-shock-analysis-supply__oracle",
+  "log": "bench/gate/logs/sb-shock-analysis-supply__oracle.log",
+  "trial": "gate-jobs/sb-shock-analysis-supply__oracle/sb-shock-analysis-supply__hHviN3q"
  },
  "nop": 0,
  "nop_seconds": 94.8,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-supply__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-shock-analysis-supply__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-shock-analysis-supply__nop/sb-shock-analysis-supply__E9bRfLc"
+  "job": "gate-jobs/sb-shock-analysis-supply__nop",
+  "log": "bench/gate/logs/sb-shock-analysis-supply__nop.log",
+  "trial": "gate-jobs/sb-shock-analysis-supply__nop/sb-shock-analysis-supply__E9bRfLc"
  }
 }

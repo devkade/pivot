@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
@@ -15,6 +16,7 @@ import { readConfigRoot, systemTimeZone, type PromptSource } from "../src/config
 import { startHotReload, type HotReload } from "../src/hot-reload.ts";
 import { liveOf } from "../src/reload.ts";
 import { loadPromptsFromConfig } from "../src/prompts.ts";
+import { createSettingsFile } from "../src/settings-file.ts";
 import { call, parseTrigger, say } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
@@ -42,6 +44,9 @@ async function until(what: string, ready: () => boolean | Promise<boolean>): Pro
   throw new Error(`timed out waiting for ${what}`);
 }
 
+// macOS starts delivering fs.watch events after watch() returns. Fake timers cannot start the native stream.
+const WATCH_REGISTRATION_MS = 500;
+
 interface World {
   readonly host: PivotHost;
   readonly hot: HotReload;
@@ -58,7 +63,7 @@ interface World {
 
 // One assembled host (the real core, a fake messenger, the built-in Executor) with the hot reload running over the
 // files a person edits: the two AGENTS.md files and the settings file this home started from.
-async function world(name: string, body: (world: World) => Promise<void>): Promise<void> {
+async function world(name: string, body: (world: World) => Promise<void>, target?: string): Promise<void> {
   const home = join(root, name);
   const botDir = join(home, "bot");
   const agentDir = join(home, "agent");
@@ -67,7 +72,8 @@ async function world(name: string, body: (world: World) => Promise<void>): Promi
   const configPath = join(botDir, "config.json");
   const mainFile = join(botDir, "AGENTS.md");
   const executorFile = join(agentDir, "AGENTS.md");
-  await writeFile(configPath, configFile());
+  await writeFile(target ?? configPath, configFile());
+  if (target !== undefined) await symlink(target, configPath);
   await writeFile(mainFile, "MAIN BEFORE\n");
   await writeFile(executorFile, "EXEC BEFORE\n");
 
@@ -115,9 +121,6 @@ async function world(name: string, body: (world: World) => Promise<void>): Promi
   });
   // Pi has no credential for a faux provider, which a reload checks for; the registry is otherwise the running one.
   const checked = { getModel: models.getModel.bind(models), getAuth: async () => ({}) } as unknown as Models;
-  // macOS delivers no fs.watch event until libuv's FSEvents stream is live, which is after watch() returns; an edit
-  // made in that window would be lost, and a test that edits once would wait forever.
-  const watching = async (): Promise<void> => void (await new Promise((resolve) => setTimeout(resolve, 500)));
   const hot = startHotReload({
     configPath,
     botDir,
@@ -131,7 +134,7 @@ async function world(name: string, body: (world: World) => Promise<void>): Promi
     restartNeeded: (keys) => void restarts.push([...keys]),
     log: (line) => void lines.push(line),
   });
-  await watching();
+  await delay(WATCH_REGISTRATION_MS);
   try {
     await body({
       host,
@@ -201,6 +204,29 @@ test("an edit to config.json applies the live keys the way SIGHUP does", OPTIONS
     assert.deepEqual(await probe().mainSettings(), { model: "faux-main/main-2", thinkingLevel: "high" });
     assert.equal(lines.filter((line) => line.startsWith("pivot: reload applied")).length, 1);
   });
+});
+
+test("hot reload follows saves through a config symlink and follows the link when retargeted", OPTIONS, async () => {
+  const first = join(root, "hot-first.json");
+  const second = join(root, "hot-second.json");
+  await world("config-symlink", async ({ configPath, probe, hot }) => {
+    const file = createSettingsFile({ path: configPath, backupDir: join(configPath, "..", "state", "backups") });
+    const save = (model: string) => file.exclusive(() => file.replace(JSON.parse(configFile({}, model)), async () => {}));
+    const waitForModel = (model: string) => until(`the reload to ${model}`, async () => (await probe().mainSettings()).model === `faux-main/${model}`);
+    await save("main-2");
+    await waitForModel("main-2");
+    await hot.idle();
+    await delay(WATCH_REGISTRATION_MS);
+
+    await writeFile(second, configFile());
+    await symlink(second, `${configPath}.next`);
+    await rename(`${configPath}.next`, configPath);
+    await waitForModel("main-1");
+    await hot.idle();
+    await delay(WATCH_REGISTRATION_MS);
+    await save("main-2");
+    await waitForModel("main-2");
+  }, first);
 });
 
 test("a settings key only a new process applies asks for one, naming the keys", OPTIONS, async () => {

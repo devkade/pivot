@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The Main Session A/B (`.scratch/codemode/issues/02`, acceptance 2): after six finished Tickets, one question that needs
-// every Ticket's result. Main has no work tools and no shell, so without codemode it must call `read_ticket` once per
+// every Ticket's result. Main has no work tools and no shell, so without codemode it must call `read_tickets` once per
 // Ticket; with codemode one script can loop over the same tool.
 //
 //   node packages/e2e/eval/codemode/run-main.ts --dry
@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import type { AssistantMessage, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, say, scripted, withPivot, workDirEnv, type Scripted } from "../../../core/test/kit.ts";
 import { ticketIdOf } from "../../../core/src/ids.ts";
 

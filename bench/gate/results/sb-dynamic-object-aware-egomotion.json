@@ -1,24 +1,24 @@
 {
  "name": "sb-dynamic-object-aware-egomotion",
  "kind": "skillsbench",
- "src": "/Users/devkade/.pivot-dev/bench/data/skillsbench/tasks/dynamic-object-aware-egomotion",
+ "src": "data/skillsbench/tasks/dynamic-object-aware-egomotion",
  "workdir": "/root",
  "oracle": 1,
  "oracle_seconds": 155.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dynamic-object-aware-egomotion__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dynamic-object-aware-egomotion__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dynamic-object-aware-egomotion__oracle/sb-dynamic-object-aware-egomotio__QHTqxxo"
+  "job": "gate-jobs/sb-dynamic-object-aware-egomotion__oracle",
+  "log": "bench/gate/logs/sb-dynamic-object-aware-egomotion__oracle.log",
+  "trial": "gate-jobs/sb-dynamic-object-aware-egomotion__oracle/sb-dynamic-object-aware-egomotio__QHTqxxo"
  },
  "nop": 0,
  "nop_seconds": 96.8,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dynamic-object-aware-egomotion__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/sb-dynamic-object-aware-egomotion__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/sb-dynamic-object-aware-egomotion__nop/sb-dynamic-object-aware-egomotio__ip57R8d"
+  "job": "gate-jobs/sb-dynamic-object-aware-egomotion__nop",
+  "log": "bench/gate/logs/sb-dynamic-object-aware-egomotion__nop.log",
+  "trial": "gate-jobs/sb-dynamic-object-aware-egomotion__nop/sb-dynamic-object-aware-egomotio__ip57R8d"
  }
 }

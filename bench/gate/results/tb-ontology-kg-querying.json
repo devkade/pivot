@@ -1,24 +1,24 @@
 {
  "name": "tb-ontology-kg-querying",
  "kind": "harbor",
- "src": "/Users/devkade/.pivot-dev/bench/data/terminal-bench/tasks/ontology-kg-querying",
+ "src": "data/terminal-bench/tasks/ontology-kg-querying",
  "workdir": "/app",
  "oracle": 1,
  "oracle_seconds": 87.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ontology-kg-querying__oracle",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-ontology-kg-querying__oracle.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ontology-kg-querying__oracle/tb-ontology-kg-querying__eNVfw65"
+  "job": "gate-jobs/tb-ontology-kg-querying__oracle",
+  "log": "bench/gate/logs/tb-ontology-kg-querying__oracle.log",
+  "trial": "gate-jobs/tb-ontology-kg-querying__oracle/tb-ontology-kg-querying__eNVfw65"
  },
  "nop": 0,
  "nop_seconds": 59.2,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
-  "job": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ontology-kg-querying__nop",
-  "log": "/Users/devkade/.pi/agent/wt/pivot-benchmark/bench/gate/logs/tb-ontology-kg-querying__nop.log",
-  "trial": "/Users/devkade/.pivot-dev/bench/gate-jobs/tb-ontology-kg-querying__nop/tb-ontology-kg-querying__3sKRgFj"
+  "job": "gate-jobs/tb-ontology-kg-querying__nop",
+  "log": "bench/gate/logs/tb-ontology-kg-querying__nop.log",
+  "trial": "gate-jobs/tb-ontology-kg-querying__nop/tb-ontology-kg-querying__3sKRgFj"
  }
 }
