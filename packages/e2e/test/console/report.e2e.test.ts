@@ -6,9 +6,9 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 
 const at = 1_790_000_000_000;
-const title = "Fix the flaky build";
+const completeTitle = "Fix the flaky build";
 const summary = "Ready: the build passes again; the lockfile pins left-pad 1.3.0.";
-const fields = {
+const completeFields = {
   lead: "The build passes again: the lockfile now pins left-pad 1.3.0, which the registry still serves.",
   how: "Read the failing install log, found the registry had removed 1.3.1, pinned the last published version and rebuilt from a clean cache.",
   changed: {
@@ -28,18 +28,28 @@ const fields = {
     { command: "npm ci", output: ["added 412 packages in 9s"] },
     { command: "npm test", output: ["tests 128, pass 128, fail 0"] },
   ],
+  divergence: "Added scripts/check-lock.ts, which the brief did not ask for, so CI catches a removed pin next time.",
+} as const satisfies ReportFields;
+
+const choiceTitle = "Move off left-pad";
+const choiceQuestion = "Keep the left-pad pin, or replace left-pad with String.prototype.padStart?";
+const questionLine = `question q1 (blocking): ${choiceQuestion}`;
+const choiceFields = {
+  lead: "The pin works, but left-pad is unmaintained. I need your choice before changing more code.",
+  how: "Searched the repo for left-pad: 6 call sites in 4 files, all padding version strings to a fixed width.",
+  picture: { type: "tree", lines: ["src/", "  version.ts      (3 calls)", "  report.ts       (1 call)", "scripts/", "  release.ts      (1 call)", "  check-lock.ts   (1 call)"] },
   next: {
-    question: "Keep the pin, or move off left-pad?",
+    question: choiceQuestion,
     options: [
-      { label: "Keep the pin", result: "Done now; the pin needs a bump when 1.3.x moves.", recommended: true },
+      { label: "Keep the pin", result: "Nothing changes now; the pin needs a bump when 1.3.x moves." },
       {
-        label: "Replace left-pad with String.prototype.padStart",
-        result: "One more Assignment, ~6 files change.",
-        preview: { type: "diff", lines: ['- import leftPad from "left-pad"', "+ const pad = (s, n) => s.padStart(n)"] },
+        label: "Replace with padStart",
+        result: "One more Assignment; 4 files change and left-pad leaves package.json.",
+        recommended: true,
+        preview: { type: "diff", lines: ['- import leftPad from "left-pad"', "+ const pad = (s: string, n: number) => s.padStart(n)"] },
       },
     ],
   },
-  divergence: "Added scripts/check-lock.ts, which the brief did not ask for, so CI catches a removed pin next time.",
 } as const satisfies ReportFields;
 
 // Keep markup-shaped input out of the screenshot fixture so it can be compared with the other carrier.
@@ -81,7 +91,7 @@ async function assertFitsHorizontally(report: Locator): Promise<void> {
       if (node.scrollWidth > node.clientWidth) spills.push(`${node.tagName}.${node.className}: ${node.scrollWidth} > ${node.clientWidth}`);
     }
     const { left, right } = card.getBoundingClientRect();
-    for (const node of [card, ...card.querySelectorAll(".report-show-me, .report-show-me *")]) {
+    for (const node of [card, ...card.querySelectorAll("*")]) {
       const box = node.getBoundingClientRect();
       if (box.width === 0) continue;
       if (box.left < Math.max(0, left) - 1 || box.right > Math.min(width, right) + 1 || (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)) {
@@ -93,28 +103,37 @@ async function assertFitsHorizontally(report: Locator): Promise<void> {
   assert.deepEqual(overflow, [], "no sideways overflow in the transcript or report");
 }
 
-async function exportScreenshot(t: TestContext, page: Page, report: Locator, viewport: Viewport): Promise<void> {
+async function exportScreenshots(t: TestContext, page: Page, report: Locator, kind: string, viewport: Viewport): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
   if (!dir) return;
+  const visibleBottom = () => report.evaluate((card) => {
+    card.scrollIntoView({ block: "start", behavior: "instant" });
+    return Math.ceil(card.getBoundingClientRect().bottom - card.closest(".conv-scroller")!.getBoundingClientRect().bottom);
+  });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // The transcript opens at its end. Align the report's start instead, without changing the layout or zoom.
-  const below = await report.evaluate((card) => {
-    card.scrollIntoView({ block: "start", behavior: "instant" });
-    const scroller = card.closest(".conv-scroller")!;
-    return Math.ceil(card.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom);
-  });
+  const below = await visibleBottom();
   if (below > 1) t.diagnostic(`${below} px of the report are below the visible transcript at ${viewport.width}×${viewport.height}; scroll to read the rest.`);
-  await page.screenshot({ path: join(dir, `fields-${viewport.width}.png`), animations: "disabled", scale: "css" });
+  const name = `fields-${kind}-${viewport.width}`;
+  await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+  await page.setViewportSize({ width: viewport.width, height: viewport === PHONE ? 2600 : 2000 });
+  await page.evaluate(() => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    return promise;
+  });
+  assert.ok(await visibleBottom() <= 1, "full-height capture includes the report's end");
+  await page.screenshot({ path: join(dir, `${name}-full.png`), animations: "disabled", scale: "css" });
 }
 
 const viewports: readonly Viewport[] = [{ width: 1440, height: 900 }, PHONE];
 for (const viewport of viewports) {
-  test(`${viewport.width} wide: all Report fields render in order and next choices are display-only`, async (t) => {
+  test(`${viewport.width} wide: completion report shows what was done without a choice`, async (t) => {
     // Use the Ticket view so the same report row can be compared at both widths with the Ticket title in frame.
     const server = await startConsole({
-      tickets: [{ ticketId: "T7", title, status: "completed", updatedAt: at }],
+      tickets: [{ ticketId: "T7", title: completeTitle, status: "completed", updatedAt: at }],
       entries: {
-        T7: [{ id: "t7.1", at, kind: "report", text: `[report ticket T7] state: ready; reply in thread fake-thread-T7\n${summary}`, reportFields: fields }],
+        T7: [{ id: "t7.1", at, kind: "report", text: `[report ticket T7] state: ready; reply in thread fake-thread-T7\n${summary}`, reportFields: completeFields }],
       },
     });
     t.after(() => server.close());
@@ -122,36 +141,61 @@ for (const viewport of viewports) {
     try {
       const report = page.locator('.conv[data-view="ticket:T7"] .report');
       await report.locator(".report-show-me").waitFor();
-      await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: title, exact: true }).waitFor();
-      await assertVisibleText(report, "Ready");
+      await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: completeTitle, exact: true }).waitFor();
+      await assertVisibleText(report, "완료 보고", completeFields.lead);
+      assert.equal(await report.getByText(summary, { exact: true }).count(), 0);
+      assert.equal(await report.locator(".chip-blocked, .chip-attention").count(), 0);
+      assert.equal(await part(report, "next").count(), 0);
       assert.deepEqual(
         await report.locator(".report-show-me [data-report-part]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-part"))),
-        ["lead", "how", "changed", "picture", "verified", "next", "divergence"],
+        ["lead", "how", "changed", "picture", "verified", "divergence"],
       );
-      const lead = part(report, "lead");
-      assert.ok(await lead.isVisible());
-      assert.equal(await lead.textContent(), fields.lead);
-      await assertVisibleText(part(report, "how"), fields.how);
+      await assertVisibleText(part(report, "how"), completeFields.how);
       const changed = part(report, "changed");
-      await assertVisibleText(changed, ...fields.changed.lines.map((line) => line.trimStart()), ...fields.changed.files);
-      assert.deepEqual(await changed.locator(".report-line").allTextContents(), fields.changed.lines);
+      await assertVisibleText(changed, ...completeFields.changed.files);
+      assert.deepEqual(await changed.locator(".report-line").allTextContents(), completeFields.changed.lines);
       const picture = part(report, "picture");
-      await assertVisibleText(picture, ...fields.picture.actors, ...fields.picture.messages.map((message) => message.label));
-      assert.deepEqual(await picture.locator(".report-msg-from").allTextContents(), fields.picture.messages.map((message) => message.from));
-      assert.deepEqual(await picture.locator(".report-msg-to").allTextContents(), fields.picture.messages.map((message) => message.to));
-      await assertVisibleText(part(report, "verified"), ...fields.verified.flatMap(({ command, output }) => [`$ ${command}`, ...output]));
+      await assertVisibleText(picture, ...completeFields.picture.actors, ...completeFields.picture.messages.map((message) => message.label));
+      assert.deepEqual(await picture.locator(".report-msg-from").allTextContents(), completeFields.picture.messages.map((message) => message.from));
+      assert.deepEqual(await picture.locator(".report-msg-to").allTextContents(), completeFields.picture.messages.map((message) => message.to));
+      await assertVisibleText(part(report, "verified"), ...completeFields.verified.flatMap(({ command, output }) => [`$ ${command}`, ...output]));
+      await assertVisibleText(part(report, "divergence"), completeFields.divergence);
+      await assertFitsHorizontally(report);
+      await exportScreenshots(t, page, report, "complete", viewport);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`${viewport.width} wide: choice report calls for attention without answering controls`, async (t) => {
+    const server = await startConsole({
+      tickets: [{ ticketId: "T9", title: choiceTitle, status: "blocked", updatedAt: at }],
+      entries: {
+        T9: [{
+          id: "t9.1", at, kind: "report", reportFields: choiceFields,
+          text: `[report ticket T9] state: blocked; reply in thread fake-thread-T9\nBlocked: left-pad is unmaintained; keep the pin or replace it?\n${questionLine}`,
+        }],
+      },
+    });
+    t.after(() => server.close());
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T9`, viewport, { colorScheme: "light", reducedMotion: "reduce" });
+    try {
+      const report = page.locator('.conv[data-view="ticket:T9"] .report');
+      await report.locator(".report-show-me").waitFor();
+      await page.getByRole(viewport === PHONE ? "heading" : "tab", { name: choiceTitle, exact: true }).waitFor();
+      await assertVisibleText(report, "답이 필요합니다", questionLine, choiceFields.lead, choiceFields.how);
+      assert.equal(await report.evaluate((card) => getComputedStyle(card).borderLeftColor === getComputedStyle(card.querySelector(".chip-blocked")!).color), true, "attention accent matches the blocked chip");
+      assert.deepEqual(await part(report, "picture").locator(".report-line").allTextContents(), choiceFields.picture.lines);
       const next = part(report, "next");
-      const [keep, replace] = fields.next.options;
-      await assertVisibleText(next, fields.next.question);
-      const kept = next.getByRole("listitem").filter({ hasText: keep.label });
-      const replaced = next.getByRole("listitem").filter({ hasText: replace.label });
-      await assertVisibleText(kept, keep.label, keep.result, "권장");
-      await assertVisibleText(replaced, replace.label, replace.result, ...replace.preview.lines);
+      assert.ok(await next.evaluate((section) => section.nextElementSibling?.getAttribute("data-report-part") === "how"), "choice is shown before supporting details");
+      const [keep, replace] = choiceFields.next.options;
+      await assertVisibleText(next, choiceFields.next.question);
+      await assertVisibleText(next.getByRole("listitem").filter({ hasText: keep.label }), keep.label, keep.result);
+      await assertVisibleText(next.getByRole("listitem").filter({ hasText: replace.label }), replace.label, replace.result, "권장", ...replace.preview.lines);
       assert.equal(await next.getByText("권장", { exact: true }).count(), 1);
       assert.equal(await next.locator('button, a[href], input, select, textarea, [contenteditable], [tabindex], [role="button"], [role="link"], [role="option"], [role="radio"]').count(), 0, "next choices have no answering controls");
-      await assertVisibleText(part(report, "divergence"), fields.divergence);
       await assertFitsHorizontally(report);
-      await exportScreenshot(t, page, report, viewport);
+      await exportScreenshots(t, page, report, "choice", viewport);
     } finally {
       await context.close();
     }
@@ -164,7 +208,7 @@ test("Report data and older text-only Reports display markup as literal text", a
     entries: {
       T8: [
         { id: "t8.1", at, kind: "report", text: `[report ticket T8] state: progress; reply in thread fake-thread-T8\n${textOnly}` },
-        { id: "t8.2", at, kind: "report", text: "[report ticket T8] state: ready; reply in thread fake-thread-T8\nLiteral report data.", reportFields: plainFields },
+        { id: "t8.2", at, kind: "report", text: `[report ticket T8] state: progress; reply in thread fake-thread-T8\nLiteral report data.\nquestion q2 (blocking): ${literal}\nquestion q1 withdrawn: ${literal}\nevidence: ${literal}`, reportFields: plainFields },
       ],
     },
   });
@@ -177,6 +221,8 @@ test("Report data and older text-only Reports display markup as literal text", a
     const lead = part(structured, "lead");
     assert.ok(await lead.isVisible());
     assert.equal(await lead.textContent(), plainFields.lead);
+    await assertVisibleText(structured, "답이 필요합니다");
+    assert.equal(await structured.locator(".report-text").textContent(), `question q2 (blocking): ${literal}\nquestion q1 withdrawn: ${literal}\nevidence: ${literal}`);
     await assertVisibleText(structured, plainFields.how, ...plainFields.changed.lines, ...plainFields.changed.files, ...plainFields.picture.lines);
     await assertVisibleText(structured, ...plainFields.verified.flatMap(({ command, output }) => [`$ ${command}`, ...output]));
     await assertVisibleText(structured, plainFields.next.question, ...plainFields.next.options.flatMap(({ label, result }) => [label, result]), plainFields.divergence);

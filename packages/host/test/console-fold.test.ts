@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./console-kit.ts";
+import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportKind, reportState, runOf, visibleReportBody, type Row } from "./console-kit.ts";
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -123,6 +123,23 @@ test("a report's state comes from its header, and what was written is the body",
   assert.equal(reportBody(text), "Write-up: done");
   assert.equal(reportState("just a note"), undefined);
   assert.equal(reportBody("just a note"), "just a note");
+});
+
+test("a blocking state or canonical blocking question marks a report as a choice", () => {
+  assert.equal(reportKind("blocked", "Summary"), "choice");
+  assert.equal(reportKind("progress", "Summary\nquestion q1 (blocking): Choose?"), "choice");
+  assert.equal(reportKind("ready", "question q1 (blocking): Choose?"), "choice");
+  assert.equal(reportKind("ready", "Summary\nquestion q1 withdrawn: Choose?"), "complete");
+  assert.equal(reportKind("progress", "Summary\nquestion q1 (non-blocking): Choose?"), undefined);
+  assert.equal(reportKind("progress", "Evidence quotes question q1 (blocking): Choose?"), undefined);
+});
+
+test("a lead replaces only the first body line, not questions, withdrawals or evidence", () => {
+  const details = "question q1 (blocking): Choose?\nquestion q2 withdrawn: Earlier choice?\n\nevidence: build log";
+  const body = `Summary\n${details}`;
+  assert.equal(visibleReportBody(body, true), details);
+  assert.equal(visibleReportBody("Summary", true), "");
+  assert.equal(visibleReportBody(body, false), body);
 });
 
 test("a row that is not a run carries no items, so nothing can be drawn from a fold that has none", () => {

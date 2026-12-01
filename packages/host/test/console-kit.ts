@@ -100,6 +100,8 @@ export const defaultLevel = model.defaultLevel as unknown as (kind: string, role
 export const toggleFold = model.toggleFold as unknown as (level: string) => string;
 export const reportState = model.reportState as unknown as (text: unknown) => string | undefined;
 export const reportBody = model.reportBody as unknown as (text: unknown) => string;
+export const reportKind = model.reportKind as unknown as (state: string | undefined, body: string) => string | undefined;
+export const visibleReportBody = model.visibleReportBody as unknown as (body: string, hasLead: boolean) => string;
 export interface Usage {
   readonly input: number;
   readonly output: number;

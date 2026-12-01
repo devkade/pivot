@@ -12,7 +12,7 @@
 // - a thought's text is drawn only once it is opened: a shut thought is a label and its size, never an excerpt.
 
 import { renderMarkdown } from "./markdown.js";
-import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.js";
+import { defaultLevel, formatUsage, reportKind, shortModel, thinkingLabel, visibleReportBody } from "../state/model.js";
 import { clock } from "../state/time.js";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.js";
 
@@ -197,11 +197,11 @@ function assistantMeta(row) {
 // carries no parts is drawn exactly as it always was, the chip and then the body, so older Executors keep working.
 
 const PART_LABEL = {
-  how: "① 어떻게 했나",
-  changed: "② 바뀐 것",
-  picture: "③ 구조 그림",
+  how: "어떻게 했나",
+  changed: "바뀐 것",
+  picture: "구조 그림",
   verified: "확인한 명령",
-  next: "④ 다음 선택 · 고르면 어떻게 되나",
+  next: "다음 선택 · 고르면 어떻게 되나",
 };
 
 const PICTURE_CAPTION = { tree: "파일 트리", diff: "diff", code: "명령과 출력", sequence: "순서 그림", structure: "구조" };
@@ -368,9 +368,8 @@ function nextBody(next) {
   return box;
 }
 
-/** The parts in their fixed order, or undefined when a Report carries none this page can draw. A `reportFields` that is
- * not an object is treated as absent, so a core that sends something else never draws a broken row. */
-function reportShowMe(input) {
+/** The parts in display order, or undefined when a Report carries none this page can draw. */
+function reportShowMe(input, kind) {
   if (input === null || typeof input !== "object") return undefined;
   const fields = input;
   const box = el("div", "report-show-me");
@@ -380,6 +379,11 @@ function reportShowMe(input) {
     line.setAttribute("data-report-part", "lead");
     box.append(line);
   }
+  const next = fields.next;
+  const choices = kind !== "complete" && next !== null && typeof next === "object" && (asText(next.question).trim() !== "" || listOf(next.options).length > 0)
+    ? reportPart("next", nextBody(next))
+    : undefined;
+  if (kind === "choice" && choices) box.append(choices);
   const how = asText(fields.how);
   if (how.trim() !== "") box.append(reportPart("how", el("p", "report-part-text", how)));
   const lines = listOf(fields.changed?.lines);
@@ -389,8 +393,7 @@ function reportShowMe(input) {
   if (picture !== undefined) box.append(reportPart("picture", pictureFigure(picture)));
   const checked = listOf(fields.verified);
   if (checked.length > 0) box.append(reportPart("verified", verifiedBody(checked)));
-  const next = fields.next;
-  if (next !== null && typeof next === "object" && (asText(next.question).trim() !== "" || listOf(next.options).length > 0)) box.append(reportPart("next", nextBody(next)));
+  if (kind === undefined && choices) box.append(choices);
   const divergence = asText(fields.divergence);
   if (divergence.trim() !== "") {
     const line = el("p", "report-divergence");
@@ -404,20 +407,21 @@ function reportShowMe(input) {
 // The `[report ticket X] state: ready; reply in thread …` header stays available as the row's tooltip; what a person
 // wrote is the row. A state chip is the part that must not be missed.
 //
-// A Report that carries parts draws its lead in the lead's own place, so the lead replaces the body (the same sentence
-// twice is noise); a Report without a lead keeps the body where it has always been, above the parts.
+// The lead replaces only the summary line, not the question or other evidence that follows it.
 function reportRow(row) {
-  const tone = REPORT_TONE[row.reportState] ?? "progress";
+  const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
+  const kind = reportKind(row.reportState, body);
+  const tone = kind === "choice" ? "blocked" : REPORT_TONE[row.reportState] ?? "progress";
   const box = el("div", `row report report-${tone}`);
   const meta = el("div", "report-meta");
-  meta.append(el("span", `chip chip-${tone}`, stateLabel(row.reportState) ?? "Report"));
+  const label = kind === "choice" ? "답이 필요합니다" : kind === "complete" ? "완료 보고" : stateLabel(row.reportState) ?? "Report";
+  meta.append(el("span", `chip chip-${tone}`, label));
   if (row.tag) meta.append(el("span", "tag", row.tag));
   meta.append(stamp(row.at));
-  const body = row.reportBody && row.reportBody.trim() !== "" ? row.reportBody : row.text;
-  const showMe = reportShowMe(row.reportFields);
-  const hasLead = showMe !== undefined && asText(row.reportFields.lead).trim() !== "";
+  const showMe = reportShowMe(row.reportFields, kind);
+  const text = visibleReportBody(body, showMe?.firstElementChild?.getAttribute("data-report-part") === "lead");
   box.append(meta);
-  if (!hasLead) box.append(el("div", "report-text", body));
+  if (text.trim() !== "") box.append(el("div", "report-text", text));
   if (showMe !== undefined) box.append(showMe);
   box.title = (row.text.split("\n")[0] ?? "").trim();
   return box;
