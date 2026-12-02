@@ -24,6 +24,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
+  the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
+  or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'
+  spend). Executors are unchanged, and a model whose `compat.supportsLongCacheRetention` is `false` in Pi's `models.json`
+  keeps the short cache for Main too. The one-hour cache writes cost 1.6 times the five-minute writes
+  (`packages/core/test/main-cache.test.ts`).
 - The console is now a React 19, TypeScript and Tailwind app built with Vite (`packages/console`), replacing the
   hand-written ES modules under `packages/host/src/server/static/`. What a person sees and does is meant to be
   unchanged: the same layout at desktop and phone widths, the same URLs, keys and Korean wording. What changes is how

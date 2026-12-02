@@ -295,6 +295,8 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 export interface StartConfig {
   readonly main: Scripted;
   readonly exec?: Scripted;
+  // The `api` both faux providers report, "faux-main" and "faux-exec" when absent: a hook that keys on the provider's API sees it.
+  readonly providerApi?: string;
   // Absent: no Executor extension is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
   readonly executor?: ExecutorExtension;
   // More Executor entries by id, loaded next to `executor` (entry id TEST_EXECUTOR_ID). `defaultExecutor` picks the default entry id.
@@ -381,8 +383,8 @@ export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
-  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
+  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(repeat(config.main.factory));
