@@ -14,7 +14,6 @@
     "status": "node src/status-cli.ts",
     "check-config": "node src/check-config-cli.ts",
     "prompts": "node src/prompts-cli.ts",
-    "instructions": "node src/prompts-cli.ts",
     "migrate": "node src/migrate-cli.ts",
     "test": "node --test 'test/**/*.test.ts'"
   },

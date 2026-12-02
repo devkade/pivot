@@ -130,6 +130,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   change made from the composer keeps that model: the level-only write names the model the settings file holds at
   that moment instead of the one the composer read earlier (#220; `packages/console/test/state.test.ts`).
 
+### Removed
+
+- `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
+  of the rename to `prompts`. Use `pivot prompts` and `prompts.projects`. `migrate --settings-only`, which `pivot update`
+  runs, renames the key in a settings file in place and refuses a file that has both; a checkout that is not migrated
+  stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
+  `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added

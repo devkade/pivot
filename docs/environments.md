@@ -75,7 +75,7 @@ Each environment tells Main and the Executor who it is through one file per role
 
 - `$PIVOT_HOME/bot/AGENTS.md`: Main's rules. The host reads it for Main.
 - `$PIVOT_HOME/agent/AGENTS.md`: the Executors' rules. A Ticket's cwd is `agent/tickets/<id>`, so searching upward from there reaches this file and never `bot/`.
-- `prompts.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text. A settings file written before the rename says `instructions.projects` instead; it is still read, and the host warns that the key is deprecated rather than failing.
+- `prompts.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text. A settings file written before the rename says `instructions.projects` instead; `pivot migrate --settings-only` (`pivot update` runs it) renames the key, and until then the host stops with exit 78 naming the migration.
 
 Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
 
@@ -225,7 +225,7 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | `pivot uninstall --yes [--stop]` | Remove the release directory, its LaunchAgent definition and the launcher at the documented path. Refuse a loaded service without `--stop`. Keep config, SQLite and backups. |
 | `pivot setup <entryId>` | Write extension settings through setup prompts. |
 | `pivot check-config` | Validate settings, model access and extensions offline. |
-| `pivot prompts` / `pivot instructions` | Print the composed prompts. |
+| `pivot prompts` | Print the composed prompts. |
 | `pivot start` | Run the supervisor in the foreground; refuses the default instance while its service is loaded. |
 | `pivot launchd [print\|status\|uninstall --yes]` | Inspect or remove the service definition without removing instance state. |
 | `pivot migrate [--settings-only]` | Migrate the instance layout or rewrite only config keys. |

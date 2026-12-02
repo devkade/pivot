@@ -56,7 +56,7 @@ export interface LoadedConfig {
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
   // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
-  // `prompts`; the older key `instructions` is still read as a deprecated alias.
+  // `prompts`.
   readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
@@ -239,9 +239,6 @@ export const rootSchema = obj({
   home: opt(homeSchema),
   runtime: opt(runtimeSchema),
   prompts: opt(promptsSchema),
-  // The name `prompts` replaced. Still accepted so a settings file written before the rename starts unchanged; `prompts` and
-  // `instructions` together are refused rather than one silently winning.
-  instructions: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
   extensions: map(extensionEntrySchema),
 });
@@ -260,18 +257,6 @@ function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? systemTimeZone();
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
   return timeZone;
-}
-
-// `prompts` is the section's name; `instructions` is the alias it replaced, still read so a settings file written before
-// the rename starts unchanged. Both together are refused rather than one silently winning, and the old name is announced on
-// every load, so a person knows to rename it.
-function promptsSectionOf(root: Static<typeof rootSchema>, path: string): "prompts" | "instructions" | undefined {
-  if (root.prompts !== undefined && root.instructions !== undefined) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts: given together with the deprecated instructions; keep prompts and delete instructions`);
-  }
-  if (root.instructions === undefined) return root.prompts === undefined ? undefined : "prompts";
-  console.warn(`pivot: settings file ${path}: "instructions" is deprecated; rename it to "prompts"`);
-  return "instructions";
 }
 
 function jsonPath(pointer: string): string {
@@ -341,6 +326,10 @@ async function readRoot(path: string): Promise<unknown> {
   // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  }
+  // The name `prompts` replaced; the same shape under a new key, so the migration rewrites it.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && "instructions" in root) {
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions: renamed to "prompts"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
   }
   return root;
 }
@@ -432,11 +421,10 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
 // must be one Intl knows. Both loadPivotConfig and a reload read them the same way, so an edited file composes the
 // same text a restart would.
 function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSource {
-  const sectionName = promptsSectionOf(root, path);
-  const projects = sectionName === undefined ? [] : (root[sectionName]?.projects ?? []);
+  const projects = root.prompts?.projects ?? [];
   for (const [index, project] of projects.entries()) {
     if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${sectionName}.projects.${index}: must be an absolute path`);
+      throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts.projects.${index}: must be an absolute path`);
     }
   }
   return { instance: root.instance, models: root.models, prompts: { projects }, timeZone: timeZoneOf(root, path) };

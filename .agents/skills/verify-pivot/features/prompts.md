@@ -12,7 +12,7 @@ The person sets what Main and the Executor start with through one `AGENTS.md` pe
 
 ## How to get to it (user POV)
 
-- Put Main's rules in `$PIVOT_HOME/bot/AGENTS.md` and the Executors' in `$PIVOT_HOME/agent/AGENTS.md`, list project directories under `prompts.projects` in `config.json` (the older key `instructions.projects` still works), and restart.
+- Put Main's rules in `$PIVOT_HOME/bot/AGENTS.md` and the Executors' in `$PIVOT_HOME/agent/AGENTS.md`, list project directories under `prompts.projects` in `config.json` (the older key `instructions.projects` is renamed by `migrate --settings-only`), and restart.
 - Ask Pivot in the channel which instance it is. Ask it for work that leaves a file.
 
 ## Driving it with verify-pivot scripts
