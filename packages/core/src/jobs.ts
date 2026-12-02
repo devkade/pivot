@@ -112,9 +112,13 @@ export type EndProbe = { readonly readExit: () => Promise<number | undefined>; r
 
 /** The end of a job that is no longer running, or undefined while it runs. */
 export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {
-  const exitCode = await probe.readExit();
-  if (exitCode !== undefined) return { kind: "finished", exitCode };
-  return (await probe.alive()) ? undefined : { kind: "lost" };
+  const first = await probe.readExit();
+  if (first !== undefined) return { kind: "finished", exitCode: first };
+  if (await probe.alive()) return undefined;
+  // The collector writes the exit file before it exits, so a process seen gone ends the job with the file's content if
+  // it exists at a read taken after that sighting; only a file still absent then makes the job lost.
+  const last = await probe.readExit();
+  return last !== undefined ? { kind: "finished", exitCode: last } : { kind: "lost" };
 }
 
 /** The last `JOB_TAIL_BYTES` bytes of the output file, decoded as UTF-8; "" when the file is gone. */
