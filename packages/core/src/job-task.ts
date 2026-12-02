@@ -9,11 +9,10 @@ import { JobDoc, JobIndexDoc, type JobDelivery } from "./docs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import {
   deleteDroppedFiles,
-  groupAlive,
   KILLED_BY_TICKET_END,
+  jobEnd,
   killGroup,
   laneOfTicket,
-  readExitCode,
   readTail,
   retire,
   type JobOwner,
@@ -125,9 +124,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
             await rt.commit(() => ({ status: "running", checkpoint: { phase: "deliver" } }), context);
             return;
           }
-          const exitCode = await readExitCode(record.process.exit);
-          const ended: JobState | undefined =
-            exitCode !== undefined ? { kind: "finished", exitCode } : (await groupAlive(record.process)) ? undefined : { kind: "lost" };
+          const ended = await jobEnd(record.process);
           if (ended !== undefined) {
             await rt.commit(async (tx) => {
               const stored = await tx.doc(JobDoc, id, null);
