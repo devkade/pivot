@@ -6,29 +6,10 @@ import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
-import { JobDoc, JobIndexDoc, type JobRecordValue } from "./docs.ts";
+import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
-
-/** Who the job's result goes to. A Main job becomes a Ticket job at the handover; a Ticket job never changes owner. */
-export type JobOwner = { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: string };
-
-/** What the owning run was answering when the command started: what a handover builds its Ticket from. */
-export type JobOrigin =
-  | { readonly kind: "trigger"; readonly triggerRef: string; readonly threadKey: string; readonly text: string }
-  | { readonly kind: "report"; readonly ticketId: string }
-  | { readonly kind: "none" };
-
-/** The process group and its two files. `startedAt` is `ps -o lstart=` text, which rules out a reused pid. */
-export type JobProcess = { readonly pid: number; readonly startedAt: string; readonly out: string; readonly exit: string };
-
-export type JobState =
-  | { readonly kind: "running" }
-  | { readonly kind: "finished"; readonly exitCode: number }
-  | { readonly kind: "killed"; readonly reason: string }
-  /** The group is gone and wrote no exit code: a reboot, an OOM kill, or a pid the record can no longer prove. */
-  | { readonly kind: "lost" };
 
 /** One job as a reader sees it. */
 export interface JobView {

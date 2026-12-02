@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -265,10 +265,11 @@ describe("check:deps lexer", () => {
 
 const CYCLE_CLEAN = {
   "packages/core/src/a.ts": 'import { b } from "./b.ts";\nexport const a = (): string => b;\n',
-  "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n',
+  "packages/core/src/b.ts": 'export const b = "b";\nexport type T = string;\n',
 };
+const TYPE_CYCLE = { ...CYCLE_CLEAN, "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n' };
 
-describe("B16: no runtime import cycle over value imports", () => {
+describe("B16: no import cycle, runtime or type-only, past the baseline", () => {
   it("a two-module value cycle fails, on both files", async () => {
     const rules = await rulesOf({
       ...CYCLE_CLEAN,
@@ -277,8 +278,23 @@ describe("B16: no runtime import cycle over value imports", () => {
     assert.deepEqual(rules, ["B16", "B16"]);
   });
 
-  it("a type-only cycle passes, since it vanishes at runtime", async () => {
-    assert.deepEqual(await rulesOf(CYCLE_CLEAN), []);
+  it("a type-only cycle fails too, since it still ties its files together", async () => {
+    assert.deepEqual(await rulesOf(TYPE_CYCLE), ["B16", "B16"]);
+  });
+
+  it("a type-only cycle the baseline counts passes; one more file in it fails", async () => {
+    const baseline = (counts: Record<string, number>): string => JSON.stringify({ "import-cycles": counts });
+    const counted = { ...TYPE_CYCLE, "scripts/check-deps.baseline.json": baseline({ "packages/core/src/a.ts": 1, "packages/core/src/b.ts": 1 }) };
+    assert.deepEqual(await rulesOf(counted), []);
+    assert.deepEqual(
+      await rulesOf({ ...counted, "packages/core/src/c.ts": 'import type { T } from "./a.ts";\nexport type U = T;\n', "packages/core/src/a.ts": 'import { b } from "./b.ts";\nimport type { U } from "./c.ts";\nexport const a = (): string => b;\nexport type V = U;\n' }),
+      ["B16", "B16"],
+    );
+  });
+
+  it("a baseline entry the tree no longer needs fails, so the slack cannot be spent again", async () => {
+    const stale = { "packages/core/src/a.ts": 'export const a = 1;\n', "scripts/check-deps.baseline.json": JSON.stringify({ "import-cycles": { "packages/core/src/a.ts": 1 } }) };
+    assert.deepEqual(await rulesOf(stale), ["B16"]);
   });
 
   it("a three-module cycle fails, and a cross-package cycle fails", async () => {
@@ -311,9 +327,11 @@ describe("B16: no runtime import cycle over value imports", () => {
     assert.deepEqual(await rulesOf({ ...CYCLE_CLEAN, "packages/core/src/c.ts": 'import "./c.ts";\nexport const c = 1;\n' }), []);
   });
 
-  it("the real tree has no runtime cycle", async () => {
+  it("the real tree has no runtime cycle, and no core file is in a type-only one", async () => {
     const { offenders } = await checkTree(repoRoot);
     assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
+    const baseline = JSON.parse(await readFile(join(repoRoot, "scripts", "check-deps.baseline.json"), "utf8")) as { "import-cycles": Record<string, number> };
+    assert.deepEqual(Object.keys(baseline["import-cycles"]).filter((file) => file.startsWith("packages/core/")), []);
   });
 });
 

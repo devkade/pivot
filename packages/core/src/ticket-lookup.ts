@@ -1,10 +1,8 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { TicketStage } from "./api.ts";
-import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
+import type { Ended, TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
-
-export type Ended = "completed" | "dropped" | "stopped" | "faulted";
 
 const PAGE = 100;
 

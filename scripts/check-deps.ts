@@ -2,6 +2,7 @@ import { existsSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cycleOffenders, type ImportGraph, lowerCycleBaseline } from "./import-cycles.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -346,23 +347,19 @@ async function canonicalCopies(root: string): Promise<Offender[]> {
   return offenders;
 }
 
-// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding;
-// a type-only cycle vanishes at runtime, so it is allowed. Modules are joined across packages, through the relative
-// specifier a source file writes and the @pivot/<pkg> entry its package.json names.
-interface ImportGraph {
-  readonly edges: Map<string, Set<string>>;
-  readonly sites: Map<string, { file: string; line: number }>;
-}
-
-async function importGraph(root: string): Promise<ImportGraph> {
+// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding.
+// A cycle that needs a type-only import vanishes at runtime but still ties its files into one unit to read and to
+// change, so the ones that predate the rule are counted in scripts/check-deps.baseline.json and may only shrink
+// (import-cycles.ts). Modules are joined across packages, through the relative specifier a source file writes and the
+// @pivot/<pkg> entry its package.json names.
+// Every entry a package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
+// through a subpath import is a cycle too.
+async function packageEntries(packages: readonly string[]): Promise<Map<string, string>> {
   const entries = new Map<string, string>();
-  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
   for (const pkgDir of packages) {
     try {
       const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string; exports?: unknown };
       if (manifest.name === undefined) continue;
-      // Every entry the package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
-      // through a subpath import is a cycle too.
       const exported = typeof manifest.exports === "object" && manifest.exports !== null ? Object.entries(manifest.exports) : [];
       for (const [key, target] of exported) {
         if (typeof target !== "string") continue;
@@ -371,7 +368,14 @@ async function importGraph(root: string): Promise<ImportGraph> {
       if (!entries.has(manifest.name)) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
     } catch {}
   }
+  return entries;
+}
+
+async function importGraph(root: string): Promise<ImportGraph> {
+  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
+  const entries = await packageEntries(packages);
   const edges = new Map<string, Set<string>>();
+  const all = new Map<string, Set<string>>();
   const sites = new Map<string, { file: string; line: number }>();
   const TYPE_ONLY = /^import\s+type\b/;
   const resolveSpec = (file: string, spec: string): string | undefined => {
@@ -390,55 +394,23 @@ async function importGraph(root: string): Promise<ImportGraph> {
       const { code } = lex(source);
       const targets = edges.get(file) ?? new Set<string>();
       edges.set(file, targets);
+      const everything = all.get(file) ?? new Set<string>();
+      all.set(file, everything);
       for (const m of code.matchAll(SPEC_RE)) {
         const start = m.index ?? 0;
         const lineStart = code.lastIndexOf("\n", start) + 1;
         const lineEnd = code.indexOf("\n", start);
         const statement = code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd);
-        if (TYPE_ONLY.test(statement.trim())) continue;
         const target = resolveSpec(file, m[1] ?? "");
         if (target === undefined || target === file) continue;
-        targets.add(target);
+        everything.add(target);
         const key = `${file}\u0000${target}`;
         if (!sites.has(key)) sites.set(key, { file, line: lineOf(code, start) });
+        if (!TYPE_ONLY.test(statement.trim())) targets.add(target);
       }
     }
   }
-  return { edges, sites };
-}
-
-// Tarjan's strongly connected components: every component of two or more modules is one cycle.
-function cyclesIn({ edges }: ImportGraph): string[][] {
-  const index = new Map<string, number>();
-  const low = new Map<string, number>();
-  const stack: string[] = [];
-  const onStack = new Set<string>();
-  const found: string[][] = [];
-  let counter = 0;
-  const visit = (v: string): void => {
-    index.set(v, counter);
-    low.set(v, counter);
-    counter += 1;
-    stack.push(v);
-    onStack.add(v);
-    for (const w of edges.get(v) ?? []) {
-      if (!index.has(w)) {
-        visit(w);
-        low.set(v, Math.min(low.get(v)!, low.get(w)!));
-      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
-    }
-    if (low.get(v) !== index.get(v)) return;
-    const component: string[] = [];
-    let w: string;
-    do {
-      w = stack.pop()!;
-      onStack.delete(w);
-      component.push(w);
-    } while (w !== v);
-    if (component.length > 1) found.push(component.sort());
-  };
-  for (const v of edges.keys()) if (!index.has(v)) visit(v);
-  return found;
+  return { edges, all, sites };
 }
 
 // B18: every import across the page's layers that goes the wrong way, and every network primitive a shell names. A
@@ -613,26 +585,15 @@ export async function checkTree(root: string): Promise<CheckResult> {
     }
   }
   offenders.push(...(await canonicalCopies(root)), ...(await consoleLayers(root, seen)));
-  // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
-  const graph = await importGraph(root);
-  for (const component of cyclesIn(graph)) {
-    const members = new Set(component);
-    const shown = component.map((module) => relative(root, module)).join(" <-> ");
-    for (const module of component) {
-      const back = [...(graph.edges.get(module) ?? [])].find((target) => members.has(target));
-      const site = graph.sites.get(`${module}\u0000${back ?? ""}`);
-      offenders.push({
-        file: relative(root, module),
-        line: site?.line ?? 1,
-        rule: "B16",
-        reason: `a runtime import cycle; the load order decides which module sees an unset binding: ${shown}`,
-      });
-    }
-  }
+  // B16: an import cycle, runtime or past the baseline.
+  offenders.push(...(await cycleOffenders(root, await importGraph(root))).map((o) => ({ ...o, rule: "B16" as const })));
   return { offenders, scanned: seen.size };
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv.includes("--update")) {
+    await lowerCycleBaseline(repoRoot, await importGraph(repoRoot));
+  }
   const { offenders, scanned } = await checkTree(repoRoot);
   if (offenders.length > 0) {
     for (const o of offenders) console.error(`${o.file}:${o.line}: [${o.rule}] ${o.reason}${o.spec !== undefined ? `: "${o.spec}"` : ""}`);
