@@ -1,5 +1,6 @@
 import type { EntryId } from "@pivot/extension-api";
-import type { Ended } from "./ticket-lookup.ts";
+
+export type Ended = "completed" | "dropped" | "stopped" | "faulted";
 
 export type TicketInput = {
   ticketId: string;

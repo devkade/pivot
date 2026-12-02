@@ -4,7 +4,8 @@ import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema"
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { handoverJob, type JobTask } from "./job-task.ts";
-import { isJobGroupLeader, openJobIn, type JobOrigin } from "./jobs.ts";
+import type { JobOrigin } from "./docs.ts";
+import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { titleOf } from "./messages.ts";

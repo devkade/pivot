@@ -5,7 +5,7 @@
 // start time), which is the whole restart story. The task carries no state of its own; the record is the state.
 import { defineTask } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
-import { JobDoc, JobIndexDoc, type JobDelivery } from "./docs.ts";
+import { JobDoc, JobIndexDoc, type JobDelivery, type JobOwner, type JobState } from "./docs.ts";
 import { parseTriggerRef } from "./ids.ts";
 import {
   deleteDroppedFiles,
@@ -16,8 +16,6 @@ import {
   readExitCode,
   readTail,
   retire,
-  type JobOwner,
-  type JobState,
 } from "./jobs.ts";
 import { submitToExecutor } from "./executor-context.ts";
 import type { Runtime } from "./runtime-context.ts";
