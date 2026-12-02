@@ -1,0 +1,297 @@
+// Draws the rows the model built. A row's level is its override or its default. A shut run builds no body;
+// counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
+// errored cards. A shut thought shows only its label and size, never an excerpt.
+
+import { type MouseEventHandler, type ReactNode, useState } from "react";
+import { cx } from "../cx.ts";
+import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
+import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
+import { clock } from "../state/time.ts";
+import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
+import { renderMarkdown } from "./markdown.ts";
+
+const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
+const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
+// A Report that is not ready must not be quieter than one that is.
+const REPORT_TONE: Readonly<Record<string, string>> = { failed: "failed", faulted: "failed", blocked: "blocked", attention: "attention", ready: "ready", progress: "progress" };
+
+const MONO = "font-mono text-xs leading-auto";
+const STAMP = cx("ts tabular-nums text-faint", MONO);
+const COLUMN = "flex flex-col gap-1";
+const ROW = "row relative";
+const CODE = "code m-0 max-h-80 overflow-auto whitespace-pre-wrap [word-break:break-word] rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6]";
+const THOUGHT = "thought border-l-2 border-hair pl-3";
+
+interface CardProps {
+  readonly cards: ReadonlyMap<string, boolean>;
+  readonly onCard: (itemId: string, open: boolean) => void;
+  readonly now?: number;
+}
+
+type ToggleRow = (rowKey: string, role: string | undefined, kind: "steps" | "thought") => void;
+
+interface RowProps {
+  readonly row: Row;
+  readonly now?: number;
+}
+
+interface FoldProps extends RowProps {
+  readonly level: string;
+  readonly onToggle: ToggleRow;
+}
+
+interface RowListProps extends CardProps {
+  readonly rows: readonly Row[];
+  readonly overrides: ReadonlyMap<string, string>;
+  readonly runningRowId?: string;
+  readonly onToggle: ToggleRow;
+}
+
+function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
+  return <time className={cx(STAMP, "flex-none", !footer && "ml-2")} dateTime={at ? new Date(at).toISOString() : undefined}>{clock(at, now ?? at)}</time>;
+}
+
+function Status({ status }: { status: keyof typeof ICONS }) {
+  return <span className={cx("status", `status-${status}`, "w-4 text-center", STATUS_STYLE[status])}>{ICONS[status]}</span>;
+}
+
+function Chevron({ open, inDetails }: { open?: boolean; inDetails?: boolean }) {
+  return <span className={cx("chevron inline-block flex-none text-xs text-mute transition-transform duration-120 ease-[ease]", open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
+}
+
+/** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
+function countsText(summary: RunSummary): string {
+  const parts = [`${summary.steps.toLocaleString("ko-KR")}단계`];
+  if (summary.tools > 0) parts.push(`도구 ${summary.tools.toLocaleString("ko-KR")}개`);
+  if (summary.thoughts > 0) parts.push(`사고 ${summary.thoughts.toLocaleString("ko-KR")}개`);
+  return parts.join(" \u00b7 ");
+}
+
+function ToolSection({ label, error, children }: { label: string; error?: boolean; children: ReactNode }) {
+  return (
+    <div className={cx("tool-section border-t border-hair px-3 py-2", error && "error")}>
+      <div className={cx("section-label mb-1", error ? "text-error" : "text-mute")}>{label}</div>
+      {children}
+    </div>
+  );
+}
+
+/** A card body, held back only past the clip threshold and only until the person asks for the rest. */
+export function OutputView({ text, error, expanded, onExpand }: { text: string; error: boolean; expanded: boolean; onExpand: () => void }) {
+  const clip = expanded ? undefined : clipBody(text);
+  return (
+    <ToolSection label={error ? "오류" : "출력"} error={error}>
+      <pre className={cx(CODE, error && "text-error")}>{clip?.text ?? text}</pre>
+      {clip?.clipped && (
+        <button type="button" className={cx("show-all mt-2 rounded-sm border border-soft px-2 text-mute [&:hover]:text-ink", MONO)} onClick={onExpand}>
+          {`전체 ${clip.total.toLocaleString("ko-KR")}자 보기`}
+        </button>
+      )}
+    </ToolSection>
+  );
+}
+
+function Output({ text, error }: { text: string; error: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  return <OutputView text={text} error={error} expanded={expanded} onExpand={() => setExpanded(true)} />;
+}
+
+function ToolArgs({ args }: { args: string }) {
+  const { text, truncated, pretty } = prettyArgs(args);
+  return (
+    <ToolSection label="인수">
+      <pre className={cx(CODE, "args", !pretty && "raw")}>{text}</pre>
+      {truncated && <div className="note mt-1 text-xs text-warn">코어에서 일부를 잘랐습니다</div>}
+    </ToolSection>
+  );
+}
+
+// Remember native details toggles by item id, so streamed entries don't undo the person's open/closed state.
+export function ToolCard({ item, pinned, cards, onCard, now }: CardProps & { item: ToolItem; pinned?: boolean }) {
+  return (
+    <details
+      className={cx("tool overflow-hidden rounded-sm border border-hair bg-paper [&:hover]:border-soft", `tool-${item.status}`, MONO, pinned && "pinned border-l-2 border-l-line [&:hover]:border-l-line")}
+      open={cards.get(item.id) ?? item.status === "error"}
+      onToggle={(event) => onCard(item.id, event.currentTarget.open)}
+    >
+      <summary className="tool-head flex min-h-8 cursor-pointer list-none items-center gap-2 px-3 phone:min-h-(--target) [&::-webkit-details-marker]:hidden">
+        <Status status={item.status} />
+        <span className="tool-name font-semibold text-ink">{item.tool === "tool" ? "도구" : item.tool}</span>
+        <span className="tool-summary min-w-0 flex-1 truncate text-mute">{item.summary}</span>
+        <Stamp at={item.at} now={now} />
+        <Chevron inDetails />
+      </summary>
+      {item.args && <ToolArgs args={item.args} />}
+      {item.result && <Output key={item.result.id} text={item.result.text} error={item.result.isError} />}
+    </details>
+  );
+}
+
+function ThoughtHead({ chars, at, now, onClick }: { chars: number; at: number; now?: number; onClick?: MouseEventHandler<HTMLElement> }) {
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: summary is a native interactive control; the row level replaces its default toggle.
+    <summary className={cx("thought-head flex min-w-0 cursor-pointer list-none items-center gap-2 text-mute [&::-webkit-details-marker]:hidden", MONO)} onClick={onClick}>
+      <Chevron inDetails />
+      <Status status="thinking" />
+      <span className="thought-label flex-none">사고</span>
+      <span className="thought-count flex-none">{`${chars.toLocaleString("ko-KR")}자`}</span>
+      <Stamp at={at} now={now} />
+    </summary>
+  );
+}
+
+function ThoughtBody({ text }: { text: string }) {
+  return <div className="thought-body mt-2 mb-1 whitespace-pre-wrap [word-break:break-word] text-sm text-mute italic">{text}</div>;
+}
+
+export function ThoughtLine({ item, cards, onCard, now }: CardProps & { item: ThoughtItem }) {
+  return (
+    <details className={THOUGHT} open={cards.get(item.id) ?? false} onToggle={(event) => onCard(item.id, event.currentTarget.open)}>
+      <ThoughtHead chars={item.text.trim().length} at={item.at} now={now} />
+      <ThoughtBody text={item.text} />
+    </details>
+  );
+}
+
+/** A thought-only turn owns its row-level fold, independent of the cards inside a run. */
+export function ThoughtRow({ row, level, onToggle, now }: FoldProps) {
+  const key = row.key ?? row.id;
+  const text = row.text ?? "";
+  return (
+    <details className={cx(THOUGHT, "thought-row")} data-row-key={key} open={level === "lines"}>
+      <ThoughtHead chars={row.kind === "thinking" ? text.length : row.chars ?? text.length} at={row.at} now={now} onClick={(event) => {
+        event.preventDefault();
+        onToggle(key, row.role, "thought");
+      }} />
+      <ThoughtBody text={text} />
+    </details>
+  );
+}
+
+function ErrorLine({ error, count }: { error: NonNullable<RunSummary["error"]>; count: number }) {
+  return (
+    <span className="steps-error inline-flex min-w-0 items-baseline gap-1 text-error">
+      <Status status="error" />
+      <span className="steps-error-label flex-none whitespace-nowrap">{`${error.tool === "tool" ? "도구" : error.tool}에서 오류 ${count.toLocaleString("ko-KR")}건`}</span>
+      {error.line && <code className={cx("inline-block max-w-96 truncate align-bottom text-error phone:max-w-48", MONO)}>{error.line}</code>}
+    </span>
+  );
+}
+
+export function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProps & CardProps & { runningRowId?: string }) {
+  const items = row.items ?? [];
+  const summary = row.summary ?? { steps: items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined };
+  const running = row.id === runningRowId;
+  const open = level !== "folded";
+  const key = row.key ?? row.id;
+  // Pin the newest progress heartbeat under the run's own line, rather than burying it in step order.
+  const progress = open ? items.findLast((item): item is ToolItem => item.kind === "tool" && item.tool === "progress") : undefined;
+  return (
+    <div className={cx("steps", `level-${level}`, COLUMN)} data-row-key={key}>
+      <button type="button" className={cx("steps-head flex min-w-0 items-center gap-2 rounded-sm pr-1 text-left tabular-nums text-mute [&:hover]:text-ink", MONO)} aria-expanded={open} title={open ? "이번 실행 접기" : "이번 실행 펼치기"} onClick={() => onToggle(key, row.role, "steps")}>
+        <Chevron open={open} />
+        <span className={cx("steps-label flex-none whitespace-nowrap", running && "working text-ink")}>{`${running ? "진행 중 \u00b7 " : ""}${countsText(summary)}`}</span>
+        {summary.errors > 0 && summary.error && <ErrorLine error={summary.error} count={summary.errors} />}
+        <Stamp at={row.at} now={cardProps.now} />
+      </button>
+      {open ? (
+        <div className={cx("steps-body my-1 border-l border-hair pl-3 phone:pl-2", COLUMN)}>
+          {progress && <ToolCard key={progress.id} item={progress} pinned {...cardProps} />}
+          {items.map((item) => item === progress ? null : item.kind === "thinking" ? <ThoughtLine key={item.id} item={item} {...cardProps} /> : <ToolCard key={item.id} item={item} {...cardProps} />)}
+        </div>
+      ) : summary.lastProgress && (
+        // The folded heartbeat is the last progress made, not a claim of current work.
+        <div className={cx("step-progress flex min-w-0 items-baseline gap-2 pl-4 text-mute phone:pl-2", MONO)}>
+          <span className="step-dot flex-none text-ink">{"\u25cf"}</span>
+          <span className="thought-excerpt min-w-0 flex-1 line-clamp-2 text-mute italic">{`마지막 진행: \u201c${summary.lastProgress}\u201d`}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Tag({ label }: { label: string | undefined }) {
+  return label ? <span className={cx("tag text-mute", MONO)}>{label}</span> : null;
+}
+
+/** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
+export function ReportRow({ row, now }: RowProps) {
+  const state = row.reportState;
+  const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
+  const error = tone === "failed" || tone === "blocked" || tone === "attention";
+  const text = row.text ?? "";
+  return (
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} title={(text.split("\n")[0] ?? "").trim()}>
+      <div className="report-meta flex items-center gap-2">
+        <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
+          {state === undefined ? "Report" : stateLabel(state)}
+        </span>
+        <Tag label={row.tag} />
+        <Stamp at={row.at} now={now} />
+      </div>
+      <div className="report-text whitespace-pre-wrap [word-break:break-word] leading-[1.6]">{row.reportBody?.trim() ? row.reportBody : text}</div>
+    </div>
+  );
+}
+
+export function UserRow({ row, now }: RowProps) {
+  return (
+    <div className={cx(ROW, "user", COLUMN)} data-row-key={row.key ?? row.id}>
+      <Tag label={row.tag} />
+      <div className="bubble whitespace-pre-wrap [word-break:break-word] rounded-md border border-hair bg-page px-3 py-2 text-base leading-[1.6]">
+        {row.text}<Stamp at={row.at} now={now} />
+      </div>
+    </div>
+  );
+}
+
+function assistantMeta(row: Row): string {
+  const parts: string[] = [];
+  if (row.model) parts.push(shortModel(row.model));
+  if (row.thinkingLevel) parts.push(`사고 수준 ${thinkingLabel(row.thinkingLevel)}`);
+  if (row.usage) parts.push(formatUsage(row.usage), `$${row.usage.cost.toFixed(4)}`);
+  return parts.join(" \u00b7 ");
+}
+
+export function AssistantRow({ row, now }: RowProps) {
+  const meta = assistantMeta(row);
+  return (
+    <div className={cx(ROW, "assistant", COLUMN)} data-row-key={row.key ?? row.id}>
+      <Tag label={row.tag} />
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
+      <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(row.text) }} />
+      {/* The time and the model line share one footer; two siblings in the row itself would take two lines. */}
+      <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0">
+        <Stamp at={row.at} now={now} footer />
+        {meta && <span className={cx(STAMP, "meta min-w-0 flex-[0_1_auto] [overflow-wrap:anywhere] before:mr-2 before:content-['·']")}>{meta}</span>}
+      </div>
+    </div>
+  );
+}
+
+export function QuietRow({ row, now }: RowProps) {
+  return (
+    <div className={cx(ROW, "quiet flex flex-row items-baseline gap-2 text-xs text-mute", row.kind)} data-row-key={row.key ?? row.id}>
+      <Tag label={row.tag} />
+      <span className="quiet-text whitespace-pre-wrap [word-break:break-word]">{row.text}</span>
+      <Stamp at={row.at} now={now} />
+    </div>
+  );
+}
+
+export function RowList({ rows, overrides, cards, runningRowId, onToggle, onCard, now }: RowListProps) {
+  return rows.map((row) => {
+    // Each row carries its key on its outermost node so folding and scroll restoration find the same line.
+    const key = row.key ?? row.id;
+    const level = overrides.get(key) ?? defaultLevel(row.kind, row.role);
+    switch (row.kind) {
+      case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
+      case "thought":
+      case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
+      case "report": return <ReportRow key={key} row={row} now={now} />;
+      case "user": return <UserRow key={key} row={row} now={now} />;
+      case "assistant": return <AssistantRow key={key} row={row} now={now} />;
+      default: return <QuietRow key={key} row={row} now={now} />;
+    }
+  });
+}

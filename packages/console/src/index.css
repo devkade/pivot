@@ -1,0 +1,172 @@
+/* The console's look (#160), after prototype v15: colour roles with a light and a dark set that follow the system, a
+   five-step type scale, spacing in steps of 4 px, targets of 24 px (44 px on a phone) and a 2 px focus ring drawn
+   inside the focused control, so no scrolling parent clips it and no shadow hides it. Red means an error or a stall
+   and nothing else. packages/e2e/test/console/look.e2e.test.ts measures every rule here at 1440, 1280 and 390 wide.
+
+   The values live in `:root`, as custom properties the light and dark sets and the phone's larger step redefine, and
+   `@theme inline` hands them to Tailwind as tokens: `bg-paper`, `text-ink`, `border-hair`, `text-xs` (the five type
+   steps are xs, sm, base, lg, xl), `rounded-md`, `font-mono`. Components are styled with utilities; this file holds only
+   what a utility cannot say. Tailwind's Preflight is left out on purpose: the page was written against the browser's
+   own defaults (headings, lists, `details`, search fields), and the base rules below are the only reset it ever had. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* The shells (src/shells) mark #app with data-shell; a part that differs by device says `phone:` or `desktop:`. */
+@custom-variant phone ([data-shell="phone"] &);
+@custom-variant desktop ([data-shell="desktop"] &);
+
+:root {
+  color-scheme: light dark;
+  --fs-1: 12px;
+  --fs-2: 13.5px;
+  --fs-3: 15px;
+  --fs-4: 18px;
+  --fs-5: 22px;
+  --target: 24px;
+  /* Surfaces: the reading surface, the frame's chrome, the page under panels, a block inside text. */
+  --paper: #fff;
+  --chrome: #f6f6f7;
+  --page: #f4f4f5;
+  --block: #e4e4e7;
+  /* Lines: a hairline between regions, a soft edge of a control, a strong line. */
+  --hair: #e4e4e7;
+  --soft: #d4d4d8;
+  --line: #a1a1aa;
+  /* Text: ink, a muted second voice, the faintest that still reads (placeholders, ages). */
+  --ink: #18181b;
+  --mute: #52525b;
+  --faint: #5f5f67;
+  --focus: #18181b;
+  /* States. */
+  --error: #b91c1c;
+  --error-bg: #fef2f2;
+  --ok: #15803d;
+  --warn: #92400e;
+  --selection: #d4d4d8;
+  --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c1c1f;
+    --chrome: #232327;
+    --page: #19191c;
+    --block: #2c2c31;
+    --hair: #2f2f35;
+    --soft: #3f3f46;
+    --line: #63636b;
+    --ink: #ececee;
+    --mute: #a1a1aa;
+    --faint: #9a9aa3;
+    --focus: #ececee;
+    --error: #f87171;
+    --error-bg: #3a1d1f;
+    --ok: #4ade80;
+    --warn: #facc15;
+    --selection: #3f3f46;
+  }
+}
+/* A phone reads at arm's length and is pressed with a thumb: one step larger, and a finger's target. */
+@media (max-width: 720px) {
+  :root { --fs-1: 13px; --fs-2: 15px; --fs-3: 16px; --fs-4: 20px; --fs-5: 24px; --target: 44px; }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-chrome: var(--chrome);
+  --color-page: var(--page);
+  --color-block: var(--block);
+  --color-hair: var(--hair);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-faint: var(--faint);
+  --color-focus: var(--focus);
+  --color-error: var(--error);
+  --color-error-bg: var(--error-bg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --text-xs: var(--fs-1);
+  --text-sm: var(--fs-2);
+  --text-base: var(--fs-3);
+  --text-lg: var(--fs-4);
+  --text-xl: var(--fs-5);
+  --spacing: 4px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  /* The `font: 12px mono` shorthand the page used for its small labels resets the line height to the browser's own. */
+  --leading-auto: normal;
+  --animate-spin-slow: spin 1.6s linear infinite;
+  --animate-spin-fast: spin 1s linear infinite;
+  --animate-fade-in: fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  /* Several elements set a display, which would otherwise beat the hidden attribute. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    height: 100dvh;
+    background: var(--paper);
+    color: var(--ink);
+    font: var(--fs-2)/1.5 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  button:disabled { cursor: default; }
+  ::placeholder { color: var(--faint); opacity: 1; }
+  ::selection { background: var(--selection); }
+  * { scrollbar-width: thin; scrollbar-color: var(--soft) transparent; }
+  kbd { font: var(--fs-1) var(--mono); }
+  /* Every control is at least a target wide and high, by its own minimum size. */
+  #app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
+    min-width: var(--target);
+    min-height: var(--target);
+  }
+  /* Focus: a 2 px ring inside the focused control. The composer's text field shows it on its frame. */
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .composer-frame:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .composer-frame textarea:focus-visible { outline: none; }
+}
+
+/* With reduced motion nothing moves. Otherwise motion only shows a change (a row arriving, a fold turning) or work
+   under way (a running tool's spinner); a state that merely holds (working, down) is a colour, never a pulse. */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* A phone's fields are 16 px whatever the type scale says: below that a browser zooms the page when one takes focus.
+   Outside the layers, so no utility on a field can lower it. */
+[data-shell="phone"] :is(input, textarea, select) { font-size: 16px; }
+
+/* An assistant's answer is Markdown the page turns into HTML (parts/markdown.ts), so its elements have no component to
+   carry utilities: the body is styled by element, once, here. */
+.prose { font-size: var(--fs-3); line-height: 1.6; word-break: break-word; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.prose p { margin: 8px 0; }
+.prose h1, .prose h2 { font-size: var(--fs-4); margin: 20px 0 8px; }
+.prose h3 { font-size: var(--fs-3); margin: 20px 0 8px; }
+.prose h4, .prose h5, .prose h6 { font-size: var(--fs-3); margin: 16px 0 4px; }
+.prose ul, .prose ol { margin: 8px 0; padding-left: 20px; }
+.prose li { margin: 4px 0; }
+.prose blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--soft); color: var(--mute); }
+.prose hr { border: none; border-top: 1px solid var(--hair); margin: 16px 0; }
+.prose a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.prose code { font: var(--fs-1) var(--mono); background: var(--block); border-radius: var(--radius-sm); padding: 0 4px; }
+.prose .code-block { position: relative; margin: 12px 0; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--page); overflow: hidden; }
+.prose .code-block pre { margin: 0; padding: 8px 12px; overflow-x: auto; }
+.prose .code-block code { background: none; padding: 0; line-height: 1.6; }
+.prose .code-lang { position: absolute; top: 4px; left: 12px; font: var(--fs-1) var(--mono); color: var(--mute); }
+.prose .code-lang:not(:empty) ~ pre { padding-top: 28px; }
+.prose .code-block .copy { position: absolute; top: 4px; right: 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); opacity: 0; transition: opacity 120ms ease; }
+.prose .code-block:hover .copy, .prose .code-block .copy:focus { opacity: 1; }
+@media (hover: none) { .prose .code-block .copy { opacity: 1; } }
