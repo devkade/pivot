@@ -119,6 +119,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
   tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
   address opens Main first (decision D10) (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
   390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
+- Pivot now runs on the pi packages at 1.7.0 (it was 1.5.0: Durable, Chord, pi-ai, Codemode and the coding agent move
+  together). Back up `pivot.sqlite` and `telemetry.sqlite` before the first start on it, because the upgrade is one way
+  for stored state. The first start migrates `telemetry.sqlite` in place, and a 1.5.0 build then refuses to open it, so
+  an older release does not start until the file is restored from the backup or deleted (at most 7 days of spans are
+  lost). A generation or tool task still running in `pivot.sqlite` is saved at a newer version when it next commits,
+  and a 1.5.0 build blocks it. `pivot update` now backs up `telemetry.sqlite` with `pivot.sqlite` and puts both back
+  when the update fails, while an explicit `pivot rollback` switches releases and restores no data. The update's
+  offline config check, run before anything switches, fails on a configured model that Pi's 1.7.0 catalog no longer
+  lists (for example `openai/gpt-5-chat-latest`). Model requests keep their `pi.ai.request` span, which the 1.7.0
+  runtime still does not open (`scripts/pivot.test.ts`, `packages/host/test/model-telemetry.test.ts`).
 
 ### Fixed
 

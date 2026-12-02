@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createHost, type Facet, type Principal } from "@earendil-works/chord/next";
+import { createHost, type Facet, type Principal } from "@earendil-works/chord";
 import { registryReader, type RegistryReader } from "@earendil-works/pi-durable";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 
@@ -17,8 +17,8 @@ export interface PivotRegistry {
   close(): Promise<void>;
 }
 
-// Chord v2 host: loads the core facet and the extension facets, then composes the two Pivot registries. Pivot code touches
-// only the PivotExtensions and DurableExtensions tokens and registryReader (S0 rows 9 to 12); never the root Chord API.
+// Chord host: loads the core facet and the extension facets, then composes the two Pivot registries. Pivot code touches only
+// `createHost`, the PivotExtensions and DurableExtensions tokens and registryReader (S0 rows 9 to 12).
 export async function loadPivotRegistry(input: {
   readonly core: Facet<Principal>;
   readonly extensions: readonly NamedFacet[];

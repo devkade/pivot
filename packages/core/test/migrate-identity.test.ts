@@ -102,7 +102,7 @@ async function downgradeToLegacyShape(
   } while (cursor !== undefined);
 
   const result = await storage.commit([writes], () => {}, CTX);
-  assert.equal(result.refused, undefined, "the fixture's own writes are never refused");
+  assert.equal(result.kind, "stored", "the fixture's own writes are never refused");
 }
 
 function mainThatCreatesAndReports() {

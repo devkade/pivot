@@ -172,7 +172,7 @@ export function createCompactionHook(runtimeOf: () => Runtime): HookRegistration
           digest: digestOf(compaction.messages),
         });
         await rt.failpoint("compaction.after-summary");
-        return { summary };
+        return { kind: "summary", summary };
       } catch (error) {
         rt.reportExtension(error);
         return undefined;

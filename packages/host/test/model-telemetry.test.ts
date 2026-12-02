@@ -97,7 +97,7 @@ function phaseOf(telemetry: InMemoryTelemetryContext): RecordedTelemetrySpan {
 
 test("a model call is one pi.ai.request span with the terminal usage, cost and stop, under the caller's span", async () => {
   const message = { ...fauxAssistantMessage("hi", { responseId: "stub-response" }), usage };
-  const models = withRequestTelemetry(scripted(message), "1.5.0");
+  const models = withRequestTelemetry(scripted(message), "1.7.0");
   const telemetry = new InMemoryTelemetryContext();
 
   // The caller's span stands where Durable's `pi.durable.phase` span stands: `options.telemetry` is a span, not a root.

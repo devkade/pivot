@@ -21,6 +21,8 @@ bot="$HOME/.pivot/bot"
 state="$bot/state"
 config="$bot/config.json"
 db="$state/pivot.sqlite"
+# Chord migrates this file in place when a newer release opens it, and an older release then refuses to open it.
+telemetry="$state/telemetry.sqlite"
 log="$state/logs/pivot.out.log"
 current="$root/current"
 retained="$root/previous"
@@ -90,8 +92,9 @@ rollback() {
   fi
   if [[ $migrating == 1 ]]; then cp -p "$backup/config.json" "$config" || return "$rc"; fi
   if [[ $starting == 1 ]]; then
-    rm -f "$db" "$db-wal" "$db-shm" || return "$rc"
+    rm -f "$db" "$db-wal" "$db-shm" "$telemetry" "$telemetry-wal" "$telemetry-shm" || return "$rc"
     if [[ -f "$backup/pivot.sqlite" ]]; then cp -p "$backup/pivot.sqlite" "$db" || return "$rc"; fi
+    if [[ -f "$backup/telemetry.sqlite" ]]; then cp -p "$backup/telemetry.sqlite" "$telemetry" || return "$rc"; fi
     if [[ "$mode" == install ]]; then rm -f "$plist" || return "$rc"; fi
   fi
   if [[ $stopped == 1 ]]; then launchctl bootstrap "$domain" "$plist" || return "$rc"; fi
@@ -106,13 +109,15 @@ if [[ "$mode" == update ]]; then
   launchctl bootout "$target"
   stopped=1
 fi
-if [[ -f "$db" ]]; then
-  "$node" --disable-warning=ExperimentalWarning --input-type=module -e '
-    import { backup, DatabaseSync } from "node:sqlite";
-    const database = new DatabaseSync(process.argv[1], { readOnly: true });
-    try { await backup(database, process.argv[2]); } finally { database.close(); }
-  ' "$db" "$backup/pivot.sqlite"
-fi
+for file in "$db" "$telemetry"; do
+  if [[ -f "$file" ]]; then
+    "$node" --disable-warning=ExperimentalWarning --input-type=module -e '
+      import { backup, DatabaseSync } from "node:sqlite";
+      const database = new DatabaseSync(process.argv[1], { readOnly: true });
+      try { await backup(database, process.argv[2]); } finally { database.close(); }
+    ' "$file" "$backup/$(basename "$file")"
+  fi
+done
 migrating=1
 "$node" packages/host/src/migrate-cli.ts --settings-only
 "$node" packages/host/src/check-config-cli.ts

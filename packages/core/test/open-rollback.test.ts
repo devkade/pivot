@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHost } from "@earendil-works/chord/next";
+import { createHost } from "@earendil-works/chord";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { registryReader } from "@earendil-works/pi-durable";

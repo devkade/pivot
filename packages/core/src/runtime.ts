@@ -1,5 +1,5 @@
-import { defineFacet, keyedEntries } from "@earendil-works/chord/next";
-import type { Facet, Principal } from "@earendil-works/chord/next";
+import { defineFacet, keyedEntries } from "@earendil-works/chord";
+import type { Facet, Principal } from "@earendil-works/chord";
 import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import {
   createRegistry,

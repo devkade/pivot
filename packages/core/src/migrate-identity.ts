@@ -193,5 +193,5 @@ export async function migrateIdentity(storage: Storage, identity: Readonly<Recor
   await migrateTickets(storage, identity, writes);
   if (writes.length === 0) return;
   const result = await storage.commit([writes], () => {}, CTX);
-  if (result.refused !== undefined) throw new IdentityMigrationError(`the identity migration was refused: ${String(result.refused)}`);
+  if (result.kind === "refused") throw new IdentityMigrationError(`the identity migration was refused: ${String(result.refused)}`);
 }

@@ -2,7 +2,7 @@ import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import type { Facet, Principal } from "@earendil-works/chord/next";
+import type { Facet, Principal } from "@earendil-works/chord";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
