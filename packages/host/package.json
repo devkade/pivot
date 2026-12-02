@@ -1,6 +1,6 @@
 {
   "name": "@pivot/host",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -25,11 +25,11 @@
     "@earendil-works/pi-durable": "1.5.0",
     "@earendil-works/pi-schema": "1.5.0",
     "@earendil-works/pi-telemetry": "1.5.0",
-    "@pivot/agent-skills": "0.3.0",
-    "@pivot/coding-tools": "0.3.0",
-    "@pivot/core": "0.3.0",
-    "@pivot/extension-api": "0.3.0",
-    "@pivot/extension-messenger": "0.3.0",
-    "@pivot/extension-watchdog": "0.3.0"
+    "@pivot/agent-skills": "0.3.1",
+    "@pivot/coding-tools": "0.3.1",
+    "@pivot/core": "0.3.1",
+    "@pivot/extension-api": "0.3.1",
+    "@pivot/extension-messenger": "0.3.1",
+    "@pivot/extension-watchdog": "0.3.1"
   }
 }
