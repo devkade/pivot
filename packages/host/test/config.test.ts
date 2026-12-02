@@ -357,24 +357,19 @@ test("prompts.projects defaults to empty and accepts a list of absolute paths", 
   assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).prompts, { projects: ["/a/repo", "/b/repo"] });
 });
 
-test("the deprecated instructions section still loads as prompts.projects, and both together are refused", async () => {
-  const legacy = await write(valid({ instructions: { projects: ["/a/repo"] } }));
-  assert.deepEqual((await loadPivotConfig({ path: legacy, importPackage })).prompts, { projects: ["/a/repo"] });
-
-  const both = await write(valid({ prompts: { projects: ["/a/repo"] }, instructions: { projects: ["/b/repo"] } }));
-  const error = await rejection(loadPivotConfig({ path: both, importPackage }));
-  assert.equal(error.code, "invalid");
-  assert.match(error.message, /prompts: given together with the deprecated instructions/);
+test("the removed instructions key stops the load and names the migration, with or without prompts beside it", async () => {
+  for (const file of [valid({ instructions: { projects: ["/a/repo"] } }), valid({ prompts: { projects: ["/a/repo"] }, instructions: { projects: ["/b/repo"] } })]) {
+    const error = await rejection(loadPivotConfig({ path: await write(file), importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, /instructions: renamed to "prompts"; run `npm run migrate -w @pivot\/host`/);
+  }
 });
 
-test("a relative prompts.projects entry is rejected, naming its index under the key that was used", async () => {
+test("a relative prompts.projects entry is rejected, naming its index", async () => {
   const path = await write(valid({ prompts: { projects: ["/a/repo", "relative/repo"] } }));
   const error = await rejection(loadPivotConfig({ path, importPackage }));
   assert.equal(error.code, "invalid");
   assert.match(error.message, /prompts\.projects\.1: must be an absolute path/);
-
-  const legacy = await write(valid({ instructions: { projects: ["relative/repo"] } }));
-  assert.match((await rejection(loadPivotConfig({ path: legacy, importPackage }))).message, /instructions\.projects\.0: must be an absolute path/);
 });
 
 test("timeZone defaults to the machine's zone, keeps an IANA name and rejects anything Intl does not know", async () => {
@@ -399,12 +394,6 @@ test("an unset timeZone follows the OS zone the process runs in", async () => {
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
-});
-
-test("instructions rejects an unknown key", async () => {
-  const path = await write(valid({ instructions: { projects: [], extra: 1 } }));
-  const error = await rejection(loadPivotConfig({ path, importPackage }));
-  assert.match(error.message, /instructions\.extra: unknown field/);
 });
 
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {

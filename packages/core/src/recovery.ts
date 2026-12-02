@@ -95,7 +95,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
   }
 }
 
-export type SweepCounts = {
+type SweepCounts = {
   readonly sent: number;
   readonly gone: number;
   readonly failed: number;

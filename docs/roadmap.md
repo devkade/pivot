@@ -10,11 +10,11 @@ Planning is tracked here until the 1st milestone starts; single pieces of work a
 
 ## Experiment: fan-out (branch `experiment/fanout-routing`)
 
-The 2nd milestone lists Fan-out as an option. The experiment ([plan.md](../.re0/iteration/v3-superagent-fanout/plan.md), [report.md](../.re0/iteration/v3-superagent-fanout/report.md)) put a `routing.fanout` switch, off by default, in front of a follow-up going straight to a Ticket's Executor. It never ran a real-model A/B, prod and dev never turned it on, and its release rule cost seven rounds of bugs. Its code (fan-out routing and the Executor's `handback`) is out of `main` as of 2026-11-11 and lives on `experiment/fanout-routing`; the measured case for removing it is in [core-tools/review.md](https://github.com/devkade/pivot/blob/5d140ad/.scratch/core-tools/review.md) (no longer tracked; linked at the last commit that had it). Reviving it means reviving the release path and verifying it again.
+The 2nd milestone lists Fan-out as an option. The experiment ([plan.md](https://github.com/devkade/pivot/blob/re0-archive/.re0/iteration/v3-superagent-fanout/plan.md), [report.md](https://github.com/devkade/pivot/blob/re0-archive/.re0/iteration/v3-superagent-fanout/report.md)) put a `routing.fanout` switch, off by default, in front of a follow-up going straight to a Ticket's Executor. It never ran a real-model A/B, prod and dev never turned it on, and its release rule cost seven rounds of bugs. Its code (fan-out routing and the Executor's `handback`) is out of `main` as of 2026-11-11 and lives on `experiment/fanout-routing`; the measured case for removing it is in [core-tools/review.md](https://github.com/devkade/pivot/blob/5d140ad/.scratch/core-tools/review.md) (no longer tracked; linked at the last commit that had it). Reviving it means reviving the release path and verifying it again.
 
 ## Experiment: codemode in the Executor Session
 
-`executors.builtin.codemode.enabled` adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](../.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
+`executors.builtin.codemode.enabled` adds codemode to the Built-in Executor as its own extension. Its behaviour is proved: across a `kill -9` inside a script the outward guarantees hold and no nested call repeats, a stop ends the script, and one script's bookkeeping is about 344 bytes. The A/B ([report](https://github.com/devkade/pivot/blob/re0-archive/.re0/iteration/codemode-ab/report.md)) shows completion unchanged on both sets, one turn saved in thirteen on short Tickets and none on long ones (a shell loop already batches), and about 1 116 tokens of extra prompt on every request — the tool declaration plus a section that re-declares each tool as TypeScript for scripts.
 
 **Decision (the person's call, 2026-11-10): on in the Built-in Executor with a section budget of 0, off in Main** (`packages/host/test/compose.test.ts` pins the Executor default; `packages/core/test/codemode-main.test.ts` covers Main with it off and on). The evidence argued for off in both: re-measured with the zero budget, codemode still costs +18% to +42% of the prompt and saves no turn. The reason is mechanical: the model already batches independent tool calls in one turn, `bash` batches anything a shell can express, and the read tools return pages — so a script has no loop left to collapse, and its section adds about 1 100 tokens (Executor) or doubles the prompt (Main). Revisit only with a dependency-chain fixture or an extension tool `bash` cannot batch (MCP, 2nd milestone).
 
@@ -46,7 +46,6 @@ Settings are done as well: `~/.pivot/bot/config.json` is the one deployment file
 Not done:
 
 - **S1b (Slack):** skipped at the owner's decision; no Slack token is configured. The `SourceContext` seam S2 added already serves it.
-- **The S1a live Discord check:** `packages/e2e/live/discord-live.ts` is written and the bot can reach the test channel, but the check needs a person to post an addressed message, which has not happened yet. Nothing about the live path is proven.
 - **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
 - **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
 
@@ -57,14 +56,12 @@ Delivered:
 - A source with no messenger is answered in the Main conversation, with no Receipt and no thread.
 - The core has a built-in Executor, so Pivot runs Tickets with no extension. Executors are chosen per Ticket, and the `executor-durable` extension is gone.
 - The core builds the Watchdogs' reader. Boundary rules B9-B10 keep Pivot's documents and the core's internals inside the core.
-- The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations.
+- The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations. Removed later (structure 11): the host's HTTP server and the page in `packages/console/` took its place.
 - SIGKILL suites `test:builtin`, `test:executors` and `test:operator` join the earlier seven. `test:builtin` was later folded into `test:operator`: same five kill points on the same no-extension path, and the operator suite also proves the socket's dedupe.
 
 Not done:
 
 - The live Discord path has not been re-run after these changes, and the running daemon's `config.json` still names the removed Executor extension.
-- The operator server has no client UI yet.
-- `docs/architecture/figures/13-code-layout.svg` is stale until it is re-rendered from its `.mmd`.
 
 ## Test layers
 
@@ -87,7 +84,7 @@ Not done:
 
 ## Open items
 
-- **S0 experiments:** done; six spikes passed review (see `.re0/iteration/v2-pi-native-gateway/1st-design/spikes/s0/README.md`). Settled: core tools and host code share one commit body, and the duplicate check runs before `Conversation.submit`; triggers are submitted with `whenBusy: "followUp"` and replies go through a `reply` tool, because under `steer` two Threads shared one answer entry; on a storage failure the host reopens the same file, calls `resume()`, and resubmits with the same `requestId`; extensions register through Chord v2 (`@earendil-works/chord/next`) and `registryReader`; the messenger extension fills agent-messenger gaps with thin REST helpers (Discord: thread from a message, history cursors; Slack: `oldest`). Still unconfirmed: whether a repeated `requestId` alone prevents a duplicate `createTicket`; when two busy-time triggers share one request; whether a failed commit was applied after reopen; the esbuild plugin build path and real file-edit reload; agent-messenger versions after 2.34.0; whether the Discord listener exposes a connection-state getter.
+- **S0 experiments:** done; six spikes passed review (see [`.re0/iteration/v2-pi-native-gateway/1st-design/spikes/s0/README.md`](https://github.com/devkade/pivot/blob/re0-archive/.re0/iteration/v2-pi-native-gateway/1st-design/spikes/s0/README.md) at the `re0-archive` tag). Settled: core tools and host code share one commit body, and the duplicate check runs before `Conversation.submit`; triggers are submitted with `whenBusy: "followUp"` and replies go through a `reply` tool, because under `steer` two Threads shared one answer entry; on a storage failure the host reopens the same file, calls `resume()`, and resubmits with the same `requestId`; extensions register through Chord v2 (`@earendil-works/chord/next`) and `registryReader`; the messenger extension fills agent-messenger gaps with thin REST helpers (Discord: thread from a message, history cursors; Slack: `oldest`). Still unconfirmed: whether a repeated `requestId` alone prevents a duplicate `createTicket`; when two busy-time triggers share one request; whether a failed commit was applied after reopen; the esbuild plugin build path and real file-edit reload; agent-messenger versions after 2.34.0; whether the Discord listener exposes a connection-state getter.
 - **Credentials:** a Slack bot token and app token are not configured yet; the Discord bot "Pivot" is.
 
 ## Deferred

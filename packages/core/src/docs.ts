@@ -1,7 +1,6 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
-import type { JobOrigin, JobOwner, JobProcess, JobState } from "./jobs.ts";
 
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
@@ -129,7 +128,7 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-export type OutboxState = {
+type OutboxState = {
   pending: string[];
   failed?: string[];
   // The opening lines of Tickets whose Thread has not been heard from yet (`create-ticket.ts` writes one per new Ticket).
@@ -277,6 +276,25 @@ export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
   checkpointWhen,
 });
 
+/** Who the job's result goes to. A Main job becomes a Ticket job at the handover; a Ticket job never changes owner. */
+export type JobOwner = { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: string };
+
+/** What the owning run was answering when the command started: what a handover builds its Ticket from. */
+export type JobOrigin =
+  | { readonly kind: "trigger"; readonly triggerRef: string; readonly threadKey: string; readonly text: string }
+  | { readonly kind: "report"; readonly ticketId: string }
+  | { readonly kind: "none" };
+
+/** The process group and its two files. `startedAt` is `ps -o lstart=` text, which rules out a reused pid. */
+export type JobProcess = { readonly pid: number; readonly startedAt: string; readonly out: string; readonly exit: string };
+
+export type JobState =
+  | { readonly kind: "running" }
+  | { readonly kind: "finished"; readonly exitCode: number }
+  | { readonly kind: "killed"; readonly reason: string }
+  /** The group is gone and wrote no exit code: a reboot, an OOM kill, or a pid the record can no longer prove. */
+  | { readonly kind: "lost" };
+
 export type JobRecordValue = {
   // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
   id: string;
@@ -317,7 +335,7 @@ export const JobDoc = defineDocFamily<JobRecordValue, null>({
 
 // `dropped`: ended jobs that fell out of `recent` and whose output files are still on disk; the job task deletes them.
 // Optional because an index written before it existed has none.
-export type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
+type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
 
 // The job id counter and the ids of the running jobs. A document family cannot be scanned (see OutboxDoc above), so
 // every reader that asks "which jobs run now" reads this list.

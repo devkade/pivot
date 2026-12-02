@@ -19,7 +19,7 @@ interface Timing {
   readonly startedAt: number;
 }
 
-export interface StalledContext extends Timing {
+interface StalledContext extends Timing {
   readonly watchStages: readonly string[];
   readonly quietReportStates: readonly string[];
   readonly stalledAfterMs: number;
@@ -27,7 +27,7 @@ export interface StalledContext extends Timing {
   readonly firstSeen: ReadonlyMap<string, number>;
 }
 
-export interface ConnectionContext extends Timing {
+interface ConnectionContext extends Timing {
   readonly healthKeySuffixes: readonly string[];
   readonly connectionDownMs: number;
   readonly notifyThread?: string;
@@ -36,7 +36,7 @@ export interface ConnectionContext extends Timing {
 // A Ticket whose Thread has said nothing since the Ticket opened. `silence` is what the Watchdog read: the Ticket's own
 // start time and whether its Thread ever heard from anyone. The Ticket itself may be perfectly healthy (an Executor that
 // has not reported yet is `stalled-ticket`'s business); what this catches is the person never being told the work started.
-export interface SilentContext extends Timing {
+interface SilentContext extends Timing {
   readonly watchStages: readonly string[];
   readonly silentThreadMs: number;
   // Whether a post reached the Start Thread after the Ticket opened.

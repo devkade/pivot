@@ -22,7 +22,6 @@ const commands = {
   launchd: [" [print|status|uninstall --yes]", "Manage the macOS LaunchAgent", "launchd-cli.ts"],
   migrate: [" [--settings-only]", "Migrate the instance layout or only its settings", "migrate-cli.ts"],
   prompts: ["", "Show the composed prompts", "prompts-cli.ts"],
-  instructions: ["", "Alias for prompts", "prompts-cli.ts"],
 };
 const stableTag = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const gitOid = /^[0-9a-f]{40}$/;

@@ -6,7 +6,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
-import { assetOf } from "./assets.ts";
+import { assetOf, assetReply } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../entries-panel.ts";
 import type { ModelsPanel } from "../models-panel.ts";
@@ -144,13 +144,12 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   };
   let streams = 0;
 
-  const serveAsset = async (res: ServerResponse, name: string): Promise<void> => {
+  const serveAsset = async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const asset = options.staticDir === undefined ? undefined : assetOf(name);
     if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
     try {
-      const body = await readFile(join(options.staticDir!, asset.name));
-      res.writeHead(200, { "content-type": asset.contentType, "content-length": body.length });
-      res.end(body);
+      const reply = assetReply(asset, await readFile(join(options.staticDir!, asset.name)), req.headers["if-none-match"]);
+      res.writeHead(reply.status, reply.headers).end(reply.body);
     } catch {
       sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
     }
@@ -234,7 +233,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         const refusal = allowed(request, admission);
         if (refusal !== undefined) return void sendError(res, refusal);
         const reply = await handle(request, deps);
-        if (reply.kind === "asset") return void (await serveAsset(res, reply.name));
+        if (reply.kind === "asset") return void (await serveAsset(req, res, reply.name));
         if (reply.kind === "stream") {
           answered();
           return void (await serveStream(res, reply));

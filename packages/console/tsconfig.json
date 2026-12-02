@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "allowJs": false,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src", "test", "vite.config.ts", "dev-proxy.ts"]
+}

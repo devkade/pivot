@@ -1,0 +1,254 @@
+// The console page in a real browser, against the host's real HTTP server and the page's real files. The core behind the
+// server is a fake that serves fixed Tickets and conversations, records what the page sends and streams nothing live:
+// the page is what is under test, not Pivot.
+import { execFile } from "node:child_process";
+import { rmSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import type { Models } from "@earendil-works/pi-ai";
+import { CoreError, type ConsoleCore } from "@pivot/core";
+import { startHostServer, type HostServer } from "@pivot/host";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CONSOLE_DIR = resolve(HERE, "../../../console");
+const VITE = resolve(HERE, "../../../../node_modules/vite/bin/vite.js");
+
+let builtDir: Promise<string> | undefined;
+/** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
+function builtPage(): Promise<string> {
+  builtDir ??= (async () => {
+    const out = await mkdtemp(join(tmpdir(), "pivot-console-"));
+    process.once("exit", () => rmSync(out, { recursive: true, force: true }));
+    // The suites of one run build side by side into their own directories; Vite's lock is for one project's one build.
+    await promisify(execFile)(process.execPath, [VITE, "build", CONSOLE_DIR, "--outDir", out, "--emptyOutDir", "--bypass-lock"]);
+    return out;
+  })();
+  return builtDir;
+}
+
+export interface FakeEntry {
+  readonly id: string;
+  readonly at: number;
+  readonly kind: string;
+  readonly text?: string;
+  // A tool step's fields, as the core writes them.
+  readonly tool?: string;
+  readonly args?: string;
+  readonly callId?: string;
+  readonly isError?: boolean;
+  // An assistant line's turn, as the core writes it (core/src/entries.ts): "provider/model", the level and the usage.
+  readonly model?: string;
+  readonly thinkingLevel?: string;
+  readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
+}
+
+export interface FakeTicket {
+  readonly ticketId: string;
+  readonly title: string;
+  readonly status: string;
+  readonly updatedAt: number;
+  // The rest of the core's Ticket view, for an ended Ticket's summary.
+  readonly startedAt?: number;
+  readonly assignments?: number;
+  readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
+  /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
+  readonly source?: string;
+  /** Its open questions, oldest first, as the core lists them. */
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+}
+
+export interface ConsoleFixture {
+  readonly tickets: readonly FakeTicket[];
+  /** Entries per conversation: `main`, or a Ticket's id. */
+  readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
+  /** The Health board's entries; unset, it has none. */
+  readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
+}
+
+// The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
+const cursorOf = (ticket: { updatedAt: number; ticketId: string }) => `${ticket.updatedAt}:${ticket.ticketId}`;
+
+export interface ConsoleServer {
+  readonly url: string;
+  /** The bodies of every POST /api/say and /api/deliver, in order. */
+  readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
+  /** The Ticket id of every stop the core was asked for, in order. */
+  readonly stopped: string[];
+  /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
+  push(conversation: string, entries: readonly FakeEntry[]): void;
+  /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
+  update(ticketId: string, change: Partial<FakeTicket>): void;
+  /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
+  dropFollows(): void;
+  close(): Promise<void>;
+}
+
+// The core's ConversationRef: "main", or `{ ticketId }`.
+function keyOf(conversation: unknown): string {
+  if (conversation === "main") return "main";
+  if (typeof conversation === "object" && conversation !== null && "ticketId" in conversation && typeof conversation.ticketId === "string") return conversation.ticketId;
+  throw new Error(`not a conversation: ${JSON.stringify(conversation)}`);
+}
+
+type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void; readonly end: () => void };
+
+type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
+
+// A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
+  return {
+    read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
+      if (query.kind === "health") return fixture.health ?? [];
+      // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
+      // per status of every Ticket.
+      if (query.kind === "tickets") {
+        const matching = tickets.filter((ticket) => query.where?.status?.includes(ticket.status) ?? true).sort((a, b) => b.updatedAt - a.updatedAt || b.ticketId.localeCompare(a.ticketId));
+        const start = query.cursor === undefined ? 0 : matching.findIndex((ticket) => cursorOf(ticket) === query.cursor) + 1;
+        const items = matching.slice(start, start + (query.limit ?? 10));
+        const counts: Record<string, number> = {};
+        for (const ticket of tickets) counts[ticket.status] = (counts[ticket.status] ?? 0) + 1;
+        const next = start + items.length < matching.length ? cursorOf(items.at(-1)!) : undefined;
+        return { items, total: matching.length, counts, asOf: 0, ...(next === undefined ? {} : { next }) };
+      }
+      if (query.kind === "ticket") {
+        // A delivery is addressed to the Ticket's start Thread, so a Ticket the page can write to has one; the source
+        // that started it decides where Main answers a message about it.
+        const ticket = tickets.find((each) => each.ticketId === query.ticketId);
+        return ticket && { ...ticket, startThread: `${ticket.source ?? "user"}:t-${ticket.ticketId}`, start: { source: { entry: ticket.source ?? "user" } } };
+      }
+      if (query.kind === "agent") return undefined;
+      return undefined;
+    },
+    // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
+    stop: async (input: { ticketId: string }) => {
+      stopped.push(input.ticketId);
+      const ticket = tickets.find((each) => each.ticketId === input.ticketId);
+      if (ticket === undefined) throw new CoreError("unknown_ticket", `stop: no Ticket ${input.ticketId}`);
+      if (ticket.status === "stopped") return { result: "already_stopped", ticketId: ticket.ticketId };
+      if (ticket.status === "completed" || ticket.status === "dropped") return { result: "already_ended", ticketId: ticket.ticketId, status: ticket.status };
+      ticket.status = "stopped";
+      return { result: "stopped", ticketId: ticket.ticketId };
+    },
+    // Newest last, `limit` from the end, `before` an entry id: the core's own paging, enough for the page's reads.
+    entries: async (input: { conversation: unknown; before?: string; limit?: number }) => {
+      const all = fixture.entries[keyOf(input.conversation)] ?? [];
+      const end = input.before === undefined ? all.length : all.findIndex((entry) => entry.id === input.before);
+      const start = Math.max(0, end - (input.limit ?? 50));
+      return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
+    },
+    // A follow hears what `push` hands it, until it stops or `dropFollows` ends it.
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"]) => {
+      const { promise: closed, resolve: end } = Promise.withResolvers<void>();
+      const watch: Listener = { key: keyOf(input.conversation), listener, end };
+      listeners.add(watch);
+      return { stop: async () => void listeners.delete(watch), closed };
+    },
+    // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
+    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
+    receive: async (input: unknown, options?: { deliverTo?: string }) => {
+      const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
+      if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
+      sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
+      if (ticket === undefined) return { result: "accepted" };
+      const resumed = ticket.status === "completed" || ticket.status === "dropped";
+      if (resumed) ticket.status = "working";
+      return { result: "accepted", delivery: resumed ? "resumed" : "delivered" };
+    },
+    jobs: async () => [],
+  } as unknown as ConsoleCore;
+}
+
+const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => undefined }) as unknown as Models;
+
+export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
+  const sent: ConsoleServer["sent"] = [];
+  const stopped: string[] = [];
+  const listeners = new Set<Listener>();
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners);
+  const server: HostServer = await startHostServer({
+    core: () => core,
+    models: noModels,
+    identity: { instance: "console-test", home: "~", defaultHome: true },
+    door: { kind: "loopback", port: 0 },
+    staticDir: await builtPage(),
+  });
+  const push = (conversation: string, entries: readonly FakeEntry[]) => {
+    for (const each of listeners) if (each.key === conversation) each.listener(entries);
+  };
+  const update = (ticketId: string, change: Partial<FakeTicket>) => {
+    const ticket = tickets.find((each) => each.ticketId === ticketId);
+    if (ticket === undefined) throw new Error(`update: no Ticket ${ticketId}`);
+    Object.assign(ticket, change);
+  };
+  const dropFollows = () => {
+    for (const each of [...listeners]) {
+      listeners.delete(each);
+      each.end();
+    }
+  };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, dropFollows, close: () => server.close() };
+}
+
+/**
+ * The installed Chrome first (present on a developer's machine and on the CI runners, no download), else the Chromium
+ * Playwright manages. A machine with neither fails here, by name, rather than skipping the check.
+ */
+export async function launchBrowser(): Promise<Browser> {
+  try {
+    return await chromium.launch({ channel: "chrome" });
+  } catch (chrome) {
+    try {
+      return await chromium.launch();
+    } catch {
+      throw new Error(`no browser for the console tests: install Google Chrome, or run \`npx playwright-core install chromium\` (${(chrome as Error).message.split("\n")[0]})`);
+    }
+  }
+}
+
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
+}
+export const DESKTOP: Viewport = { width: 1280, height: 800 };
+export const PHONE: Viewport = { width: 390, height: 844 };
+
+// Every wait in these tests is for the page to draw what one local request returns; far longer means it never will.
+const DRAW_TIMEOUT_MS = 10_000;
+
+/**
+ * A fresh page (its own storage) at `viewport`, opened on `url`, with the shell drawn. A script error fails it. `media`
+ * sets the appearance and the motion preference the page reads from the system.
+ */
+export async function openConsole(
+  browser: Browser,
+  url: string,
+  viewport: Viewport,
+  media: { colorScheme?: "light" | "dark"; reducedMotion?: "reduce" | "no-preference" } = {},
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport, ...media });
+  context.setDefaultTimeout(DRAW_TIMEOUT_MS);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    // The browser asks for /favicon.ico on its own; the page has none, and that 404 is not the page's error.
+    if (message.type() === "error" && !message.location().url.endsWith("/favicon.ico")) errors.push(`${message.text()} (${message.location().url})`);
+  });
+  await page.goto(url);
+  try {
+    await page.waitForSelector("#app[data-shell] .conv-rows", { state: "attached" });
+  } catch (error) {
+    await context.close();
+    throw new Error(`the page did not draw a shell${errors.length > 0 ? `: ${errors.join("; ")}` : ""}`, { cause: error });
+  }
+  if (errors.length > 0) {
+    await context.close();
+    throw new Error(`the page reported errors: ${errors.join("; ")}`);
+  }
+  return { context, page };
+}

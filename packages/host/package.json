@@ -8,13 +8,12 @@
   },
   "scripts": {
     "start": "node src/supervisor-cli.ts",
-    "start:direct": "node src/main.ts",
+    "start:direct": "[ -e ../../pivot-release.json ] || npm run build -w @pivot/console && node src/main.ts",
     "setup": "node src/setup-cli.ts",
     "launchd": "node src/launchd-cli.ts",
     "status": "node src/status-cli.ts",
     "check-config": "node src/check-config-cli.ts",
     "prompts": "node src/prompts-cli.ts",
-    "instructions": "node src/prompts-cli.ts",
     "migrate": "node src/migrate-cli.ts",
     "test": "node --test 'test/**/*.test.ts'"
   },

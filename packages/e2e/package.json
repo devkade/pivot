@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "live:discord": "node live/discord-live.ts",
     "test:kill": "node --test 'test/recovery/*.kill.test.ts'",
     "test:concurrent": "node --test 'test/concurrent/*.kill.test.ts'",
     "test:follow": "node --test 'test/follow/*.kill.test.ts'",
@@ -28,5 +27,8 @@
     "@pivot/extension-messenger": "0.3.1",
     "@pivot/extension-watchdog": "0.3.1",
     "@pivot/host": "0.3.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
   }
 }

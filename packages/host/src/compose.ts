@@ -34,8 +34,6 @@ export interface ComposeInput {
   };
   readonly agentDir: string;
   readonly clock?: Clock;
-  // Lets a diagnostic script observe a Trigger before it reaches `receive`, without knowing which platform it is.
-  readonly wrapTrigger?: (entryId: string, trigger: TriggerAPI) => TriggerAPI;
   // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
   // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
   readonly images?: ImageProcessor;
@@ -171,10 +169,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
       throw new ConfigError("invalid", `extensions.${entry.entryId}: only an executor entry takes a description or a model`);
     }
 
-    const rawTrigger = provided.has("trigger") ? apis.trigger : undefined;
-    // Lets a diagnostic script observe a Trigger before it reaches `receive` (packages/e2e/live/discord-live.ts),
-    // without the host knowing which platform it is.
-    const trigger = rawTrigger === undefined ? undefined : (input.wrapTrigger?.(entry.entryId, rawTrigger) ?? rawTrigger);
+    const trigger = provided.has("trigger") ? apis.trigger : undefined;
     const channel = provided.has("channel") ? apis.channel : undefined;
     const webhook = provided.has("webhook") ? apis.webhook : undefined;
     const executor = provided.has("executor") ? apis.executor : undefined;

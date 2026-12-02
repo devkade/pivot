@@ -6,7 +6,7 @@ import type { ConsoleCore, ConversationEntry, ConversationRef, EntryWatch } from
 // Entries a single frame carries, so one socket frame or one SSE event stays small.
 const BATCH = 10;
 
-export interface StreamSink {
+interface StreamSink {
   entries(entries: readonly ConversationEntry[]): void;
   end(reason?: string): void;
 }

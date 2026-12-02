@@ -761,22 +761,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** The entry points S6 implements: S4's plus `stop` and `retry`. */
-export type S6EntryPoint = S4EntryPoint | "stop" | "retry";
-
-export type S6Core = Pick<Core, S6EntryPoint>;
-
-/** The entry points S9 implements: S6's plus `entries` and `watchEntries`. */
-export type S9EntryPoint = S6EntryPoint | "entries" | "watchEntries";
-
-export type S9Core = Pick<Core, S9EntryPoint>;
-
-/** The entry points S10 implements: S9's plus `progress`, an Executor Session's heartbeat. */
-export type S10EntryPoint = S9EntryPoint | "progress";
-
-export type S10Core = Pick<Core, S10EntryPoint>;
-
-/** What the host's HTTP server uses: S10's entry points plus `setAgent`, and the job and Main controls the page drives. */
-export type ConsoleEntryPoint = S10EntryPoint | "setAgent" | "abortMain" | "jobs" | "killJob";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, and the job and Main controls the page drives. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

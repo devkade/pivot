@@ -29,7 +29,7 @@ const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "drop
 // report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
 // says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
 // Report.
-export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
+type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (

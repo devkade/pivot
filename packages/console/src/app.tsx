@@ -1,0 +1,146 @@
+import { useEffect, useLayoutEffect } from "react";
+import type { Console } from "./lib/console.tsx";
+import { useMedia, useStore } from "./lib/hooks.ts";
+import { ShortcutsSheet } from "./parts/sheet.tsx";
+import { isSheetKey } from "./parts/shortcuts.ts";
+import { Desktop } from "./shells/desktop.tsx";
+import { contentOf, inputOf } from "./shells/focus.ts";
+import { Phone } from "./shells/phone.tsx";
+import { titleOf } from "./state/actions/index.ts";
+import { pageTitle } from "./state/route.ts";
+import { viewOfKey } from "./state/store.ts";
+
+// Read the viewport, not the user agent; swapping the frame leaves the store in place.
+const PHONE_QUERY = "(max-width: 720px)";
+
+function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
+  const { state } = store;
+  if (state.openPicker !== undefined) {
+    event.preventDefault();
+    const popover = document.querySelector<HTMLElement>("#app .agent-popover:not([hidden])");
+    const toggle = popover && document.querySelector<HTMLElement>(`#app [aria-controls="${CSS.escape(popover.id)}"]`);
+    actions.setPicker(state.view, undefined);
+    toggle?.focus();
+  } else if (state.panelOpen) {
+    event.preventDefault();
+    actions.setPanelOpen(false);
+  } else if (state.phoneList && document.getElementById("app")?.dataset.shell === "phone") {
+    event.preventDefault();
+    actions.setPhoneList(false);
+  }
+}
+
+function handleKey(event: KeyboardEvent, console: Console) {
+  const { store, actions } = console;
+  const { state } = store;
+  if (isSheetKey(event)) {
+    event.preventDefault();
+    actions.setSheetOpen(!state.sheetOpen);
+    return;
+  }
+  if (state.sheetOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setSheetOpen(false);
+    }
+    return;
+  }
+  if (event.key === "Escape") {
+    closeOverlay(event, console);
+    return;
+  }
+  // Use the physical key: on a Mac, Alt turns M into another character.
+  if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === "KeyM") {
+    event.preventDefault();
+    actions.setMainHidden(!state.mainHidden);
+    return;
+  }
+  if (event.key === "." && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    actions.setPanelOpen(!state.panelOpen);
+    return;
+  }
+  if (event.key !== "Tab" || !event.shiftKey) return;
+  // Main's composer can sit beside an open Ticket; change the conversation in focus, not always the open view.
+  const focused = document.activeElement?.closest<HTMLElement>(".composer[data-view], .conv[data-view]");
+  if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
+}
+
+function usePageEffects({ store, actions }: Console) {
+  useLayoutEffect(() => {
+    const writeTitle = () => {
+      const { state } = store;
+      document.title = pageTitle(titleOf(state, state.view), state.access?.identity?.instance);
+    };
+    // Name the instance too, so a dev console is never mistaken for prod.
+    const stop = [store.on("access", writeTitle), store.on("view", writeTitle), store.on("tickets", writeTitle), store.on("ticket", writeTitle)];
+    writeTitle();
+    return () => {
+      for (const off of stop) off();
+    };
+  }, [store]);
+
+  useEffect(() => {
+    let opener: Element | null | undefined;
+    return store.on("panel", () => {
+      if (store.state.panelOpen) {
+        opener ??= document.activeElement;
+        return;
+      }
+      const previous = opener;
+      opener = undefined;
+      const focused = document.activeElement;
+      if (focused === document.body || document.getElementById("panel")?.contains(focused)) {
+        // After the shell has heard the close: on a phone, the content underneath the panel was inert.
+        queueMicrotask(() => {
+          if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) previous.focus();
+          else {
+            const kind = document.getElementById("app")?.dataset.shell === "phone" ? "phone" : "desktop";
+            inputOf(kind, store.state)?.focus();
+          }
+        });
+      }
+    });
+  }, [store]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => handleKey(event, { store, actions });
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [store, actions]);
+}
+
+export function App() {
+  const { store, actions, state } = useStore("status");
+  const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
+  usePageEffects({ store, actions });
+
+  return (
+    <>
+      {/* biome-ignore lint/a11y/useValidAnchor: The skip link navigates within the page without overwriting the route fragment. */}
+      <a
+        className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
+        href="#body"
+        onClick={(event) => {
+          event.preventDefault();
+          const content = contentOf(kind, store.state);
+          if (!content) return;
+          content.tabIndex = -1;
+          content.focus();
+        }}
+      >
+        본문으로 건너뛰기
+      </a>
+      <div id="app" data-shell={kind} className="peer h-full">
+        {kind === "phone" ? <Phone /> : <Desktop />}
+      </div>
+      <div
+        className="status-line fixed bottom-0 left-1/2 z-60 flex h-7 max-w-[min(512px,calc(100vw-32px))] items-center overflow-hidden bg-chrome px-3 text-xs text-ellipsis whitespace-nowrap text-ink [transform:translateX(-50%)] empty:h-0 empty:p-0 peer-data-[shell=phone]:top-[calc(48px+env(safe-area-inset-top))] peer-data-[shell=phone]:right-0 peer-data-[shell=phone]:bottom-auto peer-data-[shell=phone]:left-0 peer-data-[shell=phone]:h-auto peer-data-[shell=phone]:min-h-8 peer-data-[shell=phone]:max-w-none peer-data-[shell=phone]:border-b peer-data-[shell=phone]:border-hair peer-data-[shell=phone]:transform-none peer-data-[shell=phone]:empty:min-h-0 peer-data-[shell=phone]:empty:border-0"
+        role="status"
+      >
+        {state.status}
+      </div>
+      <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
+    </>
+  );
+}

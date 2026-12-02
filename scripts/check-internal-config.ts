@@ -56,11 +56,7 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "packages/host/test/tailnet.test.ts": ["fox.tailnet-abc.ts.net", "other.ts.net"],
   "scripts/check-deps.test.ts": ["12345678901234567", "12345678901234567890"],
 };
-const ARTICLE_PATHS = new Set([
-  ".re0/iteration/v2-pi-native-gateway/re0-memo.md",
-  "scripts/check-internal-config.ts",
-  ...["article-assessment", "cases", "reading-notes", "structure-analysis"].map((name) => `.re0/research/agent-systems/deepseek-super-agent/${name}.md`),
-]);
+const ARTICLE_PATHS = new Set(["scripts/check-internal-config.ts"]);
 // This public source uses a snowflake just like Discord, including in its translation mirror.
 const PUBLIC_ARTICLES = ["https://x.com/DeepSeekHarness/status/2116857257245987236", "api.fxtwitter.com/DeepSeekHarness/status/2116857257245987236"];
 

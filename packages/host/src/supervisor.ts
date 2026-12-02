@@ -15,12 +15,13 @@ import type { ChildMessage } from "./supervisor-protocol.ts";
 // and route the held connections to it when it says `ready`. A generation that fails to prepare never reaches the
 // database, so the old one keeps serving and the port never moves.
 
-export type ChangeKind = "extension" | "core";
+type ChangeKind = "extension" | "core";
 
 // The supervisor's own code: supervisor-cli.ts and every file it imports. A swap only restarts the child
 // (main.ts); this code keeps running in the supervisor process until the supervisor itself restarts.
 const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/supervisor-cli.ts",
+  "packages/host/src/console-page.ts",
   "packages/host/src/supervisor.ts",
   "packages/host/src/supervisor-child.ts",
   "packages/host/src/supervisor-protocol.ts",
@@ -30,7 +31,7 @@ const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/log-stamp.ts",
 ]);
 
-export function isSupervisorOwnFile(path: string): boolean {
+function isSupervisorOwnFile(path: string): boolean {
   return SUPERVISOR_OWN_FILES.has(path);
 }
 
@@ -42,6 +43,8 @@ export function classifyChange(path: string): ChangeKind | undefined {
   const name = parts.at(-1) ?? "";
   if (name === "" || name.startsWith(".") || name.endsWith("~") || /\.(swp|swx|tmp)$/.test(name) || /^\d+$/.test(name)) return undefined;
   if (parts.some((part) => part === "node_modules" || part === "test" || part.startsWith("."))) return undefined;
+  // The console page's build output: the gate writes it, so it is no change of its own.
+  if (parts[0] === "packages" && parts[1] === "console" && parts[2] === "dist") return undefined;
   if (parts.length === 1) return ["package.json", "package-lock.json", "tsconfig.json"].includes(name) ? "core" : undefined;
   const [area, pkg] = parts;
   if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";
@@ -78,7 +81,7 @@ export interface SupervisorDeps {
 export const SETTLE_MS = 300;
 export const RELOAD_WAIT_MS = 60_000;
 // How long the next generation may take to load its settings, compose its extensions and bind its port.
-export const PREPARE_WAIT_MS = 60_000;
+const PREPARE_WAIT_MS = 60_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;

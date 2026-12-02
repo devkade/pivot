@@ -65,7 +65,7 @@ const COLLECT_OUTPUT = `
 /** Queued input that frees Main at once: a person's message or an Executor's Report (both `followUp`), or a steer. */
 const FREEING_MODES = new Set(["followUp", "steer"]);
 
-export interface MainShellOptions {
+interface MainShellOptions {
   /** Seconds a command may hold Main. A job still running then becomes a Ticket of its own. */
   readonly limitSeconds: number;
   /** Where the output and exit files live: one directory per deployment, since prod and dev share `$TMPDIR`. */

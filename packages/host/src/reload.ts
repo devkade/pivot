@@ -4,7 +4,7 @@ import { loadLiveConfig, type ModelChoice, type ModelsConfig, type PromptSource 
 import { ConfigError } from "./config-error.ts";
 import { DEFAULT_THINKING_LEVEL } from "./models.ts";
 
-export interface ReloadInput {
+interface ReloadInput {
   readonly path: string;
   // The parsed settings file the running host started from; a reload names the keys that differ from it and need a restart.
   readonly startedRoot: Readonly<Record<string, unknown>>;

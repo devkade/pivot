@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -204,7 +204,7 @@ test("pivot help and invalid argument exits do not create an installation", (t) 
   const help = f.pivot(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   const commands = Array.from(help.stdout.matchAll(/^ {2}(\S+)/gm), (line) => line[1]);
-  assert.deepEqual(commands, ["install", "update", "check", "rollback", "uninstall", "status", "version", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "instructions", "-h,"]);
+  assert.deepEqual(commands, ["install", "update", "check", "rollback", "uninstall", "status", "version", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "-h,"]);
   for (const name of commands.slice(0, -1)) assert.equal(f.pivot([name!, "--help"]).status, 0);
   assert.equal(f.pivot(["unknown"]).status, 2);
   assert.equal(f.pivot(["update", "main"]).status, 2);
@@ -237,6 +237,63 @@ test("a Pivot agent shell cannot change a release installation", (t) => {
   assert.equal(f.pivot(["check"], session).status, 0);
   assert.equal(f.serviceCalls(), before);
   assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+});
+
+// A release carries the console page built from its tag: a fixture console package whose build writes the three files.
+function releaseWithConsole(t: TestContext, build: string) {
+  const f = sandbox(t);
+  seedRuntime(f);
+  const dir = join(f.repo, "packages/console");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@pivot/console", version: "1.0.0", type: "module", scripts: { build } }));
+  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  assert.equal(locked.status, 0, locked.stderr);
+  writeFileSync(join(f.repo, "packages/host/src/behavior"), "open");
+  f.git("add", ".");
+  f.git("commit", "--quiet", "-m", "v1.0.0");
+  f.git("tag", "-am", "v1.0.0", "v1.0.0");
+  return f;
+}
+
+test("a release archive carries the three page files built from its tag, beside the tree's own entries", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.equal(built.status, 0, built.stderr);
+  const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
+  for (const name of ["index.html", "app.js", "app.css"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
+  assert.ok(listed.includes("packages/console/package.json"));
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+});
+
+// The page's build tools are devDependencies; a production or omit-dev environment (a shell with NODE_ENV=production,
+// or npm's own omit setting) must not drop them from the release build's install.
+test("a release build installs the console's dev dependencies even when the environment omits them", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('../../node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const tool = join(f.repo, "vendor/fixture-tool");
+  mkdirSync(tool, { recursive: true });
+  writeFileSync(join(tool, "package.json"), '{"name":"fixture-tool","version":"1.0.0"}');
+  const manifest = join(f.repo, "packages/console/package.json");
+  const parsed = JSON.parse(readFileSync(manifest, "utf8"));
+  writeFileSync(manifest, JSON.stringify({ ...parsed, devDependencies: { "fixture-tool": "file:../../vendor/fixture-tool" } }));
+  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  assert.equal(locked.status, 0, locked.stderr);
+  f.git("add", ".");
+  f.git("commit", "--quiet", "-m", "dev dependency");
+  f.git("tag", "-am", "v1.0.1", "v1.0.1");
+  for (const omit of [{ NODE_ENV: "production" }, { npm_config_omit: "dev" }, { npm_config_production: "true" }] as Record<string, string>[]) {
+    const out = join(f.published, `v1.0.1-${Object.keys(omit)[0]}`);
+    const built = f.run(process.execPath, [builder, "v1.0.1", out], omit);
+    assert.equal(built.status, 0, `${JSON.stringify(omit)}: ${built.stderr}`);
+    assert.ok(f.run("tar", ["-tzf", join(out, archive)]).stdout.split("\n").includes("packages/console/dist/app.js"));
+  }
+});
+
+test("a release build whose page build fails leaves no scratch copy and no release metadata", (t) => {
+  const f = releaseWithConsole(t, `node -e "process.exit(1)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.notEqual(built.status, 0);
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+  assert.equal(existsSync(join(f.published, "v1.0.0", metadata)), false);
 });
 
 test("install pins a published artifact and resumes at its tag after model or config setup", (t) => {
@@ -581,7 +638,7 @@ test("a prepared install can replace a stopped legacy checkout without moving in
 test("host commands dispatch from the active release and status distinguishes loaded, unloaded and mismatched jobs", (t) => {
   const f = fixture(t);
   installFirst(f);
-  for (const args of [["setup", "example"], ["prompts"], ["instructions"], ["check-config"], ["launchd", "print"], ["migrate", "--settings-only"]]) {
+  for (const args of [["setup", "example"], ["prompts"], ["check-config"], ["launchd", "print"], ["migrate", "--settings-only"]]) {
     const result = f.pivot(args);
     assert.equal(result.status, 0, result.stderr);
   }

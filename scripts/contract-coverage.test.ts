@@ -1,4 +1,4 @@
-// Every extension runs the contract of every attach point it provides (`.scratch/ci/issues/08`). An encoded rule, not a
+// Every extension runs the contract of every attach point it provides. An encoded rule, not a
 // sentence: an entry that provides `channel` and never runs `runChannelContract` fails here, named.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";

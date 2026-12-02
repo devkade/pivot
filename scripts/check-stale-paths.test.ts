@@ -50,12 +50,11 @@ test("the files that are about the old layout are allowed: the migration, the te
   assert.deepEqual(scan(files).offenders, []);
 });
 
-test("only text files are scanned, and node_modules, .git, .re0 and the private .scratch are skipped", async () => {
+test("only text files are scanned, and node_modules, .git and the private .scratch are skipped", async () => {
   const root = await tree({
     "docs/notes.md": "bot/pivot.sqlite",
     "docs/data.bin": "bot/pivot.sqlite",
     "node_modules/pkg/readme.md": "bot/pivot.sqlite",
-    ".re0/history.md": "bot/pivot.sqlite",
     ".scratch/layout/issues/02-move-the-paths.md": "bot/pivot.sqlite, see ADR 0016",
     "src/app.ts": "// the database used to be bot/pivot.sqlite\n",
   });
@@ -63,7 +62,7 @@ test("only text files are scanned, and node_modules, .git, .re0 and the private 
   assert.deepEqual(
     offenders.map((offender) => offender.file),
     ["docs/notes.md", "src/app.ts"],
-    "the binary, the dependency, the historical notes, a .re0 file and a .scratch file are not this repo's documents",
+    "the binary, the dependency, the historical notes and a .scratch file are not this repo's documents",
   );
   assert.equal(scanned, 2);
 });

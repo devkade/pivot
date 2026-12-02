@@ -119,6 +119,20 @@ test("Main's thinking level is written, and null drops the key so the host's own
   assert.equal(Object.hasOwn((JSON.parse(await readFile(path, "utf8")) as { models: object }).models, "thinkingLevel"), false);
 });
 
+test("a level-only change keeps the model the file holds now, whatever the caller last read", async () => {
+  const { path, panel } = await setup();
+  // Queued behind a save in flight: the level change reads the file when it takes its turn, not when it was asked.
+  const [, result] = await Promise.all([panel.set("main", { model: { provider: "faux-main", model: "main-2" } }), panel.set("main", { thinkingLevel: "high" })]);
+  assert.deepEqual(result.row.model, { provider: "faux-main", model: "main-2" });
+  assert.deepEqual((JSON.parse(await readFile(path, "utf8")) as { models: unknown }).models, {
+    main: { provider: "faux-main", model: "main-2" },
+    executor: { provider: "faux-exec", model: "exec-1" },
+    thinkingLevel: "high",
+  });
+  await assert.rejects(panel.set("executor", {}), ModelChangeError);
+  await assert.rejects(panel.set("main", {}), ModelChangeError, "no model and no level names nothing to change");
+});
+
 test("a choice the file already holds touches nothing: same bytes, no backup, nothing applied", async () => {
   const { dir, path, panel, applied } = await setup();
   const result = await panel.set("main", { model: { provider: "faux-main", model: "main-1" } });

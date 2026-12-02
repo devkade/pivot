@@ -17,8 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
-import { call, CONSOLE_SOURCE, consoleTrigger, parseTrigger, say, scripted, withPivot, workDirEnv } from "../../../core/test/kit.ts";
-import { ticketIdOf } from "../../../core/src/ids.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, parseTrigger, say, scripted, ticketIdOf, withPivot, workDirEnv } from "@pivot/core/testing";
 import { LONG_TICKETS, TICKETS, TOOLS_TICKETS, type TicketSpec } from "./tickets.ts";
 
 // A Ticket is terminal when its stage says so; the spans are a convenience, not the score.
@@ -159,7 +158,7 @@ console.log(`codemode A/B (${setName} set): ${tickets.map((t) => t.id).join(", "
 // --explain: what codemode adds to every request, counted without a model. The two pieces are the tool declaration the
 // provider sends (description + JSON schema) and the prompt section that re-declares every callable tool for scripts.
 if (args.values.explain) {
-  const { builtinExecutorExtensions } = await import("../../../core/src/builtin-executor.ts");
+  const { builtinExecutorExtensions } = await import("@pivot/core/testing");
   const { pivotExtension: bashPackage } = await import("@pivot/coding-tools");
   const { createFakeHostServices } = await import("@pivot/extension-api/testing");
   // `bash` is its own entry now, so the Executor's callable set is the entry's tool plus the core's own bundle.

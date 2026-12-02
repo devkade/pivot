@@ -3,7 +3,7 @@ import { snowflakeAt } from "./rest.ts";
 import type { DiscordMessageEvent, DiscordTransport } from "./transport.ts";
 
 // What the in-doubt lookup reads: the thread's history, Pivot's own id and the nonce of each own message this process saw.
-export interface OwnHistory {
+interface OwnHistory {
   readonly transport: DiscordTransport;
   readonly botUserId: string | undefined;
   readonly postedNonces: ReadonlyMap<string, string>;

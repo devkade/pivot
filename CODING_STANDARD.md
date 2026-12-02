@@ -72,7 +72,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 ## Dependencies
 
 - Exact pinned versions only, internal workspace packages included.
-- Install with lifecycle scripts off: `npm ci --ignore-scripts`, as CI, `scripts/deploy.sh` and the worktree setup in `.ultimate/settings.json` do. A new dependency that needs its install script is reviewed, and the exception is written where the install runs. None needs one today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship.
+- Install with lifecycle scripts off: `npm ci --ignore-scripts`, as CI and `scripts/deploy.sh` do. A new dependency that needs its install script is reviewed, and the exception is written where the install runs. None needs one today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship.
 - Dependency and lockfile changes are reviewed as code. Read the changelog before upgrading a dependency that sits on a critical path.
 
 ## Git

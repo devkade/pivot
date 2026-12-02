@@ -8,7 +8,7 @@ import { copyFile, link, mkdir, open, readFile, realpath, rename, rm, rmdir, sta
 import { basename, dirname, join } from "node:path";
 import { stateDirOf } from "./paths.ts";
 
-export type SettingsRoot = Record<string, unknown>;
+type SettingsRoot = Record<string, unknown>;
 
 // The caller's check refused the written copy. `message` names the settings file, never the copy.
 export class SettingsRefused extends Error {

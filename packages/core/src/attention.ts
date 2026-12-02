@@ -2,7 +2,7 @@ import type { Report } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import type { AttentionState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import type { Ended } from "./ticket-lookup.ts";
+import type { Ended } from "./ticket-types.ts";
 
 // The pure model of S5: open questions, the idle flag, and the person-visible status. Nothing here touches storage; the
 // callers (report, deliver, read, candidates) apply it inside their own commits.
@@ -58,7 +58,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
   );
 }
 
-export interface ReportEffect {
+interface ReportEffect {
   // The item this Report opened (a question, or the text of a `blocked` Report that left nothing blocking).
   readonly opened?: QuestionState;
   // Ids of existing items this Report turned blocking.
