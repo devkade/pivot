@@ -93,6 +93,10 @@ export interface PivotCoreOptions {
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the
   // host turns it on.
   replyNudge?: boolean;
+  // The loop stop (loop-stop.ts): after this many rounds in a row of the same tool calls in one Main run, Main is told it
+  // is repeating itself; after as many more, the run ends. Absent or 0: off, and Main's runs are what they were; the
+  // host sets it from `main.loopRounds`.
+  mainLoopRounds?: number;
   restartLimit?: number;
   // Main's per-conversation compaction policy. Omitted fields and Executor conversations use Durable's defaults. @slice S8
   compaction?: CompactionSettings;

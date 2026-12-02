@@ -7,6 +7,7 @@ import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDe
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
 import { ConfigError } from "./config-error.ts";
 import { MIGRATE_COMMAND } from "./home-layout.ts";
+import { mainConfigOf, mainSchema, type MainConfig } from "./main-settings.ts";
 import { CONFIG_PATH } from "./paths.ts";
 import { DEFAULT_MAX_PENDING as DEFAULT_SERVER_MAX_PENDING } from "./proxy.ts";
 import { DEFAULT_TAILNET_PORT, publicPortOf, tailnetSettingsOf } from "./tailnet.ts";
@@ -46,8 +47,8 @@ export interface LoadedConfig {
   readonly defaultExecutor?: string;
   // `executors.builtin`: the built-in Executor's own settings. Absent keys are the core's defaults.
   readonly builtin?: BuiltinExecutorConfig;
-  // `main.codemode`: codemode in the Main Session (the experiment of .scratch/codemode/issues/02). Default off.
-  readonly main: { readonly codemode: boolean; readonly codemodeInlineBudget?: number };
+  // `main`: the Main Session's own settings (main-settings.ts).
+  readonly main: MainConfig;
   readonly models: ModelsConfig;
   // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
@@ -183,14 +184,6 @@ interface ServerConfig {
   readonly maxStreams?: number;
   readonly maxPending?: number;
 }
-
-// The Main Session's own settings. `codemode` is the experiment of .scratch/codemode/issues/02, off by default.
-// `replyGuard` is the removed reply guard: it is still in the schema so a file that sets it gets the refusal below
-// naming the migration command, instead of the generic "unknown key".
-const mainSchema = obj({
-  codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
-  replyGuard: opt(obj({ enabled: opt(bool({ description: "Removed: a Main run's final text is delivered by itself." })) })),
-});
 
 // Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
 // 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
@@ -404,10 +397,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
     ...(builtin === undefined ? {} : { builtin }),
-    main: {
-      codemode: root.main?.codemode?.enabled ?? false,
-      ...(root.main?.codemode?.inlineBudget === undefined ? {} : { codemodeInlineBudget: root.main.codemode.inlineBudget }),
-    },
+    main: mainConfigOf(root.main),
     models: promptSource.models,
     server: serverConfigOf(root.server),
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),

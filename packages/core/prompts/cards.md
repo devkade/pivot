@@ -40,6 +40,12 @@ answer in plain text in this conversation
 ## reply-channel
 call the reply tool; text you write here is not delivered
 
+## loop-steer
+You have sent the same tool calls with the same arguments for the number of rounds below, with no new input in between. A report, a job's result or a person's message reaches you only after this run ends, so repeating a call to wait for one holds it back. If you owe someone an answer, send it now with the reply tool; otherwise stop calling these tools. If you send the same calls for as many rounds again, Pivot ends this run.
+
+## loop-stopped
+Your last run repeated the same tool calls and ended without answering anyone in the threads below. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.
+
 ## instructions-updated
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 

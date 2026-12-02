@@ -97,6 +97,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | automatic swap |
 | `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | automatic swap |
 | `main.codemode.inlineBudget` | Tokens the Main codemode section may spend listing tools; 0 lists none | 0 | automatic swap |
+| `main.loopRounds` | Opt-in loop stop: rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, what queued behind it reaches Main, and a person the run still owed an answer is asked for once more. 0 turns it off | 0 | automatic swap |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | automatic swap |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | automatic swap |
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |

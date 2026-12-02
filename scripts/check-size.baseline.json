@@ -1,10 +1,10 @@
 {
   "files": {
     "packages/core/src/api.ts": 767,
-    "packages/core/src/runtime.ts": 489,
+    "packages/core/src/runtime.ts": 479,
     "packages/core/src/tools.ts": 417,
     "packages/extension-api/src/testing/fake-messenger.ts": 520,
-    "packages/host/src/config.ts": 543,
+    "packages/host/src/config.ts": 533,
     "packages/host/src/migrate.ts": 412,
     "scripts/check-deps.ts": 596
   },
@@ -56,7 +56,7 @@
     "packages/core/src/retry.ts:retry.startSpan()": 106,
     "packages/core/src/retry.ts:retry.startSpan().lock()": 102,
     "packages/core/src/retry.ts:retry.startSpan().lock().commit()": 69,
-    "packages/core/src/runtime.ts:createPivotCore": 379,
+    "packages/core/src/runtime.ts:createPivotCore": 373,
     "packages/core/src/runtime.ts:createPivotCore.open": 256,
     "packages/core/src/search.ts:searchTickets": 43,
     "packages/core/src/ticket-task.ts:createTicketTasks": 121,
@@ -79,7 +79,7 @@
     "packages/host/src/check-config.ts:checkConfig": 77,
     "packages/host/src/compose.ts:composeFromConfig": 162,
     "packages/host/src/config.ts:loadExtensionEntries": 68,
-    "packages/host/src/config.ts:loadPivotConfig": 46,
+    "packages/host/src/config.ts:loadPivotConfig": 43,
     "packages/host/src/entries-panel.ts:createEntriesPanel": 60,
     "packages/host/src/hot-reload.ts:startHotReload": 61,
     "packages/host/src/launchd.ts:runLaunchdCommand": 63,

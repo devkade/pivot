@@ -123,6 +123,11 @@ const CARD_PINS: Record<string, string> = {
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory.
   workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+  // #140: the steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts), and the input
+  // queued after a run the loop touched ended owing a reply. Reviews: "nothing new" was false in general (now "no new
+  // input"), and the steer no longer offers ending with no text, which lost an owed answer.
+  loopSteer: "dd0ec5e41535aeca077e4533ad077c8ada8657aaa86f8803a81e199f19dd21c9",
+  loopStopped: "d58fa98a30ba56dc742262f1ada59194b1f46da35305feabe131a738b9095411",
   // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
   replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
   replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
@@ -159,6 +164,8 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
+    loopSteer: messages.loopSteerText(["read_tickets"], 3),
+    loopStopped: messages.loopStoppedText(["p:thread"]),
     replyNudge: messages.replyNudgeText(["p:thread"]),
     // The reply a person's message points at, on Main's card and in an Executor's delivery.
     replyLine: messages.replyLine(reply)!,
@@ -175,7 +182,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the seventeen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 17);
+test("cards.md loads with the nineteen sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 19);
   assert.throws(() => readSections("no-such-file.md"));
 });

@@ -103,6 +103,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
   its placeholder is an example (`packages/console/test/tabs.test.ts`, `packages/console/test/state.test.ts`, `packages/console/test/shortcuts.test.ts`,
   `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
+- An opt-in loop stop for Main (`main.loopRounds`, off by default): with a count N set, a Main run that sends the same
+  tool calls with the same arguments N rounds in a row, with no new input, is told it is repeating itself, and if it
+  sends those same calls N more times its run ends. What queued behind the run (a Report, a job's result, a person's
+  message) is then delivered instead of waiting for the loop (#44: a Ticket's result never reached its thread while
+  Main called `find_tickets` 285 times), nothing queued is withdrawn and no Ticket is touched. A person such a run still
+  owed an answer, whether it was ended or stopped with no text after the warning, is asked for once more, as the reply
+  nudge does, also after a restart that changed the setting. Same arguments in another key order are the same call.
+  Results are not compared, so a call whose answer changes can still count as a repeat; that is why it is off unless
+  set. The log lines `pivot: main loop steered` and
+  `pivot: main loop stopped` are best-effort notices, not proof of either effect. Executors are not covered: the
+  built-in Executor keeps its `maxTurns` policy (`packages/core/test/140-loop-stop.test.ts`).
 - The console reads in Korean, with Pivot's own nouns (Ticket, Executor, Main, Report and the rest of the glossary)
   kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, after the
   system's appearance: a five-step type scale (nothing under 12 px, 13 px on a phone, 16 px phone inputs), spacing

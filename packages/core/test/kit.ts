@@ -338,6 +338,8 @@ export interface StartConfig {
   readonly onEvent?: (event: PivotEvent) => void;
   // The reply nudge (reply-nudge.ts), off unless a test asks for it, as in the core.
   readonly replyNudge?: boolean;
+  // The loop stop (loop-stop.ts): passed to the core as given, so absent stays absent; off unless a test asks for it.
+  readonly mainLoopRounds?: number;
   readonly now?: () => number;
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
@@ -440,6 +442,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.replyNudge === true ? { replyNudge: true } : {}),
+    ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),

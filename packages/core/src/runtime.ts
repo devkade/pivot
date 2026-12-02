@@ -4,7 +4,6 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import {
   createRegistry,
-  defineExtension,
   type Extension,
   Harness,
   ReadOnlySession,
@@ -18,7 +17,7 @@ import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
-import { createCompactionHook } from "./compaction.ts";
+import { mainExtensionOf } from "./main-extension.ts";
 import { CTX } from "./ctx.ts";
 import { deliver } from "./deliver.ts";
 import { CoreError } from "./errors.ts";
@@ -26,9 +25,6 @@ import { abortMain } from "./abort-main.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
-import { createInstructionsNoticeHook } from "./instructions-notice.ts";
-import { createMainCacheHook } from "./main-cache.ts";
-import { createReplyNudgeHook } from "./reply-nudge.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
@@ -133,13 +129,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
   const tasks = { ...createTicketTasks(currentRuntime), Job: createJobTask(currentRuntime) };
   const extensions = createCoreExtensions(currentRuntime, tasks);
-  // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
-  const mainExtension = defineExtension({ ...extensions.main, hooks: [
-      ...(extensions.main.hooks ?? []),
-      createCompactionHook(currentRuntime), createMainCacheHook(currentRuntime),
-      createInstructionsNoticeHook(), ...(options.replyNudge === true ? [createReplyNudgeHook(currentRuntime)] : []),
-    ],
-  });
+  const mainExtension = mainExtensionOf(extensions.main, currentRuntime, options);
   const facet: Facet<Principal> = defineFacet((host) => {
     host.serve(PivotExtensions, {
       compose: (table, context) => {
