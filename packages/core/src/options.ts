@@ -94,7 +94,7 @@ export interface PivotCoreOptions {
   // host turns it on.
   replyNudge?: boolean;
   restartLimit?: number;
-  // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
+  // Main's per-conversation compaction policy. Omitted fields and Executor conversations use Durable's defaults. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
   // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts

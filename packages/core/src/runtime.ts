@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { defineFacet, keyedEntries, type Facet, type Principal } from "@earendil-works/chord";
+import { copyJson } from "@earendil-works/chord/json";
 import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import {
   createRegistry,
@@ -197,12 +199,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
     // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
     // exists reaches Main only here. Written only when the selection actually differs.
-    const storedExtensions = (await root.agent(CTX)).extensions;
+    const { extensions: storedExtensions, compaction } = await root.agent(CTX);
     const bundleNames = mainBundle.map((extension) => extension.name);
     if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
       await root.configure({ extensions: mainBundle }, CTX);
     }
     await applyMainSettings(root);
+    // Compare with Durable's stored shape, which omits undefined properties, even in model overrides.
+    const policy = options.compaction === undefined ? undefined : copyJson(options.compaction, { omitUndefinedProperties: true });
+    if (!isDeepStrictEqual(compaction, policy)) await root.configure({ compaction: options.compaction ?? null }, CTX);
   }
 
   async function reconfigure(live: LiveSettings): Promise<void> {
@@ -252,13 +257,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
-    const settings =
-      options.restartLimit === undefined && options.compaction === undefined
-        ? undefined
-        : {
-            ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
-            ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
-          };
     const harness = await Harness.open(
       input.storage,
       {
@@ -268,7 +266,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         now,
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
-        ...(settings === undefined ? {} : { settings }),
+        ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
       },
       CTX,
     );
@@ -280,6 +278,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         extensions: mainBundle,
         instructions: mainPrompt,
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
+        ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
       },
     });
     await reconcileRoot(root, mainBundle);

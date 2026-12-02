@@ -25,6 +25,8 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
   });
   return {
     model,
+    // This lane is owned by a Ticket task on Main and would otherwise copy Main's policy.
+    compaction: null,
     thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
     extensions,
     // Every Executor with an agentProfile gets its Ticket's own directory named here, then the host's suffix: the one

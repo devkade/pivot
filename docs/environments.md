@@ -113,6 +113,9 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
 
+`runtime.compaction` applies only to Main. Omit it or any of its fields to use Durable's defaults.
+Executor conversations use Durable's defaults regardless of Main's settings.
+
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
