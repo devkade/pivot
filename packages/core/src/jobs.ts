@@ -107,6 +107,16 @@ export async function readExitCode(path: string): Promise<number | undefined> {
   }
 }
 
+/** The two facts a job's end is decided from. Injected only by tests that force the order they are read in. */
+export type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+
+/** The end of a job that is no longer running, or undefined while it runs. */
+export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {
+  const exitCode = await probe.readExit();
+  if (exitCode !== undefined) return { kind: "finished", exitCode };
+  return (await probe.alive()) ? undefined : { kind: "lost" };
+}
+
 /** The last `JOB_TAIL_BYTES` bytes of the output file, decoded as UTF-8; "" when the file is gone. */
 export async function readTail(path: string): Promise<string> {
   try {
