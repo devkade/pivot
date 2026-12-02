@@ -9,8 +9,7 @@
 //     --db '<database copy>' [--thread '<thread key>'] [--conversation 1] [--n 5] [--history all|none|<last-k-messages>] [--text "..."]
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { answerLine } from "../../../core/src/messages.ts";
-import { createCoreExtensions } from "../../../core/src/tools.ts";
+import { answerLine, createCoreExtensions } from "@pivot/core/testing";
 
 const { values } = parseArgs({
   options: {
