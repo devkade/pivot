@@ -211,7 +211,7 @@ export function lex(src: string): Lexed {
   return { code, strings };
 }
 
-async function listTsFiles(dir: string): Promise<string[]> {
+async function listTsFiles(dir: string, extension = /\.ts$/): Promise<string[]> {
   let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -222,8 +222,8 @@ async function listTsFiles(dir: string): Promise<string[]> {
   for (const entry of entries) {
     if (entry.name === "node_modules") continue;
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await listTsFiles(full)));
-    else if (entry.isFile() && entry.name.endsWith(".ts")) out.push(full);
+    if (entry.isDirectory()) out.push(...(await listTsFiles(full, extension)));
+    else if (entry.isFile() && extension.test(entry.name)) out.push(full);
   }
   return out;
 }
@@ -377,14 +377,14 @@ async function importGraph(root: string): Promise<ImportGraph> {
     if (spec.startsWith(".")) {
       const base = resolve(dirname(file), spec);
       for (const candidate of [base, `${base.replace(/\.ts$/, "")}.ts`, join(base, "index.ts")]) {
-        if (candidate.endsWith(".ts") && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
+        if (/\.tsx?$/.test(candidate) && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
       }
       return undefined;
     }
     return entries.get(spec);
   };
   for (const pkgDir of packages) {
-    for (const file of await listTsFiles(join(pkgDir, "src"))) {
+    for (const file of await listTsFiles(join(pkgDir, "src"), /\.tsx?$/)) {
       const source = await readFile(file, "utf8");
       const { code } = lex(source);
       const targets = edges.get(file) ?? new Set<string>();

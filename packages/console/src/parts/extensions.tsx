@@ -2,24 +2,13 @@
 import { useImperativeHandle, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
-import type { PanelSectionProps } from "./panels.tsx";
+import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
 
 const SCOPE_LABELS: Readonly<Record<string, string>> = { both: "둘 다", main: "Main", executor: "Executor" };
 const APPLIED: Readonly<Record<string, string>> = {
   swapping: "저장했습니다. 감독 프로세스에 새 프로세스 시작을 요청했습니다. 새 프로세스가 시작되면 적용됩니다.",
   restart: "저장했습니다. 이 Pivot을 관리하는 감독 프로세스가 없어 다음 시작 시 적용됩니다.",
   unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
-};
-
-export const panelStyles = {
-  lead: "ext-lead mt-2 mb-3 text-mute",
-  note: "ext-note mx-0 mt-0 mb-3 text-ok",
-  error: "ext-error mx-0 mt-0 mb-3 whitespace-pre-wrap text-error",
-  row: "mb-2 flex justify-between rounded-sm border border-solid border-hair bg-paper px-3 py-2",
-  name: "flex min-w-0",
-  id: "truncate font-mono text-xs leading-auto text-ink",
-  meta: "truncate text-xs text-mute",
-  controls: "ext-controls flex shrink-0 items-center gap-2",
 };
 
 interface Entry {
