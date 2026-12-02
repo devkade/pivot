@@ -147,7 +147,6 @@
         ".github/**",
         ".githooks/**",
         "scripts/**",
-        "packages/e2e/live/**",
         "*.md",
         "packages/e2e/eval/**"
       ],

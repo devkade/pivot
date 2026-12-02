@@ -49,7 +49,7 @@ try {
   const added = page === undefined ? [] : ["--prefix=packages/console/dist/", ...FIXED_PAGE_FILES.map((name) => `--add-file=${join(page.dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
     "package.json", "package-lock.json", "packages", "extensions", "scripts/deploy.sh",
-    ":(exclude,glob)**/test/**", ":(exclude)packages/e2e/live"], { cwd: root, stdio: "inherit" });
+    ":(exclude,glob)**/test/**"], { cwd: root, stdio: "inherit" });
 } finally {
   if (page !== undefined) rmSync(page.scratch, { recursive: true, force: true });
 }

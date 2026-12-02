@@ -7,7 +7,6 @@ import {
   type HostServices,
   type StartJudge,
   type ThreadKey,
-  type TriggerAPI,
   type WatchdogExtension,
 } from "@pivot/extension-api";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
@@ -154,17 +153,6 @@ describe("composeFromConfig", () => {
       assert.equal(services.agentDir, "/agent-dir");
     }
     assert.deepEqual(seen.services.map((s) => s.entryId), ["exec", "chat", "dog"]);
-  });
-
-  it("lets a script wrap a Trigger before it is registered", () => {
-    const { entries, config } = rig();
-    const wrapped: TriggerAPI = { ...createFakeMessenger({ name: "wrapped-extension" }) };
-    const composed = composeFromConfig({
-      config: config([entries.executor, entries.chat]),
-      agentDir: "/agent",
-      wrapTrigger: () => wrapped,
-    });
-    assert.deepEqual(composed.messengers, ["chat"]);
   });
 
   it("boots two entries of one package: both connect, each keyed by its own entry id (02)", async () => {

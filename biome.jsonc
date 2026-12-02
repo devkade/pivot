@@ -5,7 +5,7 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "packages/*/live/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
+    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
   },
   "formatter": { "enabled": false },
   // The console's stylesheet is Tailwind's: `@theme` and `@custom-variant` are directives of it.
@@ -33,7 +33,7 @@
   "overrides": [
     {
       // Tests, evals and scripts assert on values they just built, so `!` and assignment in a parser loop are fine there.
-      "includes": ["**/test/**", "**/eval/**", "**/live/**", "scripts/**", "packages/extension-api/src/testing/**"],
+      "includes": ["**/test/**", "**/eval/**", "scripts/**", "packages/extension-api/src/testing/**"],
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" }, "suspicious": { "noAssignInExpressions": "off" } } }
     },
     {
