@@ -1,7 +1,7 @@
 // A conversation's model and thinking level: the pickers, the read of the catalogue, and the change.
 
 import { nextLevel, thinkingLabel } from "../model.ts";
-import { conversationParam, viewKey } from "../store.ts";
+import { conversationParam, MAIN, viewKey } from "../store.ts";
 import type { Agent, ModelRef, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
 import { message, type Context } from "./context.ts";
@@ -36,7 +36,9 @@ async function loadAgent(ctx: Context, view: View): Promise<void> {
 // the settings file, so a restart keeps the choice. A Ticket's pick stays its own period's.
 async function write(ctx: Context, view: View, agent: Agent | undefined, change: AgentChange): Promise<void> {
   if (view.kind === "main") {
-    const model = change.model ?? agent?.settings?.model;
+    // The host takes a role's model with every write, so a level-only change names the model the settings file holds
+    // now: the one this page read earlier may have been replaced since, from the Models view or another page.
+    const model = change.model ?? (await ctx.client.request<{ roles: readonly { role: string; model: ModelRef }[] }>("/api/models")).roles.find((row) => row.role === "main")?.model;
     if (!model) throw new Error("이 대화에는 변경할 모델이 없습니다");
     await ctx.client.post("/api/models", { role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) });
     return;
@@ -66,6 +68,10 @@ export function agentActions(ctx: Context) {
   return {
     loadAgent: (view: View) => loadAgent(ctx, view),
     applyAgentChange: (view: View, change: AgentChange) => applyAgentChange(ctx, view, change),
+    /** The Models view saved a role's model: Main's composer shows Main's settings and offers that model's levels, so it reads them again. */
+    async modelSaved(role: string): Promise<void> {
+      if (role === "main") await loadAgent(ctx, MAIN);
+    },
     setPicker: (view: View, which: "model" | "thinking" | undefined) => setPicker(ctx, view, which),
     /** Shift+Tab's cycle through the current model's levels; false when there is no level to move to. */
     cycleThinking(view: View): boolean {
