@@ -27,7 +27,7 @@ export type Request =
   | {
       readonly kind: "model";
       readonly role: Role;
-      readonly model: ModelChoice;
+      readonly model?: ModelChoice;
       readonly thinkingLevel?: ThinkingLevel | null;
     }
   | { readonly kind: "jobs" }
@@ -190,6 +190,18 @@ function levelField(args: Args): ThinkingLevel | null | undefined {
   const level = THINKING_LEVELS.find((known) => known === value);
   if (level === undefined) throw new RequestError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
   return level;
+}
+
+// Only Main's level may travel without a model: the host then keeps the model it holds, under its own lock.
+function modelChange(body: Args): Request {
+  const role = body.role;
+  if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
+  const model = modelField(body);
+  const thinkingLevel = levelField(body);
+  if (model === null || (model === undefined && (role !== "main" || thinkingLevel === undefined))) {
+    throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
+  }
+  return { kind: "model", role: role as Role, ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
 }
 
 function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
@@ -373,14 +385,7 @@ export function parseRequest(raw: RawRequest): Parsed {
         };
       }
       // A role's model is the settings file's `models.main` / `models.executor`: the choice a restart reads back.
-      if (path === "/api/models") {
-        const role = body.role;
-        if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
-        const model = modelField(body);
-        if (model === undefined || model === null) throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
-        const thinkingLevel = levelField(body);
-        return { kind: "model", role: role as Role, model, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
-      }
+      if (path === "/api/models") return modelChange(body);
     }
     throw new RequestError("not_found", "no such route");
   });

@@ -127,8 +127,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
   `packages/e2e/test/console/composer-ime.e2e.test.ts` in Chrome; not tried with a real input method).
 - In the console, a model saved for Main in the Models view now shows in Main's composer at once, and a thinking-level
-  change made from the composer keeps that model: the level-only write names the model the settings file holds at
-  that moment instead of the one the composer read earlier (#220; `packages/console/test/state.test.ts`).
+  change made from the composer keeps that model: the level-only write names no model, and the host keeps the one its
+  settings file holds when it takes the write, under the settings lock (`POST /api/models` accepts Main's level without
+  a model; #220; `packages/console/test/state.test.ts`, `packages/host/test/models-panel.test.ts`).
 
 ### Removed
 

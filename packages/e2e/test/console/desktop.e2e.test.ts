@@ -311,8 +311,7 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
     );
     for (const path of ["models", "agent"]) {
       await page.route(`**/api/${path}`, (route) => {
-        // Main's level-only change reads the model the settings file holds before it writes.
-        if (route.request().method() !== "POST") return path === "models" ? route.fulfill({ json: { roles: [{ role: "main", ...settings }] } }) : route.fallback();
+        if (route.request().method() !== "POST") return route.fallback();
         changes.push(`${path} ${JSON.parse(route.request().postData() ?? "{}").thinkingLevel}`);
         return route.fulfill({ json: path === "agent" ? { ...settings, thinkingLevel: "low" } : {} });
       });
