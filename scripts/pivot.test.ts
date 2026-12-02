@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -237,6 +237,40 @@ test("a Pivot agent shell cannot change a release installation", (t) => {
   assert.equal(f.pivot(["check"], session).status, 0);
   assert.equal(f.serviceCalls(), before);
   assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+});
+
+// A release carries the console page built from its tag: a fixture console package whose build writes the three files.
+function releaseWithConsole(t: TestContext, build: string) {
+  const f = sandbox(t);
+  seedRuntime(f);
+  const dir = join(f.repo, "packages/console");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@pivot/console", version: "1.0.0", type: "module", scripts: { build } }));
+  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  assert.equal(locked.status, 0, locked.stderr);
+  writeFileSync(join(f.repo, "packages/host/src/behavior"), "open");
+  f.git("add", ".");
+  f.git("commit", "--quiet", "-m", "v1.0.0");
+  f.git("tag", "-am", "v1.0.0", "v1.0.0");
+  return f;
+}
+
+test("a release archive carries the three page files built from its tag, beside the tree's own entries", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.equal(built.status, 0, built.stderr);
+  const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
+  for (const name of ["index.html", "app.js", "app.css"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
+  assert.ok(listed.includes("packages/console/package.json"));
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+});
+
+test("a release build whose page build fails leaves no scratch copy and no release metadata", (t) => {
+  const f = releaseWithConsole(t, `node -e "process.exit(1)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.notEqual(built.status, 0);
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+  assert.equal(existsSync(join(f.published, "v1.0.0", metadata)), false);
 });
 
 test("install pins a published artifact and resumes at its tag after model or config setup", (t) => {

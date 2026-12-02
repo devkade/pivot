@@ -26,13 +26,13 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 
 ## Changes apply while it runs
 
-`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone, after building the page.
+`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone; in a checkout it builds the page first, and where `pivot-release.json` is present (an installed release, which has no build tools) it starts at once on the page the release carries.
 
 | What changed | How it goes live |
 |---|---|
 | `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
 | `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
-| `packages/console/` (not `dist/`, not `test/`) | The gate builds the page, then the process is swapped like a core change. The host reads the built files on each request, so a reload of the tab shows the new page. |
+| `packages/console/` (not `dist/`, not `test/`) | The gate builds the page into a directory of its own beside `dist/` and, only after the type checks and the config check have passed, replaces the three files in `dist/` one by one (a write beside each, then a rename). The process is then swapped like a core change. The host reads the built files on each request and sends them with `no-cache` and an ETag, so a reload of the tab shows the new page. A change that fails any step keeps both the old process and the old page. |
 | `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md`, a `prompts.projects` dir's `AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
 | `config.json`, a live key (table below, `automatic`) | Applied like SIGHUP: the live keys load into the running process, no restart needed. |
@@ -43,7 +43,9 @@ Skills apply per request; nothing hot-reloads them separately.
 
 The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log.
 
-A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. Keep a worktree on a separate instance with `PIVOT_HOME`; plain `npm start` otherwise uses the default instance.
+A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. The supervisor does not restart itself: it holds the public port and the Tailscale mapping for every generation, nothing but launchd (or a person running `npm run start:dev`) can bring it back, and a self-exit would drop the port for exactly the connections it exists to keep. It logs `its own code changed; restart the supervisor` instead.
+
+The console page makes this matter once. A checkout whose supervisor started before the page was built (before the merge that added `packages/console/`) has a gate with no page build, so its first swap across that merge opens a host whose `packages/console/dist/` is empty or stale. For that crossing, install the dependencies first (`npm ci`; the page build needs Vite), then restart the supervisor once (`launchctl kickstart -k gui/$UID/<label>`, or stop and rerun `npm run start:dev`); the new supervisor builds the page before it starts the host. Every later change builds the page in its gate. Keep two things apart when reading a failed gate: the old process keeps running (nothing is swapped), and the old page keeps being served (`dist/` is only touched after every check has passed). Keep a worktree on a separate instance with `PIVOT_HOME`; plain `npm start` otherwise uses the default instance.
 
 ## Set up dev or lab once
 
@@ -65,7 +67,7 @@ The console page is `packages/console/` (React, TypeScript, Tailwind, built by V
 PIVOT_URL=http://127.0.0.1:<host port> npm run dev -w @pivot/console
 ```
 
-The dev server proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write. `npm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
+The dev server listens on 127.0.0.1 only. It proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write, only for a request whose own Origin is the dev page's (`http://127.0.0.1:<dev port>` or `http://localhost:<dev port>`); a write with a missing, `null` or foreign Origin is refused with 403 before it reaches the host (`packages/console/dev-proxy.ts`). `npm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
 
 ## Prompts per environment
 
@@ -113,7 +115,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
-the three files `npm run build:console` writes to `packages/console/dist/`), the person's API (`/api/...`)
+the three files `npm run build:console` writes to `packages/console/dist/`, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
 and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
 `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
 login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the

@@ -4,17 +4,19 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { devApi } from "./dev-proxy.ts";
 
 const HOST = process.env.PIVOT_URL ?? "http://127.0.0.1:4780";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), devApi(HOST)],
   build: {
     outDir: "dist",
     // dist/ holds a tracked .gitkeep (the release archive needs the directory to exist), which an emptied outDir would delete.
     emptyOutDir: false,
     assetsDir: "",
-    // The page is one script and one stylesheet; the host sends no cache headers, so a fixed name never goes stale.
+    // The page is one script and one stylesheet under fixed names. The host serves them with `no-cache` and an ETag
+    // (server/index.ts), so a browser revalidates each load and a changed build shows at once.
     cssCodeSplit: false,
     rollupOptions: {
       output: {
@@ -23,16 +25,6 @@ export default defineConfig({
       },
     },
   },
-  server: {
-    proxy: {
-      // The host admits a write only when its Origin is the host's own address, so the proxy says it is the host.
-      "/api": {
-        target: HOST,
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on("proxyReq", (request) => request.setHeader("origin", HOST));
-        },
-      },
-    },
-  },
+  // Loopback only: the dev server has no door of its own, and `/api` through it reaches a running Pivot (dev-proxy.ts).
+  server: { host: "127.0.0.1" },
 });

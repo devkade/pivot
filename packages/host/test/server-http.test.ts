@@ -150,6 +150,26 @@ test("the page is the allowlist and nothing else", async () => {
   }
 });
 
+test("the page revalidates on every load and answers 304 to an unchanged file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  await writeFile(join(dir, "app.js"), "console.log(1)");
+  try {
+    await withServer({ staticDir: dir }, async (server) => {
+      const first = await send(server.port, "/app.js", { headers: loopback(server) });
+      assert.equal(first.status, 200);
+      assert.equal(first.headers["cache-control"], "no-cache");
+      const etag = String(first.headers.etag);
+      assert.equal((await send(server.port, "/app.js", { headers: { ...loopback(server), "if-none-match": etag } })).status, 304);
+      await writeFile(join(dir, "app.js"), "console.log(2)");
+      const changed = await send(server.port, "/app.js", { headers: { ...loopback(server), "if-none-match": etag } });
+      assert.equal(changed.status, 200, "a rebuilt file is sent again");
+      assert.notEqual(changed.headers.etag, etag);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a webhook route is mounted under its entry, verifies its own sender and emits a Trigger", async () => {
   const emitted: WebhookTrigger[] = [];
   const webhook: WebhookAPI = {

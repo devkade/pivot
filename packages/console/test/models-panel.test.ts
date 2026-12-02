@@ -48,12 +48,11 @@ test("the Models panel asks /api/agents with the conversation its route requires
   );
 });
 
-test("a refused read throws the host's reason, which the section shows instead of an empty one", async () => {
+test("a refused read throws the host's reason", async () => {
   const api = async (path: string) => {
     if (path === "/api/models") return { roles: ROLES };
     throw new Error("conversation must be main or a Ticket id");
   };
   await assert.rejects(models.readModels(api as never), /conversation must be main or a Ticket id/);
-  const box = draw(createElement(models.ModelsView, { roles: [], catalogue: [], note: "", error: "conversation must be main or a Ticket id", busy: false, send: async () => undefined }));
-  assert.match(box.textContent, /conversation must be main or a Ticket id/);
+  // That the mounted section then shows it is a browser test (packages/e2e/test/console/mounted.e2e.test.ts).
 });

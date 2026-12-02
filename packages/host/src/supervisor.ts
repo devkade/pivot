@@ -21,6 +21,7 @@ type ChangeKind = "extension" | "core";
 // (main.ts); this code keeps running in the supervisor process until the supervisor itself restarts.
 const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/supervisor-cli.ts",
+  "packages/host/src/console-page.ts",
   "packages/host/src/supervisor.ts",
   "packages/host/src/supervisor-child.ts",
   "packages/host/src/supervisor-protocol.ts",

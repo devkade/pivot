@@ -106,13 +106,13 @@ function ToolArgs({ args }: { args: string }) {
   );
 }
 
-// Remember native details toggles by item id, so streamed entries don't undo the person's open/closed state.
+// Remember native details toggles by item key, so streamed entries don't undo the person's open/closed state.
 function ToolCard({ item, pinned, cards, onCard, now }: CardProps & { item: ToolItem; pinned?: boolean }) {
   return (
     <details
       className={cx("tool overflow-hidden rounded-sm border border-hair bg-paper [&:hover]:border-soft", `tool-${item.status}`, MONO, pinned && "pinned border-l-2 border-l-line [&:hover]:border-l-line")}
-      open={cards.get(item.id) ?? item.status === "error"}
-      onToggle={(event) => onCard(item.id, event.currentTarget.open)}
+      open={cards.get(item.key) ?? item.status === "error"}
+      onToggle={(event) => onCard(item.key, event.currentTarget.open)}
     >
       <summary className="tool-head flex min-h-8 cursor-pointer list-none items-center gap-2 px-3 phone:min-h-(--target) [&::-webkit-details-marker]:hidden">
         <Status status={item.status} />
@@ -146,7 +146,7 @@ function ThoughtBody({ text }: { text: string }) {
 
 function ThoughtLine({ item, cards, onCard, now }: CardProps & { item: ThoughtItem }) {
   return (
-    <details className={THOUGHT} open={cards.get(item.id) ?? false} onToggle={(event) => onCard(item.id, event.currentTarget.open)}>
+    <details className={THOUGHT} open={cards.get(item.key) ?? false} onToggle={(event) => onCard(item.key, event.currentTarget.open)}>
       <ThoughtHead chars={item.text.trim().length} at={item.at} now={now} />
       <ThoughtBody text={item.text} />
     </details>
@@ -196,8 +196,8 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
       </button>
       {open ? (
         <div className={cx("steps-body my-1 border-l border-hair pl-3 phone:pl-2", COLUMN)}>
-          {progress && <ToolCard key={progress.id} item={progress} pinned {...cardProps} />}
-          {items.map((item) => item === progress ? null : item.kind === "thinking" ? <ThoughtLine key={item.id} item={item} {...cardProps} /> : <ToolCard key={item.id} item={item} {...cardProps} />)}
+          {progress && <ToolCard key={progress.key} item={progress} pinned {...cardProps} />}
+          {items.map((item) => item === progress ? null : item.kind === "thinking" ? <ThoughtLine key={item.key} item={item} {...cardProps} /> : <ToolCard key={item.key} item={item} {...cardProps} />)}
         </div>
       ) : summary.lastProgress && (
         // The folded heartbeat is the last progress made, not a claim of current work.

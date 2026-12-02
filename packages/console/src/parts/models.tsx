@@ -64,7 +64,10 @@ function levelOptions(row: Pick<RoleRow, "role" | "model" | "thinkingLevel">, ca
   return { value: level !== undefined && levels.includes(level) ? level : "", options: [fallback, ...levels.map((value) => ({ value, label: thinkingLabel(value) }))] };
 }
 
-const selectClass = "model-select min-w-0 max-w-none flex-[1_1_192px] rounded-sm border border-solid border-soft bg-paper px-1 text-xs disabled:opacity-60 phone:text-[16px] [&[aria-label$='thinking_level']]:flex-[0_1_128px]";
+const SELECT = "model-select min-w-0 max-w-none rounded-sm border border-solid border-soft bg-paper px-1 text-xs disabled:opacity-60 phone:text-[16px]";
+// The model select takes the room; the level select, whose labels are short, stays narrow.
+const modelSelectClass = `${SELECT} flex-[1_1_192px]`;
+const levelSelectClass = `${SELECT} flex-[0_1_128px]`;
 
 function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; readonly catalogue: readonly CatalogueItem[]; readonly busy: boolean; readonly send: (role: string, change: ModelChange) => Promise<void> }) {
   const models = modelOptions(row, catalogue);
@@ -79,7 +82,7 @@ function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; reado
       </div>
       <div className={`${panelStyles.controls} flex-wrap`}>
         <select
-          className={selectClass}
+          className={modelSelectClass}
           aria-label={`${role} 모델`}
           disabled={busy}
           value={models.value}
@@ -98,7 +101,7 @@ function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; reado
         </select>
         {levels && (
           <select
-            className={selectClass}
+            className={levelSelectClass}
             aria-label="Main 사고 수준"
             disabled={busy}
             value={levels.value}

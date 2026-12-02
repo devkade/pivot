@@ -21,6 +21,8 @@ interface ToolResult {
 export interface ToolItem {
   readonly kind: "tool";
   readonly id: string;
+  /** Unique across the conversations the All view mixes (`keyOf`): what React keys the card by and the card's open state is kept under. */
+  readonly key: string;
   readonly at: number;
   readonly tool: string;
   readonly args: string;
@@ -33,6 +35,7 @@ export interface ToolItem {
 export interface ThoughtItem {
   readonly kind: "thinking";
   readonly id: string;
+  readonly key: string;
   readonly at: number;
   readonly text: string;
 }
@@ -82,10 +85,14 @@ function dividerText(prev: Entry, next: Entry): string {
   return parts.join(" \u00b7 ");
 }
 
+/** An entry id is only unique inside one conversation; the tag says which conversation the All view took the entry from. */
+const keyOf = (entry: Entry): string => (entry.tag ? `${entry.tag}:${entry.id}` : entry.id);
+
 function toolItem(entry: Entry): ToolItem {
   return {
     kind: "tool",
     id: entry.id,
+    key: keyOf(entry),
     at: entry.at,
     tool: entry.tool ?? "tool",
     args: entry.args ?? "",
@@ -139,7 +146,7 @@ function closeCall({ open, byCallId }: Pairing, entry: Entry): boolean {
 
 /** A result whose call is not in this page (history starts mid-turn) still has to be readable. */
 const orphanResult = (entry: Entry): ToolItem => ({
-  kind: "tool", id: entry.id, at: entry.at, tool: entry.tool ?? "tool", args: "", summary: "", callId: undefined,
+  kind: "tool", id: entry.id, key: keyOf(entry), at: entry.at, tool: entry.tool ?? "tool", args: "", summary: "", callId: undefined,
   status: entry.isError === true ? "error" : "done", result: resultOf(entry),
 });
 
@@ -149,7 +156,7 @@ function itemsOfRun(run: readonly Entry[], pairing: Pairing): RunItem[] {
     if (entry.kind === "thinking") {
       // A whitespace-only part is not a thought: it would be a blank line and a false count. The core drops it too
       // (`entries.ts`), and this guards a page reading an older core.
-      if ((entry.text ?? "").trim() !== "") items.push({ kind: "thinking", id: entry.id, at: entry.at, text: entry.text ?? "" });
+      if ((entry.text ?? "").trim() !== "") items.push({ kind: "thinking", id: entry.id, key: keyOf(entry), at: entry.at, text: entry.text ?? "" });
     } else if (entry.kind === "tool_call") {
       const item = toolItem(entry);
       if (item.callId !== undefined) pairing.byCallId.set(item.callId, item);
@@ -210,7 +217,7 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
       continue;
     }
     if (previous && (entry.model !== previous.model || entry.thinkingLevel !== previous.thinkingLevel)) {
-      rows.push({ kind: "divider", id: `${entry.id}.divider`, key: `${entry.id}.divider`, at: entry.at, text: dividerText(previous, entry) });
+      rows.push({ kind: "divider", id: `${entry.id}.divider`, key: `${entry.id}.divider`, at: entry.at, tag: entry.tag, text: dividerText(previous, entry) });
     }
     previous = entry;
     rows.push(assistantRow(entry, roleOf(entry)));

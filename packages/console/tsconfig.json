@@ -8,5 +8,5 @@
     "allowJs": false,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "dev-proxy.ts"]
 }

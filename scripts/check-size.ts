@@ -196,7 +196,7 @@ export function sourceFiles(root: string): string[] {
       if (entry.name === "node_modules") continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") && !entry.name.endsWith(".d.ts")) out.push(path.split(sep).join("/"));
+      else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !entry.name.endsWith(".d.ts")) out.push(path.split(sep).join("/"));
     }
   };
   for (const base of ["packages", "extensions"]) {
