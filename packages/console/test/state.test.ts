@@ -628,6 +628,48 @@ test("the status line says what a send, a stop and a level change did, says noth
   assert.equal(said.length, 6, "cleared once");
 });
 
+// ---- Main's model is the settings file's (#220) -------------------------------------------------------------------
+
+/** The settings file the host reads and writes for Main, as /api/models and /api/agents answer from it. */
+function mainSettings() {
+  const file = { model: { provider: "test", model: "a" }, thinkingLevel: "off" };
+  const writes: unknown[] = [];
+  const route: Route = (call) => {
+    if (call.path === "/api/models" && call.method === "POST") {
+      const body = call.body as { model: typeof file.model; thinkingLevel?: string };
+      writes.push(body);
+      Object.assign(file, { model: body.model, thinkingLevel: body.thinkingLevel ?? file.thinkingLevel });
+      return { status: 200, body: {} };
+    }
+    if (call.path === "/api/models") return { status: 200, body: { roles: [{ role: "main", ...file }] } };
+    if (call.path.startsWith("/api/agents")) return { status: 200, body: { settings: { ...file }, catalogue: { items: [] } } };
+    return undefined;
+  };
+  return { file, writes, route };
+}
+
+test("a level change from Main's composer writes the model the settings file holds now, not the one the composer read earlier", async () => {
+  const { file, writes, route } = mainSettings();
+  const { actions } = harness(route);
+  await actions.loadAgent(MAIN);
+  file.model = { provider: "test", model: "b" }; // saved meanwhile by the Models view or another page
+  await actions.applyAgentChange(MAIN, { thinkingLevel: "low" });
+  assert.deepEqual(writes, [{ role: "main", model: { provider: "test", model: "b" }, thinkingLevel: "low" }], "the level changes and the saved model stays");
+});
+
+test("a model saved in the Models view for Main reaches Main's composer; one saved for the Executor leaves it alone", async () => {
+  const { file, route } = mainSettings();
+  const { actions, calls, store } = harness(route);
+  await actions.loadAgent(MAIN);
+  assert.equal(store.state.agents.get("main")?.settings?.model?.model, "a");
+  file.model = { provider: "test", model: "b" };
+  const before = calls.length;
+  await actions.modelSaved("executor");
+  assert.equal(calls.length, before, "the Executor's choice does not touch Main's composer");
+  await actions.modelSaved("main");
+  assert.equal(store.state.agents.get("main")?.settings?.model?.model, "b");
+});
+
 // ---- stopping a Ticket from its view (#152) -----------------------------------------------------------------------
 
 test("stopping a Ticket posts its stop once, says what the core answered, and reads the list again so it shows Stopped", async () => {
