@@ -143,7 +143,6 @@
         "docs/**",
         "verification/**",
         ".scratch/**",
-        ".re0/**",
         ".agents/**",
         ".github/**",
         ".githooks/**",
