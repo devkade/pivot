@@ -48,6 +48,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   missing, `null` or foreign Origin with 403 (`packages/console/test/dev-proxy.test.ts`,
   `packages/host/test/console-page.test.ts`, `packages/e2e/test/console/`).
 
+- `runtime.compaction` tunes Main only, including when an existing Main Session reopens. Executors use Durable's defaults
+  (`packages/core/test/136-compaction-policy.test.ts`).
+
 - The console's status line, its one live region, now announces finished answers in one update per stream event,
   with the first line of each answer, and announces each change in connection state. It does not announce answers
   loaded from history or repeated failures in the same connection state. Browser tests also check that glyph-only

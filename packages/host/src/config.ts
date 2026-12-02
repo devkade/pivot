@@ -202,7 +202,7 @@ const runtimeSchema = obj({
       reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default 16384." })),
       keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default 20000." })),
       backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default 32768." })),
-    }),
+    }, { description: "Compaction policy for the Main Session only. Executor conversations use Durable's defaults." }),
   ),
 });
 
