@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { boot } from "./boot.ts";
-import { ConsoleProvider } from "./console.tsx";
+import { ConsoleProvider } from "./lib/console.tsx";
 import { createActions, savedChoices } from "./state/actions/index.ts";
 import { createClient } from "./state/client.ts";
 import { createStore, initialState } from "./state/store.ts";

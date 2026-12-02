@@ -2,8 +2,8 @@
 // what was being written.
 
 import { Fragment, type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
-import { cx } from "../cx.ts";
-import { useStore, useStoreEvent } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";

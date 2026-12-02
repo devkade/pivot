@@ -2,8 +2,8 @@
 // its own, so both shells, and a shell swapped for the other, share one state.
 
 import { createContext, useContext } from "react";
-import type { Actions } from "./state/actions/index.ts";
-import type { Store } from "./state/store.ts";
+import type { Actions } from "../state/actions/index.ts";
+import type { Store } from "../state/store.ts";
 
 export interface Console {
   readonly store: Store;

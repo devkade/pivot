@@ -1,6 +1,6 @@
 // What the actions and the parts read out of the state: a view's entries, its Ticket, where its composer sends.
 
-import { destination, type Destination } from "../destination.ts";
+import { destination, type Destination } from "./destination.ts";
 import { openTickets, type State, viewKey } from "../store.ts";
 import type { Agent, CatalogueItem, ConversationState, Entry, Ticket, TicketDetail, View } from "../types.ts";
 

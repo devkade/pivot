@@ -1,8 +1,8 @@
 // The newest assistant response's tokens, cache rate, cost and context use. All has no one conversation to read.
 
 import { useLayoutEffect, useRef } from "react";
-import { cx } from "../cx.ts";
-import { useStore } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore } from "../lib/hooks.ts";
 import { sortedEntries } from "../state/actions/index.ts";
 import { cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import { viewKey } from "../state/store.ts";

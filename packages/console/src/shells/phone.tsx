@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { useStore } from "../hooks.ts";
+import { useStore } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, PanelToggle, StopMain, Tailnet, ViewTitle } from "../parts/header.tsx";

@@ -3,7 +3,7 @@
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
 import { type MouseEventHandler, type ReactNode, useState } from "react";
-import { cx } from "../cx.ts";
+import { cx } from "../lib/cx.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import { clock } from "../state/time.ts";

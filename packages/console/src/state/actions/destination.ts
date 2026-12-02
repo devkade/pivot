@@ -1,8 +1,8 @@
 // Where a composer's message goes, and every word that says so (#147): the chip, the label, the hint and the
 // placeholder are read from one answer, so they cannot name two places. Plain values; no DOM.
 
-import { resumesOnSend } from "./outcome.ts";
-import type { View } from "./types.ts";
+import { resumesOnSend } from "../outcome.ts";
+import type { View } from "../types.ts";
 
 const MAIN_WORDS = { chip: "받는 곳: Main", hint: "Main에게", placeholder: "Main에게 보낼 말, 예: 왜 멈췄어?" };
 const EXECUTOR_WORDS = { chip: "받는 곳: Executor", hint: "이 Ticket의 Executor에게", placeholder: "Executor에게 보낼 말, 예: 실패한 테스트를 다시 돌려 줘" };
