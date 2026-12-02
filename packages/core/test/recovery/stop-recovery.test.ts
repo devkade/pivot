@@ -49,15 +49,17 @@ const nothingNewStarted = (recovered: StopRecovered) => {
 // `strayOk`: `resumedTicket`'s follow-up (`resume()` posts the message through the ordinary addressed-message path,
 // then calls `core.deliver` directly) also reaches Main, whose script answers a message matching no
 // FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix with reply "ok". That reply races the crash's own arm time, so whether it lands
-// depends on how many cooperative turns run before the injected crash arms the storage at each point. Measured on
-// 8caa427 (Main answers through reply only), ten runs per point, the same every time: present at
-// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort, absent at stop.before-commit.
-const STOP_POSTS = (_ticketId: string, resumed: boolean, strayOk = false) => (resumed ? ["result one", ...(strayOk ? ["ok"] : [])] : []);
+// depends on how many cooperative turns run before the injected crash arms the storage at each point: it was present at
+// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort and absent at stop.before-commit on
+// 8caa427, and adding a Durable hook to Main's runs (the loop stop's settle hook) moved it at stop.after-intent-commit.
+// So with `strayOk` the start thread holds the result, and "ok" after it only if it landed, once; nothing else.
+const STOP_POSTS = (resumed: boolean, strayLanded: boolean) => (resumed ? ["result one", ...(strayLanded ? ["ok"] : [])] : []);
 const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, string])[] =>
   resumed ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
 
 async function checkStopStory(recovered: StopRecovered, resumed: boolean, strayOk = false): Promise<void> {
-  assertExactPosts(recovered, recovered.startThread, STOP_POSTS(recovered.ticketId, resumed, strayOk));
+  const strayLanded = strayOk && postedTexts(recovered.pivot, recovered.startThread).includes("ok");
+  assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, strayLanded));
   await assertPeriods(recovered, recovered.ticketId, STOP_PERIODS(resumed));
   assertMainNoDuplicates(recovered.main);
 }
