@@ -2,7 +2,7 @@
 // same fragment to their own placement, so a link copied on the phone opens the same thing on the laptop. A fragment
 // needs no server change: the server answers `/` with the page whatever follows the `#`.
 
-import { ALL, MAIN } from "./store.ts";
+import { ALL, MAIN, sameView } from "./store.ts";
 import type { View } from "./types.ts";
 
 /** The fragment for a view. */
@@ -24,6 +24,33 @@ export function parseRoute(hash: string | undefined): View | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What `hashFollower` reads and writes: the page's URL, the open view, and the two actions that resolve and open one. */
+export interface HashFollower {
+  readonly hash: () => string;
+  readonly resolve: (view: View) => Promise<View>;
+  readonly shown: () => View | undefined;
+  readonly open: (view: View) => void;
+  readonly write: () => void;
+}
+
+/**
+ * The handler of a hash change: opens the view the URL now names. Resolving a Ticket outside the list asks the host and
+ * can end after the person has moved on, so a late answer is dropped when a newer change began since, or when the URL
+ * is no longer the fragment it asked about (the person opened something in the page). Comparing the fragment alone
+ * is not enough: going to All and back to the same Ticket leaves the URL as it was, and the first answer would still pass.
+ */
+export function hashFollower(follower: HashFollower): () => Promise<void> {
+  let latest = 0;
+  return async () => {
+    const mine = ++latest;
+    const hash = follower.hash();
+    const view = await follower.resolve(parseRoute(hash) ?? MAIN);
+    if (mine !== latest || follower.hash() !== hash) return;
+    if (!sameView(view, follower.shown())) follower.open(view);
+    follower.write();
+  };
 }
 
 // A tab or a history list shows only the start of a title; a long Ticket title is cut, whole characters only.

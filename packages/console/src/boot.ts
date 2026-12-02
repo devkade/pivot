@@ -1,7 +1,6 @@
 import type { Console } from "./lib/console.tsx";
 import { firstScreen } from "./state/frame.ts";
-import { formatRoute, parseRoute } from "./state/route.ts";
-import { MAIN, sameView } from "./state/store.ts";
+import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
 
@@ -31,9 +30,12 @@ export async function boot({ store, actions }: Console): Promise<void> {
   actions.open(first.view);
   writeRoute(false);
   store.on("view", () => writeRoute(true));
-  window.addEventListener("hashchange", async () => {
-    const view = await actions.resolve(parseRoute(location.hash) ?? MAIN);
-    if (!sameView(view, state.view)) actions.open(view);
-    writeRoute(false);
+  const followHash = hashFollower({
+    hash: () => location.hash,
+    resolve: actions.resolve,
+    shown: () => state.view,
+    open: actions.open,
+    write: () => writeRoute(false),
   });
+  window.addEventListener("hashchange", () => void followHash());
 }

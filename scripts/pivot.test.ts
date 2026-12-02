@@ -265,6 +265,29 @@ test("a release archive carries the three page files built from its tag, beside 
   assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
 });
 
+// The page's build tools are devDependencies; a production or omit-dev environment (a shell with NODE_ENV=production,
+// or npm's own omit setting) must not drop them from the release build's install.
+test("a release build installs the console's dev dependencies even when the environment omits them", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('../../node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const tool = join(f.repo, "vendor/fixture-tool");
+  mkdirSync(tool, { recursive: true });
+  writeFileSync(join(tool, "package.json"), '{"name":"fixture-tool","version":"1.0.0"}');
+  const manifest = join(f.repo, "packages/console/package.json");
+  const parsed = JSON.parse(readFileSync(manifest, "utf8"));
+  writeFileSync(manifest, JSON.stringify({ ...parsed, devDependencies: { "fixture-tool": "file:../../vendor/fixture-tool" } }));
+  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  assert.equal(locked.status, 0, locked.stderr);
+  f.git("add", ".");
+  f.git("commit", "--quiet", "-m", "dev dependency");
+  f.git("tag", "-am", "v1.0.1", "v1.0.1");
+  for (const omit of [{ NODE_ENV: "production" }, { npm_config_omit: "dev" }, { npm_config_production: "true" }] as Record<string, string>[]) {
+    const out = join(f.published, `v1.0.1-${Object.keys(omit)[0]}`);
+    const built = f.run(process.execPath, [builder, "v1.0.1", out], omit);
+    assert.equal(built.status, 0, `${JSON.stringify(omit)}: ${built.stderr}`);
+    assert.ok(f.run("tar", ["-tzf", join(out, archive)]).stdout.split("\n").includes("packages/console/dist/app.js"));
+  }
+});
+
 test("a release build whose page build fails leaves no scratch copy and no release metadata", (t) => {
   const f = releaseWithConsole(t, `node -e "process.exit(1)"`);
   const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);

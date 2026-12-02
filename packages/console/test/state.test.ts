@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
-import { formatRoute, pageTitle, parseRoute } from "../src/state/route.ts";
+import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/state/store.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
@@ -100,6 +100,60 @@ test("a view written into the URL reads back as the same view, for every kind", 
 
 test("an empty or malformed fragment names no view, so the page opens its default", () => {
   for (const hash of ["", "#", "#/", "#/nope", "#/ticket/", "#/ticket/a/b", "#/ticket/%E0%A4%A", "#main"]) assert.equal(parseRoute(hash), undefined, hash);
+});
+
+// A follower over a URL the test moves by hand; each lookup's answer is held until the test gives it.
+function followerOf(url: { hash: string }) {
+  let shown: View | undefined = MAIN;
+  const written: string[] = [];
+  const answers: ((view: View) => void)[] = [];
+  const follow = hashFollower({
+    hash: () => url.hash,
+    resolve: () => new Promise<View>((resolve) => { answers.push(resolve); }),
+    shown: () => shown,
+    open: (view) => { shown = view; },
+    write: () => { written.push(url.hash); },
+  });
+  return { follow, answers, written, shown: () => shown, show: (view: View) => { shown = view; } };
+}
+
+test("a Ticket lookup that ends after the person moved on does not overwrite the newer path", async () => {
+  const url = { hash: "#/ticket/T9" };
+  const page = followerOf(url);
+  const pending = page.follow();
+  url.hash = "#/all"; // the person opens All while the host is still asked about T9
+  page.show({ kind: "all" });
+  page.answers[0]?.(MAIN); // the host says T9 is unknown
+  await pending;
+  assert.deepEqual(page.shown(), { kind: "all" });
+  assert.deepEqual(page.written, [], "the late answer writes no route either");
+});
+
+test("going to All and back to the same Ticket: only the newest lookup answers, whichever ends first", async () => {
+  const url = { hash: "#/ticket/T9" };
+  const page = followerOf(url);
+  const first = page.follow();
+  url.hash = "#/all";
+  page.show({ kind: "all" });
+  url.hash = "#/ticket/T9"; // Back: the same fragment as the first lookup asked about
+  const second = page.follow();
+  page.answers[0]?.(MAIN); // the first lookup's late 404
+  await first;
+  assert.deepEqual(page.shown(), { kind: "all" }, "the first lookup changed nothing");
+  page.answers[1]?.(ticket("T9"));
+  await second;
+  assert.deepEqual(page.shown(), ticket("T9"));
+  assert.deepEqual(page.written, ["#/ticket/T9"]);
+});
+
+test("a Ticket lookup that ends while its fragment is still the URL opens that view", async () => {
+  const url = { hash: "#/ticket/T9" };
+  const page = followerOf(url);
+  const pending = page.follow();
+  page.answers[0]?.(ticket("T9"));
+  await pending;
+  assert.deepEqual(page.shown(), ticket("T9"));
+  assert.deepEqual(page.written, ["#/ticket/T9"]);
 });
 
 test("the document title names the open view first, then the instance, and cuts a long title at whole characters", () => {
