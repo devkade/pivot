@@ -37,7 +37,7 @@
     "packages/core/src/deliver.ts:deliver.startSpan().lock().commit()": 120,
     "packages/core/src/entries.ts:renderEntry": 68,
     "packages/core/src/executors.ts:createExecutorSet": 48,
-    "packages/core/src/job-task.ts:createJobTask": 94,
+    "packages/core/src/job-task.ts:createJobTask": 92,
     "packages/core/src/job-task.ts:createJobTask.deliver": 43,
     "packages/core/src/outbox.ts:sendInThread": 54,
     "packages/core/src/outbox.ts:sendInThread.startSpan()": 52,

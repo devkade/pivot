@@ -282,6 +282,28 @@ test("JB11: a Pivot that dies after recording a kill and before the kill stops t
   }
 });
 
+test("JB12: a job that finishes between the exit-file read and the liveness check is finished, not lost (#142)", async () => {
+  const { jobEnd } = await import("../src/jobs.ts");
+  const files = { pid: 1, startedAt: "", out: "", exit: "" };
+  // The command ends while the liveness check runs: the exit file is absent until then, present afterwards, and the
+  // process is gone when it is looked at. Only a read taken after the check can see the file; this is the order a
+  // loaded runner produced in CI.
+  let written = false;
+  const ended = await jobEnd(files, {
+    readExit: async () => (written ? 0 : undefined),
+    alive: async () => {
+      written = true;
+      return false;
+    },
+  });
+  assert.deepEqual(ended, { kind: "finished", exitCode: 0 });
+
+  const never = await jobEnd(files, { readExit: async () => undefined, alive: async () => false });
+  assert.deepEqual(never, { kind: "lost" }, "a group that is gone with no exit code is still lost");
+  const running = await jobEnd(files, { readExit: async () => undefined, alive: async () => true });
+  assert.equal(running, undefined, "a live group with no exit code is still running");
+});
+
 for (const failure of ["handover", "ticket lookup"] as const) {
   test(`#105: ${failure} failure after adoption leaves the process and files with its observer`, TEST_OPTIONS, async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "pivot-105-"));

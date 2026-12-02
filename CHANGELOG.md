@@ -134,6 +134,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   settings file holds when it takes the write, under the settings lock (`POST /api/models` accepts Main's level without
   a model; #220; `packages/console/test/state.test.ts`, `packages/host/test/models-panel.test.ts`).
 
+- A background job that finishes while Pivot is checking on it is reported as finished with its exit code, not as
+  lost. The check read the exit file, then looked for the process, and a job that ended in between was recorded `lost`
+  even though its exit file said 0; it now reads the exit file again after seeing the process gone. This was the
+  intermittent #105 timeout on Ubuntu CI (#142; `jobs.test.ts` JB12).
+
 ### Removed
 
 - `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
