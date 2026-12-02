@@ -3,8 +3,7 @@
 import { useImperativeHandle, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
-import { panelStyles } from "./extensions.tsx";
-import type { PanelSectionProps } from "./panels.tsx";
+import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
 
 interface Job {
   readonly id: string;

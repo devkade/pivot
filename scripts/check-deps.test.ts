@@ -217,14 +217,17 @@ const PAGE_CLEAN = {
   [`${PAGE}/shells/desktop.tsx`]: '// a shell never calls fetch( itself\nimport { Composer } from "../parts/composer.tsx";\nexport const Desktop = () => Composer;\n',
 };
 
+// A wrong-way import beside the right-way one closes a cycle, which B16 reports too; these fixtures assert only the layering.
+const layersOf = async (files: Record<string, string>): Promise<Rule[]> => (await rulesOf(files)).filter((rule) => rule === "B18");
+
 describe("B18: the console page's layers", () => {
   it("a page whose shells sit over parts over the state passes, comments naming fetch included", async () => {
     assert.deepEqual(await rulesOf(PAGE_CLEAN), []);
   });
 
   it("a part that imports a shell fails, by a relative path or a climbing one", async () => {
-    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
-    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../parts/../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
+    assert.deepEqual(await layersOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
+    assert.deepEqual(await layersOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../parts/../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
   });
 
   it("a shell that calls fetch, opens an EventSource or any other network primitive itself fails", async () => {
@@ -239,7 +242,7 @@ describe("B18: the console page's layers", () => {
 
   it("lib imports only the state and itself", async () => {
     for (const spec of ["../parts/transcript.tsx", "../main.tsx"]) {
-      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/lib/hooks.ts`]: `import { y } from "${spec}";\nexport const useX = () => y;\n` }), ["B18"], spec);
+      assert.deepEqual(await layersOf({ ...PAGE_CLEAN, [`${PAGE}/lib/hooks.ts`]: `import { y } from "${spec}";\nexport const useX = () => y;\n` }), ["B18"], spec);
     }
   });
 
@@ -282,6 +285,15 @@ describe("B16: no import cycle, runtime or type-only, past the baseline", () => 
 
   it("a type-only cycle fails too, since it still ties its files together", async () => {
     assert.deepEqual(await rulesOf(TYPE_CYCLE), ["B16", "B16"]);
+  });
+
+  it("a cycle among .tsx files fails too: the console's parts are components", async () => {
+    const tsx = {
+      ...CLEAN,
+      "packages/console/src/parts/a.tsx": 'import type { Props } from "./b.tsx";\nexport const A = (p: Props) => p;\n',
+      "packages/console/src/parts/b.tsx": 'import { A } from "./a.tsx";\nexport type Props = object;\nexport const B = A;\n',
+    };
+    assert.deepEqual(await rulesOf(tsx), ["B16", "B16"]);
   });
 
   it("a type-only cycle the baseline counts passes; one more file in it fails", async () => {
