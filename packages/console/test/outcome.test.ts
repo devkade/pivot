@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { duration, endedSummary, readKey } from "../src/server/static/state/outcome.js";
+import { duration, endedSummary, readKey } from "../src/state/outcome.ts";
 
 const STARTED = Date.UTC(2026, 11, 1, 9, 0);
 const MINUTE = 60_000;
@@ -52,7 +52,7 @@ test("the cost sums the answers that carry usage, skips the rest, and is a lower
     { kind: "assistant", text: "no usage" },
     { kind: "tool_result", usage: { cost: 9 } },
     { kind: "assistant", text: "b", usage: { cost: 0.5 } },
-  ];
+  ] as never;
   const all = endedSummary(view("completed"), entries, true);
   assert.equal(all?.cost, 0.75);
   assert.equal(all?.partial, false);

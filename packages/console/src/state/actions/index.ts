@@ -1,0 +1,78 @@
+// What a person can do, for both shells: open a view, send, load older entries, change the model, stop Main or a
+// Ticket, fold a row. Each action writes the store and emits the topic that changed; none touches the DOM, so the same
+// answer given in either shell lands in the one state both read. `client` is the only way out to the server
+// (`client.ts`). The groups are split by what they touch; `createActions` joins them.
+
+import { MAIN } from "../store.ts";
+import type { View } from "../types.ts";
+import { agentActions } from "./agent.ts";
+import { announce, setConnected } from "./connection.ts";
+import { type ActionDeps, type Context, createContext } from "./context.ts";
+import { conversationActions, memoryActions } from "./conversation.ts";
+import { followOne, reopenFollows, watch } from "./follow.ts";
+import { frameActions, panelActions } from "./frame.ts";
+import { loadTicket, refreshAccess, refreshHealth, refreshTickets, showMoreFinished } from "./lists.ts";
+
+export { savedChoices } from "./saved.ts";
+export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, sortedEntries, targetOf, ticketOf, titleOf } from "./selectors.ts";
+export type { ActionDeps } from "./context.ts";
+
+/** `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket opens Main. */
+async function resolve(ctx: Context, view: View): Promise<View> {
+  if (view.kind !== "ticket" || ctx.state.tickets.some((ticket) => ticket.ticketId === view.id)) return view;
+  try {
+    await ctx.client.request(`/api/tickets/${encodeURIComponent(view.id)}`);
+    return view;
+  } catch (error) {
+    // Only the host's answer about the id (no such Ticket, or not an id at all) sends the link to Main; a host that
+    // is down leaves the link's view open, and its conversation says why it is empty.
+    const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+    return status === 404 || status === 400 ? MAIN : view;
+  }
+}
+
+function serverActions(ctx: Context) {
+  return {
+    /** The client's own request, for a part that lists what a host route returns (the panel's Jobs, Models, Extensions). */
+    request: ctx.client.request,
+    setConnected: (connected: boolean, detail?: string) => setConnected(ctx, connected, detail),
+    announce: (text: string) => announce(ctx, text),
+    watch: (view: View) => watch(ctx, view),
+    /**
+     * Follows Main until the returned release is called, whatever is open. Main's new entries are the page's signal that
+     * the Tickets changed (one started, one finished): All and a Ticket view do not show Main, yet still need it.
+     */
+    followTicketChanges: () => followOne(ctx, MAIN),
+    /** Retry now: every follow reopens at once instead of after its delay, and the list and the Health board are read. */
+    reconnect() {
+      reopenFollows(ctx);
+      void refreshTickets(ctx);
+      void refreshHealth(ctx);
+    },
+    refreshTickets: () => refreshTickets(ctx),
+    showMoreFinished: () => showMoreFinished(ctx),
+    refreshHealth: () => refreshHealth(ctx),
+    refreshAccess: () => refreshAccess(ctx),
+    loadTicket: (view: View & { kind: "ticket" }) => loadTicket(ctx, view),
+    resolve: (view: View) => resolve(ctx, view),
+  };
+}
+
+/**
+ * The actions over `store`. `client` reaches the server, `storage` keeps drafts and choices between visits,
+ * `setTimeout` schedules a follow's retry, `randomId` names a sent message and `now` stamps when Pivot was last heard
+ * from and when a list was read.
+ */
+export function createActions(deps: ActionDeps) {
+  const ctx = createContext(deps);
+  return {
+    ...serverActions(ctx),
+    ...frameActions(ctx),
+    ...panelActions(ctx),
+    ...conversationActions(ctx),
+    ...memoryActions(ctx),
+    ...agentActions(ctx),
+  };
+}
+
+export type Actions = ReturnType<typeof createActions>;

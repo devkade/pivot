@@ -1,11 +1,11 @@
-// The fold, as the page's own `model.js` computes it: what a run counts, what a folded line must still say, and which
-// level each role is drawn at. The page has no build step, so these import the served ES modules directly.
+// The fold, as the page's own `state/model.ts` computes it: what a run counts, what a folded line must still say, and
+// which level each role is drawn at.
 //
-// What this cannot show is pixels; `console-render.test.ts` asserts the DOM shape the CSS then draws.
+// What this cannot show is pixels; `render.test.ts` asserts the DOM shape the CSS then draws.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./console-kit.ts";
+import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./kit.ts";
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -112,7 +112,7 @@ test("a run's default level is its role's, a thought row's default is always shu
 
 test("toggleFold flips between the two states, one click each way: a run and a thought row both use it", () => {
   // Before, a second click on an open run went on to a third level and unfolded the thought inside the run instead of
-  // shutting the run; `console-render.test.ts` drives this through the DOM to guard the regression itself.
+  // shutting the run; `render.test.ts` drives this through the drawn rows to guard the regression itself.
   assert.equal(toggleFold("folded"), "lines");
   assert.equal(toggleFold("lines"), "folded");
 });

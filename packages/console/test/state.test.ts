@@ -1,18 +1,18 @@
-// The console's shared state layer (static/state/): the store, the URL's view, the API client and the actions, driven
+// The console's shared state layer (src/state/): the store, the URL's view, the API client and the actions, driven
 // with no DOM. Both shells (desktop and phone) read this one state, so what is tested here holds in either.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/server/static/state/actions.js";
-import { createClient } from "../src/server/static/state/client.js";
-import { firstScreen } from "../src/server/static/state/frame.js";
-import { formatRoute, pageTitle, parseRoute } from "../src/server/static/state/route.js";
-import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/server/static/state/store.js";
+import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { createClient } from "../src/state/client.ts";
+import { firstScreen } from "../src/state/frame.ts";
+import { formatRoute, pageTitle, parseRoute } from "../src/state/route.ts";
+import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/state/store.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
-const ticket = (id: string): View => ({ kind: "ticket", id });
+const ticket = (id: string) => ({ kind: "ticket", id }) as const;
 
 // ---- the server the client talks to: answers by route, records every request, streams on demand ----------------------
 
@@ -78,10 +78,10 @@ function harness(route: Route = () => undefined) {
     const answer = (await route(call)) ?? listed([], call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
     return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
   };
-  const client = createClient({ fetch, EventSource: FakeEventSource, origin: "http://console.test" });
+  const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
   const store = createStore(initialState());
   const topics: string[] = [];
-  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"]) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
+  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
   const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId: () => "m-1" });
   return { store, actions, calls, timers, stored, topics, streams: FakeEventSource.streams };
 }
@@ -105,7 +105,7 @@ test("an empty or malformed fragment names no view, so the page opens its defaul
 test("the document title names the open view first, then the instance, and cuts a long title at whole characters", () => {
   assert.equal(pageTitle("Main", "dev"), "Main \u00b7 dev");
   assert.equal(pageTitle("Fix the build", undefined), "Fix the build \u00b7 Pivot", "before the instance is known");
-  const long = pageTitle("가".repeat(59) + "😀😀", "dev");
+  const long = pageTitle(`${"가".repeat(59)}😀😀`, "dev");
   assert.equal(long, `${"가".repeat(59)}\u2026 \u00b7 dev`, "60 characters at most, the last one the ellipsis");
   assert.equal(pageTitle("가".repeat(60), "dev"), `${"가".repeat(60)} \u00b7 dev`, "60 characters fit whole");
 });
@@ -115,12 +115,12 @@ test("the document title names the open view first, then the instance, and cuts 
 test("a listener hears its topic until it unsubscribes", () => {
   const store = createStore(initialState());
   const heard: unknown[] = [];
-  const off = store.on("view", (detail: unknown) => heard.push(detail));
-  store.emit("view", 1);
-  store.emit("tickets", 2);
+  const off = store.on("view", (detail?: string) => heard.push(detail));
+  store.emit("view", "1");
+  store.emit("tickets", "2");
   off();
-  store.emit("view", 3);
-  assert.deepEqual(heard, [1]);
+  store.emit("view", "3");
+  assert.deepEqual(heard, ["1"]);
 });
 
 // ---- the actions --------------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ test("a Ticket's composer sends to its Executor by default, to Main once switche
 
 test("a Stopped Ticket's composer sends to Main about it, whatever was picked, and its pick cannot be switched", async () => {
   const { actions, calls, store } = harness();
-  const listed: { tickets: unknown[] } = store.state;
+  const listed = store.state as unknown as { tickets: unknown[] };
   listed.tickets = [{ ticketId: "T1", status: "stopped" }];
   actions.toggleTarget(ticket("T1"));
   assert.equal(store.state.targets.size, 0, "no switch to make");
@@ -181,7 +181,7 @@ test("a sent message leaves the draft and tells every composer of its view; text
     return undefined;
   });
   const sent: string[] = [];
-  store.on("sent", (key: string) => sent.push(`${key}:${actions.draftOf(ticket("T1"))}`));
+  store.on("sent", (key = "") => sent.push(`${key}:${actions.draftOf(ticket("T1"))}`));
   let release = () => {};
   gate = new Promise((resolve) => (release = resolve));
   actions.setDraft(ticket("T1"), "run the tests");
@@ -382,7 +382,7 @@ test("two parts watching the same conversation share one stream until both let g
 
 test("a Ticket link opens its Ticket when the host knows it, and Main when the host says there is none", async () => {
   const { actions, store } = harness((call) => (call.path === "/api/tickets/gone" ? { status: 404, body: { message: "no such Ticket" } } : call.path === "/api/tickets/down" ? { status: 503, body: {} } : undefined));
-  const listed: { tickets: unknown[] } = store.state;
+  const listed = store.state as unknown as { tickets: unknown[] };
   listed.tickets = [{ ticketId: "listed" }];
   assert.deepEqual(await actions.resolve(ticket("listed")), ticket("listed"));
   assert.deepEqual(await actions.resolve(ticket("old")), ticket("old"), "a Ticket past the list's first page");
@@ -470,15 +470,15 @@ test("All shows the open Tickets' entries and never Main's: Main is read in its 
   await actions.refreshTickets();
   const releases = [actions.watch(MAIN), actions.watch(ticket("T1"))];
   await settle();
-  assert.deepEqual(entriesOfView(store.state, MAIN).map((entry: { text: string }) => entry.text), ["to Main"]);
-  assert.deepEqual(entriesOfView(store.state, { kind: "all" }).map((entry: { text: string }) => entry.text), ["to T1"]);
+  assert.deepEqual(entriesOfView(store.state, MAIN).map((entry) => entry.text), ["to Main"]);
+  assert.deepEqual(entriesOfView(store.state, { kind: "all" }).map((entry) => entry.text), ["to T1"]);
   for (const release of releases) release();
 });
 
 test("the search entry and the frame's toggles tell their listeners once per change", () => {
   const { actions, store } = harness();
   const heard: string[] = [];
-  for (const topic of ["frame", "query"]) store.on(topic, () => heard.push(topic));
+  for (const topic of ["frame", "query"] as const) store.on(topic, () => heard.push(topic));
   actions.setQuery("build");
   actions.setQuery("build");
   actions.setSidebarSide("left");
@@ -655,7 +655,7 @@ test("a Ticket past the list's page is read on its own, and the view's Ticket is
     return undefined;
   });
   const heard: string[] = [];
-  store.on("ticket", (id: string) => heard.push(id));
+  store.on("ticket", (id = "") => heard.push(id));
   const { state } = store;
   assert.equal(ticketOf(state, ticket("T 1")), undefined, "not read yet");
   await actions.loadTicket(ticket("T 1"));
@@ -665,7 +665,7 @@ test("a Ticket past the list's page is read on its own, and the view's Ticket is
   assert.deepEqual(ticketOf(state, ticket("T 1")), { ticketId: "T 1", status: "working" });
   assert.equal(ticketOf(state, ticket("T2")), undefined, "a failed read names no Ticket");
   assert.equal(ticketOf(state, MAIN), undefined);
-  (state as { tickets: unknown[] }).tickets = [{ ticketId: "T 1", status: "stopped" }];
+  (state as unknown as { tickets: unknown[] }).tickets = [{ ticketId: "T 1", status: "stopped" }];
   assert.deepEqual(ticketOf(state, ticket("T 1")), { ticketId: "T 1", status: "stopped" }, "the list wins over an older read");
 });
 
@@ -768,7 +768,7 @@ test("a Ticket that ends or resumes between the in-flight and the finished answe
 test("when a conversation's first page is told, whether older entries remain is already known, so a summary's cost is not called partial", async () => {
   const { actions, store } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "a" }], next: undefined } } : undefined));
   const seen: (boolean | undefined)[] = [];
-  store.on("conversation", (key: string) => seen.push(store.state.conversations.get(key)?.exhausted));
+  store.on("conversation", (key = "") => seen.push(store.state.conversations.get(key)?.exhausted));
   const release = actions.watch(ticket("T1"));
   await settle();
   assert.deepEqual(seen, [true]);

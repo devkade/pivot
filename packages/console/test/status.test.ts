@@ -4,9 +4,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cacheHitRate, contextUsePercent, type Usage } from "./console-kit.ts";
+import { cacheHitRate, contextUsePercent, type Usage } from "./kit.ts";
 
-const usage = (over: Partial<Usage>): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...over });
+const usage = (over: Partial<Usage>): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, ...over });
 
 test("a cache write counts as a miss: an Anthropic response with 2 input tokens is not a 100% hit", () => {
   // One response as the Anthropic API reported it on a live host.

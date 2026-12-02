@@ -1,0 +1,123 @@
+// A conversation followed live: every (re)open first merges the newest history page, then follows after its newest id.
+// EventSource gives up for good on a non-200 (Pivot down: 503), and a reopened follow may join a shared one that skips
+// the gap, so a failed follow is opened again after RETRY_MS.
+
+import { conversationParam, viewKey, viewOfKey } from "../store.ts";
+import { answerWords } from "../status.ts";
+import type { Entry, Page, View } from "../types.ts";
+import { announce, setConnected } from "./connection.ts";
+import { message, type Context, type Holder } from "./context.ts";
+import { refreshTickets } from "./lists.ts";
+import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } from "./selectors.ts";
+
+const RETRY_MS = 2000;
+
+export function addEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
+  const conversation = conversationIn(ctx.state, view);
+  conversation.loaded = true;
+  conversation.error = undefined;
+  for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+/** Merges the newest history page; false when the follow was closed meanwhile or the read failed (and is retried). */
+async function mergeHistory(ctx: Context, view: View, holder: Holder, retry: () => void): Promise<boolean> {
+  try {
+    const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
+    if (holder.closed) return false;
+    // Where the paging stands is set before the entries are told, so a part that reads both sees them together.
+    const conversation = conversationIn(ctx.state, view);
+    if (conversation.oldest === undefined && !conversation.exhausted) conversation.oldest = page.next;
+    if (page.next === undefined) conversation.exhausted = true;
+    addEntries(ctx, view, page.items);
+    return true;
+  } catch (error) {
+    if (holder.closed) return false;
+    conversationIn(ctx.state, view).error = message(error);
+    setConnected(ctx, false, message(error));
+    ctx.store.emit("conversation", viewKey(view));
+    retry();
+    return false;
+  }
+}
+
+function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
+  ctx.state.lastEventAt = ctx.now();
+  addEntries(ctx, view, entries);
+  // The finished answers are said once, as the stream brings them, in one line for the batch (a later one would
+  // overwrite an earlier); a history page read on (re)open is never said.
+  const name = view.kind === "main" ? "Main" : ticketOf(ctx.state, view)?.title || (view.kind === "ticket" ? view.id : "");
+  const said = answerWords(name, entries.filter((entry) => entry.kind === "assistant").map((entry) => entry.text ?? ""));
+  if (said !== undefined) announce(ctx, said);
+  if (view.kind === "main" && entries.length > 0) void refreshTickets(ctx);
+}
+
+async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void> {
+  if (holder.closed) return;
+  const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
+  if (!(await mergeHistory(ctx, view, holder, retry))) return;
+  const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
+  holder.stream = ctx.client.follow(conversationParam(view), newest, {
+    onOpen: () => setConnected(ctx, true),
+    onEntries: (entries) => onEntries(ctx, view, entries),
+    // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
+    onError: () => {
+      if (holder.closed) return;
+      setConnected(ctx, false);
+      retry();
+    },
+  });
+}
+
+function openFollow(ctx: Context, view: View): Holder {
+  const holder: Holder = {
+    stream: undefined,
+    closed: false,
+    close() {
+      this.closed = true;
+      this.stream?.close();
+    },
+  };
+  void openOnce(ctx, view, holder);
+  return holder;
+}
+
+/** Follows one conversation until the returned release is called; a second follower of it shares the stream. */
+export function followOne(ctx: Context, view: View): () => void {
+  const key = viewKey(view);
+  const current = ctx.follows.get(key);
+  if (current) current.count += 1;
+  else ctx.follows.set(key, { count: 1, holder: openFollow(ctx, view) });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const entry = ctx.follows.get(key);
+    if (!entry) return;
+    entry.count -= 1;
+    // A shell swap releases and takes the same conversation in one turn: closing waits for the turn to end, so the
+    // swap keeps the open stream instead of reopening it.
+    queueMicrotask(() => {
+      if (entry.count > 0 || ctx.follows.get(key) !== entry) return;
+      ctx.follows.delete(key);
+      entry.holder.close();
+    });
+  };
+}
+
+/** Follows the conversations `view` shows until the returned release is called. */
+export function watch(ctx: Context, view: View): () => void {
+  const releases = conversationsOf(ctx.state, view).map((each) => followOne(ctx, each));
+  return () => {
+    for (const release of releases) release();
+  };
+}
+
+/** Retry now: every follow reopens at once instead of after its delay. */
+export function reopenFollows(ctx: Context): void {
+  for (const [key, entry] of ctx.follows) {
+    entry.holder.close();
+    const view = viewOfKey(key);
+    if (view !== undefined) entry.holder = openFollow(ctx, view);
+  }
+}

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { destination } from "../src/server/static/state/destination.js";
+import { destination } from "../src/state/destination.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 interface Destination {

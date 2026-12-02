@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerWords, connectionWords, healthSummary, listWords, UNREACHABLE_AFTER } from "../src/server/static/state/status.js";
+import { answerWords, connectionWords, healthSummary, listWords, UNREACHABLE_AFTER } from "../src/state/status.ts";
 
 // A fixed afternoon, and an event a few minutes before it, on the machine's own clock.
 const NOW = new Date(2026, 11, 2, 15, 30).getTime();

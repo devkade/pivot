@@ -1,7 +1,7 @@
-// The page's ages and clock times (static/state/time.js), at a fixed now.
+// The page's ages and clock times (src/state/time.ts), at a fixed now.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, clock } from "../src/server/static/state/time.js";
+import { ago, clock } from "../src/state/time.ts";
 
 const now = new Date(2026, 11, 1, 12, 30).getTime();
 const minute = 60_000;

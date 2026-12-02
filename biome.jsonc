@@ -8,6 +8,8 @@
     "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "packages/*/live/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
   },
   "formatter": { "enabled": false },
+  // The console's stylesheet is Tailwind's: `@theme` and `@custom-variant` are directives of it.
+  "css": { "parser": { "tailwindDirectives": true } },
   "assist": { "enabled": false },
   "linter": {
     "enabled": true,
@@ -40,9 +42,9 @@
       "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
     },
     {
-      // The page's stylesheet relies on source order for its overrides; reordering selectors to satisfy these rules
-      // changes what the page draws, which needs a visual check of its own.
-      "includes": ["packages/host/src/server/static/*.css"],
+      // The page's stylesheet keeps `[hidden] { display: none !important }` (several elements set a display, which would
+      // otherwise beat the attribute) and a reduced-motion reset, which must beat every animation: both need !important.
+      "includes": ["packages/console/src/*.css"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" }, "complexity": { "noImportantStyles": "off" } } }
     },
     {
