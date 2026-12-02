@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 // module URL under its root carries the current generation as a query; after `bump`, importing the package again loads
 // it and every file it imports from its own root anew, while what it imports from elsewhere (the extension API, npm packages)
 // stays the one shared copy. Old generations stay in memory until the process ends: a swap clears them.
-export interface ExtensionModules {
+interface ExtensionModules {
   // Marks the package `specifier` resolves to, unless it is an installed dependency (under node_modules): its code
   // changes only with the lockfile, which a swap applies.
   mark(specifier: string): void;

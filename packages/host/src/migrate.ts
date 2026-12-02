@@ -16,7 +16,7 @@ import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts
 // `operator.sock` named below is the old flat layout's path, from a pre-split install; the host does not open a
 // socket at all any more (structure 11), so a live host's own liveness check reads its PID file instead (isHostRunning).
 
-export interface MigrateDeps {
+interface MigrateDeps {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly home?: string;
   // A host on this home would write while we move its database, so a live host refuses the migration.

@@ -26,10 +26,10 @@ const WATCH_INTERVAL_MS = 1_000;
 /** How many Ticket indexes a handover tries before giving up: each is a separate Ticket from the same message. */
 const HANDOVER_INDEX_LIMIT = 50;
 
-export type JobCheckpoint = { phase: "watch" } | { phase: "handover" } | { phase: "deliver" };
+type JobCheckpoint = { phase: "watch" } | { phase: "handover" } | { phase: "deliver" };
 
 /** What a handover tells the Executor, so it works with the running job instead of starting the command again. */
-export function handoverBrief(input: { readonly jobId: string; readonly text: string; readonly command: string; readonly out: string }): string {
+function handoverBrief(input: { readonly jobId: string; readonly text: string; readonly command: string; readonly out: string }): string {
   return [
     input.text,
     "",
@@ -40,13 +40,13 @@ export function handoverBrief(input: { readonly jobId: string; readonly text: st
 }
 
 /** The title a person sees on the start notice: the job and its command, not the first line of their message. */
-export function jobTitle(jobId: string, command: string): string {
+function jobTitle(jobId: string, command: string): string {
   const oneLine = command.replace(/\s+/g, " ").trim();
   return `Job ${jobId}: ${oneLine.length > 60 ? `${oneLine.slice(0, 57)}...` : oneLine}`;
 }
 
 /** The message the owner reads when the job ends. */
-export function endText(id: string, state: JobState, tail: string, out: string, askedIn?: string): string {
+function endText(id: string, state: JobState, tail: string, out: string, askedIn?: string): string {
   const head =
     state.kind === "finished"
       ? `[job ${id} finished] exit ${state.exitCode}`
@@ -62,7 +62,7 @@ const sleep = (rt: { setTimer(callback: () => void, delayMs: number): () => void
   new Promise((resolve) => void rt.setTimer(resolve, ms));
 
 /** What a handover did. `killed`: there was no person's message to build a Ticket from, so the job was stopped instead. */
-export type Handover = { readonly kind: "ticket"; readonly ticketId: string } | { readonly kind: "killed" } | { readonly kind: "ended" };
+type Handover = { readonly kind: "ticket"; readonly ticketId: string } | { readonly kind: "killed" } | { readonly kind: "ended" };
 
 /**
  * Moves a running Main job to a Ticket of its own, or stops it when its run was answering no person. The one code path

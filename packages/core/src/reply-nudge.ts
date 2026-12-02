@@ -23,7 +23,7 @@ import type { Runtime } from "./runtime-context.ts";
 // and a stop in that window makes the next process ask the model again (6ad1af2). The nudge's requestId is the run's
 // answer entry, so a hook that runs again after a crash queues nothing twice.
 
-export const REPLY_NUDGE_ENTRY = "pivot.reply-nudge";
+const REPLY_NUDGE_ENTRY = "pivot.reply-nudge";
 const PAGE = 100;
 const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
 
@@ -35,7 +35,7 @@ function textOf(message: Message): string {
 
 // The threads one card entry asks Main to answer in. A trigger relay may join several cards; only an addressed person's
 // message whose source has a messenger asks (a plain-text card says "answer in plain text" and never matches).
-export function threadsAskedIn(entry: EntryRecord, text: string): string[] {
+function threadsAskedIn(entry: EntryRecord, text: string): string[] {
   const found: string[] = [];
   if (entry.kind === "pivot.trigger") {
     for (const card of text.split("\n\n---\n\n")) {

@@ -10,7 +10,7 @@ export const modKey = (mac = isMac()) => (mac ? "\u2318" : "Ctrl");
 type ShortcutGroup = { readonly group: string; readonly items: readonly { readonly label: string; readonly keys: readonly string[] }[] };
 
 /** The page's shortcuts, grouped. `mod` stands for the platform modifier (Cmd on a Mac, Ctrl elsewhere), `alt` for Option or Alt. */
-export const SHORTCUTS: readonly ShortcutGroup[] = [
+const SHORTCUTS: readonly ShortcutGroup[] = [
   {
     group: "메시지 작성",
     items: [

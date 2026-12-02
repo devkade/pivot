@@ -95,7 +95,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
   }
 }
 
-export type SweepCounts = { readonly sent: number; readonly gone: number; readonly failed: number };
+type SweepCounts = { readonly sent: number; readonly gone: number; readonly failed: number };
 
 // `afterOpen`: the first pass of a process ignores backoff, because any attempt in flight died with the old process.
 export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: boolean } = {}): Promise<SweepCounts> {

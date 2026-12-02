@@ -20,7 +20,7 @@ interface Timing {
   readonly startedAt: number;
 }
 
-export interface StalledContext extends Timing {
+interface StalledContext extends Timing {
   readonly watchStages: readonly string[];
   readonly quietReportStates: readonly string[];
   readonly stalledAfterMs: number;
@@ -28,13 +28,13 @@ export interface StalledContext extends Timing {
   readonly firstSeen: ReadonlyMap<string, number>;
 }
 
-export interface ConnectionContext extends Timing {
+interface ConnectionContext extends Timing {
   readonly healthKeySuffixes: readonly string[];
   readonly connectionDownMs: number;
   readonly notifyThread?: string;
 }
 
-export interface ReceiptContext extends Timing {
+interface ReceiptContext extends Timing {
   readonly receiptPendingMs: number;
   readonly ackPrefix: string;
 }

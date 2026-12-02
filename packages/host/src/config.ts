@@ -139,11 +139,11 @@ export interface BuiltinExecutorConfig {
 
 // `home.channel`: the entry that answers for a new Thread when its own source has none (issue 05). Absent: the single
 // channel entry if there is exactly one, else no fallback, so such a Thread answers in plain text in Main.
-export const homeSchema = obj({
+const homeSchema = obj({
   channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel. Default: the single channel entry, else none." })),
 });
 
-export const DEFAULT_SERVER_MAX_STREAMS = 32;
+const DEFAULT_SERVER_MAX_STREAMS = 32;
 
 // `server`: the one HTTP server the host runs. `port` is the public port, bound by the supervisor's proxy (structure
 // 10); absent means an ephemeral port, so two Pivots on one machine never collide. Pin it to reach the same port
@@ -174,7 +174,7 @@ const serverSchema = obj({
   ),
 });
 
-export interface ServerConfig {
+interface ServerConfig {
   readonly enabled: boolean;
   readonly port?: number;
   // `server.tailscale`: off unless `enabled` is true. The supervisor creates the Serve mapping (supervisor-cli.ts);
@@ -444,7 +444,7 @@ function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSo
 
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
 // `restartKeys` lists the top-level keys whose value differs from `previous`'s and that only a restart applies.
-export interface LiveConfig {
+interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
   readonly restartKeys: readonly string[];

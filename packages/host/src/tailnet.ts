@@ -40,7 +40,7 @@ export function publicPortOf(server: unknown): number | undefined {
   return tailnetSettingsOf(server).enabled ? DEFAULT_TAILNET_PORT : undefined;
 }
 
-export type TailnetStatus =
+type TailnetStatus =
   | { readonly state: "off" }
   | { readonly state: "ready"; readonly url: string; readonly allow: readonly string[] }
   | {
@@ -49,13 +49,13 @@ export type TailnetStatus =
     };
 
 /** What a remote request must carry: the Host it was sent to, and the Tailscale logins that may use it. */
-export interface TailnetAuthority {
+interface TailnetAuthority {
   readonly dns: string;
   readonly port: number;
   readonly allow: readonly string[];
 }
 
-export interface TailnetOptions {
+interface TailnetOptions {
   readonly enabled: boolean;
   // Overrides the default allowlist (the machine owner's Tailscale login).
   readonly allow?: readonly string[];
@@ -199,7 +199,7 @@ export async function startTailnet(options: TailnetOptions): Promise<TailnetHand
 export const TAILNET_RETRY_MS = 30_000;
 
 /** A failure a later attempt can clear without a person: Tailscale still starting, or its CLI not answering yet. */
-export function retriable(status: TailnetStatus): boolean {
+function retriable(status: TailnetStatus): boolean {
   return status.state === "not-running" || status.state === "error";
 }
 
@@ -210,7 +210,7 @@ export interface TailnetKeeper {
   close(): Promise<void>;
 }
 
-export interface KeepTailnetOptions extends TailnetOptions {
+interface KeepTailnetOptions extends TailnetOptions {
   readonly delay: (ms: number) => Promise<void>;
   /** Called once, when an attempt after the first one is ready: generations started before it carry no authority. */
   readonly onReady: (handle: TailnetHandle) => void;

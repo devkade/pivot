@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The unit layer, found rather than listed (`.scratch/ci/issues/01`). Every workspace package that has a `test/`
+// The unit layer, found rather than listed. Every workspace package that has a `test/`
 // directory contributes its `test/**/*.test.ts`; the e2e package is left to the selector, which runs its suites on
 // their own. One `node --test` over all of them keeps the parallel run the hand list had, and a package added later
 // needs no edit here (a test asserts that).

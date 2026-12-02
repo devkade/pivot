@@ -57,14 +57,12 @@ Delivered:
 - A source with no messenger is answered in the Main conversation, with no Receipt and no thread.
 - The core has a built-in Executor, so Pivot runs Tickets with no extension. Executors are chosen per Ticket, and the `executor-durable` extension is gone.
 - The core builds the Watchdogs' reader. Boundary rules B9-B10 keep Pivot's documents and the core's internals inside the core.
-- The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations.
+- The operator server: a local socket (`operator.sock`) over the core API for talking to Main and following conversations. Removed later (structure 11): the host's HTTP server and the page in `packages/console/` took its place.
 - SIGKILL suites `test:builtin`, `test:executors` and `test:operator` join the earlier seven. `test:builtin` was later folded into `test:operator`: same five kill points on the same no-extension path, and the operator suite also proves the socket's dedupe.
 
 Not done:
 
 - The live Discord path has not been re-run after these changes, and the running daemon's `config.json` still names the removed Executor extension.
-- The operator server has no client UI yet.
-- `docs/architecture/figures/13-code-layout.svg` is stale until it is re-rendered from its `.mmd`.
 
 ## Test layers
 

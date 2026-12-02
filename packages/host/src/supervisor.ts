@@ -15,7 +15,7 @@ import type { ChildMessage } from "./supervisor-protocol.ts";
 // and route the held connections to it when it says `ready`. A generation that fails to prepare never reaches the
 // database, so the old one keeps serving and the port never moves.
 
-export type ChangeKind = "extension" | "core";
+type ChangeKind = "extension" | "core";
 
 // The supervisor's own code: supervisor-cli.ts and every file it imports. A swap only restarts the child
 // (main.ts); this code keeps running in the supervisor process until the supervisor itself restarts.
@@ -30,7 +30,7 @@ const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/log-stamp.ts",
 ]);
 
-export function isSupervisorOwnFile(path: string): boolean {
+function isSupervisorOwnFile(path: string): boolean {
   return SUPERVISOR_OWN_FILES.has(path);
 }
 
@@ -80,7 +80,7 @@ export interface SupervisorDeps {
 export const SETTLE_MS = 300;
 export const RELOAD_WAIT_MS = 60_000;
 // How long the next generation may take to load its settings, compose its extensions and bind its port.
-export const PREPARE_WAIT_MS = 60_000;
+const PREPARE_WAIT_MS = 60_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;

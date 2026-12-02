@@ -119,7 +119,7 @@ const TICKETS_LIMIT_DEFAULT = 20;
 // The Tickets `tasks` reports: everything that has not ended.
 export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
 
-export type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
+type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
 
 export interface ApiError {
   readonly code: ApiErrorCode;
@@ -149,13 +149,13 @@ export function statusOf(code: ApiErrorCode): number {
 
 type Args = Readonly<Record<string, unknown>>;
 
-export function argsOf(value: unknown): Args {
+function argsOf(value: unknown): Args {
   if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "args must be an object");
   return value as Args;
 }
 
-export function textField(args: Args, name: string, max: number): string {
+function textField(args: Args, name: string, max: number): string {
   const value = args[name];
   if (typeof value !== "string" || value.length === 0 || value.length > max) {
     throw new RequestError("invalid_input", `${name} must be a non-empty string of at most ${max} characters`);
@@ -163,12 +163,12 @@ export function textField(args: Args, name: string, max: number): string {
   return value;
 }
 
-export function optionalTextField(args: Args, name: string, max: number): string | undefined {
+function optionalTextField(args: Args, name: string, max: number): string | undefined {
   return args[name] === undefined ? undefined : textField(args, name, max);
 }
 
 // The query string's shape: "main" or a Ticket id.
-export function conversationOfString(raw: string | null | undefined): ConversationRef {
+function conversationOfString(raw: string | null | undefined): ConversationRef {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {
     throw new RequestError("invalid_input", "conversation must be main or a Ticket id");
   }
@@ -176,7 +176,7 @@ export function conversationOfString(raw: string | null | undefined): Conversati
 }
 
 // Absent changes nothing, null clears it, an object names a model of Pi's registry.
-export function modelField(args: Args): ModelChoice | null | undefined {
+function modelField(args: Args): ModelChoice | null | undefined {
   const value = args.model;
   if (value === undefined || value === null) return value;
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "model must be {provider, model} or null");
@@ -184,7 +184,7 @@ export function modelField(args: Args): ModelChoice | null | undefined {
   return { provider: textField(chosen, "provider", BOUNDS.id), model: textField(chosen, "model", BOUNDS.id) };
 }
 
-export function levelField(args: Args): ThinkingLevel | null | undefined {
+function levelField(args: Args): ThinkingLevel | null | undefined {
   const value = args.thinkingLevel;
   if (value === undefined || value === null) return value;
   const level = THINKING_LEVELS.find((known) => known === value);
@@ -199,7 +199,7 @@ function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
   return list as TicketStatus[];
 }
 
-export type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
+type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
 
 function parsed(build: () => Request): Parsed {
   try {
@@ -210,7 +210,7 @@ function parsed(build: () => Request): Parsed {
   }
 }
 
-export interface RawRequest {
+interface RawRequest {
   readonly method: string;
   readonly path: string;
   readonly query: URLSearchParams;

@@ -46,7 +46,7 @@ export function prettyArgs(args: unknown): { text: string; truncated: boolean; p
 
 const HOME = /^\/(?:Users|home)\/[^/]+(?=\/|$)/;
 
-export function shortPath(path: unknown): string {
+function shortPath(path: unknown): string {
   return typeof path === "string" ? path.replace(HOME, "~") : "";
 }
 

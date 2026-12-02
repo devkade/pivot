@@ -32,9 +32,9 @@ interface ModelChange {
   readonly thinkingLevel?: string | null;
 }
 
-export const attribution = (row: Pick<RoleRow, "inEffect" | "path">): string => `${row.path} · ${row.inEffect ? "적용 중" : "아직 적용되지 않음"}`;
+const attribution = (row: Pick<RoleRow, "inEffect" | "path">): string => `${row.path} · ${row.inEffect ? "적용 중" : "아직 적용되지 않음"}`;
 
-export function modelOptions(row: Pick<RoleRow, "model">, catalogue: readonly CatalogueItem[]) {
+function modelOptions(row: Pick<RoleRow, "model">, catalogue: readonly CatalogueItem[]) {
   const value = modelName(row.model);
   const groups = new Map<string, Option[]>();
   let offered = false;
@@ -55,7 +55,7 @@ export function modelOptions(row: Pick<RoleRow, "model">, catalogue: readonly Ca
 
 // Only Main's: the Executor's level is its own entry's setting (`executors.builtin.thinking`). The first option drops
 // the key so the host's default applies.
-export function levelOptions(row: Pick<RoleRow, "role" | "model" | "thinkingLevel">, catalogue: readonly CatalogueItem[]) {
+function levelOptions(row: Pick<RoleRow, "role" | "model" | "thinkingLevel">, catalogue: readonly CatalogueItem[]) {
   if (row.role !== "main") return undefined;
   const model = catalogue.find((item) => item.provider === row.model.provider && item.model === row.model.model);
   const level = row.thinkingLevel;

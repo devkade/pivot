@@ -6,9 +6,6 @@
     "target": "esnext",
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    // The page under packages/host/src/server/static is plain ES modules, served as they are; the tests import them
-    // directly, so the program has to see them. `checkJs` stays off: they are not type-checked, only resolved.
-    "allowJs": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": true,

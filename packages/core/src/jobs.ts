@@ -4,15 +4,15 @@
 import { execFile } from "node:child_process";
 import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
+import { findTicketIn, laneIn } from "./ticket-lookup.ts";
 
 /** One job as a reader sees it. */
-export interface JobView {
+interface JobView {
   readonly id: string;
   readonly command: string;
   readonly owner: JobOwner;
@@ -109,12 +109,7 @@ export async function readTail(path: string): Promise<string> {
   }
 }
 
-export async function removeJobFiles(process: JobProcess): Promise<void> {
-  await rm(process.out, { force: true });
-  await rm(process.exit, { force: true });
-}
-
-export interface OpenJobInput {
+interface OpenJobInput {
   readonly command: string;
   readonly process: JobProcess;
   readonly owner: JobOwner;
@@ -237,10 +232,3 @@ export async function laneOfTicket(rt: Runtime, ticketId: string): Promise<Conve
     return (await laneIn(tx, record)) as ConversationId | null;
   }, CTX);
 }
-
-/** The ticketId a Ticket task carries, for a reader that holds only the task id. */
-export const ticketIdOfTask = async (rt: Runtime, taskId: TaskId): Promise<string | undefined> =>
-  rt.harness.commit(async (tx) => {
-    const record = await tx.task(taskId);
-    return record?.kind === "pivot.ticket" ? inputOf(record).ticketId : undefined;
-  }, CTX);

@@ -36,7 +36,7 @@ function instanceContextOf(instructions: string): string | undefined {
   return instructions.slice(at).replace(/\s*<\/instructions>\s*$/, "").trimEnd();
 }
 
-export function withInstructionsNotice(messages: readonly Message[]): readonly Message[] {
+function withInstructionsNotice(messages: readonly Message[]): readonly Message[] {
   if (!messages.some(isInstructionsUpdate)) return messages;
   const next = [...messages];
   messages.forEach((message, index) => {

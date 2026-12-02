@@ -1,6 +1,6 @@
 import type { State } from "../state/store.ts";
 
-export type ShellKind = "desktop" | "phone";
+type ShellKind = "desktop" | "phone";
 
 export function contentOf(kind: ShellKind, state: State): HTMLElement | null {
   if (kind === "phone") return document.querySelector(state.panelOpen ? "#panel" : ".phone-screens");

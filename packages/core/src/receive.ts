@@ -77,7 +77,7 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-export function executorsCard(rt: Runtime): string | undefined {
+function executorsCard(rt: Runtime): string | undefined {
   const available = rt.executors.available();
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }

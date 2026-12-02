@@ -1,6 +1,6 @@
 {
   "files": {
-    "packages/core/src/api.ts": 745,
+    "packages/core/src/api.ts": 730,
     "packages/core/src/runtime.ts": 490,
     "packages/core/src/tools.ts": 408,
     "packages/extension-api/src/testing/fake-messenger.ts": 512,
@@ -94,7 +94,6 @@
     "scripts/check-deps.ts:importGraph": 41,
     "scripts/check-deps.ts:lex": 88,
     "scripts/new.ts:extensionScaffold": 66,
-    "scripts/new.ts:toolScaffold": 57,
-    "scripts/rename-plugin-to-extension.ts:run": 42
+    "scripts/new.ts:toolScaffold": 57
   }
 }

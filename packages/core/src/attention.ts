@@ -58,7 +58,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
   );
 }
 
-export interface ReportEffect {
+interface ReportEffect {
   // The item this Report opened (a question, or the text of a `blocked` Report that left nothing blocking).
   readonly opened?: QuestionState;
   // Ids of existing items this Report turned blocking.
