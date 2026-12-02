@@ -18,12 +18,12 @@
     "test": "node --test 'test/**/*.test.ts'"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0",
-    "@earendil-works/pi-telemetry": "1.5.0",
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0",
+    "@earendil-works/pi-telemetry": "1.7.0",
     "@pivot/agent-skills": "0.3.1",
     "@pivot/coding-tools": "0.3.1",
     "@pivot/core": "0.3.1",

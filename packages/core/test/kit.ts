@@ -1,4 +1,4 @@
-import { createHost } from "@earendil-works/chord/next";
+import { createHost } from "@earendil-works/chord";
 import { mkdir } from "node:fs/promises";
 import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";

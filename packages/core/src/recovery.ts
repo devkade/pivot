@@ -84,7 +84,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
     rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
     await rt.harness.commit(async (tx) => {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
-      await rt.root.submit(tx, {
+      await rt.root.admit(tx, {
         type: "input",
         content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.channel(input.source.entry) !== undefined),
         requestId,

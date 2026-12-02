@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHost } from "@earendil-works/chord/next";
+import { createHost } from "@earendil-works/chord";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";

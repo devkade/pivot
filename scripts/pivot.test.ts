@@ -43,6 +43,7 @@ function sandbox(t: TestContext): Sandbox {
   const state = join(home, ".pivot/bot/state");
   const config = join(home, ".pivot/bot/config.json");
   const db = join(state, "pivot.sqlite");
+  const telemetryDb = join(state, "telemetry.sqlite");
   const label = "example.pivot.test";
   const plist = join(home, "Library/LaunchAgents", `${label}.plist`);
   const loaded = join(root, "loaded");
@@ -56,7 +57,7 @@ function sandbox(t: TestContext): Sandbox {
   const env = {
     HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: "1", TMPDIR: root,
     PIVOT_INSTALL_DIR: install, PIVOT_LAUNCH_AGENT_LABEL: label, PIVOT_DEPLOY_OPEN_TIMEOUT: "1",
-    PUBLISHED: published, REMOTE: repo, CALLS: calls, LOADED: loaded, PLIST: plist, CONFIG: config, DB: db,
+    PUBLISHED: published, REMOTE: repo, CALLS: calls, LOADED: loaded, PLIST: plist, CONFIG: config, DB: db, TELEMETRY_DB: telemetryDb,
     GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture",
     GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   };
@@ -91,9 +92,11 @@ function sandbox(t: TestContext): Sandbox {
   }
   function configure() {
     writeFileSync(config, '{"plugins":{}}\n');
-    const database = new DatabaseSync(db);
-    database.exec("pragma journal_mode=wal; create table events(value); insert into events values('before');");
-    database.close();
+    for (const path of [db, telemetryDb]) {
+      const database = new DatabaseSync(path);
+      database.exec("pragma journal_mode=wal; create table events(value); insert into events values('before');");
+      database.close();
+    }
   }
   return { home, install, current, config, plist, label, loaded, repo, published, run, git, pivot, serviceCalls, shim, rows, publish, configure };
 }
@@ -162,7 +165,7 @@ mkdir -p "$(dirname "$log")"
 # The old service has no artifact marker. It remains startable after a failed cutover.
 if [ ! -f "$working/packages/host/src/behavior" ]; then exit; fi
 if [ "$(cat "$working/packages/host/src/behavior")" = never-open ] || [ "$(readlink "$working")" = "releases/\${FAIL_BOOT_TAG:-}" ]; then
-  node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; new DatabaseSync(process.env.DB).prepare("insert into events values(?)").run("failed-release-write");'
+  node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; for (const path of [process.env.DB, process.env.TELEMETRY_DB]) new DatabaseSync(path).prepare("insert into events values(?)").run("failed-release-write");'
   echo starting >> "$log"
 else
   echo 'pivot: open (attempt 1)' >> "$log"
@@ -600,10 +603,12 @@ test("a config failure restarts the old release and a readiness failure also res
   assert.equal(readlinkSync(f.current), "releases/v0.10.0");
   assert.equal(readFileSync(f.config, "utf8"), config);
   assert.deepEqual(f.rows(), ["before"]);
+  assert.deepEqual(f.rows(join(f.home, ".pivot/bot/state/telemetry.sqlite")), ["before"], "a telemetry file the failed release migrated is put back too, or the old release cannot open it");
   assert.match(f.serviceCalls(), /bootout\nbootstrap\nbootout\nbootstrap\nbootout\nbootstrap\n$/);
   const backup = late.stdout.match(/^backup: (.*)$/m)?.[1];
   assert.ok(backup);
   assert.deepEqual(f.rows(join(backup, "pivot.sqlite")), ["before"]);
+  assert.deepEqual(f.rows(join(backup, "telemetry.sqlite")), ["before"]);
 });
 
 test("a prepared install can replace a stopped legacy checkout without moving instance state", (t) => {

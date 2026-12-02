@@ -213,7 +213,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
           const candidateIds = candidates.map((candidate) => candidate.ticketId);
           doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          await rt.root.submit(tx, {
+          await rt.root.admit(tx, {
             type: "input",
             content: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)),
             requestId: `relay:${key}`,

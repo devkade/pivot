@@ -64,7 +64,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const trigger = await tx.doc(TriggerDoc, key, null);
   if (!trigger.received) throw new CoreError("unknown_trigger", `createTicket: the Trigger ${key} was never received`);
 
-  await rt.root.submit(tx, {
+  await rt.root.admit(tx, {
     type: "write",
     requestId: `ticket:${ticket.ticketId}`,
     entry: {

@@ -12,11 +12,11 @@
     "agent-messenger": "2.34.0"
   },
   "peerDependencies": {
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0",
-    "@earendil-works/pi-telemetry": "1.5.0"
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0",
+    "@earendil-works/pi-telemetry": "1.7.0"
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'"

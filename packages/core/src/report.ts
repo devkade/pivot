@@ -106,7 +106,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
         : [];
-    await rt.root.submit(tx, {
+    await rt.root.admit(tx, {
       type: "input",
       content: [
         `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,

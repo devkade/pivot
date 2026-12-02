@@ -11,7 +11,7 @@ import {
 } from "@pivot/extension-api";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createHost } from "@earendil-works/chord/next";
+import { createHost } from "@earendil-works/chord";
 import { composeFromConfig } from "../src/compose.ts";
 import type { LoadedConfig, LoadedEntry } from "../src/config.ts";
 import { ConfigError } from "../src/config-error.ts";
