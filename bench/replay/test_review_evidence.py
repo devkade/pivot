@@ -48,6 +48,15 @@ class EvidenceReplayTests(unittest.TestCase):
         self.assertEqual(rows[0]['evidence_level'], 'unverified')
         self.assertFalse(self.replay('declared')['reviews'][0]['findings'][0]['block'])
 
+    def test_a_note_label_is_a_note_only_for_a_variant_that_ran_bundle_1(self):
+        finding = self.traces['trace.json']['reviews'][0]['verdict']['findings'][0]
+        finding['claim'] = 'NOTE (non-blocking): ' + finding['claim']
+        off = self.replay()['reviews'][0]['findings'][0]
+        self.assertEqual((off['disposition'], off['block']), ('defect', True))
+        self.dataset['variants'][0]['bundle1'] = True
+        on = self.replay()['reviews'][0]['findings'][0]
+        self.assertEqual((on['disposition'], on['block']), ('note', False))
+
     def test_no_artifact_identity_inferred_from_review_digest(self):
         self.dataset['reviews'][0]['call_artifacts'] = {}
         finding = self.replay()['reviews'][0]['findings'][0]
@@ -163,3 +172,30 @@ class EvidenceReplayTests(unittest.TestCase):
         self.assertEqual(trace['calls'][0]['exit_code'], 1)
         self.assertEqual(trace['calls'][0]['end_seq'], 2)
         self.assertNotIn('artifact', trace['calls'][0])
+
+    def test_a_review_belongs_to_the_latest_request_from_the_person_not_to_a_run_prompt(self):
+        def user(text):
+            return {'kind': 'pi.user', 'model': [{'role': 'user', 'content': text}]}
+
+        def review(child, outcome='fail'):
+            return {'kind': 'pi.tool-result', 'model': [{'role': 'toolResult', 'toolName': 'review', 'toolCallId': f'r{child}',
+                    'details': {'conversationId': child, 'subagent': 'reviewer'}, 'content': f"review {outcome} {'a' * 64}"}]}
+
+        records = [(1, user('Make the file.\n\nYou are working on one Ticket. When you believe the work is done, check.')),
+                   (1, review(2)),
+                   (1, user('You ended without reporting; check your work and call report.')),
+                   (1, user('[job abc123 finished]')),
+                   (1, review(3)),
+                   (1, user('Also add a license.')),
+                   (1, review(4, 'none')),
+                   (9, user('Another Ticket.')),
+                   (9, review(10))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'pivot.sqlite'
+            with sqlite3.connect(path) as db:
+                db.execute('create table entries(id integer, commit_seq integer, conversation_id integer, record text)')
+                db.executemany('insert into entries values (?, ?, ?, ?)', [(i, i, cid, json.dumps(r)) for i, (cid, r) in enumerate(records)])
+            reviews = extract(path)['reviews']
+        self.assertEqual([(r['parent'], r['request'], r['live_outcome']) for r in reviews],
+                         [(1, 1, 'fail'), (1, 1, 'fail'), (1, 2, 'none'), (9, 1, 'fail')])
+        self.assertIsNone(reviews[2]['verdict'])

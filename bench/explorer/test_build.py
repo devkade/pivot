@@ -98,5 +98,30 @@ class ProducedRewards(unittest.TestCase):
         self.assertIn("gray", build.grade_chip(errored))
 
 
+class NoteClassification(unittest.TestCase):
+    """The explorer counts a finding as a defect as the runtime does: a `NOTE (` or `NOTE:` claim is a note only when the
+    trial ran with bundle 1; every other trial keeps the old rule, so its numbers do not move."""
+
+    def facts(self, bundle1):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        bundle = Path(tmp.name)
+        (bundle / "environment").mkdir()
+        settings = {"reviewBundle1": True} if bundle1 else {}
+        (bundle / "environment/pivot-config.json").write_text(json.dumps({"extensions": {"subagent": {"settings": settings}}}))
+        findings = [{"claim": "NOTE (non-blocking): style", "command": "ls", "output": "x"},
+                    {"claim": "real", "command": "ls", "output": "x"},
+                    {"claim": "marked", "kind": "note", "command": "ls", "output": "x"}]
+        call = {"type": "toolCall", "id": "v1", "name": "verdict", "arguments": {"verdict": "fail", "findings": findings}}
+        t = SimpleNamespace(has_db=True, bundle=bundle, rolekind={}, results={},
+                            entries=[(1, {"model": [{"role": "assistant", "timestamp": 1, "content": [call]}]})])
+        return build.review_facts(t)["verdicts"][0]
+
+    def test_a_note_label_counts_as_a_note_only_under_bundle_1(self):
+        off, on = self.facts(False), self.facts(True)
+        self.assertEqual(([d["claim"] for d in off["defects"]], off["notes"]), (["NOTE (non-blocking): style", "real"], 1))
+        self.assertEqual(([d["claim"] for d in on["defects"]], on["notes"]), (["real"], 2))
+
+
 if __name__ == "__main__":
     unittest.main()

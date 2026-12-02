@@ -18,7 +18,7 @@ python3 bench/replay/review_evidence.py score "$fixture/dataset.json" \
 
 `extract` takes a trial directory or its `pivot.sqlite`. It pairs `bash` calls and results by conversation, tool, and call ID, in journal order, and selects the last accepted `verdict` before the parent `review` completed. Inspect the normalized JSON for reviewer conversation IDs, accepted verdict IDs, observed calls, and costs. Run against a closed trial archive; this does not on its own snapshot a running trial.
 
-`score` takes the dataset/evidence manifest and independent gold labels. Trace paths are relative to the manifest. Run it again with `--policy declared` on the same inputs to compare blocking decisions without rerunning the reviewer. The JSON shows each claim and declared disposition, the cited criterion and separately checked requirement, matching tool calls and rejection reasons, checked evidence, gold labels, and policy result. The Markdown shows the aggregate by prompt variant.
+`score` takes the dataset/evidence manifest and independent gold labels. A variant that ran with `reviewBundle1` carries `"bundle1": true` in the manifest's `variants`; only then is a claim starting `NOTE (` or `NOTE:` a note, as at run time. Trace paths are relative to the manifest. Run it again with `--policy declared` on the same inputs to compare blocking decisions without rerunning the reviewer. The JSON shows each claim and declared disposition, the cited criterion and separately checked requirement, matching tool calls and rejection reasons, checked evidence, gold labels, and policy result. The Markdown shows the aggregate by prompt variant.
 
 ## Collect a holdout
 

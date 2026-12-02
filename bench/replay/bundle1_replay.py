@@ -5,13 +5,14 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from review_evidence import extract
+from review_evidence import extract, is_note
 
 ROUNDS = 3
-NOTE = re.compile(r'^\s*note\s*[(:]', re.IGNORECASE)
+UNJUDGED_LIMIT = 3  # extensions/agent-subagent/src/review.ts
 MARK = {'pass': '✓', 'fail': '✕', 'none': '∅'}
 
 
@@ -22,37 +23,48 @@ def reading(review):
     return verdict['verdict']
 
 
-def is_note(finding):
-    return finding.get('kind') == 'note' or bool(NOTE.match(finding.get('claim') or ''))
-
-
 def unmet(verdict):
     return [c for c in verdict.get('criteria') or [] if c.get('result') != 'met']
 
 
 def blocks_under_bundle1(verdict):
-    defects = [f for f in verdict.get('findings') or [] if f.get('command') and f.get('output') and not is_note(f)]
+    defects = [f for f in verdict.get('findings') or [] if f.get('command') and f.get('output') and not is_note(f, True)]
     carried = [p for p in verdict.get('previous') or [] if p.get('status') == 'open']
     proven_unmet = [c for c in unmet(verdict) if (c.get('evidence') or '').strip()]
     return bool(defects or carried or proven_unmet)
 
 
 def replay(reviews, reward, rounds=ROUNDS):
+    """Bundle 1 counts each person request on its own: the third failing review, or the third without a verdict, ends
+    that request's reviews, and a later message from the person starts a new count. A review past a limit is refused,
+    so what it would have changed is not counted."""
     kinds = [reading(r) for r in reviews]
+    keys = [(r.get('parent'), r.get('request', 0)) for r in reviews]  # one count per conversation and request
     changes = []
+    failing, unjudged, ended, refused, none = Counter(), Counter(), {}, Counter(), 0
     for i, review in enumerate(reviews):
+        if keys[i] in ended:
+            refused[keys[i]] += 1
+            continue
         verdict = review['verdict']
         if kinds[i] == 'pass' and unmet(verdict):
             changes.append({'rule': 'missed criterion blocks a pass', 'review': i + 1, 'criteria': [c.get('id') for c in unmet(verdict)]})
         if kinds[i] == 'fail' and not blocks_under_bundle1(verdict):
             changes.append({'rule': 'a note does not block', 'review': i + 1})
-    failing = [i for i, k in enumerate(kinds) if k == 'fail']
-    capped = len(failing) >= rounds
-    if capped:
-        stop = failing[rounds - 1] + 1
-        changes.append({'rule': f'third failing review ends the review (cap {rounds})', 'review': stop, 'refused_after': len(kinds) - stop})
-    return {'sequence': ''.join(MARK[k] for k in kinds), 'none': kinds.count('none'), 'reward': reward,
-            'none_limit_hit': kinds.count('none') >= 3, 'capped': capped, 'changes': changes}
+        if kinds[i] == 'fail':
+            failing[keys[i]] += 1
+        if kinds[i] == 'none':
+            unjudged[keys[i]] += 1
+            none += 1
+        if failing[keys[i]] >= rounds:
+            ended[keys[i]] = {'rule': f'failing-review limit ({rounds}) ends the request', 'review': i + 1, 'request': keys[i][1]}
+        elif unjudged[keys[i]] >= UNJUDGED_LIMIT:
+            ended[keys[i]] = {'rule': f'no-verdict limit ({UNJUDGED_LIMIT}) ends the request', 'review': i + 1, 'request': keys[i][1]}
+    changes += [{**end, 'refused_after': refused[key]} for key, end in ended.items()]
+    sequence = ''.join(MARK[k] if i == 0 or keys[i] == keys[i - 1] else '/' + MARK[k] for i, k in enumerate(kinds))
+    return {'sequence': sequence, 'none': none, 'reward': reward,
+            'none_limit_hit': any(e['rule'].startswith('no-verdict') for e in ended.values()),
+            'capped': any(e['rule'].startswith('failing-review') for e in ended.values()), 'changes': changes}
 
 
 def trial_reward(trial):
@@ -88,7 +100,7 @@ def markdown(rows):
     changed = [r for r in rows if r['changes']]
     lines = ['# Reviewer bundle 1 replay over stored trials', '',
              f'{len(rows)} trials with a stored conversation, {sum(1 for r in rows if r["sequence"])} with at least one review, {len(changed)} would change.', '',
-             'Sequence: ✓ pass, ✕ fail, ∅ no verdict. Reward is the grader result of the stored run.', '',
+             'Sequence: ✓ pass, ✕ fail, ∅ no verdict, / a new request from the person. Reward is the grader result of the stored run.', '',
              '| Arm | Item | Reviews | Reward | What changes |', '| --- | --- | --- | --- | --- |']
     for r in changed:
         what = '; '.join(f"{c['rule']} (review {c['review']}" + (f", {c['refused_after']} later reviews refused" if 'refused_after' in c else '') + ')' for c in r['changes'])

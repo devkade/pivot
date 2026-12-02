@@ -11,6 +11,25 @@ from pathlib import Path
 
 POLICIES = ('reproduced', 'declared')
 DIGEST = re.compile(r'[0-9a-f]{64}')
+# Runtime rules (extensions/agent-subagent/src/finding.ts, requests.ts); a change there needs the same change here.
+NOTE_LABEL = re.compile(r'^\s*note\s*[(:]', re.IGNORECASE)
+RUN_PROMPTS = ('You ended without reporting; check your work and call report.',
+               'The run was cut off before you finished. Continue the work where you stopped and call report when it is done.')
+SELF_CHECK_HEAD = 'You are working on one Ticket. When you believe the work is done'
+JOB_END = re.compile(r'^\[job \S+ (finished|killed|lost)\]')
+
+
+def is_note(finding, bundle1=False):
+    """A note never blocks. Only bundle 1 reads a `NOTE (` or `NOTE:` claim as one; with it off the label means nothing."""
+    return finding.get('kind') == 'note' or (bundle1 and bool(NOTE_LABEL.match(finding.get('claim') or '')))
+
+
+def is_person_request(text):
+    """Whether a user message is the person's own request, as bundle 1's `personRequests` reads it."""
+    if text.strip() in RUN_PROMPTS or JOB_END.match(text.strip()):
+        return False
+    at = text.find(SELF_CHECK_HEAD)
+    return (text if at < 0 else text[:at]).strip() != ''
 
 
 def text_of(content):
@@ -37,8 +56,9 @@ def archive_messages(path):
     with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         seq = 0
         for cid, record in db.execute('select conversation_id, record from entries order by commit_seq, id'):
-            for message in json.loads(record).get('model') or []:
-                yield seq, cid, message
+            entry = json.loads(record)
+            for message in entry.get('model') or []:
+                yield seq, cid, entry.get('kind'), message
                 seq += 1
 
 
@@ -46,8 +66,11 @@ def extract(path):
     pending, calls = {}, []
     verdicts, wrappers = {}, []
     tokens, tool_calls = defaultdict(list), Counter()
-    for seq, cid, message in archive_messages(path):
+    requests = Counter()  # per conversation: person requests seen so far; a review belongs to the latest one
+    for seq, cid, kind, message in archive_messages(path):
         role = message['role']
+        if kind == 'pi.user' and role == 'user' and is_person_request(text_of(message.get('content'))):
+            requests[cid] += 1
         if role == 'assistant':
             usage = message.get('usage')
             tokens[cid].append(None if usage is None else sum(usage.get(k) or 0 for k in ('input', 'output', 'cacheRead', 'cacheWrite')))
@@ -77,12 +100,14 @@ def extract(path):
                     verdicts[cid] = (key[2], request, verdict)
             elif tool == 'review':
                 details = message.get('details') or {}
-                head = re.fullmatch(r'review (pass|fail) ([0-9a-f]{64})', text.partition('\n')[0])
+                head = re.fullmatch(r'review (pass|fail|none) ([0-9a-f]{64})', text.partition('\n')[0])
                 if details.get('subagent') == 'reviewer' and details.get('conversationId') is not None and head:
                     child = details['conversationId']
-                    wrappers.append((child, head[1], head[2], message.get('durationMs'), verdicts.get(child)))
+                    # The reviewer conversation is reused, so its latest verdict may be an earlier review's; a `none` review has none.
+                    recorded = None if head[1] == 'none' else verdicts.get(child)
+                    wrappers.append((child, head[1], head[2], message.get('durationMs'), recorded, cid, requests[cid]))
     reviews = []
-    for cid, outcome, digest, duration, recorded in wrappers:
+    for cid, outcome, digest, duration, recorded, parent, request in wrappers:
         verdict_id, verdict_seq, verdict = recorded or (None, None, None)
         if verdict is not None and verdict['verdict'] != outcome:
             raise ValueError(f'conversation {cid}: review and accepted verdict disagree')
@@ -90,7 +115,8 @@ def extract(path):
         cost = {'tokens': sum(usage) if usage and None not in usage else None,
                 'duration_ms': duration, 'tool_calls': tool_calls[cid]}
         reviews.append({'conversation': cid, 'verdict_id': verdict_id, 'verdict_seq': verdict_seq,
-                        'review_digest': digest, 'live_outcome': outcome, 'verdict': verdict, 'cost': cost})
+                        'review_digest': digest, 'live_outcome': outcome, 'verdict': verdict, 'cost': cost,
+                        'parent': parent, 'request': request})
     children = {r['conversation'] for r in reviews}
     return {'reviews': reviews, 'calls': [c for c in calls if c['conversation'] in children]}
 
@@ -150,7 +176,7 @@ def execution_evidence(observations, review, requirement, witness, finding, subm
     return 'unverified', reason
 
 
-def judge_finding(i, finding, review, calls, design, bindings, evidence, label, policy):
+def judge_finding(i, finding, review, calls, design, bindings, evidence, label, policy, bundle1=False):
     requirement = design['requirements'].get(evidence.get('requirement'))
     judged_requirement = design['requirements'].get(label.get('requirement'))
     defect = design['defects'].get(label.get('defect'))
@@ -162,7 +188,7 @@ def judge_finding(i, finding, review, calls, design, bindings, evidence, label, 
         raise ValueError(f'finding {i}: unknown adjudication status')
     if defect is not None and label.get('status') != 'valid':
         raise ValueError(f'finding {i}: only valid findings may match a known defect')
-    argued_execution = bool(finding.get('command') and finding.get('output')) and finding.get('kind') != 'note'
+    argued_execution = bool(finding.get('command') and finding.get('output')) and not is_note(finding, bundle1)
     declared = 'defect' if review['verdict']['verdict'] == 'fail' and argued_execution else 'note'
     observation_rows = []
     if argued_execution:
@@ -193,7 +219,7 @@ def case_design(case, gold):
     return {'artifact': case['artifact'], 'requirements': requirements, 'defects': defects, 'complete': gold['complete'] is True}
 
 
-def replay_review(selected, trace, design, labels, policy):
+def replay_review(selected, trace, design, labels, policy, bundle1=False):
     review = index(trace['reviews'], 'conversation')[selected['conversation']]
     if review['verdict_id'] != selected['verdict_id']:
         raise ValueError(f"review {selected['id']}: trace verdict differs from the frozen selection")
@@ -214,7 +240,7 @@ def replay_review(selected, trace, design, labels, policy):
     findings = verdict.get('findings') or []
     if (labels.keys() | evidence.keys()) - {str(i) for i in range(len(findings))}:
         raise ValueError(f"review {selected['id']}: annotation references unknown finding")
-    rows = [judge_finding(i, f, review, calls, design, bindings, evidence.get(str(i), {}), labels.get(str(i), {}), policy)
+    rows = [judge_finding(i, f, review, calls, design, bindings, evidence.get(str(i), {}), labels.get(str(i), {}), policy, bundle1)
             for i, f in enumerate(findings)]
     block = any(row['block'] for row in rows) if verdict else None
     if policy == 'declared' and verdict:
@@ -277,7 +303,8 @@ def score(dataset, adjudication, traces, policy):
         if pair in seen or item['variant'] not in variants or item['case'] not in cases:
             raise ValueError(f"review {item['id']}: expected one review per variant and case")
         seen.add(pair)
-        rows.append(replay_review(item, traces[item['trace']], designs[item['case']], labels.get(item['id'], {}), policy))
+        rows.append(replay_review(item, traces[item['trace']], designs[item['case']], labels.get(item['id'], {}), policy,
+                                  variants[item['variant']].get('bundle1') is True))
     if seen != {(v, c) for v in variants for c in cases}:
         raise ValueError('each variant must cover every frozen case')
     return {'dataset': dataset['id'], 'synthetic': dataset['synthetic'], 'policy': policy,
