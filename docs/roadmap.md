@@ -46,7 +46,6 @@ Settings are done as well: `~/.pivot/bot/config.json` is the one deployment file
 Not done:
 
 - **S1b (Slack):** skipped at the owner's decision; no Slack token is configured. The `SourceContext` seam S2 added already serves it.
-- **The S1a live Discord check:** `packages/e2e/live/discord-live.ts` is written and the bot can reach the test channel, but the check needs a person to post an addressed message, which has not happened yet. Nothing about the live path is proven.
 - **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
 - **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
 
