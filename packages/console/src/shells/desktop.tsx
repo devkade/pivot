@@ -1,6 +1,6 @@
 import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { cx } from "../cx.ts";
-import { useMedia, useStore, useStoreEvent } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";

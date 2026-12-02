@@ -1,9 +1,9 @@
 // A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
 
 import { memo, type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
-import { useConsole } from "../console.tsx";
-import { cx } from "../cx.ts";
-import { type TopicSpec, useStore, useStoreEvent } from "../hooks.ts";
+import { useConsole } from "../lib/console.tsx";
+import { cx } from "../lib/cx.ts";
+import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { cardsFor, conversationsOf, entriesOfView, overridesFor } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";

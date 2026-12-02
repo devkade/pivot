@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Console, useConsole } from "./console.tsx";
-import type { State, Topic } from "./state/store.ts";
+import type { State, Topic } from "../state/store.ts";
 
 /** A topic, or one key of it (`["conversation", "ticket:T1"]`: only that conversation's changes). */
 export type TopicSpec = Topic | readonly [Topic, string];

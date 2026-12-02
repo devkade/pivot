@@ -1,4 +1,4 @@
-import type { Console } from "./console.tsx";
+import type { Console } from "./lib/console.tsx";
 import { firstScreen } from "./state/frame.ts";
 import { formatRoute, parseRoute } from "./state/route.ts";
 import { MAIN, sameView } from "./state/store.ts";

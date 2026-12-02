@@ -208,7 +208,9 @@ const PAGE_CLEAN = {
   [`${PAGE}/main.tsx`]: 'import { Desktop } from "./shells/desktop.tsx";\nimport { createClient } from "./state/client.ts";\nvoid Desktop; void createClient({ fetch });\n',
   [`${PAGE}/state/client.ts`]: 'import { x } from "./store.ts";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
   [`${PAGE}/state/store.ts`]: "export const x = 1;\n",
-  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { el } from "./transcript.tsx";\nexport const Composer = () => [react, x, el];\n',
+  [`${PAGE}/lib/hooks.ts`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { Console } from "./console.tsx";\nexport const useX = () => [react, x, Console];\n',
+  [`${PAGE}/lib/console.tsx`]: "export const Console = 1;\n",
+  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { useX } from "../lib/hooks.ts";\nimport { x } from "../state/store.ts";\nimport { el } from "./transcript.tsx";\nexport const Composer = () => [react, useX, x, el];\n',
   [`${PAGE}/parts/transcript.tsx`]: "export const el = 1;\n",
   [`${PAGE}/shells/desktop.tsx`]: '// a shell never calls fetch( itself\nimport { Composer } from "../parts/composer.tsx";\nexport const Desktop = () => Composer;\n',
 };
@@ -231,6 +233,22 @@ describe("B18: the console page's layers", () => {
 
   it("the state layer imports nothing but the state layer", async () => {
     assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { el } from "../parts/transcript.tsx";\nexport const x = el;\n' }), ["B18"]);
+  });
+
+  it("lib imports only the state and itself", async () => {
+    for (const spec of ["../parts/transcript.tsx", "../main.tsx"]) {
+      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/lib/hooks.ts`]: `import { y } from "${spec}";\nexport const useX = () => y;\n` }), ["B18"], spec);
+    }
+  });
+
+  it("the state layer imports no lib, by a relative path or a climbing one", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { Console } from "../lib/console.tsx";\nexport const x = Console;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { Console } from "../state/../lib/console.tsx";\nexport const x = Console;\n' }), ["B18"]);
+  });
+
+  it("a part or a shell that imports a file beside src/ fails: lib is where what they share lives", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/transcript.tsx`]: 'import { cx } from "../cx.ts";\nexport const el = cx;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/shells/desktop.tsx`]: 'import { cx } from "../cx.ts";\nexport const Desktop = cx;\n' }), ["B18"]);
   });
 });
 

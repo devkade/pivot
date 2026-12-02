@@ -73,11 +73,14 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
 
-// B18: the console page's three layers (packages/console/src): state/ holds the store, the client and the actions with
-// no DOM; parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which
-// shell it is in, so nothing below the shells imports one; the state imports only the state; and a shell reaches the
-// server only through the actions, so it names no network primitive of its own.
+// B18: the console page's layers (packages/console/src): state/ holds the store, the client and the actions with no
+// DOM; lib/ holds what components share (the context, the store hooks, the class-name helper) and imports only state/;
+// parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which shell it is
+// in, so nothing below the shells imports one; the state imports only the state; parts, shells and lib never import the
+// files beside src/ (main.tsx, app.tsx, boot.ts), which sit on top; and a shell reaches the server only through the
+// actions, so it names no network primitive of its own.
 const CONSOLE_SRC = join("packages", "console", "src");
+const CONSOLE_LAYERS: ReadonlySet<string> = new Set(["state", "lib", "parts", "shells"]);
 const CONSOLE_NETWORK_RE = /\bfetch\s*\(|\bEventSource\b|\bXMLHttpRequest\b|\bWebSocket\b|\bsendBeacon\b/g;
 
 // B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
@@ -457,6 +460,8 @@ async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[
       const target = spec.startsWith(".") ? relative(base, resolve(dirname(file), spec)).split(sep)[0] : "package";
       if (target === "shells" && layer !== "shells" && layer !== "boot") at(m.index ?? 0, `a ${layer === "parts" ? "part" : `${layer} module`} imports a shell; a part never knows which shell it is in`, spec);
       if (layer === "state" && target !== "state") at(m.index ?? 0, "the state layer imports only the state layer: it has no DOM", spec);
+      if (layer === "lib" && target !== "lib" && target !== "state" && target !== "package") at(m.index ?? 0, "lib/ imports only state/ and itself: parts and shells sit over it", spec);
+      if ((layer === "parts" || layer === "shells") && !CONSOLE_LAYERS.has(target ?? "") && target !== "package") at(m.index ?? 0, `a ${layer === "parts" ? "part" : "shell"} imports a file beside src/; those boot the page and sit over the layers`, spec);
     }
     if (layer === "shells") for (const m of code.matchAll(CONSOLE_NETWORK_RE)) at(m.index ?? 0, `a shell reaches the server itself ("${m[0].trim()}"); it goes through the actions`);
   }

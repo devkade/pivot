@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from "react";
-import type { Console } from "./console.tsx";
-import { useMedia, useStore } from "./hooks.ts";
+import type { Console } from "./lib/console.tsx";
+import { useMedia, useStore } from "./lib/hooks.ts";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { isSheetKey } from "./parts/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";

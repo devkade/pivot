@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
-import { cx } from "../cx.ts";
-import { useStore } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore } from "../lib/hooks.ts";
 import { Icon } from "../parts/icons.tsx";
 import { titleOf } from "../state/actions/index.ts";
 import { sameView, viewKey } from "../state/store.ts";

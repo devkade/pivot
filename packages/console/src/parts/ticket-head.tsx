@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { useStore, useStoreEvent } from "../hooks.ts";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
 import { formatCost, TICKET_SECTION } from "../state/model.ts";
 import { type EndedSummary, endedSummary, readKey } from "../state/outcome.ts";

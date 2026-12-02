@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { cx } from "../cx.ts";
-import { useStore, useTick } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore, useTick } from "../lib/hooks.ts";
 import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
 import { listWords } from "../state/status.ts";
 import { ALL, MAIN, sameView } from "../state/store.ts";

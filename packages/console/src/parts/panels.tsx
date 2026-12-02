@@ -1,6 +1,6 @@
 import { type Ref, useLayoutEffect, useRef } from "react";
-import { cx } from "../cx.ts";
-import { useStore, useStoreEvent } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import type { Actions } from "../state/actions/index.ts";
 import { Extensions } from "./extensions.tsx";
 import { Jobs } from "./jobs.tsx";

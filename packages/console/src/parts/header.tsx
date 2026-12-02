@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { cx } from "../cx.ts";
-import { useStore } from "../hooks.ts";
+import { cx } from "../lib/cx.ts";
+import { useStore } from "../lib/hooks.ts";
 import { entriesOfView, titleOf } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
 import { connectionWords, healthSummary } from "../state/status.ts";

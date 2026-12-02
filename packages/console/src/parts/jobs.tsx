@@ -1,7 +1,7 @@
 // A job is a command that outlived the tool call that started it, so without this list nothing on the page would show
 // that it runs (`.scratch/main-never-blocks/issues/02`, "Seen").
 import { useImperativeHandle, useState } from "react";
-import { cx } from "../cx.ts";
+import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
 import { panelStyles } from "./extensions.tsx";
 import type { PanelSectionProps } from "./panels.tsx";

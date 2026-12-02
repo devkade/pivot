@@ -1,6 +1,6 @@
 // A change is written after the boot's own check and applies when the supervisor's new process opens.
 import { useImperativeHandle, useState } from "react";
-import { cx } from "../cx.ts";
+import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
 import type { PanelSectionProps } from "./panels.tsx";
 
