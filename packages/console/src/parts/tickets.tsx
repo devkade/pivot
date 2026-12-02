@@ -108,7 +108,7 @@ export function TicketList() {
       ) : (
         <>
           <button type="button" className={`${sectionClass} nav-section-toggle flex w-full items-center gap-1 text-left`} aria-expanded={open} onClick={() => actions.setFinishedOpen(!open)}>
-            <span className={cx("chevron inline-block flex-none text-xs text-mute transition-transform duration-120 ease-[ease]", open && "open transform-[rotate(90deg)]")}>›</span>
+            <span className={cx("chevron inline-block flex-none text-xs leading-auto text-mute transition-transform duration-120 ease-[ease]", open && "open transform-[rotate(90deg)]")}>›</span>
             <span>{`종료 (${count.toLocaleString("ko-KR")})`}</span>
           </button>
           {open && finished.map((ticket) => ticketItem(ticket, "finished"))}

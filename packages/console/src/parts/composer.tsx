@@ -17,7 +17,10 @@ const currentRow = "current font-semibold [box-shadow:inset_2px_0_0_var(--ink)]"
 
 function autosize(input: HTMLTextAreaElement) {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, INPUT_MAX_PX)}px`;
+  // An empty field is one row tall (or the control's minimum) however long its placeholder is: scrollHeight would count
+  // a placeholder that wraps on a phone, growing the field only to shrink it when the first key is typed.
+  const content = input.value === "" ? input.clientHeight : input.scrollHeight;
+  input.style.height = `${Math.min(content, INPUT_MAX_PX)}px`;
 }
 
 function useDraft(view: View, key: string, actions: Actions, state: State) {

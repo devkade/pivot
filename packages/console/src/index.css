@@ -8,6 +8,8 @@
    steps are xs, sm, base, lg, xl), `rounded-md`, `font-mono`. Components are styled with utilities; this file holds only
    what a utility cannot say. Tailwind's Preflight is left out on purpose: the page was written against the browser's
    own defaults (headings, lists, `details`, search fields), and the base rules below are the only reset it ever had. */
+/* The layers in Tailwind's own order, named before the imports so `base` (below) loses to `utilities`. */
+@layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
@@ -94,6 +96,12 @@
   --text-base: var(--fs-3);
   --text-lg: var(--fs-4);
   --text-xl: var(--fs-5);
+  /* Text inherits the body's 1.5 line height unless a `font:` shorthand reset it, so every step carries it. */
+  --text-xs--line-height: 1.5;
+  --text-sm--line-height: 1.5;
+  --text-base--line-height: 1.5;
+  --text-lg--line-height: 1.5;
+  --text-xl--line-height: 1.5;
   --spacing: 4px;
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -124,15 +132,20 @@
   ::selection { background: var(--selection); }
   * { scrollbar-width: thin; scrollbar-color: var(--soft) transparent; }
   kbd { font: var(--fs-1) var(--mono); }
-  /* Every control is at least a target wide and high, by its own minimum size. */
-  #app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
-    min-width: var(--target);
-    min-height: var(--target);
-  }
+  /* No Preflight, so no border starts at zero: a utility that sets a border's style would otherwise leave the other
+     sides at the browser's default 3px. */
+  *, ::before, ::after { border-width: 0; }
   /* Focus: a 2 px ring inside the focused control. The composer's text field shows it on its frame. */
   :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .composer-frame:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
   .composer-frame textarea:focus-visible { outline: none; }
+}
+
+/* Every control is at least a target wide and high, by its own minimum size. Outside the layers, and by an id, so no
+   utility on a control can lower it: the old stylesheet's own rule beat every class rule the same way. */
+#app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
+  min-width: var(--target);
+  min-height: var(--target);
 }
 
 /* With reduced motion nothing moves. Otherwise motion only shows a change (a row arriving, a fold turning) or work

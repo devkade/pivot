@@ -111,7 +111,7 @@ export function Phone() {
         </section>
         <section ref={list} className="phone-list absolute inset-0 z-5 overflow-y-auto bg-chrome pb-[env(safe-area-inset-bottom)]" id={LIST_ID} aria-label="목록" hidden={!listShown}>
           <input
-            className="phone-search mx-3 my-2 block w-[calc(100%-24px)] rounded-sm border border-line bg-paper px-3 text-base"
+            className="phone-search mx-3 my-2 block w-[calc(100%-24px)] rounded-sm border border-line bg-paper px-3 py-0 text-base"
             type="search"
             placeholder="예: 빌드"
             aria-label="Ticket 검색"

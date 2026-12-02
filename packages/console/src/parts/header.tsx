@@ -90,7 +90,7 @@ export function Connection() {
       <span className="conn-detail min-w-0 flex-[0_1_auto] overflow-hidden text-ellipsis text-mute phone:hidden" hidden={words.detail === undefined}>
         {words.detail ?? ""}
       </span>
-      <button type="button" className="conn-retry flex-none rounded-sm border border-solid border-soft px-2 text-xs text-ink" hidden={!words.retry} onClick={actions.reconnect}>
+      <button type="button" className="conn-retry flex-none rounded-sm border border-solid border-soft px-2 text-xs leading-auto text-ink" hidden={!words.retry} onClick={actions.reconnect}>
         다시 시도
       </button>
     </span>
@@ -105,7 +105,7 @@ export function StopMain({ withMain = false }: { readonly withMain?: boolean }) 
   return (
     <button
       type="button"
-      className="stop-main shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink disabled:opacity-60"
+      className="stop-main shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink disabled:opacity-60 phone:leading-auto"
       title="Main의 실행을 중지합니다. 대기 중인 메시지는 그대로 남아 다음에 답합니다."
       hidden={!visible}
       disabled={stopping}

@@ -141,7 +141,7 @@ export function Desktop() {
         <h1 className="brand m-0 text-sm font-semibold">Pivot</h1>
         <Identity />
         <input
-          className="title-search mx-auto h-7 min-w-32 flex-[0_1_416px] rounded-sm border border-soft bg-paper px-2 text-sm"
+          className="title-search mx-auto h-7 min-w-32 flex-[0_1_416px] rounded-sm border border-soft bg-paper px-2 py-0 text-sm"
           type="search"
           placeholder="예: 빌드"
           aria-label="Ticket 검색"
