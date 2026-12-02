@@ -8,20 +8,26 @@ function escapeHtml(text: unknown): string {
 
 const SPAN = "\u0000";
 
-function inline(raw: string): string {
-  const codes: string[] = [];
-  let text = escapeHtml(raw).replace(/`([^`\n]+)`/g, (_match, code: string) => {
-    codes.push(code);
-    return `${SPAN}${codes.length - 1}${SPAN}`;
-  });
-  text = text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label: string, href: string) =>
-    /^https?:\/\//i.test(href) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : match,
-  );
-  text = text
+const EMPHASIS = (text: string): string =>
+  text
     .replace(/\*\*([^\n]+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\n]+?)\*/g, "$1<em>$2</em>")
     .replace(/(^|[\s(])_([^_\n]+?)_/g, "$1<em>$2</em>");
-  return text.replace(new RegExp(`${SPAN}(\\d+)${SPAN}`, "g"), (_match, index: string) => `<code>${codes[Number(index)]}</code>`);
+
+// Code spans and links are finished before emphasis runs and put back after it, so `**` or `_` inside a link's
+// destination or a code span is text there and never becomes a tag inside an attribute.
+function inline(raw: string): string {
+  const done: string[] = [];
+  const hold = (html: string): string => {
+    done.push(html);
+    return `${SPAN}${done.length - 1}${SPAN}`;
+  };
+  let text = escapeHtml(raw).replace(/`([^`\n]+)`/g, (_match, code: string) => hold(`<code>${code}</code>`));
+  text = text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label: string, href: string) =>
+    /^https?:\/\//i.test(href) ? hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${EMPHASIS(label)}</a>`) : match,
+  );
+  const restore = (html: string): string => html.replace(new RegExp(`${SPAN}(\\d+)${SPAN}`, "g"), (_match, index: string) => restore(done[Number(index)]));
+  return restore(EMPHASIS(text));
 }
 
 function codeBlock(language: string, body: string): string {

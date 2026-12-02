@@ -2,6 +2,7 @@ import { execFile, fork } from "node:child_process";
 import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
 import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
@@ -13,6 +14,7 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 // What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
+const PAGE_DIR = join(REPO, "packages/console/dist");
 const installed = existsSync(join(REPO, "pivot-release.json"));
 
 const stamp = (line: string): string => `${logStamp()} ${line}`;
@@ -24,11 +26,6 @@ function run(command: string, args: readonly string[]): Promise<{ ok: boolean; o
     );
   });
 }
-
-// The console page is built, not loaded as source. A checkout builds it before the first start and, in the gate, after
-// every change, so what a person opens is what is on disk; an installed release carries the page built at release time.
-const buildConsole = (): Promise<{ ok: boolean; output: string }> =>
-  run(process.execPath, [join(REPO, "node_modules/vite/bin/vite.js"), "build", join(REPO, "packages/console")]);
 
 // The `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
 // process that uses it, and the supervisor imports nothing that changes with the API (check-deps B12). A file it
@@ -136,21 +133,38 @@ function spawnMain(): ChildProcess {
   };
 }
 
+// What a change must pass before the running process is swapped. In a checkout the page is built beside `dist/` and
+// published only after the config check, so a change that fails any step leaves the page a person has open as it was.
+async function gate(): Promise<{ ok: boolean; output: string }> {
+  let staged: string | undefined;
+  if (!installed) {
+    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
+    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+    const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
+    if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
+    const built = await stagePage(REPO);
+    if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
+    staged = built.dir;
+  }
+  const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
+  if (!config.ok) {
+    if (staged !== undefined) await discardPage(staged);
+    return { ok: false, output: `check-config failed:\n${config.output}` };
+  }
+  if (staged !== undefined) {
+    try {
+      await publishPage(staged, PAGE_DIR);
+    } catch (error) {
+      return { ok: false, output: `console page could not be published: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+  return { ok: true, output: "" };
+}
+
 const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(proxy === undefined ? {} : { proxy }),
-  async gate() {
-    if (!installed) {
-      const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
-      if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
-      const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
-      if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
-      const built = await buildConsole();
-      if (!built.ok) return { ok: false, output: `console build failed:\n${built.output}` };
-    }
-    const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
-    return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
-  },
+  gate,
   paused: () => existsSync(SUPERVISOR_PAUSE_PATH),
   restartOnlySettingsChanged,
   delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
@@ -181,7 +195,7 @@ process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 if (stopRequested !== undefined) void shutdown(stopRequested);
 else {
   if (!installed) {
-    const built = await buildConsole();
+    const built = await buildPage(REPO);
     if (!built.ok) console.error(stamp(`pivot-supervisor: the console page did not build; the page will not load until it does\n${built.output.trim()}`));
   }
   supervisor.start();

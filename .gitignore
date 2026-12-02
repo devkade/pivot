@@ -9,3 +9,5 @@ node_modules/
 !packages/console/dist/
 packages/console/dist/*
 !packages/console/dist/.gitkeep
+# The gate builds the page into a directory like this one beside dist/ and removes it once it is published or refused.
+packages/console/.dist-next-*

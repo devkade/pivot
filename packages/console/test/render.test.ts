@@ -223,15 +223,12 @@ test("a 12 kB output shows its head and offers the rest, and the button is the w
   assert.notEqual(output, undefined);
   assert.equal(only(output!, "show-all").textContent, "전체 12,352자 보기");
 
-  // The card holds the expansion in its own state; the view under it is a pure function of it.
-  let expanded = false;
-  const view = (open: boolean) => drawTree(createElement(transcript.OutputView, { text: big, error: false, expanded: open, onExpand: () => (expanded = true) }));
-  const clipped = view(false);
-  assert.equal(only(clipped, "code").textContent.length, 2_000, "the head of the body, not all of it");
-  only(clipped, "show-all").click();
-  assert.equal(expanded, true, "the button asks for the rest");
+  // What the button does to the mounted card is a browser test (packages/e2e/test/console/mounted.e2e.test.ts): the
+  // card holds the expansion in its own state, and this view is a pure function of it.
+  const view = (open: boolean) => drawTree(createElement(transcript.OutputView, { text: big, error: false, expanded: open, onExpand: () => undefined }));
+  assert.equal(only(view(false), "code").textContent.length, 2_000, "the head of the body, not all of it");
   const whole = view(true);
-  assert.equal(only(whole, "code").textContent.length, 12_352, "once asked, the whole output");
+  assert.equal(only(whole, "code").textContent.length, 12_352, "once expanded, the whole output");
   assert.equal(tagged(whole, "show-all").length, 0, "and the button is gone, not left as a dead control");
 });
 
@@ -292,4 +289,25 @@ test("a card or thought opened by hand inside a run is drawn open again on the n
   assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
   assert.equal(tools.find((node) => classes(node.className).includes("tool-error"))!.open, false, "an errored card the person shut stays shut");
   assert.equal(only(again.root, "thought").open, true, "a thought inside the run keeps its state too");
+});
+
+test("two Tickets with overlapping entry ids share one run without sharing a key or a card's open state", () => {
+  const call = (tag: string, id: string, callId: string) => entry({ id, kind: "tool_call", tool: "bash", callId, args: JSON.stringify({ command: `from ${tag}` }), tag });
+  const result = (tag: string, id: string, callId: string) => entry({ id, kind: "tool_result", tool: "bash", callId, text: "ok", tag });
+  const said = (tag: string, id: string, model: string) => entry({ id, kind: "assistant", text: `${tag} says`, model, tag });
+  const entries = [call("T1", "1.1", "c1"), result("T1", "2", "c1"), call("T2", "1.1", "c1"), result("T2", "2", "c1"), said("T1", "10", "p/a"), said("T2", "10", "p/b"), said("T1", "11", "p/c"), said("T2", "11", "p/d")];
+  const { rows, root } = draw(entries, { role: "executor", level: "lines" });
+
+  const run = rows.find((row) => row.kind === "steps");
+  assert.deepEqual(run?.items?.map((item) => item.key), ["T1:1.1", "T2:1.1"], "one run holds both Tickets' calls, each under its own key");
+  const dividers = rows.filter((row) => row.kind === "divider");
+  assert.ok(dividers.length >= 2, "model changes are marked");
+  const keys = rows.map((row) => row.key);
+  assert.equal(new Set(keys).size, keys.length, `row keys are unique: ${keys.join(", ")}`);
+  assert.ok(dividers.every((row) => row.key.includes(":")), "a divider says which Ticket's response changed the model");
+
+  // Opening T2's card is remembered under T2's key, so an insertion above it does not move the state onto T1's card.
+  const opened = draw(entries, { role: "executor", level: "lines", cards: new Map([["T2:1.1", true]]) });
+  assert.deepEqual(tagged(opened.root, "tool").map((card) => card.open), [false, true]);
+  assert.equal(tagged(root, "tool").length, 2);
 });

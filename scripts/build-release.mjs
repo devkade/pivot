@@ -22,36 +22,37 @@ const archive = join(dir, "pivot-runtime.tar.gz");
 // The console page is built from the tagged tree, in a scratch copy of it with its own `npm ci`, so the release carries
 // what that tag builds to and not what a working tree happens to hold. The three files go into the archive beside the
 // tree's own entries (`git archive --add-file`), which keeps the commit id the archive records. A tag from before the
-// page had a build has no console package and adds nothing.
+// page had a build has no console package and adds nothing. The scratch copy is removed whether or not any step of
+// extracting it, installing in it, building the page or writing the archive failed.
 const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css"];
-function buildPage() {
-  const hasPage = (() => {
-    try {
-      execFileSync("git", ["cat-file", "-e", `${commit}:packages/console/package.json`], { cwd: root, stdio: "ignore" });
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  if (!hasPage) return undefined;
-  const scratch = mkdtempSync(join(tmpdir(), "pivot-release-page-"));
+function hasPage() {
+  try {
+    execFileSync("git", ["cat-file", "-e", `${commit}:packages/console/package.json`], { cwd: root, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildPage(scratch) {
   const tree = join(scratch, "tree.tar");
   execFileSync("git", ["archive", "--format=tar", `--output=${tree}`, commit], { cwd: root, stdio: "inherit" });
   execFileSync("tar", ["-xf", tree, "-C", scratch], { stdio: "inherit" });
   execFileSync("npm", ["ci", "--ignore-scripts"], { cwd: scratch, stdio: "inherit" });
   execFileSync("npm", ["run", "build", "-w", "@pivot/console"], { cwd: scratch, stdio: "inherit" });
-  return { scratch, dist: join(scratch, "packages", "console", "dist") };
+  return join(scratch, "packages", "console", "dist");
 }
 
-const page = buildPage();
+const scratch = hasPage() ? mkdtempSync(join(tmpdir(), "pivot-release-page-")) : undefined;
 try {
+  const dist = scratch === undefined ? undefined : buildPage(scratch);
   // Keep all workspace manifests for npm ci, but not tests, history, or contributor tooling.
-  const added = page === undefined ? [] : ["--prefix=packages/console/dist/", ...FIXED_PAGE_FILES.map((name) => `--add-file=${join(page.dist, name)}`), "--prefix="];
+  const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...FIXED_PAGE_FILES.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
     "package.json", "package-lock.json", "packages", "extensions", "scripts/deploy.sh",
     ":(exclude,glob)**/test/**"], { cwd: root, stdio: "inherit" });
 } finally {
-  if (page !== undefined) rmSync(page.scratch, { recursive: true, force: true });
+  if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
 }
 const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
 writeFileSync(join(dir, "pivot-release.json"), `${JSON.stringify({ format: 1, tag, oid, commit, sha256 }, null, 2)}\n`, { flag: "wx" });

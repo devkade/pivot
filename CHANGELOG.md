@@ -29,10 +29,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
   unchanged: the same layout at desktop and phone widths, the same URLs, keys and Korean wording. What changes is how
   the page reaches the host: it is built, to `packages/console/dist/` (`npm run build:console`), and the host serves
   those three files. A checkout builds it before the supervisor starts and in the gate of every change (so
-  `npm start`, `npm run start:dev` and the dev loop keep working), `npm run start:direct` builds it first, and a
-  release carries the page built from its tag (`scripts/build-release.mjs`), so an installed Pivot needs no
-  toolchain. For work on the page alone, `PIVOT_URL=http://127.0.0.1:<port> npm run dev -w @pivot/console` serves it
-  with hot reload against a running host (`packages/console/test/`, `packages/e2e/test/console/`).
+  `npm start`, `npm run start:dev` and the dev loop keep working), and a release carries the page built from its
+  tag (`scripts/build-release.mjs`), so an installed Pivot needs no toolchain. `npm run start:direct` builds the
+  page first in a checkout and starts at once where `pivot-release.json` is present. The gate builds into a
+  directory of its own and replaces the files in `dist/` only after the type checks and the config check have passed,
+  each by a rename, so a change that fails the gate keeps the old process and the old page, and the host never
+  reads half of a file. The host sends the page with `Cache-Control: no-cache` and an ETag. **One restart of the
+  supervisor is needed once:** a checkout whose supervisor started before this change has no page build in its gate,
+  so install the dependencies (`npm ci`) and restart the supervisor when you pull it (docs/environments.md). For work on the page alone,
+  `PIVOT_URL=http://127.0.0.1:<port> npm run dev -w @pivot/console` serves it with hot reload against a running host
+  on 127.0.0.1 only; its `/api` proxy lends the host's Origin to the dev page alone and refuses a write with a
+  missing, `null` or foreign Origin with 403 (`packages/console/test/dev-proxy.test.ts`,
+  `packages/host/test/console-page.test.ts`, `packages/e2e/test/console/`).
 
 - The console's status line, its one live region, now announces finished answers in one update per stream event,
   with the first line of each answer, and announces each change in connection state. It does not announce answers

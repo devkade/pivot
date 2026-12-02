@@ -56,6 +56,9 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   if (holder.closed) return;
   const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
   if (!(await mergeHistory(ctx, view, holder, retry))) return;
+  // Telling the parts about the merged entries can release the last watcher, and its queued close runs before this
+  // continuation: a stream opened now would have no owner left to close it.
+  if (holder.closed) return;
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
     onOpen: () => setConnected(ctx, true),

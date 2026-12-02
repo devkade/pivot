@@ -218,6 +218,20 @@ test("a followed conversation merges its history, then streams after its newest 
   release();
 });
 
+test("a watch released while its history is being announced opens no stream behind it", async () => {
+  const { actions, store, streams } = harness((call) =>
+    call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "user", text: "hi" }], next: undefined } } : undefined,
+  );
+  let release: (() => void) | undefined;
+  // The part that was watching goes away as the first history page is announced to it.
+  store.on("conversation", () => release?.());
+  release = actions.watch(MAIN);
+  await settle();
+  await settle();
+  assert.equal(streams.opened, 0, "no EventSource was created for a follow nobody holds");
+  assert.equal(streams.open.length, 0);
+});
+
 test("with no Ticket open, All follows nothing of its own, and the follow of Main still hears a new Ticket", async () => {
   let tickets: unknown[] = [];
   const { actions, store, streams } = harness((call) => listed(tickets as { ticketId: string; status?: string }[], call));

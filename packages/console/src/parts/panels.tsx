@@ -18,7 +18,6 @@ type Refresh = () => Promise<void>;
 export interface PanelSectionProps {
   readonly api: Actions["request"];
   readonly announce: Actions["announce"];
-  readonly active: boolean;
   readonly ref: Ref<Refresh>;
 }
 
@@ -67,7 +66,7 @@ export function Panels() {
       <div className="panel-body flex-1 overflow-y-auto p-4">
         {SECTIONS.map(({ id, Content }) => (
           <section key={id} className="panel-section" id={`panel-${id}`} role="tabpanel" aria-labelledby={`panel-tab-${id}`} hidden={chosen !== id}>
-            <Content ref={refreshes[id]} active={state.panelOpen && chosen === id} api={actions.request} announce={actions.announce} />
+            <Content ref={refreshes[id]} api={actions.request} announce={actions.announce} />
           </section>
         ))}
       </div>
