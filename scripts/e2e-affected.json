@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "packages/host/src/server/static/**"
+        "packages/console/**"
       ],
       "suites": [
         "console"

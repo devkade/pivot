@@ -26,12 +26,13 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 
 ## Changes apply while it runs
 
-`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor watches the code and gates a saved change with the type and config checks; a failure leaves the running process as it is. Installed releases do not watch code and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone.
+`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone, after building the page.
 
 | What changed | How it goes live |
 |---|---|
 | `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
 | `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
+| `packages/console/` (not `dist/`, not `test/`) | The gate builds the page, then the process is swapped like a core change. The host reads the built files on each request, so a reload of the tab shows the new page. |
 | `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md`, a `prompts.projects` dir's `AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
 | `config.json`, a live key (table below, `automatic`) | Applied like SIGHUP: the live keys load into the running process, no restart needed. |
@@ -55,6 +56,16 @@ npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab 
 ```
 
 Use separate messenger accounts for different instances (`botId`). Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute.
+
+### Work on the page alone
+
+The console page is `packages/console/` (React, TypeScript, Tailwind, built by Vite). Against a running host, serve it with hot reload from a second port and open that port:
+
+```
+PIVOT_URL=http://127.0.0.1:<host port> npm run dev -w @pivot/console
+```
+
+The dev server proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write. `npm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
 
 ## Prompts per environment
 
@@ -102,7 +113,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
-the files `packages/host/src/server/static/` moved from the deleted `@pivot/console`), the person's API (`/api/...`)
+the three files `npm run build:console` writes to `packages/console/dist/`), the person's API (`/api/...`)
 and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
 `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
 login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the
@@ -168,6 +179,8 @@ git tag -a "$tag" "$verified_commit" -m "$tag" &&
 ```
 
 `notes` is the output file for the new version's changelog entries. Tags without both published assets are not installable. Check the tag workflow's result before activating the release.
+
+The builder also builds the page from the tagged tree, in a scratch copy with its own `npm ci`, and adds `packages/console/dist/{index.html,app.js,app.css}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
 
 `pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 

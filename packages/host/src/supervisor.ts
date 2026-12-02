@@ -42,6 +42,8 @@ export function classifyChange(path: string): ChangeKind | undefined {
   const name = parts.at(-1) ?? "";
   if (name === "" || name.startsWith(".") || name.endsWith("~") || /\.(swp|swx|tmp)$/.test(name) || /^\d+$/.test(name)) return undefined;
   if (parts.some((part) => part === "node_modules" || part === "test" || part.startsWith("."))) return undefined;
+  // The console page's build output: the gate writes it, so it is no change of its own.
+  if (parts[0] === "packages" && parts[1] === "console" && parts[2] === "dist") return undefined;
   if (parts.length === 1) return ["package.json", "package-lock.json", "tsconfig.json"].includes(name) ? "core" : undefined;
   const [area, pkg] = parts;
   if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";

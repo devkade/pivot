@@ -25,6 +25,11 @@ function run(command: string, args: readonly string[]): Promise<{ ok: boolean; o
   });
 }
 
+// The console page is built, not loaded as source. A checkout builds it before the first start and, in the gate, after
+// every change, so what a person opens is what is on disk; an installed release carries the page built at release time.
+const buildConsole = (): Promise<{ ok: boolean; output: string }> =>
+  run(process.execPath, [join(REPO, "node_modules/vite/bin/vite.js"), "build", join(REPO, "packages/console")]);
+
 // The `server.*` keys the supervisor itself needs, read as plain JSON: config.ts validates the file for the
 // process that uses it, and the supervisor imports nothing that changes with the API (check-deps B12). A file it
 // cannot read leaves the defaults, and the child exits 78 on it a moment later with the real message.
@@ -138,6 +143,10 @@ const supervisor = createSupervisor({
     if (!installed) {
       const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
       if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
+      const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
+      if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
+      const built = await buildConsole();
+      if (!built.ok) return { ok: false, output: `console build failed:\n${built.output}` };
     }
     const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
     return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
@@ -170,4 +179,10 @@ stopNow = (signal) => void shutdown(signal);
 process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 
 if (stopRequested !== undefined) void shutdown(stopRequested);
-else supervisor.start();
+else {
+  if (!installed) {
+    const built = await buildConsole();
+    if (!built.ok) console.error(stamp(`pivot-supervisor: the console page did not build; the page will not load until it does\n${built.output.trim()}`));
+  }
+  supervisor.start();
+}

@@ -12,17 +12,27 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a
   foreign Origin cannot make). The status line says what the core answered, and the view and the list then read
   Stopped. A Ticket older than the list's first page, opened by a link or a kept tab, is read on its own, so its
-  state and Stop show too (`server-request.test.ts`, `server-http.test.ts`, `console-state.test.ts`,
+  state and Stop show too (`server-request.test.ts`, `server-http.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/ticket-stop.e2e.test.ts` at 1280 and 390 wide).
 - An ended Ticket's view in the console opens on its outcome: over the conversation, the outcome in a word, when it
   ended, how long it ran, its Assignments, what its answers cost (marked as a lower bound while older entries are not
   loaded), and the outcome text with its evidence folded under it. A Stopped Ticket, which has no outcome and no end
   time, uses its last activity and says it never reopens. A Completed or Dropped Ticket's composer stays live and its
   label says that sending reopens it; when the core resumes it, the status line says so and the view reads it as in
-  flight again (`console-outcome.test.ts`, `console-state.test.ts`,
+  flight again (`packages/console/test/outcome.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts` at 1280 and 390 wide).
 
 ### Changed
+
+- The console is now a React 19, TypeScript and Tailwind app built with Vite (`packages/console`), replacing the
+  hand-written ES modules under `packages/host/src/server/static/`. What a person sees and does is meant to be
+  unchanged: the same layout at desktop and phone widths, the same URLs, keys and Korean wording. What changes is how
+  the page reaches the host: it is built, to `packages/console/dist/` (`npm run build:console`), and the host serves
+  those three files. A checkout builds it before the supervisor starts and in the gate of every change (so
+  `npm start`, `npm run start:dev` and the dev loop keep working), `npm run start:direct` builds it first, and a
+  release carries the page built from its tag (`scripts/build-release.mjs`), so an installed Pivot needs no
+  toolchain. For work on the page alone, `PIVOT_URL=http://127.0.0.1:<port> npm run dev -w @pivot/console` serves it
+  with hot reload against a running host (`packages/console/test/`, `packages/e2e/test/console/`).
 
 - The console's status line, its one live region, now announces finished answers in one update per stream event,
   with the first line of each answer, and announces each change in connection state. It does not announce answers
@@ -34,7 +44,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Tickets come first, then Attention, each longest-waiting question first, then the rest by newest activity. Each row
   says its state in a word beside its glyph (진행 중, 대기 중, 질문 있음, 답 필요, 오류, 완료, 중단, 중지됨), and a reader hears
   the title, the word and the age. The finished section counts every finished Ticket and shows them 20 at a time
-  behind "더 보기" (`console-ticket-list.test.ts`, `console-state.test.ts`,
+  behind "더 보기" (`packages/console/test/ticket-list.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/sidebar.e2e.test.ts` at 1280 wide).
 
 - The console says its connection and the Health board in words. The connection is live, reconnecting, or, after
@@ -42,7 +52,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   last heard from, and the raw error sits apart from the label. The Health board is one line ("점검 N개 모두 정상" or
   "점검 N개 중 k개 주의 필요") whose entries open above the status bar, those not ok first; a failed read keeps the
   last state and says when it was read. A failed read of the Ticket list keeps the list, marks it stale with the time
-  it was read, and no longer marks the connection down (`console-connection.test.ts`, `console-state.test.ts`,
+  it was read, and no longer marks the connection down (`packages/console/test/connection.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/status.e2e.test.ts` at 1280 wide).
 
 - The console's composer names one destination. The chip says where the text goes now ("받는 곳: Executor" or
@@ -50,12 +60,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Ticket's composer sends to Main, cannot switch, and says that the Ticket does not resume, instead of a delivery the
   core refuses. `POST /api/say` about a Ticket that another source started no longer answers 400: Main gets it in the
   console's home Thread, its first line naming the Ticket, so Main never answers in a Thread another source owns
-  (`console-destination.test.ts`, `console-state.test.ts`, `server-http.test.ts`,
+  (`packages/console/test/destination.test.ts`, `packages/console/test/state.test.ts`, `server-http.test.ts`,
   `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide).
 
 - The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
   <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
-  host is down keeps a Ticket's address, and the next reload opens it (`console-state.test.ts`,
+  host is down keeps a Ticket's address, and the next reload opens it (`packages/console/test/state.test.ts`,
   `packages/e2e/test/console/view-url.e2e.test.ts`, which also checks reload, Back and Forward, a pasted address, and
   one read for an unknown Ticket).
 
@@ -63,7 +73,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   time with a way back to the list of conversations; wider, the desktop layout. Rotating a phone or resizing the
   window swaps the layout in place and keeps what is open, the draft, the caret and the reading position. The open
   view is in the address (`#/main`, `#/all`, `#/ticket/<id>`), so a reload, Back and a copied link open the same
-  thing in either layout; a link to a Ticket the host does not know opens Main (`console-state.test.ts`,
+  thing in either layout; a link to a Ticket the host does not know opens Main (`packages/console/test/state.test.ts`,
   `packages/e2e/test/console/shells.e2e.test.ts`).
 - The console's desktop layout is an editor-like frame: a title bar with the search entry and the toggles, an activity
   bar, the Ticket list in a sidebar that collapses and can sit on either side, a body of tabs, Main in its own sidebar
@@ -74,7 +84,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. In a
   window under 1100 px the Ticket list lies over the body while opened and closes on a pick, and Main's sidebar
   narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
-  its placeholder is an example (`console-tabs.test.ts`, `console-state.test.ts`, `console-shortcuts.test.ts`,
+  its placeholder is an example (`packages/console/test/tabs.test.ts`, `packages/console/test/state.test.ts`, `packages/console/test/shortcuts.test.ts`,
   `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
 - The console reads in Korean, with Pivot's own nouns (Ticket, Executor, Main, Report and the rest of the glossary)
   kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, after the
@@ -84,13 +94,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   status line says what a send, a stop, a model change or a job kill did, icon buttons are named, the model and
   thinking toggles name the picker they open, and Escape closes a picker or the panel from any focus and returns
   focus to what opened it (`packages/e2e/test/console/look.e2e.test.ts` at 1440, 1280 and 390 wide in light and
-  dark, `console-state.test.ts`, `console-time.test.ts`).
+  dark, `packages/console/test/state.test.ts`, `packages/console/test/time.test.ts`).
 - On the desktop, Main's header has an Enlarge button ("크게 보기", pressed while enlarged) that spreads Main over the
   body and back; the tabs, the open tab, Main's draft and the line being read stay as they were. Opening a tab while
   Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. The Jobs, Models and Extensions
   panel and an enlarged Main exclude each other: opening the panel (its toggle or Cmd/Ctrl+.) shrinks Main, and
   enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
-  a view opens that view (`console-state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
+  a view opens that view (`packages/console/test/state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
   wide).
 - On the phone, the console's top bar holds the navigation: the list of conversations at its left, then the open
   view's name, Main, the connection and the panel toggle. Under it one thing shows at a time at the full width, with
@@ -99,14 +109,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the panel when it is open, and whatever lies under the list or the panel cannot be reached until it closes. The
   composer stays above the on-screen keyboard, long words and the line under an answer (model, thinking level,
   tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
-  address opens Main first (decision D10) (`console-state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
+  address opens Main first (decision D10) (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
   390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
 
 ### Fixed
 
 - In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
   cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
-  `keyCode` 229 in Safari); the next Enter sends the whole text once (`console-shortcuts.test.ts`,
+  `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
   `packages/e2e/test/console/composer-ime.e2e.test.ts` in Chrome; not tried with a real input method).
 
 ## 0.3.0 — 2026-12-01

@@ -1,14 +1,34 @@
 // The console page in a real browser, against the host's real HTTP server and the page's real files. The core behind the
 // server is a fake that serves fixed Tickets and conversations, records what the page sends and streams nothing live:
 // the page is what is under test, not Pivot.
-import { dirname, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { rmSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore } from "@pivot/core";
 import { startHostServer, type HostServer } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
-const STATIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../host/src/server/static");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CONSOLE_DIR = resolve(HERE, "../../../console");
+const VITE = resolve(HERE, "../../../../node_modules/vite/bin/vite.js");
+
+let builtDir: Promise<string> | undefined;
+/** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
+function builtPage(): Promise<string> {
+  builtDir ??= (async () => {
+    const out = await mkdtemp(join(tmpdir(), "pivot-console-"));
+    process.once("exit", () => rmSync(out, { recursive: true, force: true }));
+    // The suites of one run build side by side into their own directories; Vite's lock is for one project's one build.
+    await promisify(execFile)(process.execPath, [VITE, "build", CONSOLE_DIR, "--outDir", out, "--emptyOutDir", "--bypass-lock"]);
+    return out;
+  })();
+  return builtDir;
+}
 
 export interface FakeEntry {
   readonly id: string;
@@ -155,7 +175,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     models: noModels,
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
-    staticDir: STATIC_DIR,
+    staticDir: await builtPage(),
   });
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
