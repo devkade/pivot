@@ -56,7 +56,7 @@ function Status({ status }: { status: keyof typeof ICONS }) {
 }
 
 function Chevron({ open, inDetails }: { open?: boolean; inDetails?: boolean }) {
-  return <span className={cx("chevron inline-block flex-none text-xs text-mute transition-transform duration-120 ease-[ease]", open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
+  return <span className={cx("chevron inline-block flex-none text-xs leading-auto text-mute transition-transform duration-120 ease-[ease]", open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
 }
 
 /** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
@@ -173,7 +173,7 @@ function ErrorLine({ error, count }: { error: NonNullable<RunSummary["error"]>; 
     <span className="steps-error inline-flex min-w-0 items-baseline gap-1 text-error">
       <Status status="error" />
       <span className="steps-error-label flex-none whitespace-nowrap">{`${error.tool === "tool" ? "도구" : error.tool}에서 오류 ${count.toLocaleString("ko-KR")}건`}</span>
-      {error.line && <code className={cx("inline-block max-w-96 truncate align-bottom text-error phone:max-w-48", MONO)}>{error.line}</code>}
+      {error.line && <code className={cx("inline-block max-w-96 truncate align-bottom text-error [font-variant-numeric:normal] phone:max-w-48", MONO)}>{error.line}</code>}
     </span>
   );
 }
@@ -263,7 +263,7 @@ export function AssistantRow({ row, now }: RowProps) {
       {/* The time and the model line share one footer; two siblings in the row itself would take two lines. */}
       <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0">
         <Stamp at={row.at} now={now} footer />
-        {meta && <span className={cx(STAMP, "meta min-w-0 flex-[0_1_auto] [overflow-wrap:anywhere] before:mr-2 before:content-['·']")}>{meta}</span>}
+        {meta && <span className={cx("ts meta text-faint", MONO, "min-w-0 flex-[0_1_auto] [overflow-wrap:anywhere] before:mr-2 before:content-['·']")}>{meta}</span>}
       </div>
     </div>
   );
