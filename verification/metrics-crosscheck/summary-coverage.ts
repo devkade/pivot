@@ -1,4 +1,4 @@
-import { renderSummary, SUMMARY_OPEN_MAX } from "../../packages/core/src/compaction.ts";
+import { renderSummary, SUMMARY_OPEN_MAX } from "@pivot/core/testing";
 const digest = Array.from({ length: 20 }, (_, i) => `· trigger ${i} Kade @discord:${i}: ` + "d".repeat(100));
 function build(n: number, every: number, qLen: number, qPer: number) {
   return Array.from({ length: n }, (_, i) => ({

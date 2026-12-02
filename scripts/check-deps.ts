@@ -440,6 +440,32 @@ async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[
   return offenders;
 }
 
+// B10, beyond the host: code outside the packages' own sources (the e2e package, verification/, scripts/, .agents/)
+// reaches a package only through its public entries (@pivot/core, @pivot/core/testing, @pivot/host, ...), never by a
+// path into another package's src/ or test/. Only a literal specifier right after from/import/require counts, so a
+// fixture's text that spells an import does not.
+const OUTSIDE_DIRS = [join("packages", "e2e"), "verification", "scripts", ".agents"];
+const IMPORT_BEFORE_RE = /\b(?:from|import|require)\s*\(?\s*$/;
+const PACKAGE_INTERNAL_RE = /^(?:packages|extensions)\/[^/]+\/(?:src|test)\//;
+
+async function outsideImports(root: string, seen: Set<string>): Promise<Offender[]> {
+  const offenders: Offender[] = [];
+  for (const dir of OUTSIDE_DIRS) {
+    for (const file of await listTsFiles(join(root, dir))) {
+      seen.add(file);
+      const { code, strings } = lex(await readFile(file, "utf8"));
+      const own = relative(root, file).split(sep).slice(0, 2).join("/");
+      for (const s of strings) {
+        if (!IMPORT_BEFORE_RE.test(code.slice(Math.max(0, s.index - 40), s.index))) continue;
+        const target = s.value.startsWith(".") ? relative(root, resolve(dirname(file), s.value)).split(sep).join("/") : s.value;
+        const reached = s.value.startsWith(".") ? PACKAGE_INTERNAL_RE.test(target) && !target.startsWith(`${own}/`) : /^@pivot\/[^/]+\/(?:src|test)\//.test(s.value);
+        if (reached) offenders.push({ file: relative(root, file), line: lineOf(code, s.index), rule: "B10", reason: "imports another package's src/ or test/; use its public entry (@pivot/core, @pivot/core/testing, @pivot/host)", spec: s.value });
+      }
+    }
+  }
+  return offenders;
+}
+
 export async function checkTree(root: string): Promise<CheckResult> {
   const offenders: Offender[] = [];
   const seen = new Set<string>();
@@ -584,7 +610,7 @@ export async function checkTree(root: string): Promise<CheckResult> {
       }
     }
   }
-  offenders.push(...(await canonicalCopies(root)), ...(await consoleLayers(root, seen)));
+  offenders.push(...(await canonicalCopies(root)), ...(await consoleLayers(root, seen)), ...(await outsideImports(root, seen)));
   // B16: an import cycle, runtime or past the baseline.
   offenders.push(...(await cycleOffenders(root, await importGraph(root))).map((o) => ({ ...o, rule: "B16" as const })));
   return { offenders, scanned: seen.size };

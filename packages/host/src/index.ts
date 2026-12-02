@@ -26,6 +26,7 @@ export {
   type LoadedEntry,
   type ModelsConfig,
 } from "./config.ts";
+export { DEFAULT_AGENT_ENTRIES } from "./agent-entries.ts";
 export { ConfigError, type ConfigErrorCode } from "./config-error.ts";
 export { HostSetupError, runSetup, type SetupDeps } from "./setup.ts";
 export { LOG_DIR, pivotPaths, stateDirOf, type PivotPaths } from "./paths.ts";

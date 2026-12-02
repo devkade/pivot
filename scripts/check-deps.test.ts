@@ -186,6 +186,22 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'import { x } from "../../core/src/runtime.ts";\nexport { x };\n' }), []);
   });
 
+  it("B10: the e2e package, verification, scripts and .agents reach a package only by its public entries", async () => {
+    const at = (path: string, body: string) => rulesOf({ ...CLEAN, [path]: body });
+    assert.deepEqual(await at("packages/e2e/eval/a.ts", 'import { x } from "../../core/src/ids.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../../core/test/kit.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'export const x = await import("../../host/src/config.ts");\n'), ["B10"]);
+    assert.deepEqual(await at("verification/m/a.ts", 'export { x } from "../../packages/core/src/compaction.ts";\n'), ["B10"]);
+    assert.deepEqual(await at("scripts/a.ts", 'import { x } from "../extensions/messenger/src/index.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at(".agents/skills/s/scripts/a.test.ts", 'import { x } from "../../../../packages/host/src/config.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/src/ids.ts";\nexport { x };\n'), ["B10"]);
+    // The public entries, the package's own files, a data file, a path in a string and a comment are free.
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/testing";\nimport { y } from "@pivot/host";\nimport { z } from "./b.ts";\nexport { x, y, z };\n'), []);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../src/kit.ts";\nexport { x };\n'), []);
+    assert.deepEqual(await at("scripts/a.ts", 'import pkg from "../packages/core/package.json" with { type: "json" };\nexport { pkg };\n'), []);
+    assert.deepEqual(await at("scripts/a.ts", 'export const fixture = \'import { x } from "../../core/src/runtime.ts";\';\n// import { y } from "../packages/core/src/ids.ts";\n'), []);
+  });
+
   it("B15: @pivot/tool-<name> defines the tool <name>, and nothing else is checked for it", async () => {
     const toolPackage = (manifestName: string, body: string) => ({
       ...CLEAN,

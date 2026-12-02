@@ -4,11 +4,23 @@
 // or the real model (--yes).
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
-import { periodsSettled } from "../../../core/test/follow-kit.ts";
-import { deferred, lastOf, observedTelemetry, say, SOURCE, startPivot, withTimeout, type Last, type Scripted, type Started } from "../../../core/test/kit.ts";
-import { waitStatus } from "../../../core/test/attention-kit.ts";
-import { execForReads, type Kind as ReadKind } from "../../../core/test/read-kit.ts";
-import { profileExecutor } from "../../../core/test/recovery-kit.ts";
+import {
+  deferred,
+  execForReads,
+  lastOf,
+  observedTelemetry,
+  periodsSettled,
+  profileExecutor,
+  say,
+  SOURCE,
+  startPivot,
+  waitStatus,
+  withTimeout,
+  type Kind as ReadKind,
+  type Last,
+  type Scripted,
+  type Started,
+} from "@pivot/core/testing";
 import type { Scene } from "./scenes.ts";
 
 export interface ToolCall {
