@@ -1,13 +1,13 @@
 {
   "name": "@pivot/agent-kit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pivot/extension-api": "0.3.0"
+    "@pivot/extension-api": "0.3.1"
   },
   "peerDependencies": {
     "@earendil-works/pi-durable": "1.5.0",
