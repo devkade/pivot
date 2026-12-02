@@ -40,7 +40,7 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
-// The input the reply nudge queues after a Main run that ended in text without calling `reply` (reply-nudge.ts). It names
+// The message the reply nudge continues a Main run with when it ended in text without calling `reply` (reply-nudge.ts). It names
 // the threads so the model can answer without re-reading the card.
 export function replyNudgeText(threadKeys: readonly string[]): string {
   return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;

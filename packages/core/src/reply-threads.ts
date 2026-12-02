@@ -69,6 +69,11 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
     const page = await tx.scanEntries({ conversationId, minEntryId: first, order: "ascending" }, 40, cursor);
     cursor = page.next;
     for (const entry of page.items) {
+      // A nudge starts the part of the run that answers it (reply-nudge.ts): `reply` goes only to its destinations.
+      if (entry.kind === REPLY_NUDGE_ENTRY) {
+        allowed.clear();
+        restricted = false;
+      }
       const route = await replyRoute(entry, records);
       restricted ||= route.restricted;
       for (const thread of route.threads) allowed.add(thread);

@@ -49,7 +49,6 @@
     "packages/core/src/recovery.ts:recoverAssignments": 48,
     "packages/core/src/recovery.ts:recoverAssignments.startSpan()": 46,
     "packages/core/src/recovery.ts:sweepOutbox": 41,
-    "packages/core/src/reply-nudge.ts:readRun": 51,
     "packages/core/src/report.ts:report": 108,
     "packages/core/src/report.ts:report.commit()": 86,
     "packages/core/src/retry.ts:retry": 111,

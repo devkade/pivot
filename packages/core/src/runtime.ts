@@ -26,7 +26,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
 import { createInstructionsNoticeHook } from "./instructions-notice.ts";
-import { createReplyNudgeHook } from "./reply-nudge.ts";
+import { createReplyNudgeHook, createReplyNudgeTask } from "./reply-nudge.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
@@ -129,13 +129,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }
       : undefined;
 
-  const tasks = { ...createTicketTasks(currentRuntime), Job: createJobTask(currentRuntime) };
+  const tasks = { ...createTicketTasks(currentRuntime), Job: createJobTask(currentRuntime), ReplyNudge: createReplyNudgeTask(currentRuntime) };
   const extensions = createCoreExtensions(currentRuntime, tasks);
-  // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
-  const mainExtension = defineExtension({ ...extensions.main, hooks: [
-      ...(extensions.main.hooks ?? []),
-      createCompactionHook(currentRuntime),
-      createInstructionsNoticeHook(), ...(options.replyNudge === true ? [createReplyNudgeHook(currentRuntime)] : []),
+  // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6). The nudge's
+  // task is installed with the switch off too, so one a restart finds in flight still decides and Main's run can end.
+  const mainExtension = defineExtension({ ...extensions.main, tasks: [...(extensions.main.tasks ?? []), tasks.ReplyNudge], hooks: [
+      ...(extensions.main.hooks ?? []), createCompactionHook(currentRuntime),
+      createInstructionsNoticeHook(), ...(options.replyNudge === true ? [createReplyNudgeHook(tasks.ReplyNudge)] : []),
     ],
   });
   const facet: Facet<Principal> = defineFacet((host) => {

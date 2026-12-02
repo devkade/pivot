@@ -35,6 +35,8 @@ export const FAILPOINTS = [
   "compaction.before-summary",
   "compaction.after-summary",
   "job.after-kill-commit",
+  "nudge.before-commit",
+  "nudge.after-commit",
 ] as const;
 
 export type FailpointName = (typeof FAILPOINTS)[number];

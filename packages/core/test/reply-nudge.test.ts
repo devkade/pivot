@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { obj } from "@earendil-works/pi-schema";
 import { threadKey, type ThreadKey, type Trigger } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/events.ts";
-import { call, consoleTrigger, observedTelemetry, openedIn, parseTrigger, say, scripted, SOURCE, whenAssigned, withPivot } from "./kit.ts";
+import { call, consoleTrigger, observedTelemetry, openedIn, parseTrigger, say, scripted, SOURCE, startPivot, whenAssigned, withPivot } from "./kit.ts";
+import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
 // is asked once more, and Main answers with `reply` itself. The core never posts the text on its own (8caa427).
@@ -62,6 +64,31 @@ test("RN2: a nudge that is ignored is reported once and never asked again", OPTI
     assert.equal(main.calls.length, 2, "the trigger and one nudge, no loop");
     assert.deepEqual(messenger.sent, [], "the core does not post Main's text itself");
     assert.deepEqual(events.filter((e) => e.kind === "answer-not-sent"), [{ kind: "answer-not-sent", threadKeys: [messenger.channel] }]);
+  });
+});
+
+// A message queued while Main answers wins over the nudge's continuation (pi-durable takes one only with no user item
+// queued): the run that message starts owes the lost answer too, and its end nudges it, even though it ends silent.
+test("RN12: a message queued behind a lost answer does not drop its nudge", OPTIONS, async () => {
+  const events: PivotEvent[] = [];
+  const messenger = createFakeMessenger();
+  const other = threadKey("fake:other");
+  const main = scripted(async (last) => {
+    if (NUDGE.test(last.text)) return call("reply", { threadKey: lastLine(last.text).replace("threads: ", ""), text: "2 open tickets" });
+    if (last.text.endsWith("how many tickets are open?")) {
+      await messenger.emit({ text: "who is on call?", inThread: other });
+      return say("There are 2 open tickets.");
+    }
+    if (last.text.endsWith("who is on call?")) return call("reply", { threadKey: other, text: "Kim" });
+    return say("");
+  });
+  await withPivot({ main, messenger, executor: createFakeExecutor(), replyNudge: true, onEvent: (event) => events.push(event) }, async ({ probe }) => {
+    await messenger.emit({ text: "how many tickets are open?" });
+    await probe.mainIdle();
+    assert.equal(main.calls.filter((c) => NUDGE.test(c.text)).length, 1, "one nudge");
+    assert.deepEqual(messenger.sent.map((m) => [m.threadKey, m.text]), [[other, "Kim"], [messenger.channel, "2 open tickets"]]);
+    assert.deepEqual(events.filter((e) => e.kind === "reply-nudged"), [{ kind: "reply-nudged", threadKeys: [messenger.channel] }]);
+    assert.equal(events.filter((e) => e.kind === "answer-not-sent").length, 0);
   });
 });
 
@@ -499,3 +526,29 @@ test("a legacy retry cannot send the result outside its named Ticket thread", OP
     assert.deepEqual(messenger.posts(messenger.channel), []);
   });
 });
+
+// A crash in the nudge's task loses nothing and repeats nothing: before its commit the task decides again from the
+// transcript, after it the run continues from the stored decision. The answer was committed before the task ran, so the
+// person's message is not asked again either.
+for (const point of ["nudge.before-commit", "nudge.after-commit"] as const) {
+  test(`RN13: a crash at ${point} nudges once and the reply posts once`, OPTIONS, async () => {
+    const main = scripted((last) => {
+      if (NUDGE.test(last.text)) return call("reply", { threadKey: lastLine(last.text).replace("threads: ", ""), text: "2 open tickets" });
+      if (parseTrigger(last.text)) return say("There are 2 open tickets.");
+      return say("");
+    });
+    const messenger = createFakeMessenger();
+    const base = new MemoryStorage();
+    const crash = crashAt(point);
+    const first = await startPivot({ main, messenger, executor: createFakeExecutor(), replyNudge: true, storage: crash.wrap(base), testHooks: crash.hooks });
+    await messenger.emit({ text: "how many tickets are open?" });
+    await fell(first, crash);
+    const platform = messenger.restart();
+    await withPivot({ main, messenger: platform, executor: createFakeExecutor(), replyNudge: true, storage: shield(base) }, async ({ probe }) => {
+      await probe.mainIdle();
+      assert.equal(main.calls.filter((c) => parseTrigger(c.text) !== undefined).length, 1, "the person's message was answered once");
+      assert.equal(main.calls.filter((c) => NUDGE.test(c.text)).length, 1, "one nudge across both processes");
+      assert.deepEqual(platform.posts(platform.channel).map(({ text }) => text), ["2 open tickets"]);
+    });
+  });
+}

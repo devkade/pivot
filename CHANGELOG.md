@@ -71,6 +71,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`packages/console/test/destination.test.ts`, `packages/console/test/state.test.ts`, `server-http.test.ts`,
   `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide).
 
+- The reply nudge (#138) now sends Main back to work in the same run instead of queueing a new message after the run
+  ended: a person's message counts as answered in Main's conversation only once `reply` happened. A message or Report
+  queued while Main answers still runs first, and the run it starts asks about the lost answer at its end. A stop of
+  the host between the answer and the nudge neither asks Main twice nor drops the nudge (`reply-nudge.test.ts` RN12,
+  RN13).
+
 - The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
   <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
   host is down keeps a Ticket's address, and the next reload opens it (`packages/console/test/state.test.ts`,
