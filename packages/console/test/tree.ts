@@ -5,6 +5,9 @@
 // few that hold state (`useState`) work; a setter is a no-op there, which is why those components keep their view a pure
 // function of props (`OutputView`, `ModelsView`, `ShortcutList`) and the tests drive that.
 
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { createElement, Fragment, isValidElement, type ReactNode } from "react";
@@ -13,12 +16,18 @@ import { createServer, type ViteDevServer } from "vite";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
+// Each test file runs in its own process, and every process starts a Vite server. Vite's dependency optimizer commits its
+// cache by renaming `node_modules/.vite/deps`, so servers that share that folder race on a cold cache (ENOENT/ENOTEMPTY).
+// A cache folder per process removes the sharing instead of retrying around it.
+const CACHE = join(tmpdir(), `pivot-console-vite-${process.pid}`);
+
 let server: Promise<ViteDevServer> | undefined;
 
 /** The module at `path` (below `src/`), transformed for Node by Vite as the browser build would transform it. */
 export async function load<T>(path: string): Promise<T> {
   server ??= createServer({
     root: PACKAGE,
+    cacheDir: CACHE,
     configFile: false,
     appType: "custom",
     logLevel: "error",
@@ -32,6 +41,7 @@ export async function load<T>(path: string): Promise<T> {
 /** Closes the transform server: call once, when the file's tests are done. */
 export async function closeLoader(): Promise<void> {
   await (await server)?.close();
+  await rm(CACHE, { recursive: true, force: true });
 }
 
 export interface Fake {
