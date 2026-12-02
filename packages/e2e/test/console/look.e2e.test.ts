@@ -88,8 +88,9 @@ function broken(state: string, report: LookReport): string[] {
 
 /** `least`: the fewest text runs and targets the state draws, so a blank or half-drawn page fails rather than passes. */
 async function measure(page: Page, rules: LookRules, state: string, least = { text: 10, targets: 3 }): Promise<string[]> {
-  // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends. One that
+  // is cancelled (its row stopped being the last, or was replaced) is over too, not a failure.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))));
   const report = await page.evaluate(measureLook, rules);
   assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure`);
   return broken(state, report);
