@@ -17,9 +17,9 @@ import { dirname, relative, sep } from "node:path";
 /** Gather filesystem events from a burst of saves into one load. */
 export const SETTLE_MS = 50;
 /** Give a failed read or watch registration time to recover before trying once more. */
-export const RETRY_INVALID_MS = 200;
+const RETRY_INVALID_MS = 200;
 
-export interface ObserveInput<T> {
+interface ObserveInput<T> {
   // The files to follow. Read again before every load, so a settings change that moves them is picked up.
   paths(): readonly string[];
   // Reads and validates the files. Throws on an invalid read; the value it returns is what `apply` receives.

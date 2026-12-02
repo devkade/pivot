@@ -62,7 +62,7 @@ interface LoadedFile {
   readonly text: string;
 }
 
-export interface RoleLayersInput {
+interface RoleLayersInput {
   readonly environment: EnvironmentFacts;
   readonly role?: LoadedFile;
 }
@@ -95,7 +95,7 @@ export function mainLayers(input: RoleLayersInput): PromptLayer[] {
   return sharedLayers(input, "Main role");
 }
 
-export interface ExecutorLayersInput extends RoleLayersInput {
+interface ExecutorLayersInput extends RoleLayersInput {
   readonly projects: readonly LoadedFile[];
 }
 
@@ -122,7 +122,7 @@ async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
   return { source: path, text: raw };
 }
 
-export interface LoadPromptsInput {
+interface LoadPromptsInput {
   readonly botDir: string;
   readonly instance: string;
   readonly agentDir: string;

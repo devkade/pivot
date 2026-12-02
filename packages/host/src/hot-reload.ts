@@ -17,7 +17,7 @@ import { applyLive, liveLine, type LiveReload } from "./reload.ts";
 // Assignment that starts after it, never a running Executor conversation. A settings edit applies the live keys the
 // way SIGHUP does; a key only a new process applies is handed to `restartNeeded`.
 
-export interface HotReloadInput {
+interface HotReloadInput {
   readonly configPath: string;
   readonly botDir: string;
   readonly agentDir: string;

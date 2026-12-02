@@ -3,7 +3,7 @@
 
 import type { Entry } from "./types.ts";
 
-export interface FollowHandlers {
+interface FollowHandlers {
   readonly onOpen: () => void;
   readonly onEntries: (entries: readonly Entry[]) => void;
   readonly onError: () => void;
@@ -16,7 +16,7 @@ export interface Client {
   follow(conversation: string, after: string | undefined, handlers: FollowHandlers): { close(): void };
 }
 
-export interface ClientDeps {
+interface ClientDeps {
   readonly fetch: (input: URL, init?: RequestInit) => Promise<Response>;
   readonly EventSource: new (url: string) => EventSource;
   readonly origin: string;

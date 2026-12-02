@@ -59,7 +59,7 @@ export class ModelChangeError extends Error {
   }
 }
 
-export interface ModelsPanelDeps {
+interface ModelsPanelDeps {
   // The settings file and its one writer, shared with the Extensions panel so their edits never overwrite each other.
   readonly settings: SettingsFile;
   // The check a boot and `check-config` run of a settings file at `path` (the loader, then the models against Pi's

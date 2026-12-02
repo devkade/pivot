@@ -64,7 +64,7 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
 
 type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
 
-export type ThreadState = {
+type ThreadState = {
   threadKey: string;
   entry: EntryId;
   // The entry that answers in this Thread, when it differs from `entry` (issue 05): who took a Thread and who may
@@ -121,7 +121,7 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-export type OutboxState = { pending: string[]; failed?: string[] };
+type OutboxState = { pending: string[]; failed?: string[] };
 
 // The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list. The
 // newest `failed` Receipts are listed beside it: they are never attempted again, but the health board has to be able to
@@ -155,7 +155,7 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   checkpointWhen,
 });
 
-export type TicketThreadsState = {
+type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
 };
 
@@ -318,7 +318,7 @@ export const JobDoc = defineDocFamily<JobRecordValue, null>({
 
 // `dropped`: ended jobs that fell out of `recent` and whose output files are still on disk; the job task deletes them.
 // Optional because an index written before it existed has none.
-export type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
+type JobIndexState = { seq: number; running: string[]; recent: string[]; dropped?: string[] };
 
 // The job id counter and the ids of the running jobs. A document family cannot be scanned (see OutboxDoc above), so
 // every reader that asks "which jobs run now" reads this list.

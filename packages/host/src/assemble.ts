@@ -66,7 +66,7 @@ export interface HostConfig {
 
 // What the host server needs that the caller knows; `core`, `models` and `emit` are the running Pivot's, so
 // startPivotHost supplies them itself.
-export type HostServerConfig = Omit<HostServerOptions, "core" | "models" | "emit">;
+type HostServerConfig = Omit<HostServerOptions, "core" | "models" | "emit">;
 
 export interface PivotHost {
   // The port the HTTP server listens on, or undefined when no server runs.

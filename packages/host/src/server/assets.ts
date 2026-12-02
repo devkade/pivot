@@ -7,7 +7,7 @@ const STATIC_FILES: Readonly<Record<string, string>> = {
   "app.css": "text/css; charset=utf-8",
 };
 
-export interface Asset {
+interface Asset {
   readonly name: string;
   readonly contentType: string;
 }

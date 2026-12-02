@@ -75,12 +75,9 @@
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     },
     {
-      // Baseline: `any` that predates the gate (38 sites). The two evals read raw model output and are run by hand
-      // against a live model; the two host tests mutate parsed settings JSON at arbitrary depth. Remove a file when
-      // its sites are typed; never add one.
+      // Baseline: `any` that predates the gate. The two host tests mutate parsed settings JSON at arbitrary depth.
+      // Remove a file when its sites are typed; never add one.
       "includes": [
-        "packages/e2e/eval/instructions-update/repro.ts",
-        "packages/e2e/eval/reply-channel/repro.ts",
         "packages/host/test/config-schema.test.ts",
         "packages/host/test/settings-file.test.ts"
       ],

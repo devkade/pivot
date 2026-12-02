@@ -23,7 +23,7 @@ export interface PanelSectionProps {
 }
 
 /** The tab a stored id names, or the first when nothing (or a tab since removed) was stored. */
-export const panelTabOf = (id: string | undefined): PanelTab => (SECTIONS.find((section) => section.id === id) ?? SECTIONS[0]).id;
+const panelTabOf = (id: string | undefined): PanelTab => (SECTIONS.find((section) => section.id === id) ?? SECTIONS[0]).id;
 
 export function Panels() {
   const { state, actions } = useStore("panel");

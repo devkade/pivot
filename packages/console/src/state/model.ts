@@ -4,13 +4,11 @@
 import type { ModelRef, Ticket, Usage } from "./types.ts";
 
 /** The two levels a run can be drawn at, coarsest first. A thought row has its own shut/open pair; see `defaultLevel`. */
-export const FOLD_LEVELS = ["folded", "lines"] as const;
-export type FoldLevel = (typeof FOLD_LEVELS)[number];
+const FOLD_LEVELS = ["folded", "lines"] as const;
+type FoldLevel = (typeof FOLD_LEVELS)[number];
 
 /** What each role's runs fold to: every role starts shut, and a run opens with a click. Not user-configurable. */
-export const ROLE_DEFAULTS: Readonly<Record<string, FoldLevel>> = { main: "folded", executor: "folded" };
-
-export const isFoldLevel = (level: unknown): level is FoldLevel => FOLD_LEVELS.includes(level as FoldLevel);
+const ROLE_DEFAULTS: Readonly<Record<string, FoldLevel>> = { main: "folded", executor: "folded" };
 
 /** What a click on a run's own line does: shut opens to `lines`, anything else shuts. Only two states, as in Ultimate's
  * console; cards and thoughts inside open individually and are not part of this toggle. */
@@ -56,7 +54,7 @@ const statusesOf = (section: "inFlight" | "finished"): string[] => Object.keys(T
 /** The statuses of each section, for the list's reads: `status=` filters of `/api/tickets`. */
 export const SECTION_STATUSES = { inFlight: statusesOf("inFlight"), finished: statusesOf("finished") };
 
-export interface TicketLook {
+interface TicketLook {
   readonly icon: string;
   readonly tone: string;
   readonly word: string;
@@ -92,7 +90,7 @@ export function sortInFlight<T extends Ticket>(tickets: readonly T[]): T[] {
   return [...tickets].sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? oldestQuestion(a) - oldestQuestion(b) : 0) || b.updatedAt - a.updatedAt);
 }
 
-export interface TicketsPage<T> {
+interface TicketsPage<T> {
   readonly items: readonly T[];
   readonly next?: string | undefined;
   readonly counts?: Readonly<Record<string, number>> | undefined;
@@ -145,7 +143,7 @@ export function shortModel(model: string | undefined): string {
 }
 
 /** `278000` as `278k`, `17000000` as `17M`, one decimal under ten (`1.0M`); below a thousand as it is. */
-export function abbreviate(count: number): string {
+function abbreviate(count: number): string {
   if (!Number.isFinite(count)) return "0";
   const abs = Math.abs(count);
   // Rounded first, so 9.95M reads 10M rather than a decimal that the rounding then contradicts.

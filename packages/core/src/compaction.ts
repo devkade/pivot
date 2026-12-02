@@ -22,7 +22,7 @@ const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
 const NOTE = "note: a snapshot taken at compaction; find_tickets, read_ticket and read_health show the current truth.";
 
-export interface SummaryInput {
+interface SummaryInput {
   readonly asOf: number;
   readonly open: readonly TicketSummary[];
   readonly openTotal: number;

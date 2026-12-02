@@ -13,7 +13,7 @@ import type { TicketInput } from "./ticket-types.ts";
 
 const STOP_WAIT_MS = 30_000;
 
-export type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
+type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly input: TicketInput };
 
 type Intent =
   | { readonly kind: "unknown" }

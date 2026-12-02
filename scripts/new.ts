@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Scaffolds a package or an e2e suite with the tests the CI plan asks for (`.scratch/ci/issues/08`): every package owns
+// Scaffolds a package or an e2e suite with the tests the CI plan asks for: every package owns
 // `test/<name>.test.ts` (unit) and, for each attach point it provides, a `test/contract.test.ts` running that point's
 // contract suite against the package's own object. The generated `create` starts on the fakes of
 // `@pivot/extension-api/testing`, so the contract passes from the first minute and the author replaces one method at a

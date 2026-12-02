@@ -10,14 +10,14 @@ export const UNREACHABLE_AFTER = 3;
 
 const heardAt = (at: number | undefined, now: number): string => (at ? ` \u00b7 마지막 수신 ${clock(at, now)}` : "");
 
-export interface ConnectionInput {
+interface ConnectionInput {
   readonly connected: boolean;
   readonly failures: number;
   readonly lastEventAt: number | undefined;
   readonly detail: string | undefined;
 }
 
-export interface ConnectionWords {
+interface ConnectionWords {
   readonly state: "live" | "reconnecting" | "unreachable";
   readonly label: string;
   readonly detail: string | undefined;
@@ -35,7 +35,7 @@ export function connectionWords({ connected, failures, lastEventAt, detail }: Co
   return { state: "unreachable", label: `Pivot에 연결할 수 없습니다${heardAt(lastEventAt, now)}`, detail, retry: true };
 }
 
-export interface HealthInput {
+interface HealthInput {
   readonly entries: readonly HealthRow[] | undefined;
   readonly failed: boolean;
   readonly readAt: number | undefined;

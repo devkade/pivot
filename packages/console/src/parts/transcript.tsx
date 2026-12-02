@@ -107,7 +107,7 @@ function ToolArgs({ args }: { args: string }) {
 }
 
 // Remember native details toggles by item id, so streamed entries don't undo the person's open/closed state.
-export function ToolCard({ item, pinned, cards, onCard, now }: CardProps & { item: ToolItem; pinned?: boolean }) {
+function ToolCard({ item, pinned, cards, onCard, now }: CardProps & { item: ToolItem; pinned?: boolean }) {
   return (
     <details
       className={cx("tool overflow-hidden rounded-sm border border-hair bg-paper [&:hover]:border-soft", `tool-${item.status}`, MONO, pinned && "pinned border-l-2 border-l-line [&:hover]:border-l-line")}
@@ -144,7 +144,7 @@ function ThoughtBody({ text }: { text: string }) {
   return <div className="thought-body mt-2 mb-1 whitespace-pre-wrap [word-break:break-word] text-sm text-mute italic">{text}</div>;
 }
 
-export function ThoughtLine({ item, cards, onCard, now }: CardProps & { item: ThoughtItem }) {
+function ThoughtLine({ item, cards, onCard, now }: CardProps & { item: ThoughtItem }) {
   return (
     <details className={THOUGHT} open={cards.get(item.id) ?? false} onToggle={(event) => onCard(item.id, event.currentTarget.open)}>
       <ThoughtHead chars={item.text.trim().length} at={item.at} now={now} />
@@ -154,7 +154,7 @@ export function ThoughtLine({ item, cards, onCard, now }: CardProps & { item: Th
 }
 
 /** A thought-only turn owns its row-level fold, independent of the cards inside a run. */
-export function ThoughtRow({ row, level, onToggle, now }: FoldProps) {
+function ThoughtRow({ row, level, onToggle, now }: FoldProps) {
   const key = row.key ?? row.id;
   const text = row.text ?? "";
   return (
@@ -178,7 +178,7 @@ function ErrorLine({ error, count }: { error: NonNullable<RunSummary["error"]>; 
   );
 }
 
-export function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProps & CardProps & { runningRowId?: string }) {
+function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProps & CardProps & { runningRowId?: string }) {
   const items = row.items ?? [];
   const summary = row.summary ?? { steps: items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined };
   const running = row.id === runningRowId;
@@ -215,7 +215,7 @@ function Tag({ label }: { label: string | undefined }) {
 }
 
 /** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-export function ReportRow({ row, now }: RowProps) {
+function ReportRow({ row, now }: RowProps) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
@@ -234,7 +234,7 @@ export function ReportRow({ row, now }: RowProps) {
   );
 }
 
-export function UserRow({ row, now }: RowProps) {
+function UserRow({ row, now }: RowProps) {
   return (
     <div className={cx(ROW, "user", COLUMN)} data-row-key={row.key ?? row.id}>
       <Tag label={row.tag} />
@@ -253,7 +253,7 @@ function assistantMeta(row: Row): string {
   return parts.join(" \u00b7 ");
 }
 
-export function AssistantRow({ row, now }: RowProps) {
+function AssistantRow({ row, now }: RowProps) {
   const meta = assistantMeta(row);
   return (
     <div className={cx(ROW, "assistant", COLUMN)} data-row-key={row.key ?? row.id}>
@@ -269,7 +269,7 @@ export function AssistantRow({ row, now }: RowProps) {
   );
 }
 
-export function QuietRow({ row, now }: RowProps) {
+function QuietRow({ row, now }: RowProps) {
   return (
     <div className={cx(ROW, "quiet flex flex-row items-baseline gap-2 text-xs text-mute", row.kind)} data-row-key={row.key ?? row.id}>
       <Tag label={row.tag} />

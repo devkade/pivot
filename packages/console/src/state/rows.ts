@@ -11,7 +11,7 @@ import type { Entry, Usage } from "./types.ts";
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 const ERROR_LINE_MAX = 120;
 
-export interface ToolResult {
+interface ToolResult {
   readonly id: string;
   readonly at: number;
   readonly text: string;
@@ -37,7 +37,7 @@ export interface ThoughtItem {
   readonly text: string;
 }
 
-export type RunItem = ToolItem | ThoughtItem;
+type RunItem = ToolItem | ThoughtItem;
 
 export interface RunSummary {
   readonly steps: number;
