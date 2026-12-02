@@ -1,5 +1,4 @@
-import { defineFacet, keyedEntries } from "@earendil-works/chord";
-import type { Facet, Principal } from "@earendil-works/chord";
+import { defineFacet, keyedEntries, type Facet, type Principal } from "@earendil-works/chord";
 import type { ConversationId, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import {
   createRegistry,
@@ -26,6 +25,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
 import { createInstructionsNoticeHook } from "./instructions-notice.ts";
+import { createMainCacheHook } from "./main-cache.ts";
 import { createReplyNudgeHook } from "./reply-nudge.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -134,7 +134,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   // Same extension name as before, so a root created by an earlier build already selects it (S8 contract, 3.6).
   const mainExtension = defineExtension({ ...extensions.main, hooks: [
       ...(extensions.main.hooks ?? []),
-      createCompactionHook(currentRuntime),
+      createCompactionHook(currentRuntime), createMainCacheHook(currentRuntime),
       createInstructionsNoticeHook(), ...(options.replyNudge === true ? [createReplyNudgeHook(currentRuntime)] : []),
     ],
   });
