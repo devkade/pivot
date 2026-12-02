@@ -7,7 +7,7 @@ Reach for the doc that answers the question:
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: GitHub Issues, read through `npm run issues` (and `npm run issues:frontier` for what can start now).
-- Earlier reasoning and research evidence: `.re0/` (Korean).
+- Earlier reasoning and research evidence (Korean), no longer in the tree: [`.re0/` at the `re0-archive` tag](https://github.com/devkade/pivot/tree/re0-archive/.re0).
 - How big and how tangled the code is, which verification branches exist, what each touches and costs, and what a change did to them: the `verify-codebase` skill (`node .agents/skills/verify-codebase/scripts/metrics.ts`).
 - Which version the next release is, and how a tag becomes the running prod: the `release-tag` skill (`.agents/skills/release-tag/SKILL.md`).
 - Model providers and logins are Pi's own (`~/.pi/agent/auth.json`, `models.json`).

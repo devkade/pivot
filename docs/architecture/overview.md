@@ -1,6 +1,6 @@
 # Pivot architecture overview
 
-This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in the commit history (`git log`; the old decision records are at the `adr-archive` tag); the build order is in [docs/roadmap.md](../roadmap.md). The 1st milestone is implemented except slice S1b (Slack) and the live Discord check; the code lives in `packages/` and `extensions/`. Earlier reasoning and research evidence (iteration memos, research notes, spikes) live under `.re0/`; it is not a decision log.
+This is the current design. Terms follow [GLOSSARY.md](../../GLOSSARY.md); the reasons behind hard-to-reverse choices are in the commit history (`git log`; the old decision records are at the `adr-archive` tag); the build order is in [docs/roadmap.md](../roadmap.md). The 1st milestone is implemented except slice S1b (Slack) and the live Discord check; the code lives in `packages/` and `extensions/`. Earlier reasoning and research evidence (iteration memos, research notes, spikes) is no longer in the tree: it is kept under [`.re0/` at the `re0-archive` tag](https://github.com/devkade/pivot/tree/re0-archive/.re0); it is not a decision log.
 
 Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources next to them in [figures/](figures/); re-render with `figures/render.mjs`.
 

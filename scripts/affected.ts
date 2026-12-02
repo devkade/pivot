@@ -83,7 +83,7 @@ export function explain(paths: readonly string[], all = workspaces()): readonly 
     // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
     if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
     // Other docs, records and skills change nothing a test can notice.
-    if (/^(docs\/|\.scratch\/|\.re0\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
+    if (/^(docs\/|\.scratch\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
       return { path, packages: new Set<string>() };
     }
     return { path, packages: reach([path], all) };
