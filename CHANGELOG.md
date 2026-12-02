@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- A background job that finishes while Pivot is checking on it is reported as finished with its exit code, not as
+  lost. The check read the exit file, then looked for the process, and a job that ended in between was recorded `lost`
+  even though its exit file said 0; it now reads the exit file again after seeing the process gone. This was the
+  intermittent #105 timeout on Ubuntu CI (#142; `jobs.test.ts` JB12).
+
 ## 0.3.1 — 2026-12-03
 
 ### Added
