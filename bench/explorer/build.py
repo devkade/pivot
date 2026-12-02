@@ -32,6 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from replay import evaluation
+from replay.review_evidence import is_note
 
 EVALUATION = None  # Loaded by configure() before reading trials.
 # Set from the command line in main().
@@ -1946,11 +1947,18 @@ def given_criteria(first: str) -> set:
     return ids
 
 
+def reviews_as_bundle1(t) -> bool:
+    """Whether the trial ran with `reviewBundle1`, from the config its bundle carries; only then a `NOTE` claim is a note."""
+    cfg = jload(t.bundle / "environment/pivot-config.json", {})
+    return ((((cfg.get("extensions") or {}).get("subagent") or {}).get("settings") or {}).get("reviewBundle1")) is True
+
+
 def review_facts(t) -> dict:
     """What each reviewer received and decided, the checks and reports, from one trial's database (read_db done)."""
     rv = {"reviewers": {}, "reviews": [], "verdicts": [], "checks": [], "reports": [], "delegates": [], "builders": 0, "exec_sections": {}}
     if not t.has_db:
         return rv
+    bundle1 = reviews_as_bundle1(t)
     for cid, r in t.entries:
         kind = t.rolekind.get(cid)
         for m in r.get("model") or []:
@@ -1984,7 +1992,7 @@ def review_facts(t) -> dict:
             added = {str(c.get("id")) for c in crit if c.get("added")}
             defects, notes = [], 0
             for f in a.get("findings") or []:
-                if a.get("verdict") == "fail" and f.get("command") and f.get("output") and f.get("kind") != "note":
+                if a.get("verdict") == "fail" and f.get("command") and f.get("output") and not is_note(f, bundle1):
                     c = f.get("criterion")
                     c = None if c in (None, "") else str(c)
                     tie = "none" if c is None else "added" if c in added else "given" if c in given else "own" if c in own else "none"
