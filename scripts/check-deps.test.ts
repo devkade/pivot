@@ -201,16 +201,16 @@ describe("check:deps rules, each with a violating fixture", () => {
   });
 });
 
-// The console page's layers: a shell over a part over the state (static/app.js).
-const STATIC = "packages/host/src/server/static";
+// The console page's layers: a shell over a part over the state (packages/console/src).
+const PAGE = "packages/console/src";
 const PAGE_CLEAN = {
   ...CLEAN,
-  [`${STATIC}/app.js`]: 'import { mountDesktop } from "./shells/desktop.js";\nimport { createClient } from "./state/client.js";\nvoid mountDesktop; void createClient({ fetch });\n',
-  [`${STATIC}/state/client.js`]: 'import { x } from "./store.js";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
-  [`${STATIC}/state/store.js`]: "export const x = 1;\n",
-  [`${STATIC}/parts/composer.js`]: 'import { x } from "../state/store.js";\nimport { el } from "./transcript.js";\nexport const mountComposer = () => [x, el];\n',
-  [`${STATIC}/parts/transcript.js`]: "export const el = 1;\n",
-  [`${STATIC}/shells/desktop.js`]: '// a shell never calls fetch( itself\nimport { mountComposer } from "../parts/composer.js";\nexport const mountDesktop = (root, ctx) => mountComposer(root, ctx);\n',
+  [`${PAGE}/main.tsx`]: 'import { Desktop } from "./shells/desktop.tsx";\nimport { createClient } from "./state/client.ts";\nvoid Desktop; void createClient({ fetch });\n',
+  [`${PAGE}/state/client.ts`]: 'import { x } from "./store.ts";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
+  [`${PAGE}/state/store.ts`]: "export const x = 1;\n",
+  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { el } from "./transcript.tsx";\nexport const Composer = () => [react, x, el];\n',
+  [`${PAGE}/parts/transcript.tsx`]: "export const el = 1;\n",
+  [`${PAGE}/shells/desktop.tsx`]: '// a shell never calls fetch( itself\nimport { Composer } from "../parts/composer.tsx";\nexport const Desktop = () => Composer;\n',
 };
 
 describe("B18: the console page's layers", () => {
@@ -219,18 +219,18 @@ describe("B18: the console page's layers", () => {
   });
 
   it("a part that imports a shell fails, by a relative path or a climbing one", async () => {
-    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/parts/composer.js`]: 'import { mountDesktop } from "../shells/desktop.js";\nexport const mountComposer = () => mountDesktop;\n' }), ["B18"]);
-    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/parts/composer.js`]: 'import { mountDesktop } from "../parts/../shells/desktop.js";\nexport const mountComposer = () => mountDesktop;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../parts/../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
   });
 
   it("a shell that calls fetch, opens an EventSource or any other network primitive itself fails", async () => {
     for (const call of ["fetch(\"/api/say\")", "new EventSource(\"/api/follow\")", "new XMLHttpRequest()", "new WebSocket(\"ws://x\")", "navigator.sendBeacon(\"/x\")", "window.fetch (\"/api/tickets\")"]) {
-      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/shells/phone.js`]: `export const mountPhone = () => ${call};\n` }), ["B18"], call);
+      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/shells/phone.tsx`]: `export const Phone = () => ${call};\n` }), ["B18"], call);
     }
   });
 
   it("the state layer imports nothing but the state layer", async () => {
-    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${STATIC}/state/store.js`]: 'import { el } from "../parts/transcript.js";\nexport const x = el;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { el } from "../parts/transcript.tsx";\nexport const x = el;\n' }), ["B18"]);
   });
 });
 

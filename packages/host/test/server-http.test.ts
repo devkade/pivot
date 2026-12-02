@@ -143,7 +143,7 @@ test("the page is the allowlist and nothing else", async () => {
       assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
       assert.match(page.text, /pivot/);
       assert.equal((await send(server.port, "/secret.txt", { headers: loopback(server) })).status, 404);
-      assert.equal((await send(server.port, "/style.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
+      assert.equal((await send(server.port, "/app.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

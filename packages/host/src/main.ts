@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +27,8 @@ import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./sup
 import { authorityFromEnv } from "./tailnet.ts";
 import { openTelemetry } from "./telemetry.ts";
 
-// The page structure 11 moved from the deleted console package, served by this server like every other static allowlist.
-const STATIC_DIR = fileURLToPath(new URL("./server/static/", import.meta.url));
+// The console page: what `npm run build -w @pivot/console` writes (a checkout builds it; a release carries it).
+const STATIC_DIR = fileURLToPath(new URL("../../console/dist/", import.meta.url));
 const log = (line: string): void => console.log(`${logStamp()} ${line}`);
 const logError = (line: string): void => console.error(`${logStamp()} ${line}`);
 
@@ -195,6 +196,7 @@ const prepared = await preparePivotHost({
 
 const listenPort = prepared.serverPort ?? null;
 log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.1:${listenPort}`})`);
+if (listenPort !== null && !existsSync(join(STATIC_DIR, "index.html"))) logError("pivot: the console page is not built (packages/console/dist/index.html is missing); run `npm run build:console`");
 send({ type: "prepared", listenPort });
 
 let host: PivotHost | undefined;

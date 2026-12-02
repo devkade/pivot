@@ -73,11 +73,11 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
 
-// B18: the console page's three layers (static/app.js): state/ holds the store, the client and the actions with no
-// DOM; parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which shell
-// it is in, so nothing below the shells imports one; the state imports only the state; and a shell reaches the server
-// only through the actions, so it names no network primitive of its own.
-const CONSOLE_STATIC = join("packages", "host", "src", "server", "static");
+// B18: the console page's three layers (packages/console/src): state/ holds the store, the client and the actions with
+// no DOM; parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which
+// shell it is in, so nothing below the shells imports one; the state imports only the state; and a shell reaches the
+// server only through the actions, so it names no network primitive of its own.
+const CONSOLE_SRC = join("packages", "console", "src");
 const CONSOLE_NETWORK_RE = /\bfetch\s*\(|\bEventSource\b|\bXMLHttpRequest\b|\bWebSocket\b|\bsendBeacon\b/g;
 
 // B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
@@ -439,12 +439,12 @@ function cyclesIn({ edges }: ImportGraph): string[][] {
 }
 
 // B18: every import across the page's layers that goes the wrong way, and every network primitive a shell names. A
-// module's layer is the first directory below static/, or "boot" for app.js.
+// module's layer is the first directory below src/, or "boot" for the files beside them (main.tsx, app.tsx, ...).
 async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[]> {
-  const base = join(root, CONSOLE_STATIC);
+  const base = join(root, CONSOLE_SRC);
   const offenders: Offender[] = [];
   for (const entry of existsSync(base) ? await readdir(base, { recursive: true, withFileTypes: true }) : []) {
-    if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
     const file = join(entry.parentPath, entry.name);
     const path = relative(base, file).split(sep);
     const layer = path.length > 1 ? path[0]! : "boot";
@@ -454,7 +454,7 @@ async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[
       void offenders.push({ file: relative(root, file), line: lineOf(code, index), rule: "B18", reason, ...(spec !== undefined ? { spec } : {}) });
     for (const m of code.matchAll(SPEC_RE)) {
       const spec = m[1] ?? "";
-      const target = relative(base, resolve(dirname(file), spec)).split(sep)[0];
+      const target = spec.startsWith(".") ? relative(base, resolve(dirname(file), spec)).split(sep)[0] : "package";
       if (target === "shells" && layer !== "shells" && layer !== "boot") at(m.index ?? 0, `a ${layer === "parts" ? "part" : `${layer} module`} imports a shell; a part never knows which shell it is in`, spec);
       if (layer === "state" && target !== "state") at(m.index ?? 0, "the state layer imports only the state layer: it has no DOM", spec);
     }
