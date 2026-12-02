@@ -1,0 +1,57 @@
+// What every action group shares: the store, the client, where drafts and choices are kept, and the bookkeeping of the
+// follows and of the list's reads.
+
+import type { Client } from "../client.ts";
+import type { State, Store } from "../store.ts";
+
+export interface ActionDeps {
+  readonly store: Store;
+  /** The only way out to the server (`client.ts`). */
+  readonly client: Client;
+  /** Keeps drafts and choices between visits (a `localStorage`). */
+  readonly storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** Schedules a follow's retry. */
+  readonly setTimeout: (callback: () => void, ms: number) => unknown;
+  /** Names a sent message. */
+  readonly randomId: () => string;
+  /** Stamps when Pivot was last heard from and when a list was read. */
+  readonly now?: () => number;
+}
+
+/** A follow's handle: the stream once it is open, and whether it was closed before it could open. */
+export interface Holder {
+  stream: { close(): void } | undefined;
+  closed: boolean;
+  close(): void;
+}
+
+export interface Context {
+  readonly store: Store;
+  readonly state: State;
+  readonly client: Client;
+  readonly storage: ActionDeps["storage"];
+  readonly setTimeout: ActionDeps["setTimeout"];
+  readonly randomId: () => string;
+  readonly now: () => number;
+  // keyed by viewKey: { count, holder } for each conversation followed now.
+  readonly follows: Map<string, { count: number; holder: Holder }>;
+  // Each read of the list starts over; only the newest one started is applied.
+  readonly listReads: { count: number };
+}
+
+export function createContext(deps: ActionDeps): Context {
+  return {
+    store: deps.store,
+    state: deps.store.state,
+    client: deps.client,
+    storage: deps.storage,
+    setTimeout: deps.setTimeout,
+    randomId: deps.randomId,
+    now: deps.now ?? (() => Date.now()),
+    follows: new Map(),
+    listReads: { count: 0 },
+  };
+}
+
+export const message = (error: unknown): string =>
+  typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : String(error);

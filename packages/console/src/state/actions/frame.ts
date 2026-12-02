@@ -1,0 +1,144 @@
+// What a person does to the frame: open a view, close a tab, show or hide a region, open the panel or the sheet. Each
+// writes the store and emits the topic that changed.
+
+import { formatRoute } from "../route.ts";
+import { MAIN, sameView, viewKey } from "../store.ts";
+import { closeTab as closeTabIn, withTab } from "../tabs.ts";
+import type { View } from "../types.ts";
+import { announce } from "./connection.ts";
+import type { Context } from "./context.ts";
+import { FINISHED_OPEN_KEY, MAIN_HIDDEN_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, TABS_KEY } from "./saved.ts";
+
+function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
+  if (tabs === state.tabs) return;
+  state.tabs = tabs;
+  storage.setItem(TABS_KEY, JSON.stringify(tabs.map(formatRoute)));
+  if (emit) store.emit("tabs");
+}
+
+// One of the desktop frame's on/off choices, kept for the next visit.
+function setFrame({ state, storage, store }: Context, field: "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
+  if (state[field] === on) return;
+  state[field] = on;
+  storage.setItem(key, on ? "1" : "0");
+  store.emit("frame");
+}
+
+// A frame field not kept between visits (Main enlarged, the phone's list): a fresh open starts without it, and only
+// `firstScreen` enlarges Main.
+function setUnsaved({ state, store }: Context, field: "mainWide" | "phoneList", on: boolean): void {
+  if (state[field] === on) return;
+  state[field] = on;
+  store.emit("frame");
+}
+
+// The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
+// other, so a panel that says it is open is one that can be seen and used.
+function setPanelOpen(ctx: Context, open: boolean): void {
+  if (open) setUnsaved(ctx, "mainWide", false);
+  if (ctx.state.panelOpen === open) return;
+  ctx.state.panelOpen = open;
+  ctx.storage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
+  ctx.store.emit("panel");
+}
+
+/**
+ * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket or All also opens as a body
+ * tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
+ */
+export function open(ctx: Context, view: View): void {
+  const { state, store } = ctx;
+  if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+  // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
+  else setUnsaved(ctx, "mainWide", false);
+  // Opening anything on the phone closes the list over it, so what was opened is what shows.
+  setUnsaved(ctx, "phoneList", false);
+  if (sameView(view, state.view)) return;
+  state.view = view;
+  setTabs(ctx, withTab(state.tabs, view));
+  // A view opens as it did the first time: its composer sends to its default, with no error left from before.
+  state.targets.delete(viewKey(view));
+  state.errors.delete(viewKey(view));
+  const picker = state.openPicker !== undefined;
+  state.openPicker = undefined;
+  store.emit("view");
+  if (picker) store.emit("picker");
+  // The status line never speaks of a view that is no longer in front.
+  if (state.status !== "") announce(ctx, "");
+}
+
+/** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
+function closeTab(ctx: Context, view: View): void {
+  const { state, store } = ctx;
+  const next = closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
+  if (next.tabs === state.tabs) return;
+  // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
+  setTabs(ctx, next.tabs, false);
+  if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
+  store.emit("tabs");
+}
+
+/**
+ * Enlarges Main over the body, or shrinks it back to its sidebar. The body's tabs, the open tab and every draft and
+ * reading position stay as they were underneath; the panel, which would lie under Main, closes. Only a person does
+ * this: nothing that arrives enlarges Main.
+ */
+function setMainWide(ctx: Context, wide: boolean): void {
+  if (wide) {
+    setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+    setPanelOpen(ctx, false);
+  }
+  setUnsaved(ctx, "mainWide", wide);
+}
+
+export function frameActions(ctx: Context) {
+  const { state, storage, store } = ctx;
+  return {
+    open: (view: View) => open(ctx, view),
+    closeTab: (view: View) => closeTab(ctx, view),
+    setMainWide: (wide: boolean) => setMainWide(ctx, wide),
+    /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
+    setMainHidden(hidden: boolean) {
+      if (hidden) setUnsaved(ctx, "mainWide", false);
+      setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, hidden);
+    },
+    /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
+    setPhoneList: (shown: boolean) => setUnsaved(ctx, "phoneList", shown),
+    setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
+    /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */
+    setSidebarSide(side: "left" | "right") {
+      if (state.sidebarSide === side) return;
+      state.sidebarSide = side;
+      storage.setItem(SIDEBAR_SIDE_KEY, side);
+      store.emit("frame");
+    },
+  };
+}
+
+export function panelActions(ctx: Context) {
+  const { state, storage, store } = ctx;
+  return {
+    setQuery(query: string) {
+      if (state.query === query) return;
+      state.query = query;
+      store.emit("query");
+    },
+    setPanelOpen: (shown: boolean) => setPanelOpen(ctx, shown),
+    selectPanelTab(id: string) {
+      if (state.panelTab === id) return;
+      state.panelTab = id;
+      storage.setItem(PANEL_TAB_KEY, id);
+      store.emit("panel");
+    },
+    setFinishedOpen(shown: boolean) {
+      state.finishedOpen = shown;
+      storage.setItem(FINISHED_OPEN_KEY, shown ? "1" : "0");
+      store.emit("sidebar");
+    },
+    setSheetOpen(shown: boolean) {
+      if (state.sheetOpen === shown) return;
+      state.sheetOpen = shown;
+      store.emit("sheet");
+    },
+  };
+}

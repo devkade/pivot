@@ -1,9 +1,9 @@
-// The desktop body's tab model (static/state/tabs.js): which views have tabs, where a close lands, and the arrow keys'
+// The desktop body's tab model (src/state/tabs.ts): which views have tabs, where a close lands, and the arrow keys'
 // order, as plain values.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closeTab, stepTab, withTab } from "../src/server/static/state/tabs.js";
+import { closeTab, stepTab, withTab } from "../src/state/tabs.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TicketStatus } from "@pivot/core";
-import { collectPages, joinReads, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/server/static/state/model.js";
+import { collectPages, joinReads, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/state/model.ts";
 
 // Every status the core has, as a record, so a status added to the core and not here fails to compile.
 const EVERY: Record<TicketStatus, true> = { working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true };
