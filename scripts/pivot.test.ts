@@ -204,7 +204,7 @@ test("pivot help and invalid argument exits do not create an installation", (t) 
   const help = f.pivot(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   const commands = Array.from(help.stdout.matchAll(/^ {2}(\S+)/gm), (line) => line[1]);
-  assert.deepEqual(commands, ["install", "update", "check", "rollback", "uninstall", "status", "version", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "instructions", "-h,"]);
+  assert.deepEqual(commands, ["install", "update", "check", "rollback", "uninstall", "status", "version", "--version", "start", "setup", "check-config", "launchd", "migrate", "prompts", "-h,"]);
   for (const name of commands.slice(0, -1)) assert.equal(f.pivot([name!, "--help"]).status, 0);
   assert.equal(f.pivot(["unknown"]).status, 2);
   assert.equal(f.pivot(["update", "main"]).status, 2);
@@ -615,7 +615,7 @@ test("a prepared install can replace a stopped legacy checkout without moving in
 test("host commands dispatch from the active release and status distinguishes loaded, unloaded and mismatched jobs", (t) => {
   const f = fixture(t);
   installFirst(f);
-  for (const args of [["setup", "example"], ["prompts"], ["instructions"], ["check-config"], ["launchd", "print"], ["migrate", "--settings-only"]]) {
+  for (const args of [["setup", "example"], ["prompts"], ["check-config"], ["launchd", "print"], ["migrate", "--settings-only"]]) {
     const result = f.pivot(args);
     assert.equal(result.status, 0, result.stderr);
   }

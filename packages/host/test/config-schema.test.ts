@@ -97,18 +97,17 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.operator = { enabled: false }))), false);
   });
 
-  it("accepts prompts.projects and the deprecated instructions.projects as a list of strings and rejects a malformed one", () => {
+  it("accepts prompts.projects as a list of strings and rejects a malformed one", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    for (const key of ["prompts", "instructions"]) {
-      assert.equal(validate.check(mutate((c) => (c[key] = { projects: ["/a/repo"] }))), true);
-      assert.equal(validate.check(mutate((c) => (c[key] = {}))), true);
-      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [1] }))), false);
-      assert.equal(validate.check(mutate((c) => (c[key] = { projects: [], extra: 1 }))), false);
-    }
+    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: ["/a/repo"] }))), true);
+    assert.equal(validate.check(mutate((c) => (c.prompts = {}))), true);
+    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [1] }))), false);
+    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [], extra: 1 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [] }))), false, "the old name is no longer a key");
   });
 
   it("accepts a timeZone string and rejects a non-string or an unknown key beside it", () => {
