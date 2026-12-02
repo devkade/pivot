@@ -1,23 +1,18 @@
-// The shortcuts sheet: which key opens it, what it lists and how it filters, drawn into the DOM stand-in of console-kit.
+// The shortcuts sheet: which key opens it, what it lists and how it filters, drawn by the sheet's own list.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { installDocument, tagged, type Fake } from "./console-kit.ts";
-import * as shortcuts from "../src/server/static/parts/shortcuts.js";
+import { createElement } from "react";
+import type * as SheetModule from "../src/parts/sheet.tsx";
+import { filterShortcuts, isSendKey, isSheetKey } from "../src/parts/shortcuts.ts";
+import { closeLoader, draw, load, tagged } from "./tree.ts";
 
-installDocument();
+const sheet = await load<typeof SheetModule>("parts/sheet.tsx");
+after(closeLoader);
 
-interface Group {
-  readonly group: string;
-  readonly items: readonly { readonly label: string; readonly keys: readonly string[] }[];
-}
-const isSheetKey = shortcuts.isSheetKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
-const isSendKey = shortcuts.isSendKey as unknown as (event: Partial<KeyboardEvent>) => boolean;
-const filterShortcuts = shortcuts.filterShortcuts as unknown as (query: string) => Group[];
-const renderShortcuts = shortcuts.renderShortcuts as unknown as (box: Fake, query: string, mac: boolean) => void;
-const box = (): Fake => (globalThis as unknown as { document: { createElement(tag: string): Fake } }).document.createElement("div");
+const list = (query: string, mac: boolean) => draw(createElement(sheet.ShortcutList, { query, mac }));
 
 test("Cmd+Shift+/ opens the sheet, by the physical key whatever Shift makes of it", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Slash", key: "?" }), true, "a US layout");
@@ -41,10 +36,10 @@ test("Enter sends; Shift+Enter and the Enter that ends an input method's composi
 });
 
 test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer or the tab strip", async () => {
-  const read = (path: string) => readFile(fileURLToPath(new URL(`../src/server/static/${path}`, import.meta.url)), "utf8");
-  const app = await read("app.js");
-  const composer = await read("parts/composer.js");
-  const tabs = await read("shells/desktop-tabs.js");
+  const read = (path: string) => readFile(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), "utf8");
+  const app = await read("app.tsx");
+  const composer = await read("parts/composer.tsx");
+  const tabs = await read("shells/desktop-tabs.tsx");
   const handled: Record<string, [string, RegExp]> = {
     "보내기": [composer, /isSendKey\(event\)/],
     "줄바꿈": [composer, /isSendKey\(event\)/],
@@ -64,23 +59,14 @@ test("the sheet lists only keys the page answers: each one appears in the handle
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
   assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
   assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [2]);
-  const empty = box();
-  renderShortcuts(empty, "zzz", true);
+  const empty = list("zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
   assert.match(empty.textContent, /일치하는 단축키가 없습니다/);
 });
 
 test("the modifiers are drawn as the platform labels them", () => {
-  const mac = box();
-  renderShortcuts(mac, "작업", true);
-  assert.equal(tagged(mac, "shortcut-keys")[0]!.textContent, "\u2318.");
-  const other = box();
-  renderShortcuts(other, "작업", false);
-  assert.equal(tagged(other, "shortcut-keys")[0]!.textContent, "Ctrl.");
-  const option = box();
-  renderShortcuts(option, "MAIN 표시 또는 숨기기", true);
-  assert.equal(tagged(option, "shortcut-keys")[0]!.textContent, "\u2325M");
-  const alt = box();
-  renderShortcuts(alt, "MAIN 표시 또는 숨기기", false);
-  assert.equal(tagged(alt, "shortcut-keys")[0]!.textContent, "AltM");
+  assert.equal(tagged(list("작업", true), "shortcut-keys")[0]!.textContent, "\u2318.");
+  assert.equal(tagged(list("작업", false), "shortcut-keys")[0]!.textContent, "Ctrl.");
+  assert.equal(tagged(list("MAIN 표시 또는 숨기기", true), "shortcut-keys")[0]!.textContent, "\u2325M");
+  assert.equal(tagged(list("MAIN 표시 또는 숨기기", false), "shortcut-keys")[0]!.textContent, "AltM");
 });

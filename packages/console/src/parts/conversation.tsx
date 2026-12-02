@@ -1,0 +1,187 @@
+// A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
+
+import { memo, type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { useConsole } from "../console.tsx";
+import { cx } from "../cx.ts";
+import { type TopicSpec, useStore, useStoreEvent } from "../hooks.ts";
+import { cardsFor, conversationsOf, entriesOfView, overridesFor } from "../state/actions/index.ts";
+import { buildRows } from "../state/rows.ts";
+import { openTickets, type State, viewKey } from "../state/store.ts";
+import type { ScrollPosition, View } from "../state/types.ts";
+import { RowList } from "./transcript.tsx";
+
+const NEAR_BOTTOM_PX = 80;
+const MONO = "font-mono text-xs leading-auto";
+const PLACEHOLDER = cx("placeholder px-1 py-7 text-center", MONO);
+
+function Placeholder({ state, view }: { state: State; view: View }) {
+  if (view.kind === "all") {
+    return <div className={cx(PLACEHOLDER, "text-mute")}>{openTickets(state.tickets).length === 0 ? "진행 중인 Ticket이 없습니다" : "아직 대화 기록이 없습니다"}</div>;
+  }
+  const conversation = state.conversations.get(viewKey(view));
+  if (conversation?.error !== undefined) {
+    return (
+      <div className={cx(PLACEHOLDER, "placeholder-error text-error")}>
+        <div>{`대화를 불러오지 못했습니다: ${conversation.error}`}</div>
+        <div className="placeholder-note mt-1 text-mute">다시 시도하는 중…</div>
+      </div>
+    );
+  }
+  // A Ticket's Executor conversation is created on its first message; its absence is not an error.
+  const text = conversation?.loaded ? "아직 대화 기록이 없습니다" : view.kind === "ticket" ? "아직 Executor 대화가 없습니다" : "불러오는 중…";
+  return <div className={cx(PLACEHOLDER, "text-mute")}>{text}</div>;
+}
+
+function atBottom(scroller: HTMLElement): boolean {
+  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
+}
+
+/** First row whose bottom is below the scroller's top, and how far its top sits from that edge. */
+function anchorOf(scroller: HTMLElement, rows: HTMLElement): ScrollPosition {
+  if (!atBottom(scroller)) {
+    const top = scroller.getBoundingClientRect().top;
+    for (const row of rows.children) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom <= top) continue;
+      const anchor = row.getAttribute("data-row-key");
+      if (anchor !== null) return { anchor, offset: box.top - top };
+      break;
+    }
+  }
+  return { bottom: true };
+}
+
+function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition | undefined) {
+  if (saved && "anchor" in saved) {
+    const row = rows.querySelector(rowSelector(saved.anchor));
+    if (row) {
+      scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - saved.offset;
+      return;
+    }
+  }
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
+const rowSelector = (key: string): string => `[data-row-key="${CSS.escape(key)}"]`;
+
+// Markdown owns the buttons, so one delegated listener serves every block.
+function copyCode(event: MouseEvent<HTMLDivElement>) {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("[data-copy]");
+  const code = button?.parentElement?.querySelector("code");
+  if (!button || !code) return;
+  void navigator.clipboard?.writeText(code.textContent ?? "");
+  button.textContent = "복사됨";
+  setTimeout(() => {
+    button.textContent = "복사";
+  }, 1200);
+}
+
+export function Conversation({ view }: { view: View }) {
+  const key = viewKey(view);
+  return (
+    <div className="conv relative flex min-h-0 flex-1 flex-col" data-view={key}>
+      {/* A view switch unmounts the old scroller so its layout cleanup sees the old rows, before React removes them. */}
+      <Transcript key={key} view={view} />
+    </div>
+  );
+}
+
+// Memoised: its layout effect moves the reading position, which only a change of its own (an entry, a fold) may do,
+// not the shell around it re-rendering (hiding Main re-renders the frame, and Main's line must stay where it was read).
+const Transcript = memo(function Transcript({ view }: { view: View }) {
+  const { store } = useConsole();
+  const key = viewKey(view);
+  const conversations = conversationsOf(store.state, view).map(viewKey);
+  const specs = conversations.map((name): TopicSpec => ["conversation", name]);
+  const { actions, state } = useStore("tickets", ["rows", key], ...specs);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLButtonElement>(null);
+  const atBottomRef = useRef(true);
+  const keepRow = useRef<{ key: string; top: number }>(undefined);
+  const restored = useRef(false);
+  // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
+  const mountedView = useRef(view).current;
+
+  function updateBottom(scroller: HTMLElement) {
+    // A hidden region has no height: it is at no position, so what it last knew stands.
+    if (scroller.clientHeight === 0) return;
+    atBottomRef.current = atBottom(scroller);
+    if (bottomRef.current) bottomRef.current.hidden = atBottomRef.current;
+  }
+
+  function jumpToBottom() {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    updateBottom(scroller);
+  }
+
+  useStoreEvent("sent", (sentKey) => {
+    if (sentKey !== undefined && (sentKey === key || conversations.includes(sentKey))) jumpToBottom();
+  });
+  useEffect(() => actions.watch(mountedView), [actions, mountedView]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    const rows = rowsRef.current;
+    if (!scroller || !rows) return;
+    return () => {
+      actions.rememberScroll(mountedView, anchorOf(scroller, rows));
+      restored.current = false;
+    };
+  }, [actions, mountedView]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    const rows = rowsRef.current;
+    if (!scroller || !rows) return;
+    if (!restored.current) {
+      restored.current = true;
+      const saved = state.scroll.get(key);
+      state.scroll.delete(key);
+      restore(scroller, rows, saved);
+      updateBottom(scroller);
+      return;
+    }
+    const keep = keepRow.current;
+    keepRow.current = undefined;
+    const row = keep && rows.querySelector(rowSelector(keep.key));
+    if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
+    else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+    updateBottom(scroller);
+  });
+
+  function toggleRow(rowKey: string, role: string | undefined, kind: "steps" | "thought") {
+    const row = rowsRef.current?.querySelector(rowSelector(rowKey));
+    keepRow.current = row ? { key: rowKey, top: row.getBoundingClientRect().top } : undefined;
+    actions.toggleRow(view, rowKey, role, kind);
+  }
+
+  const built = buildRows(entriesOfView(state, view));
+  const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
+  // Only a tool call with no result is work in progress, and the model says which run that is.
+  const working = built.working || ticket?.status === "working";
+  const hideOlder = view.kind === "all" || state.conversations.get(key)?.exhausted === true;
+  return (
+    <>
+      <div className="conv-scroller flex-1 overflow-y-auto" ref={scrollerRef} onScroll={(event) => updateBottom(event.currentTarget)}>
+        <div className="conv-column mx-auto flex max-w-184 flex-col gap-4 px-3 pt-5 pb-10 desktop:px-6">
+          <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
+          {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the rows are not controls. */}
+          <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef} onClick={copyCode}>
+            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} /> : <Placeholder state={state} view={view} />}
+          </div>
+          <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>
+            <span className="dot size-2 rounded-full bg-ink" />
+            <span>{built.working ? "진행 중…" : "Ticket 진행 중…"}</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" className="conv-bottom absolute bottom-3 left-1/2 size-8 rounded-full border border-soft bg-paper text-ink [transform:translateX(-50%)]" title="최신 기록으로 이동" aria-label="최신 기록으로 이동" ref={bottomRef} hidden onClick={jumpToBottom}>{"\u2193"}</button>
+    </>
+  );
+});

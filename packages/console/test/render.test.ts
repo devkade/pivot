@@ -1,12 +1,44 @@
-// What the transcript draws, at each level, without a browser: `console-kit.ts` stands in for the DOM that
-// `transcript.js` is allowed to touch. Structure and visibility are what a fold bug lives in, so this is where the
-// design's assertions sit: no pixels, no driver, the real renderer.
+// What the transcript draws, at each level, without a browser: `tree.ts` expands the real row components into plain
+// nodes. Structure and visibility are what a fold bug lives in, so this is where the design's assertions sit: no
+// pixels, no driver, the real renderer.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { classes, defaultLevel, draw, entry, installDocument, only, tagged, toggleFold } from "./console-kit.ts";
+import { after, test } from "node:test";
+import { createElement } from "react";
+import type { Row } from "../src/state/rows.ts";
+import type * as TranscriptModule from "../src/parts/transcript.tsx";
+import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
+import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
 
-installDocument();
+const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
+after(closeLoader);
+
+interface DrawOptions {
+  readonly overrides?: Map<string, string>;
+  readonly runningRowId?: string;
+  readonly onToggle?: (id: string, role: string | undefined, kind: string) => void;
+  readonly cards?: Map<string, boolean>;
+  readonly onCard?: (id: string, open: boolean) => void;
+  readonly role?: string;
+  /** Draw every row at this level, as if each had been clicked to it. */
+  readonly level?: "folded" | "lines";
+}
+
+/** Builds the rows with `buildRows` and draws them with the real `RowList`, exactly as the conversation does. */
+function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: readonly Row[]; root: Fake } {
+  const built = buildRows(entries, { role: options.role ?? "main" });
+  const root = drawTree(
+    createElement(transcript.RowList, {
+      rows: built.rows,
+      overrides: options.overrides ?? new Map(options.level === undefined ? [] : built.rows.map((row) => [row.key ?? row.id, options.level as string])),
+      runningRowId: built.runningRowId,
+      onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
+      cards: options.cards ?? new Map(),
+      onCard: (id, open) => options.onCard?.(id, open),
+    }),
+  );
+  return { rows: built.rows, root };
+}
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
@@ -52,7 +84,7 @@ test("an opened Executor run: every step in order, a thought shut with its text 
   );
   assert.equal(cards[2]?.open, true, "an error is never behind a second click");
   assert.equal(cards[0]?.open, false);
-  assert.equal(tagged(cards[2]!, "tool-section").some((section) => section.className.includes("error")), true);
+  assert.equal(tagged(cards[2]!, "tool-section").some((section) => classes(section.className).includes("error")), true);
 
   const thought = only(body, "thought");
   assert.doesNotMatch(only(thought, "thought-head").textContent, /Let me check the fold rules/, "a shut thought's head carries no text");
@@ -121,7 +153,7 @@ test("a row's own override beats its role's default, and its head flips that row
 });
 
 test("a run's own line toggles folded to lines and back, one click each way, without opening the thought inside it", () => {
-  // `app.js`'s `toggleRow` is this exact sequence: look up the override else the default, call `toggleFold`, drop the
+  // The actions' `toggleRow` is this exact sequence: look up the override else the default, call `toggleFold`, drop the
   // override when it lands back on the default. Drives it through two renders, the regression the owner hit: a second
   // click on an opened run used to go on and unfold the thought inside instead of shutting the run.
   const role = "main";
@@ -187,16 +219,20 @@ test("a 12 kB output shows its head and offers the rest, and the button is the w
   const big = "x".repeat(12_352);
   const entries = [entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "cat big" }) }), entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: big })];
   const { root } = draw(entries, { role: "executor", level: "lines" });
-  const card = only(root, "tool");
-  const output = tagged(card, "tool-section").find((section) => section.textContent.startsWith("출력"));
+  const output = tagged(only(root, "tool"), "tool-section").find((section) => section.textContent.startsWith("출력"));
   assert.notEqual(output, undefined);
-  const code = only(output!, "code");
-  assert.equal(code.textContent.length, 2_000, "the head of the body, not all of it");
-  const button = only(output!, "show-all");
-  assert.equal(button.textContent, "전체 12,352자 보기");
-  button.click();
-  assert.equal(code.textContent.length, 12_352, "one click gives the whole output");
-  assert.equal(tagged(output!, "show-all").length, 0, "and the button is gone, not left as a dead control");
+  assert.equal(only(output!, "show-all").textContent, "전체 12,352자 보기");
+
+  // The card holds the expansion in its own state; the view under it is a pure function of it.
+  let expanded = false;
+  const view = (open: boolean) => drawTree(createElement(transcript.OutputView, { text: big, error: false, expanded: open, onExpand: () => (expanded = true) }));
+  const clipped = view(false);
+  assert.equal(only(clipped, "code").textContent.length, 2_000, "the head of the body, not all of it");
+  only(clipped, "show-all").click();
+  assert.equal(expanded, true, "the button asks for the rest");
+  const whole = view(true);
+  assert.equal(only(whole, "code").textContent.length, 12_352, "once asked, the whole output");
+  assert.equal(tagged(whole, "show-all").length, 0, "and the button is gone, not left as a dead control");
 });
 
 test("a short output grows no button", () => {
@@ -226,8 +262,8 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   assert.equal(reports.length, 2, "a report is its own row at every level");
   assert.equal(only(reports[0]!, "chip").textContent, "Ready");
   assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
-  assert.equal(reports[1]!.className.includes("report-failed"), true);
-  assert.equal(tagged(reports[1]!, "chip").some((chip) => chip.className.includes("chip-failed")), true);
+  assert.equal(classes(reports[1]!.className).includes("report-failed"), true);
+  assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
 });
 
 test("an answer's time and model line are one footer line, not two", () => {
@@ -247,10 +283,10 @@ test("a card or thought opened by hand inside a run is drawn open again on the n
   const first = draw(TURN, { role: "executor", level: "lines", onCard: (id, open) => reported.push(`${id}:${open}`) });
   const card = tagged(first.root, "tool").find((node) => node.textContent.includes("read"))!;
   card.open = true;
-  for (const listener of card.listeners.get("toggle") ?? []) listener({});
+  card.fire("toggle");
   assert.deepEqual(reported, ["1.2:true"], "opening a card reports its item id");
 
-  // What app.js keeps from that report, handed back on the redraw a streamed entry causes.
+  // What the actions keep from that report, handed back on the redraw a streamed entry causes.
   const again = draw(TURN, { role: "executor", level: "lines", cards: new Map([["1.2", true], ["1.3", false], ["1.0", true]]) });
   const tools = tagged(again.root, "tool");
   assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
