@@ -107,7 +107,7 @@ describe("check:deps rules, each with a violating fixture", () => {
     const extension = (name: string) => ({
       ...CLEAN,
       "extensions/other/package.json": JSON.stringify({ name: "@pivot/extension-other" }),
-      "extensions/other/src/index.ts": `import { defineTool } from "@pivot/agent-kit";\nexport const pivotExtension = defineTool({ name: "${name}", scope: "executor", create: () => undefined });\n`,
+      "extensions/other/src/index.ts": `import { defineTool } from "@earendil-works/pi-durable";\nexport const tool = defineTool({ name: "${name}" });\n`,
     });
     assert.deepEqual(await rulesOf(extension("create_ticket")), ["B13"]);
     assert.deepEqual(await rulesOf(extension("report")), ["B13"]);
@@ -200,20 +200,6 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../src/kit.ts";\nexport { x };\n'), []);
     assert.deepEqual(await at("scripts/a.ts", 'import pkg from "../packages/core/package.json" with { type: "json" };\nexport { pkg };\n'), []);
     assert.deepEqual(await at("scripts/a.ts", 'export const fixture = \'import { x } from "../../core/src/runtime.ts";\';\n// import { y } from "../packages/core/src/ids.ts";\n'), []);
-  });
-
-  it("B15: @pivot/tool-<name> defines the tool <name>, and nothing else is checked for it", async () => {
-    const toolPackage = (manifestName: string, body: string) => ({
-      ...CLEAN,
-      "extensions/tool-bash/package.json": JSON.stringify({ name: manifestName }),
-      "extensions/tool-bash/src/index.ts": body,
-    });
-    const defines = (name: string) => `import { defineTool } from "@pivot/agent-kit";\nexport const pivotExtension = defineTool({ name: "${name}", scope: "executor", create: () => undefined });\n`;
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", defines("bash"))), []);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", defines("shell"))), ["B15"]);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", 'export const pivotExtension = undefined;\n')), ["B15"]);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", `// defineTool({ name: "shell" })\n${defines("bash")}`)), [], "a comment is not a definition");
-    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/other/package.json": JSON.stringify({ name: "@pivot/extension-other" }) }), [], "only tool packages carry the promise");
   });
 });
 

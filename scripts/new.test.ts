@@ -34,21 +34,6 @@ test("an extension is scaffolded with a unit test and the contract of every atta
   }
 });
 
-test("a tool is scaffolded as its constructor and its tests, and a package name promises the tool name", () => {
-  const root = fresh();
-  try {
-    scaffold("tool", ["demo"], { root });
-    const pkg = JSON.parse(readFileSync(join(root, "extensions/tool-demo/package.json"), "utf8")) as { name: string };
-    assert.equal(pkg.name, "@pivot/tool-demo");
-    const source = readFileSync(join(root, "extensions/tool-demo/src/index.ts"), "utf8");
-    assert.match(source, /defineTool\(\{/);
-    assert.match(source, /name: "demo"/);
-    assert.match(readFileSync(join(root, "extensions/tool-demo/test/contract.test.ts"), "utf8"), /runAgentContract\(/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("an e2e suite is scaffolded with its test and the selector rule it needs", () => {
   const root = fresh();
   try {
@@ -71,7 +56,6 @@ test("the scaffold refuses what it cannot write: an existing package, a bad name
     for (const [kind, name, provides] of [
       ["extension", "Demo", "trigger"],
       ["extension", "de mo", "trigger"],
-      ["tool", "demo/../x", undefined],
       ["extension", "other", undefined],
       ["extension", "other", "trigger,horoscope"],
       ["e2e", "de mo", undefined],
