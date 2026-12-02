@@ -81,3 +81,54 @@ test("a reader of a file being replaced sees one whole version", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a publish that fails on its second replacement puts the first file back, so the live page stays one build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    await pageIn(live, "old");
+    await pageIn(next, "new");
+    // app.js is replaced first; a directory where app.css should be makes the second replacement fail.
+    await rm(join(live, "app.css"));
+    await mkdir(join(live, "app.css"));
+    await writeFile(join(live, "app.css", "keep"), "");
+    await assert.rejects(publishPage(next, live));
+    assert.equal(await readFile(join(live, "app.js"), "utf8"), "old app.js", "the replaced file is restored");
+    assert.equal(await readFile(join(live, "index.html"), "utf8"), "old index.html");
+    assert.deepEqual((await readdir(live)).sort(), [...PAGE_FILES].sort(), "no temporary or backup file is left");
+    assert.deepEqual(await readdir(root), ["dist"], "the staging directory is gone");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a publish whose staged file cannot be copied replaces nothing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    await pageIn(live, "old");
+    await pageIn(next, "new");
+    await rm(join(next, "index.html"));
+    await assert.rejects(publishPage(next, live));
+    for (const name of PAGE_FILES) assert.equal(await readFile(join(live, name), "utf8"), `old ${name}`);
+    assert.deepEqual((await readdir(live)).sort(), [...PAGE_FILES].sort());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a first publish that fails part way leaves no half-page behind", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    await pageIn(next, "new");
+    await mkdir(join(live, "app.css", "keep"), { recursive: true });
+    await assert.rejects(publishPage(next, live));
+    assert.deepEqual((await readdir(live)).sort(), ["app.css"], "the first file, which had no prior version, is removed again");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

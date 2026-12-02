@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 // The console page is three files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
@@ -7,7 +7,7 @@ import { join } from "node:path";
 // check has passed puts the three files into `dist/`, each by a write beside it and a rename onto it: the host reads
 // either the old file or the new one, never half of one, and a change that fails the gate never touches `dist/`.
 // (A reader can still pair a new `index.html` with the old `app.js` for the instant between two renames; the host sends
-// `no-cache`, so the tab's next load revalidates and settles on one build.)
+// `no-cache`, so the tab's next load revalidates and settles on one build. A failure between the renames is undone.)
 
 export const PAGE_FILES = ["app.js", "app.css", "index.html"] as const;
 
@@ -56,22 +56,46 @@ export async function stagePage(repo: string): Promise<StagedPage> {
   return { ok: true, dir, output: built.output };
 }
 
-/** Put the staged page's files into `liveDir`, each by rename, the entry page last, then remove the staging directory. */
+/**
+ * Put the staged page's files into `liveDir`, each by rename, the entry page last, then remove the staging directory.
+ * All three are copied beside their targets before the first rename, so the copy that can fail (a full disk, a bad
+ * file) fails while nothing live has changed; a rename that still fails puts back the files already replaced, so the
+ * live page is one build unless that restore itself fails.
+ */
 export async function publishPage(stagedDir: string, liveDir: string): Promise<void> {
-  await mkdir(liveDir, { recursive: true });
+  const live = (name: string): string => join(liveDir, name);
+  const beside = (name: string): string => join(liveDir, `.${name}.${process.pid}.tmp`);
+  const kept = (name: string): string => join(liveDir, `.${name}.${process.pid}.old`);
+  const replaced: string[] = [];
+  const unrestored = new Set<string>();
   try {
+    await mkdir(liveDir, { recursive: true });
+    for (const name of PAGE_FILES) await copyFile(join(stagedDir, name), beside(name));
     for (const name of PAGE_FILES) {
-      const beside = join(liveDir, `.${name}.${process.pid}.tmp`);
+      // A hard link keeps the file about to be replaced under a second name, with no copy; absent on a first publish.
+      await link(live(name), kept(name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      await rename(beside(name), live(name));
+      replaced.push(name);
+    }
+  } catch (error) {
+    // Best effort: a restore that fails must not hide the failure that started it, nor stop the files after it.
+    for (const name of replaced.reverse()) {
       try {
-        await copyFile(join(stagedDir, name), beside);
-        await rename(beside, join(liveDir, name));
-      } catch (error) {
-        await rm(beside, { force: true });
-        throw error;
+        await rename(kept(name), live(name));
+      } catch (restore) {
+        if ((restore as NodeJS.ErrnoException).code === "ENOENT") await rm(live(name), { force: true }).catch(() => undefined); // there was no prior file
+        else unrestored.add(name);
       }
     }
+    throw error;
   } finally {
-    await rm(stagedDir, { recursive: true, force: true });
+    // A file that could not be put back keeps its `.old` name, the one copy of the page that was live.
+    await Promise.allSettled([
+      ...PAGE_FILES.flatMap((name) => [rm(beside(name), { force: true }), ...(unrestored.has(name) ? [] : [rm(kept(name), { force: true })])]),
+      rm(stagedDir, { recursive: true, force: true }),
+    ]);
   }
 }
 

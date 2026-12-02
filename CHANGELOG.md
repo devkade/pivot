@@ -122,6 +122,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
+  beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
+  keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
 - In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
   cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
   `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
