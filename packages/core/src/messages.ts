@@ -40,6 +40,18 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
+// The steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts). It names the tools and
+// the count so the model sees which calls it repeated.
+export function loopSteerText(tools: readonly string[], rounds: number): string {
+  return `[pivot] ${card("loop-steer")}\ntools: ${tools.join(", ")}\nrounds: ${rounds}`;
+}
+
+// The input queued after a Main run the loop stop ended, or one that ended with no text after its steer, still owed a
+// reply (loop-stop.ts, reply-nudge.ts). It names the threads, as the reply nudge does.
+export function loopStoppedText(threadKeys: readonly string[]): string {
+  return `[pivot] ${card("loop-stopped")}\nthreads: ${threadKeys.join(", ")}`;
+}
+
 // The input the reply nudge queues after a Main run that ended in text without calling `reply` (reply-nudge.ts). It names
 // the threads so the model can answer without re-reading the card.
 export function replyNudgeText(threadKeys: readonly string[]): string {

@@ -4,7 +4,7 @@ import { GenerationTask, hook, type HookApi, type HookRegistration, type RunSumm
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, TicketThreadsDoc } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
-import { replyNudgeText } from "./messages.ts";
+import { loopStoppedText, replyNudgeText } from "./messages.ts";
 import { REPLY_NUDGE_ENTRY, replyRoute, ticketReplyOf, triggerRefIn } from "./reply-threads.ts";
 import type { Runtime } from "./runtime-context.ts";
 
@@ -123,6 +123,21 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
 async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
   const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
   if (answer === undefined || textOf(answer).trim() === "") return;
+  await askForOwedReplies(rt, api, run, "text-lost", context);
+}
+
+// Why a run's owed answers are asked for again: it ended in text no one received, or the loop stop ended it (loop-stop.ts).
+// Each has its card and its requestId prefix; the entry kind is the same, so either one counts as the run's one nudge.
+const ASKS = {
+  "text-lost": { text: replyNudgeText, key: "reply-nudge" },
+  "loop-stopped": { text: loopStoppedText, key: "loop-stopped" },
+} as const;
+
+/**
+ * Queues one input asking Main to answer the threads `run` still owes a reply in, keyed by the run's answer so a hook that
+ * runs again after a crash queues nothing twice; reports a lost answer an earlier nudge in the run asked for.
+ */
+export async function askForOwedReplies(rt: Runtime, api: HookApi, run: RunSummary, ask: keyof typeof ASKS, context: Context): Promise<void> {
   const { owed: obligations, nudged, replied, restrictReply } = await readRun(api, run, context);
   // Newly owed answers come from this run's inputs and openings, not from the earlier nudge.
   const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
@@ -133,8 +148,8 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
   await rt.root.submit(
     {
       type: "input",
-      content: replyNudgeText(threadKeys),
-      requestId: `reply-nudge:${run.answer}`,
+      content: ASKS[ask].text(threadKeys),
+      requestId: `${ASKS[ask].key}:${run.answer}`,
       whenBusy: "followUp",
       onAbort: "keep",
       entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...new Set(obligations.flatMap(({ alternatives }) => alternatives))], obligations } },

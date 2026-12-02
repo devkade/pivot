@@ -40,7 +40,17 @@ export type PivotEvent =
     }
   /** A Ticket reached an end: its period ended, a person stopped it, or its Executor reported (or Recovery found) a failure. */
   | { readonly kind: "ticket-finished"; readonly ticketId: string; readonly outcome: "completed" | "dropped" | "stopped" | "failed" }
-  /** A Main run that was asked to answer in these threads ended in text without calling `reply`; Main was asked once more. */
+  /**
+   * A Main run sent the same tool calls `rounds` rounds in a row and the loop stop asked for a steer (loop-stop.ts). A
+   * best-effort notice, emitted once the steer is committed and before the round places it; not proof the model read it.
+   */
+  | { readonly kind: "main-loop-steered"; readonly tools: readonly string[]; readonly rounds: number }
+  /** It kept repeating them after that steer and the loop stop asked to end the run; best-effort, as above. */
+  | { readonly kind: "main-loop-stopped"; readonly tools: readonly string[]; readonly rounds: number }
+  /**
+   * A Main run that was asked to answer in these threads ended without calling `reply`, in text or because the loop stop
+   * ended it; Main was asked once more.
+   */
   | { readonly kind: "reply-nudged"; readonly threadKeys: readonly string[] }
   /** The run that nudge started also ended without `reply`: the person in these threads got no answer. */
   | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] };

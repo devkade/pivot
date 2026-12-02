@@ -340,13 +340,24 @@ test("server.tailscale is off by default, and with it on the public port default
 
 test("main.replyGuard is refused, naming the migration command, and a file without it loads", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
-  assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).main, { codemode: false });
+  assert.deepEqual((await loadPivotConfig({ env: await env({}), importPackage })).main, { codemode: false, loopRounds: 0 });
   for (const patch of [{ main: { replyGuard: {} } }, { main: { replyGuard: { enabled: false } } }]) {
     const error = await rejection(loadPivotConfig({ env: await env(patch), importPackage }));
     assert.equal(error.code, "invalid");
     assert.match(error.message, /main\.replyGuard: removed/);
     assert.match(error.message, /npm run migrate -w @pivot\/host -- --settings-only/);
   }
+});
+
+// #140: the loop stop is opt-in; a count, never negative.
+test("main.loopRounds defaults to 0 (off), takes a count to turn the loop stop on, and refuses a negative count", async () => {
+  const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
+  assert.equal((await loadPivotConfig({ env: await env({}), importPackage })).main.loopRounds, 0);
+  assert.equal((await loadPivotConfig({ env: await env({ main: { loopRounds: 3 } }), importPackage })).main.loopRounds, 3);
+  assert.equal((await loadPivotConfig({ env: await env({ main: { loopRounds: 5 } }), importPackage })).main.loopRounds, 5);
+  const error = await rejection(loadPivotConfig({ env: await env({ main: { loopRounds: -1 } }), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /main\.loopRounds/);
 });
 
 test("prompts.projects defaults to empty and accepts a list of absolute paths", async () => {

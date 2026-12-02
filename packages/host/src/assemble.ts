@@ -57,6 +57,8 @@ export interface HostConfig {
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
   readonly mainCodemodeInlineBudget?: number;
+  // The core's loop stop (`main.loopRounds`). Absent or 0: off.
+  readonly mainLoopRounds?: number;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
@@ -190,7 +192,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
-    ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
+    ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }), ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
