@@ -128,6 +128,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
   address opens Main first (decision D10) (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
   390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
+- Stop now cancels Main's run through Durable's conversation abort instead of aborting tasks one by one. It still
+  leaves background work running and keeps queued Triggers, Reports, job results and reply nudges for the next run,
+  now using `onAbort: "keep"` (#137; `packages/core/test/jobs.test.ts` JB6).
 - Pivot now runs on the pi packages at 1.7.0 (it was 1.5.0: Durable, Chord, pi-ai, Codemode and the coding agent move
   together). Back up `pivot.sqlite` and `telemetry.sqlite` before the first start on it, because the upgrade is one way
   for stored state. The first start migrates `telemetry.sqlite` in place, and a 1.5.0 build then refuses to open it, so

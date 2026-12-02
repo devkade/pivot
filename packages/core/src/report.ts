@@ -118,7 +118,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,
-      whenBusy: "followUp",
+      whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
         data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
