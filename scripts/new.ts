@@ -6,7 +6,6 @@
 // time; the header of `src/index.ts` says so, and the entry is not enabled until they do.
 //
 //   npm run new -- extension <name> --provides trigger,channel[,webhook,executor,agent]
-//   npm run new -- tool <name>
 //   npm run new -- e2e <suite>
 //
 // It writes only new files, refuses an existing name, and never edits an existing package.
@@ -138,64 +137,6 @@ ${adapters.join("\n")}
   return [`${dir}/package.json`, `${dir}/src/index.ts`, `${dir}/test/${name}.test.ts`, `${dir}/test/contract.test.ts`];
 }
 
-function toolScaffold({ root }: ScaffoldOptions, name: string): readonly string[] {
-  checkName(name);
-  const pkg = `@pivot/tool-${name}`;
-  const dir = `extensions/tool-${name}`;
-  if (existsSync(join(root, dir))) throw new ScaffoldError(`${dir} exists; refusing to overwrite it`);
-  write(root, `${dir}/package.json`, packageJson({
-    name: pkg,
-    version: "0.0.0",
-    private: true,
-    type: "module",
-    exports: { ".": "./src/index.ts" },
-    scripts: { test: "node --test 'test/**/*.test.ts'" },
-    dependencies: { "@pivot/agent-kit": "*", "@pivot/extension-api": "*" },
-  }));
-  write(root, `${dir}/src/index.ts`, `// The \`${name}\` tool as one entry (structure 13: one tool, one package; the package name promises the tool name).
-import { obj, str } from "@earendil-works/pi-schema";
-import { defineTool } from "@pivot/agent-kit";
-
-export const settingsSchema = obj({ prefix: str({ description: "Text put before what the tool says. Default: none." }) });
-
-export const pivotExtension = defineTool({
-  name: "${name}",
-  scope: "executor",
-  settingsSchema,
-  create(settings) {
-    return {
-      name: "${name}",
-      description: "Says back the text it is given.",
-      parameters: obj({ text: str({ description: "What to say back" }) }),
-      async execute(args) {
-        return { output: [{ type: "text", text: \`\${settings.prefix ?? ""}\${args.text}\` }] };
-      },
-    };
-  },
-});
-`);
-  write(root, `${dir}/test/${name}.test.ts`, `import assert from "node:assert/strict";
-import { test } from "node:test";
-import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { pivotExtension } from "../src/index.ts";
-
-test("the tool says back the text with its prefix", async () => {
-  const agent = pivotExtension.create({ prefix: "> " }, createFakeHostServices({ agentHome: "/tmp/pivot-tool-${name}" })).agent!;
-  const tool = agent.durable.tools![0]!;
-  const result = (await tool.execute({ text: "hi" } as never, {} as never, {} as never)) as { output: { type: string; text: string }[] };
-  assert.deepEqual(result.output, [{ type: "text", text: "> hi" }]);
-});
-`);
-  write(root, `${dir}/test/contract.test.ts`, `import { createFakeHostServices, runAgentContract } from "@pivot/extension-api/testing";
-import { pivotExtension } from "../src/index.ts";
-
-const apis = () => pivotExtension.create({}, createFakeHostServices({ agentHome: "/tmp/pivot-tool-${name}" }));
-
-runAgentContract(() => ({ extension: apis().agent!, packageName: "${pkg}" }), "${name} agent contract");
-`);
-  return [`${dir}/package.json`, `${dir}/src/index.ts`, `${dir}/test/${name}.test.ts`, `${dir}/test/contract.test.ts`];
-}
-
 function e2eScaffold({ root }: ScaffoldOptions, suite: string): readonly string[] {
   checkName(suite);
   const dir = `packages/e2e/test/${suite}`;
@@ -220,14 +161,13 @@ test("the ${suite} scenario reaches its end state", { timeout: 60_000 }, async (
 
 export function scaffold(kind: string, rest: readonly string[], options: ScaffoldOptions): readonly string[] {
   const name = rest[0];
-  if (name === undefined) throw new ScaffoldError("a name is required: npm run new -- <extension|tool|e2e> <name> [--provides ...]");
+  if (name === undefined) throw new ScaffoldError("a name is required: npm run new -- <extension|e2e> <name> [--provides ...]");
   if (kind === "extension") {
     const at = rest.indexOf("--provides");
     return extensionScaffold(options, name, parsePoints(at >= 0 ? rest[at + 1] : undefined));
   }
-  if (kind === "tool") return toolScaffold(options, name);
   if (kind === "e2e") return e2eScaffold(options, name);
-  throw new ScaffoldError(`"${kind}" is not a kind: extension, tool, e2e`);
+  throw new ScaffoldError(`"${kind}" is not a kind: extension, e2e`);
 }
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

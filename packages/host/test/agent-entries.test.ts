@@ -144,8 +144,8 @@ test("scope executor on the codemode entry: Main no longer holds codemode, the E
 });
 
 test("a coding tool's entry id names its tool, and the scope it differs in is the only setting the default carries", () => {
-  // `@pivot/coding-tools` is the one package serving several tools (agent-entries 02); its promise replaces the per-package
-  // one B15 states for `@pivot/tool-<name>`, and this is where it is kept.
+  // `@pivot/coding-tools` is the one package serving several tools (agent-entries 02); an entry's id names its tool,
+  // and this is where that is kept.
   for (const [entryId, entry] of Object.entries(DEFAULT_AGENT_ENTRIES)) {
     if (entry.package !== "@pivot/coding-tools") continue;
     const tool = entryId.replace(/^tool-/, "");

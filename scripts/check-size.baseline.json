@@ -6,7 +6,7 @@
     "packages/extension-api/src/testing/fake-messenger.ts": 512,
     "packages/host/src/config.ts": 555,
     "packages/host/src/migrate.ts": 406,
-    "scripts/check-deps.ts": 631
+    "scripts/check-deps.ts": 596
   },
   "functions": {
     "extensions/coding-tools/src/main-shell.ts:follow": 60,
@@ -100,10 +100,9 @@
     "packages/host/src/supervisor.ts:createSupervisor.launch": 45,
     "packages/host/src/tailnet.ts:keepTailnet": 45,
     "packages/host/src/tailnet.ts:startTailnet": 77,
-    "scripts/check-deps.ts:checkTree": 149,
+    "scripts/check-deps.ts:checkTree": 119,
     "scripts/check-deps.ts:importGraph": 41,
     "scripts/check-deps.ts:lex": 88,
-    "scripts/new.ts:extensionScaffold": 66,
-    "scripts/new.ts:toolScaffold": 57
+    "scripts/new.ts:extensionScaffold": 66
   }
 }

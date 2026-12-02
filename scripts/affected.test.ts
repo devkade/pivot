@@ -19,7 +19,7 @@ test("a change reaches its package and every package that depends on it", () => 
   const tools = reach(["extensions/coding-tools/src/index.ts"], all) as ReadonlySet<string>;
   assert.deepEqual([...tools].sort(), ["extensions/coding-tools", "packages/e2e", "packages/host"]);
   const api = reach(["packages/extension-api/src/index.ts"], all) as ReadonlySet<string>;
-  for (const dir of ["packages/core", "packages/host", "extensions/messenger", "extensions/coding-tools", "packages/agent-kit"]) {
+  for (const dir of ["packages/core", "packages/host", "extensions/messenger", "extensions/coding-tools"]) {
     assert.ok(api.has(dir), `${dir} depends on extension-api`);
   }
 });
@@ -47,7 +47,7 @@ test("every package a change can break has a test area, or the selector would si
     const reached = reach([path], all);
     assert.ok(reached !== ALL);
     for (const dir of reached as ReadonlySet<string>) {
-      if (dir === "packages/e2e" || dir === "packages/agent-kit") continue;
+      if (dir === "packages/e2e") continue;
       assert.ok(areas.has(dir), `${path} reaches ${dir}, which has no unit area`);
     }
   }

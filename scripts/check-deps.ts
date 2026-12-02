@@ -6,7 +6,7 @@ import { cycleOffenders, type ImportGraph, lowerCycleBaseline } from "./import-c
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17" | "B18";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B16" | "B17" | "B18";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -19,7 +19,7 @@ export interface CheckResult {
   readonly scanned: number;
 }
 
-const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-kit(\/|$)/, /^@earendil-works\//, /^node:/];
+const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@earendil-works\//, /^node:/];
 
 // agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
@@ -43,12 +43,7 @@ const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
 
-// B15: a tool package's name promises its tool's name (issue 13's answer): `@pivot/tool-<name>` defines the tool `<name>`
-// and nothing else. The name the kit reads is the first `name:` of the `defineTool({...})` call in its entry file.
-// `@pivot/coding-tools` is the one package that serves several tools, one entry each; its promise is that an entry's id
-// names its tool, which a host test checks (`agent-entries.test.ts`, "a coding tool's entry id names its tool").
-const TOOL_PACKAGE_RE = /^@pivot\/tool-(.+)$/;
-const DEFINE_TOOL_NAME_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/;
+// B13 reads the first `name:` of each `defineTool({...})` call in an extension's source.
 const DEFINE_TOOL_NAME_ALL_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/g;
 
 // B3': the files naming node:sqlite or Durable's sqlite storage, the only ways to open pivot.sqlite. One file wraps
@@ -501,36 +496,6 @@ export async function checkTree(root: string): Promise<CheckResult> {
         if ((spec.startsWith(".") || spec.startsWith("/")) && SUPERVISOR_FILES.has(spec.split("/").pop() ?? "")) continue;
         add(file, code, m.index ?? 0, "B12", "the supervisor imports only node:* and its own files", spec);
       }
-    }
-  }
-
-  // B15: every @pivot/tool-* package defines the tool its name promises.
-  for (const pkgDir of await subdirs(join(root, "extensions"))) {
-    let manifest: { name?: string };
-    try {
-      manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
-    } catch {
-      continue;
-    }
-    const promised = TOOL_PACKAGE_RE.exec(manifest.name ?? "")?.[1];
-    if (promised === undefined) continue;
-    const entry = join(pkgDir, "src", "index.ts");
-    let source: string;
-    try {
-      source = (await readFile(entry, "utf8")).toString();
-    } catch {
-      offenders.push({ file: relative(root, entry), line: 1, rule: "B15", reason: `${manifest.name} has no src/index.ts to define the tool "${promised}"` });
-      continue;
-    }
-    const { code } = lex(source);
-    const defined = DEFINE_TOOL_NAME_RE.exec(code)?.[1];
-    if (defined !== promised) {
-      offenders.push({
-        file: relative(root, entry),
-        line: 1,
-        rule: "B15",
-        reason: `${manifest.name} must defineTool the tool "${promised}", not ${defined === undefined ? "none" : `"${defined}"`}`,
-      });
     }
   }
 
