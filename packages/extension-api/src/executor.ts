@@ -1,5 +1,4 @@
 import { isAbsolute, normalize, sep } from "node:path";
-import type { ExecutorExtension } from "./extension.ts";
 
 // What the core lends an Executor extension whose work runs in the core's Harness (the Durable Executor). The core creates and
 // owns the conversation (owned by the Ticket's task, sealed after the Ticket ends, only the core submits to it),
@@ -128,14 +127,3 @@ export interface AssignmentProgress {
   readonly blocker?: string;
 }
 export type ProgressOutcome = "relayed" | "throttled" | "ignored";
-
-// Today's Executor instance shape, extended with 07's four contract properties: `maxSessions` (counted by the core,
-// never by the extension) and `reconcile` (every open, after Recovery, kills what still matches this Executor's naming
-// for a Ticket no longer open). `name`/`health` drop once identity is the entry id alone (a later issue).
-export interface ExecutorAPI extends ExecutorExtension {
-  readonly maxSessions: number;
-  reconcile?(context: {
-    readonly openTickets: readonly string[];
-    workDirOf(ticketId: string): string;
-  }): Promise<void>;
-}

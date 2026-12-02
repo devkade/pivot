@@ -1,34 +1,12 @@
 import assert from "node:assert/strict";
 import type { ExecutorContext, ExecutorCore } from "../context.ts";
-import { profilePrompt, type ExecutorAPI } from "../executor.ts";
+import { profilePrompt } from "../executor.ts";
 import { definePivotExtension } from "../extension.ts";
 import type { Report } from "../report.ts";
 import { makeAssignment } from "./builders.ts";
 import { deferred, registerContract, type ContractCase } from "./contract.ts";
-import { createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "./fake-executor.ts";
-
-// What a test needs to steer the executor behind an adapter. For the fake it scripts reports; for the Durable Executor
-// it scripts the faux model's tool calls.
-export interface ExecutorDriver {
-  // The next run for the Ticket (its `start`, then each `deliver`) ends with these Reports, in order.
-  script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions): void;
-  // Resolves when every started run has reported everything or was stopped.
-  settle(): Promise<void>;
-}
-
-export interface ExecutorContractAdapter {
-  readonly extension: ExecutorAPI;
-  readonly driver: ExecutorDriver;
-  // Builds the context handed to the extension for one Ticket; default names a fake workDir and claim store under it. An
-  // adapter whose extension drives the core's conversation supplies one with a conversation handle.
-  contextFor?(core: ExecutorCore, ticketId: string): ExecutorContext;
-  // A new extension object over the same backing state (the core's conversation, or wherever the executor runs), as after
-  // a crash or an in-process reopen: the old object's memory is gone. Omit it when the adapter cannot model that.
-  restart?(): Promise<ExecutorAPI>;
-  dispose?(): Promise<void> | void;
-}
-
-export type MakeExecutorAdapter = () => ExecutorContractAdapter | Promise<ExecutorContractAdapter>;
+import type { ExecutorContractAdapter, MakeExecutorAdapter, ReportDraft } from "./executor-adapter.ts";
+import { createMemoryClaimStore } from "./fake-executor.ts";
 
 // A fake root every test shares, named only so a path reads like a real one; no case depends on the directory existing.
 const FAKE_WORK_ROOT = "/fake/agent/tickets";

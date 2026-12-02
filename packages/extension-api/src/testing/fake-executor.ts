@@ -1,7 +1,8 @@
 import type { ExecutorContext } from "../context.ts";
-import { checkEvidence, type Claim, type ClaimStore, type ExecutorAPI, type ExecutorConversation, type RunOutcome } from "../executor.ts";
-import type { Assignment, ReportState } from "../report.ts";
-import type { ExecutorContractAdapter } from "./executor-contract.ts";
+import { checkEvidence, type Claim, type ClaimStore, type ExecutorConversation, type RunOutcome } from "../executor.ts";
+import type { ExecutorAPI } from "../extension.ts";
+import type { Assignment } from "../report.ts";
+import type { ExecutorContractAdapter, ReportDraft, ScriptOptions } from "./executor-adapter.ts";
 
 // In-memory `<workDir>/claim.json`: one claim per assignment number, validated the same way the real file-backed store
 // does, so a test can tell a broken `put` from a broken adapter.
@@ -19,20 +20,6 @@ export function createMemoryClaimStore(): ClaimStore & { readonly claims: readon
       claims.push(claim);
     },
   };
-}
-
-export interface ReportDraft {
-  readonly state: ReportState;
-  readonly text: string;
-  readonly evidence?: string;
-  readonly question?: string;
-  readonly blocking?: boolean;
-  readonly withdraw?: readonly string[];
-}
-
-export interface ScriptOptions {
-  // The run waits for this before it reports: lets a test act while the Executor is still "working".
-  readonly gate?: Promise<void>;
 }
 
 export interface FakeExecutor extends ExecutorAPI {
