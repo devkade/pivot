@@ -89,6 +89,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
         content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.channel(input.source.entry) !== undefined),
         requestId,
         whenBusy: "followUp",
+        onAbort: "keep",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },
       });
     }, CTX);

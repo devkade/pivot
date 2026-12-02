@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { StartConfig, Started } from "./kit.ts";
-import { call, say, scripted, startPivot, withTimeout, type Last } from "./kit.ts";
+import { call, deferred, parseReport, say, scripted, SOURCE, startPivot, withTimeout, type Last } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 
 const TEST_OPTIONS = { timeout: 60_000 };
@@ -175,24 +175,53 @@ test("JB5: a job survives a reopen of the Harness and is delivered after it", TE
   }
 });
 
-test("JB6: abortMain stops the run and leaves the queue, which is answered next", TEST_OPTIONS, async () => {
-  // The hold is cut by the request's own abort signal, which is what abortMain reaches: a held faux model that
-  // ignored it would never end, and the test would be measuring the fixture.
-  const main = scripted(async (last: Last, _index, options) => {
-    if (last.role === "user" && last.text.includes("hold me")) {
-      await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+// Issue #137: Stop cancels the active request, not the queued Trigger and Report or the background Ticket.
+test("JB6: abortMain stops the run and Main receives the queued Trigger and Report next", TEST_OPTIONS, async () => {
+  const hold = "hold this request";
+  const queued = "answer this after Stop";
+  const result = "the Executor's report";
+  const started = deferred();
+  const cancelled = deferred();
+  const main = scripted(async (last, _index, options) => {
+    if (last.role === "user" && last.text.endsWith(`\n\n${hold}`)) {
+      const signal = options?.signal;
+      assert.ok(signal);
+      signal.addEventListener("abort", () => cancelled.resolve(), { once: true });
+      started.resolve();
+      await cancelled.promise;
     }
     return say("ok");
   });
-  const pivot = await startPivot({ main, executor: profileExecutor({ submit: true }).extension });
+  const executor = profileExecutor({ submit: false });
+  const pivot = await startPivot({ main, executor: executor.extension });
   try {
-    await pivot.messenger.emit({ text: "hold me", addressed: true });
-    await withTimeout(main.whenCalls(1), "Main's held run");
-    await pivot.messenger.emit({ text: "answer me after the abort", addressed: true });
+    const first = await pivot.messenger.emit({ text: "start work" });
+    const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: "work" });
+    await executor.whenStarted(1);
+    await pivot.probe.mainIdle();
 
-    await pivot.core.abortMain();
-    await until(async () => main.calls.some((item) => item.text.includes("answer me after the abort")), "the queued message to be answered");
+    await pivot.messenger.emit({ text: hold });
+    await withTimeout(started.promise, "Main's held request");
+    const before = main.calls.length;
+    await pivot.messenger.emit({ text: queued });
+    assert.deepEqual(await pivot.core.report({ ticketId, state: "progress", text: result }), { result: "accepted", stage: "open" });
+    assert.equal(main.calls.length, before, "neither queued input reached the held request");
+
+    await withTimeout(pivot.core.abortMain(), "Main to stop");
+    await withTimeout(cancelled.promise, "the held request to be cancelled");
+    assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.stage, "open", "the background Ticket survived Stop");
+    await withTimeout(pivot.probe.mainIdle(), "the next Main run to finish");
+    const users = main.conversations.slice(before).flat().filter(({ role }) => role === "user");
+    assert.deepEqual(
+      {
+        trigger: users.some(({ text }) => text.startsWith("[trigger ") && text.endsWith(`\n\n${queued}`)),
+        report: users.some(({ text }) => parseReport(text)?.body === result),
+      },
+      { trigger: true, report: true },
+      "Main saw both queued inputs after Stop",
+    );
   } finally {
+    cancelled.resolve();
     await pivot.stop();
   }
 });

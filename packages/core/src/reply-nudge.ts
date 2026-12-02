@@ -136,6 +136,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
       content: replyNudgeText(threadKeys),
       requestId: `reply-nudge:${run.answer}`,
       whenBusy: "followUp",
+      onAbort: "keep",
       entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...new Set(obligations.flatMap(({ alternatives }) => alternatives))], obligations } },
     },
     CTX,

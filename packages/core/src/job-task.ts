@@ -170,7 +170,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
               type: "input",
               content: text,
               requestId: `job:${id}`,
-              whenBusy: "followUp",
+              whenBusy: "followUp", onAbort: "keep",
               entry: { kind: "pivot.job", data: { jobId: id, state: record.state.kind } },
             },
             context,

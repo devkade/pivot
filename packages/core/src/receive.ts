@@ -217,7 +217,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             type: "input",
             content: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)),
             requestId: `relay:${key}`,
-            whenBusy: "followUp",
+            whenBusy: "followUp", onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
               data: {
