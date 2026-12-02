@@ -59,6 +59,17 @@ export interface ExecutorExtension extends ExtensionBase {
   stop(ticketId: string, context: ExecutorContext): Promise<void>;
 }
 
+// Today's Executor instance shape, extended with 07's four contract properties: `maxSessions` (counted by the core,
+// never by the extension) and `reconcile` (every open, after Recovery, kills what still matches this Executor's naming
+// for a Ticket no longer open). `name`/`health` drop once identity is the entry id alone (a later issue).
+export interface ExecutorAPI extends ExecutorExtension {
+  readonly maxSessions: number;
+  reconcile?(context: {
+    readonly openTickets: readonly string[];
+    workDirOf(ticketId: string): string;
+  }): Promise<void>;
+}
+
 // Raises timer Triggers through `receive`.
 export interface WatchdogExtension extends SourceExtension {
   readonly kind: "watchdog";
