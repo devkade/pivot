@@ -36,11 +36,9 @@ async function loadAgent(ctx: Context, view: View): Promise<void> {
 // the settings file, so a restart keeps the choice. A Ticket's pick stays its own period's.
 async function write(ctx: Context, view: View, agent: Agent | undefined, change: AgentChange): Promise<void> {
   if (view.kind === "main") {
-    // The host takes a role's model with every write, so a level-only change names the model the settings file holds
-    // now: the one this page read earlier may have been replaced since, from the Models view or another page.
-    const model = change.model ?? (await ctx.client.request<{ roles: readonly { role: string; model: ModelRef }[] }>("/api/models")).roles.find((row) => row.role === "main")?.model;
-    if (!model) throw new Error("이 대화에는 변경할 모델이 없습니다");
-    await ctx.client.post("/api/models", { role: "main", model, ...(change.thinkingLevel === undefined ? {} : { thinkingLevel: change.thinkingLevel }) });
+    // A level-only change names no model: the host keeps the one its settings file holds when it takes the write, which
+    // the model this page read earlier may no longer be (saved since from the Models view or another page).
+    await ctx.client.post("/api/models", { role: "main", ...change });
     return;
   }
   const settings = await ctx.client.post<Agent["settings"]>("/api/agent", { conversation: conversationParam(view), ...change });

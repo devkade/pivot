@@ -143,6 +143,9 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ model: { provider: "p", model: "m2" } }), "invalid_input", "no role");
   assert.equal(refused({ role: "executorx", model: { provider: "p", model: "m2" } }), "invalid_input", "an unknown role");
   assert.equal(refused({ role: "main" }), "invalid_input", "the settings file requires a model for each role");
+  assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: "high" }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: "high" } }, "Main's level alone: the host keeps the model it holds");
+  assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: null }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: null } }, "an explicit clear is a level too");
+  assert.equal(refused({ role: "executor", thinkingLevel: "high" }), "invalid_input", "the Executor's level is not this route's");
   assert.equal(refused({ role: "main", model: null }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "", model: "m2" } }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");

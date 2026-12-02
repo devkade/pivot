@@ -636,9 +636,9 @@ function mainSettings() {
   const writes: unknown[] = [];
   const route: Route = (call) => {
     if (call.path === "/api/models" && call.method === "POST") {
-      const body = call.body as { model: typeof file.model; thinkingLevel?: string };
+      const body = call.body as { model?: typeof file.model; thinkingLevel?: string };
       writes.push(body);
-      Object.assign(file, { model: body.model, thinkingLevel: body.thinkingLevel ?? file.thinkingLevel });
+      Object.assign(file, { model: body.model ?? file.model, thinkingLevel: body.thinkingLevel ?? file.thinkingLevel });
       return { status: 200, body: {} };
     }
     if (call.path === "/api/models") return { status: 200, body: { roles: [{ role: "main", ...file }] } };
@@ -648,13 +648,14 @@ function mainSettings() {
   return { file, writes, route };
 }
 
-test("a level change from Main's composer writes the model the settings file holds now, not the one the composer read earlier", async () => {
+test("a level change from Main's composer names no model, so the host keeps the one its settings file holds, not the one the composer read earlier", async () => {
   const { file, writes, route } = mainSettings();
   const { actions } = harness(route);
   await actions.loadAgent(MAIN);
   file.model = { provider: "test", model: "b" }; // saved meanwhile by the Models view or another page
   await actions.applyAgentChange(MAIN, { thinkingLevel: "low" });
-  assert.deepEqual(writes, [{ role: "main", model: { provider: "test", model: "b" }, thinkingLevel: "low" }], "the level changes and the saved model stays");
+  assert.deepEqual(writes, [{ role: "main", thinkingLevel: "low" }], "only the level is written");
+  assert.deepEqual(file, { model: { provider: "test", model: "b" }, thinkingLevel: "low" }, "the level changes and the saved model stays");
 });
 
 test("a model saved in the Models view for Main reaches Main's composer; one saved for the Executor leaves it alone", async () => {

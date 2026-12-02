@@ -250,7 +250,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "model": {
       if (deps.roles === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
       try {
-        return json(await deps.roles.set(request.role, { model: request.model, ...(request.thinkingLevel === undefined ? {} : { thinkingLevel: request.thinkingLevel }) }));
+        return json(await deps.roles.set(request.role, { ...(request.model === undefined ? {} : { model: request.model }), ...(request.thinkingLevel === undefined ? {} : { thinkingLevel: request.thinkingLevel }) }));
       } catch (error) {
         if (error instanceof ModelChangeError) throw new RequestError(error.code, error.message);
         throw error;

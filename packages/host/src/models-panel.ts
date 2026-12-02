@@ -35,8 +35,9 @@ export interface RoleRow {
 }
 
 export interface ModelChange {
-  // A model of Pi's registry. The settings file requires one for each role, so it is never cleared here.
-  readonly model: ModelChoice;
+  // A model of Pi's registry. The settings file requires one for each role, so it is never cleared here. Left out, Main
+  // keeps the model the file holds when the change takes the lock: a level-only change cannot write back a stale one.
+  readonly model?: ModelChoice;
   // Main only. `null` drops the key, and the host's own default level applies again.
   readonly thinkingLevel?: ThinkingLevel | null;
 }
@@ -82,10 +83,11 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 function validate(role: unknown, change: unknown): void {
   if (!isRole(role)) throw new ModelChangeError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
   const model = (change as { model?: unknown } | null | undefined)?.model;
-  if (typeof model !== "object" || model === null || !nonEmpty((model as ModelChoice).provider) || !nonEmpty((model as ModelChoice).model)) {
+  const level = (change as { thinkingLevel?: unknown } | null | undefined)?.thinkingLevel;
+  const levelOnly = model === undefined && role === "main" && level !== undefined;
+  if (!levelOnly && (typeof model !== "object" || model === null || !nonEmpty((model as ModelChoice).provider) || !nonEmpty((model as ModelChoice).model))) {
     throw new ModelChangeError("invalid_input", "model must name {provider, model}");
   }
-  const level = (change as { thinkingLevel?: unknown }).thinkingLevel;
   if (level !== undefined && level !== null && !isLevel(level)) throw new ModelChangeError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
   if (role !== "main" && level !== undefined) {
     throw new ModelChangeError("invalid_input", "the Executor's thinking level is its own entry's setting (executors.builtin.thinking); name none here");
@@ -132,7 +134,7 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     const root = await readRoot();
     const models = modelsOf(root);
     const current = models[role]!;
-    const nextModel: ModelChoice = { provider: request.model.provider, model: request.model.model };
+    const nextModel: ModelChoice = request.model === undefined ? current : { provider: request.model.provider, model: request.model.model };
     const levelChanged = role === "main" && request.thinkingLevel !== null && request.thinkingLevel !== undefined && request.thinkingLevel !== models.thinkingLevel;
     const levelCleared = role === "main" && request.thinkingLevel === null && models.thinkingLevel !== undefined;
     if (current.provider === nextModel.provider && current.model === nextModel.model && !levelChanged && !levelCleared) {
