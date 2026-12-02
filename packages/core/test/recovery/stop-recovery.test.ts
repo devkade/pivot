@@ -52,7 +52,8 @@ const nothingNewStarted = (recovered: StopRecovered) => {
 // depends on how many cooperative turns run before the injected crash arms the storage at each point: it was present at
 // stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort and absent at stop.before-commit on
 // 8caa427, and adding a Durable hook to Main's runs (the loop stop's settle hook) moved it at stop.after-intent-commit.
-// So with `strayOk` the start thread holds the result, and "ok" after it only if it landed, once; nothing else.
+// So with `strayOk` the start thread holds the result, and "ok" after it only if it landed, once, at the first read; nothing
+// else. Once recovered Main is idle and nothing is pending it must hold "ok" exactly once, whichever side of the race it fell.
 const STOP_POSTS = (resumed: boolean, strayLanded: boolean) => (resumed ? ["result one", ...(strayLanded ? ["ok"] : [])] : []);
 const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, string])[] =>
   resumed ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
@@ -62,6 +63,11 @@ async function checkStopStory(recovered: StopRecovered, resumed: boolean, strayO
   assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, strayLanded));
   await assertPeriods(recovered, recovered.ticketId, STOP_PERIODS(resumed));
   assertMainNoDuplicates(recovered.main);
+  if (strayOk && resumed) {
+    await withTimeout(recovered.pivot.probe.mainIdle(), "recovered Main to answer the follow-up");
+    await quiesce(recovered.pivot, recovered.messenger);
+    assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, true));
+  }
 }
 
 for (const variant of ["open", "resume"] as const) {
