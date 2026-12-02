@@ -46,9 +46,8 @@ import { ANSWER_TEXT, ASK_BODY, askLine, countOf, playAttention, QUESTION, quest
 import { mainForStops, replyTextFor } from "../stop-main-kit.ts";
 import { gatedExec, startStopPivot, stopExecutor } from "../stop-kit.ts";
 import type { Storage } from "@earendil-works/pi-durable";
-import { ctx, deferred, observedTelemetry, quiesce, shownAs, SOURCE, startPivot, type Scripted } from "../kit.ts";
+import { ctx, deferred, observedTelemetry, quiesce, SOURCE, startPivot, type Scripted } from "../kit.ts";
 import { assertMainNoDuplicates, assertQuietReopen, crashAt, fell, homeChannelEmpty, profileExecutor, shield, TEST_OPTIONS, type Recovered } from "../recovery-kit.ts";
-import { ackText, titleOf } from "../../src/messages.ts";
 
 // `scanTasks` reads this just once per Ticket, so one entry = one Ticket: a resume or a catch-up that mistakenly
 // created a second Ticket for the same ask would still pass every count-based check above it.
@@ -106,8 +105,8 @@ test("CU1: a follow-up posted in the Ticket's thread while down reaches Main onc
   assertMainNoDuplicates(main);
   homeChannelEmpty(recovered.messenger);
   await oneTicket(recovered.storage, ticketId);
-  const ack = ackText(shownAs(ticketId, "work"), titleOf("work"));
-  assert.deepEqual(postedTexts(pivot, startThread).sort(), [ack, ACK, RESULT1, RESULT2].sort(), "the start thread holds exactly the ack, the follow-up's acknowledgement and both results");
+  // Opened through the core API: creating a Ticket posts nothing, so no start line is among these.
+  assert.deepEqual(postedTexts(pivot, startThread).sort(), [ACK, RESULT1, RESULT2].sort(), "the start thread holds exactly the follow-up's acknowledgement and both results");
   assert.equal(countIn(exec.lastRequest(), FOLLOW_MARKER), 1, "the Executor saw the follow-up once");
   const view = await pivot.core.read({ kind: "ticket", ticketId });
   assert.equal(view?.assignments, 2);
@@ -197,8 +196,7 @@ test("CU3: an answer to an open question posted while down closes it once and re
   assertMainNoDuplicates(main);
   homeChannelEmpty(recovered.messenger);
   await oneTicket(recovered.storage, ticketId);
-  const ask = ackText(shownAs(ticketId, "work"), titleOf("work"));
-  assert.deepEqual(posts.sort(), [ask, `${ASK_BODY}\n${askLine("q1", QUESTION)}`, ACK, "RESULT:work"].sort(), "the start thread holds exactly the ack, the question, the answer's acknowledgement and the result");
+  assert.deepEqual(posts.sort(), [`${ASK_BODY}\n${askLine("q1", QUESTION)}`, ACK, "RESULT:work"].sort(), "the start thread holds exactly the question, the answer's acknowledgement and the result");
   assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "completed" }], "one period, completed: an answered question resumes the same period, not a new one");
   assert.equal(await pivot.probe.sealed(ticketId), true, "the conversation ends sealed");
 

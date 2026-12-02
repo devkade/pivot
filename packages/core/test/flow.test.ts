@@ -4,7 +4,7 @@ import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-a
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { assertRecovered, crashAndReopen } from "./recovery-kit.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -27,8 +27,13 @@ function profileExecutor(options: { readonly submit: boolean }) {
   return { extension, conversations };
 }
 
+const MAIN_START = "started on it";
+
+// Main's own path: create the Ticket, say one line in the thread create_ticket named, relay the report there.
 function mainThatRelays() {
   return scripted((last) => {
+    const opened = openedIn(last);
+    if (opened) return call("reply", { threadKey: opened.thread, text: MAIN_START });
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
     const report = parseReport(last.text);
@@ -70,7 +75,8 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
     const [ack, result, ...rest] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
+    assert.equal(ack?.text, MAIN_START, "Main's own reply opens the new thread; the core posted nothing");
+    assert.ok(ack?.messageId?.startsWith("r_"), "and it is a reply Receipt");
     assert.equal(result?.text, "hello.txt written");
     assert.deepEqual(rest, [], "the result was posted exactly once");
 

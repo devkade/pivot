@@ -46,9 +46,9 @@ test("DC1: a live delivery carries Main's context and the quoted earlier message
     assert.ok(!executor.deliveries[1]!.input.includes(MAIN_LABEL));
 
     const view = await pivot.core.read({ kind: "ticket", ticketId });
-    assert.equal(view?.deliveryContext?.context, context, "read_ticket shows what Main told the Executor");
+    assert.equal(view?.deliveryContext?.context, context, "read_tickets shows what Main told the Executor");
     assert.equal(view?.deliveryContext?.pointsAt, triggerRefOf(SOURCE, earlier.triggerId));
-    assert.ok(formatTicket(view!).includes(`context you gave the executor at `));
+    assert.ok(formatTicket(view!, Date.now()).includes(`context you gave the executor at `));
     hold.resolve();
   });
 });
@@ -148,7 +148,7 @@ test("DC3: an RC-01 pointer resumes a completed ticket with input that names the
   }
 
   // A reopen reads what was committed, not what the first process held: the resumed Assignment is started again from the
-  // stored resume text, and read_ticket still shows Main's context.
+  // stored resume text, and read_tickets still shows Main's context.
   const again = profileExecutor({ submit: false });
   const second = await startPivot({ main: rc01Main(), exec: execForFollowUps(), executor: again.extension, telemetry: observedTelemetry(), storage: shield(storage), messenger: messenger.restart() });
   try {

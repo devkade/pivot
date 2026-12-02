@@ -5,6 +5,7 @@ import { addTicket, MIN, rig, STALL, ticket } from "./helpers.ts";
 describe("raising rules", () => {
   it("T8 never raises on an unknown Thread, retries once it is known", async () => {
     const r = rig();
+    // Pushed directly: this Ticket's Thread is not known at all, which is what the case is about.
     r.reader.tickets.push(ticket("A"));
     const { wd } = await r.start();
     await wd.tick();
@@ -13,7 +14,10 @@ describe("raising rules", () => {
     assert.equal(r.receiveCalls(), 0);
     assert.ok(r.events.some((e) => e.type === "skipped-unknown-thread" && e.id === "stalled:A:1:none"));
     assert.ok(!r.events.some((e) => e.type === "raised"));
+    // Known now, and it has a message in it: an empty Thread would also raise the silent-Ticket finding, which this case
+    // is not about.
     r.reader.threads.add("discord:t-A");
+    r.reader.lastPost.set("discord:t-A", { order: "1", postedAt: r.clock.now() });
     await wd.tick();
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
   });
@@ -82,7 +86,11 @@ describe("raising rules", () => {
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:Z:1:none"]);
     assert.equal(r.events.filter((e) => e.type === "skipped-unknown-thread").length, 5);
     assert.deepEqual(wd.health().map((e) => e.status), ["degraded"]);
-    for (let i = 0; i < 5; i++) r.reader.threads.add(`discord:t-A${i}`);
+    for (let i = 0; i < 5; i++) {
+      const key = `discord:t-A${i}`;
+      r.reader.threads.add(key);
+      r.reader.lastPost.set(key, { order: "1", postedAt: r.clock.now() });
+    }
     await wd.tick();
     assert.equal(r.rx.accepted.length, 6);
     assert.deepEqual(wd.health().map((e) => e.status), ["ok"]);

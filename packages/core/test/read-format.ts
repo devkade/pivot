@@ -23,6 +23,8 @@ export interface ListedTicket {
   readonly updatedAt: string;
   readonly assignments: number;
   readonly latest?: string;
+  /** The `activity:` fragment of an open Ticket. */
+  readonly activity?: string;
   readonly questions: readonly ListedQuestion[];
   readonly moreQuestions: number;
 }
@@ -43,6 +45,7 @@ const ITEM = /^ticket (\S+) \((\w+)\) "(.*)"$/;
 const THREADS = /^ {0,2}threads: (.*)$/;
 const TIMES = /^ {0,2}started: (\S+); updated: (\S+); assignments: (\d+)$/;
 const LATEST = /^ {2}latest: (.*)$/;
+const ACTIVITY = /^ {2}activity: (.*)$/;
 const ITEM_QUESTION = /^ {2}question: (\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE_QUESTIONS = /^ {0,2}\+(\d+) more questions$/;
 const TRUNCATED = /^truncated: showing (\d+) of (\d+)$/;
@@ -70,6 +73,7 @@ type Draft = {
   updatedAt?: string;
   assignments?: number;
   latest?: string;
+  activity?: string;
   questions: ListedQuestion[];
   moreQuestions: number;
 };
@@ -111,11 +115,13 @@ export function parseTicketList(text: string): ParsedList {
     const threads = THREADS.exec(line);
     const times = TIMES.exec(line);
     const latest = LATEST.exec(line);
+    const activity = ACTIVITY.exec(line);
     const question = ITEM_QUESTION.exec(line);
     const more = MORE_QUESTIONS.exec(line);
     if (threads) draft.threads = parseThreads(threads[1]!);
     else if (times) Object.assign(draft, { startedAt: times[1], updatedAt: times[2], assignments: Number(times[3]) });
     else if (latest) draft.latest = latest[1]!;
+    else if (activity) draft.activity = activity[1]!;
     else if (question) draft.questions.push({ id: question[1]!, blocking: question[2] === "blocking", text: question[3]! });
     else if (more) draft.moreQuestions = Number(more[1]);
     else throw new Error(`unrecognised line in a ticket block: ${line}`);
@@ -147,6 +153,7 @@ export interface ParsedDetail {
   readonly updatedAt: string;
   readonly assignments: number;
   readonly brief: string;
+  readonly activity?: string;
   readonly latestReport?: { readonly state: string; readonly at: string; readonly text: string };
   readonly evidence?: string;
   readonly outcome?: { readonly state: string; readonly at: string; readonly text: string };
@@ -166,6 +173,7 @@ export function parseTicketDetail(text: string): ParsedDetail {
     const threads = /^threads: (.*)$/.exec(line);
     const times = /^started: (\S+); updated: (\S+); assignments: (\d+)$/.exec(line);
     const brief = /^brief: (.*)$/.exec(line);
+    const activity = /^activity: (.*)$/.exec(line);
     const latest = /^latest report: (\w+) at (\S+): (.*)$/.exec(line);
     const evidence = /^evidence: (.*)$/.exec(line);
     const outcome = /^outcome: (\w+) at (\S+): (.*)$/.exec(line);
@@ -175,6 +183,7 @@ export function parseTicketDetail(text: string): ParsedDetail {
     else if (threads) detail.threads = parseThreads(threads[1]!);
     else if (times) Object.assign(detail, { startedAt: times[1], updatedAt: times[2], assignments: Number(times[3]) });
     else if (brief) detail.brief = brief[1];
+    else if (activity) detail.activity = activity[1];
     else if (latest) detail.latestReport = { state: latest[1], at: latest[2], text: latest[3] };
     else if (evidence) detail.evidence = evidence[1];
     else if (outcome) detail.outcome = { state: outcome[1], at: outcome[2], text: outcome[3] };

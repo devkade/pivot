@@ -1,11 +1,16 @@
 // The outbound half of what was messenger-contract.ts (issue 04): send, openThread, homeThread, attachable, health.
 // The inbound half is trigger-contract.ts; both share surface-driver.ts.
 import assert from "node:assert/strict";
+import type { ChannelSendResult } from "../channel-api.ts";
 import { createMemoryCursors, registerContract, type ContractCase } from "./contract.ts";
 import { textLength } from "../text.ts";
 import { inSession, startExtension, type MakeSurfaceAdapter } from "./surface-driver.ts";
 
 export type { MakeSurfaceAdapter as MakeChannelAdapter, SurfaceContractAdapter as ChannelContractAdapter, SurfaceDriver as ChannelDriver } from "./surface-driver.ts";
+
+function sent(result: ChannelSendResult): void {
+  assert.equal(typeof result === "string" ? result : result.status, "sent");
+}
 
 export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly ContractCase[] {
   return [
@@ -22,10 +27,11 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
       run: () =>
         inSession(makeAdapter, async ({ adapter }) => {
           const thread = adapter.driver.channelThread();
-          assert.equal(await adapter.extension.send(thread, "hello", "m-1"), "sent");
-          assert.equal(await adapter.extension.send(thread, "hello", "m-1"), "sent");
+          const first = await adapter.extension.send(thread, "hello", "m-1");
+          sent(first);
+          assert.deepEqual(await adapter.extension.send(thread, "hello", "m-1"), first);
           assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["hello"]);
-          assert.equal(await adapter.extension.send(thread, "again", "m-2"), "sent");
+          sent(await adapter.extension.send(thread, "again", "m-2"));
           assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["hello", "again"]);
         }),
     },
@@ -39,7 +45,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           const thread = driver.channelThread();
           // Three times the limit on one unbroken line: every piece has to come from a hard cut, and nothing is dropped.
           const text = "x".repeat(max * 3);
-          assert.equal(await extension.send(thread, text, "over-long"), "sent");
+          sent(await extension.send(thread, text, "over-long"));
           const pieces = (await driver.posts(thread)).map((post) => post.text);
           assert.ok(pieces.length >= 3, `${pieces.length} pieces for three times the limit`);
           // One piece more than the arithmetic minimum is allowed: a Channel may cut under its declared limit to keep a
@@ -50,7 +56,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           assert.equal(pieces.join(""), text, "the pieces carry the text in order, nothing dropped");
 
           // The same messageId again posts none of them twice.
-          assert.equal(await extension.send(thread, text, "over-long"), "sent");
+          sent(await extension.send(thread, text, "over-long"));
           assert.equal((await driver.posts(thread)).length, pieces.length, "a repeated messageId posted nothing");
 
           // The first piece lands and the second fails: `send` answers a throw, never "sent", because the text is not
@@ -63,7 +69,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           assert.ok(afterPartial < pieces.length * 2, "and the rest did not");
 
           // The failure left nothing behind: the next attempt with a new messageId posts the whole text again.
-          assert.equal(await extension.send(thread, text, "after-failure"), "sent");
+          sent(await extension.send(thread, text, "after-failure"));
           assert.equal((await driver.posts(thread)).length, afterPartial + pieces.length);
         }),
     },
@@ -91,7 +97,7 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           const key = await open(start, "Ticket");
           assert.notEqual(key, start.threadKeys[0]);
           assert.equal(await open(start, "Ticket"), key);
-          assert.equal(await adapter.extension.send(key, "got it", "ack-1"), "sent");
+          sent(await adapter.extension.send(key, "got it", "ack-1"));
           assert.deepEqual((await adapter.driver.posts(key)).map((p) => p.text), ["got it"]);
         }),
     },
@@ -103,14 +109,18 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
           if (!restart) return { skip: "adapter has no restart" };
           const thread = adapter.driver.channelThread();
           const earlierAttemptAt = Date.now();
-          assert.equal(await adapter.extension.send(thread, "landed once", "in-doubt-1"), "sent");
+          sent(await adapter.extension.send(thread, "landed once", "other-receipt"));
+          const first = await adapter.extension.send(thread, "landed once", "in-doubt-1");
+          sent(first);
           await handle?.stop();
           const extension = await restart();
           const cursors = createMemoryCursors();
           const next = await startExtension(extension, async () => {}, cursors);
           try {
-            assert.equal(await extension.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt }), "sent");
-            assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once"]);
+            const retried = await extension.send(thread, "landed once", "in-doubt-1", { earlierAttemptAt });
+            sent(retried);
+            if (typeof first === "object" && typeof retried === "object") assert.deepEqual(retried.post, first.post);
+            assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["landed once", "landed once"]);
           } finally {
             await next?.stop();
           }
@@ -122,8 +132,9 @@ export function channelContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
         inSession(makeAdapter, async ({ adapter }) => {
           const thread = adapter.driver.channelThread();
           const attempt = { earlierAttemptAt: Date.now() };
-          assert.equal(await adapter.extension.send(thread, "never landed", "in-doubt-2", attempt), "sent");
-          assert.equal(await adapter.extension.send(thread, "never landed", "in-doubt-2", attempt), "sent");
+          const first = await adapter.extension.send(thread, "never landed", "in-doubt-2", attempt);
+          sent(first);
+          assert.deepEqual(await adapter.extension.send(thread, "never landed", "in-doubt-2", attempt), first);
           assert.deepEqual((await adapter.driver.posts(thread)).map((p) => p.text), ["never landed"]);
         }),
     },

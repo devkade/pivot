@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The Main Session A/B (`.scratch/codemode/issues/02`, acceptance 2): after six finished Tickets, one question that needs
-// every Ticket's result. Main has no work tools and no shell, so without codemode it must call `read_ticket` once per
+// every Ticket's result. Main has no work tools and no shell, so without codemode it must call `read_tickets` once per
 // Ticket; with codemode one script can loop over the same tool.
 //
 //   node packages/e2e/eval/codemode/run-main.ts --dry

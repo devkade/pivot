@@ -1,6 +1,6 @@
 {
   "name": "@pivot/extension-messenger",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,7 +8,7 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@pivot/extension-api": "0.3.0",
+    "@pivot/extension-api": "0.3.1",
     "agent-messenger": "2.34.0"
   },
   "peerDependencies": {

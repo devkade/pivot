@@ -1,0 +1,95 @@
+name: Bug report
+description: Something in Pivot behaves wrongly and someone else can reproduce it
+labels:
+  - needs-triage
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write it so that someone who has not seen your session can reproduce the bug and tell when it is fixed.
+        Use the terms of `GLOSSARY.md` (Ticket, Assignment, Executor Session). A GitHub issue is not a Ticket. Paths are repo-relative; do not link a `.scratch/` file, paste what matters.
+        After filing, add an `area:<feature-slug>` label if one fits. A bug report does not need one.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong, in which part of Pivot, and for whom. Two or three sentences, readable without the rest of the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Why it matters, and who is blocked, loses data or is misled. Say how common the trigger is.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Where you saw it. Write "unknown" for what you cannot tell.
+      placeholder: |
+        - Pivot version or commit:
+        - How it runs (dev checkout, installed release, behind the supervisor):
+        - OS and Node version:
+        - Executor and model, if they matter:
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest sequence that triggers it. Name the crash or race point when there is one.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happens instead, as a person or the operator sees it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      description: The most relevant lines only. Remove tokens, paths of your machine, bot and channel IDs.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: fix
+    attributes:
+      label: Suggested fix
+      description: If you know where the cause is, say where (`path:line`) and what to change.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria for fix
+      description: What will be true once it is fixed. Include a test that fails without the fix.
+      placeholder: |
+        - [ ]
+        - [ ] A test that fails without the fix covers the steps above.
+    validations:
+      required: false
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues
+      description: One line each, at the start of the line. `Part of #N` for a spec, `Blocked by: #N` for a blocker (every `#N` on that line blocks), `Deferred: <reason>` to keep it from starting.
+    validations:
+      required: false

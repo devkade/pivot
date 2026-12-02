@@ -7,7 +7,7 @@ import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { faultText, titleOf } from "./messages.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { deliverReceipt, endFailedReceipt } from "./outbox.ts";
+import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
 import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
@@ -95,7 +95,14 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
   }
 }
 
-type SweepCounts = { readonly sent: number; readonly gone: number; readonly failed: number };
+type SweepCounts = {
+  readonly sent: number;
+  readonly gone: number;
+  readonly failed: number;
+  // The opening lines of new Tickets: sent once their Thread stayed silent past OPEN_NOTICE_DELAY_MS, dropped when it
+  // heard from someone, still waiting inside that window (outbox.ts `sweepOpenings`).
+  readonly opening: OpeningCounts;
+};
 
 // `afterOpen`: the first pass of a process ignores backoff, because any attempt in flight died with the old process.
 export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: boolean } = {}): Promise<SweepCounts> {
@@ -103,7 +110,10 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
   let sent = 0;
   let gone = 0;
   let failed = 0;
-  for (const messageId of [...(index?.pending ?? [])]) {
+  // On startup a visible but unconfirmed reply must be reconciled before an opening on the same Thread can retry.
+  const pending = [...(index?.pending ?? [])].sort((a, b) => Number(isOpeningReceipt(a)) - Number(isOpeningReceipt(b)));
+  const deferredThreads = new Set<string>();
+  for (const messageId of pending) {
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
     if (receipt?.status !== "pending") {
       await rt.harness.commit(async (tx) => {
@@ -115,18 +125,26 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
     }
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
     if (!thread || !rt.channel(threadChannelOf(thread))) continue;
+    const opening = isOpeningReceipt(messageId);
+    if (opening && deferredThreads.has(receipt.threadKey)) continue;
     if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
-      // Out of attempts: the Receipt ends `failed` instead of sitting in `pending` for ever, and the failure event and
-      // the health board say so. The person's answer is lost; pretending otherwise is what hid it for a day.
-      if ((await endFailedReceipt(rt, messageId)) !== undefined) failed += 1;
+      const ended = await endFailedReceipt(rt, messageId);
+      if (ended?.status === "failed") failed += 1;
+      else if (ended?.status === "gone") gone += 1;
       continue;
     }
-    if (!options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) continue;
+    if (!options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) {
+      if (!opening && receipt.lastError !== undefined) deferredThreads.add(receipt.threadKey);
+      continue;
+    }
     const delivered = await deliverReceipt(rt, messageId);
     if (delivered.status === "sent") sent += 1;
     else if (delivered.status === "gone") gone += 1;
+    else if (!opening && delivered.attempts > 0) deferredThreads.add(receipt.threadKey);
   }
-  return { sent, gone, failed };
+  // A Main reply may already be visible after an interrupted send. Reconcile it before checking a new opening for silence.
+  const opening = await sweepOpenings(rt, deferredThreads);
+  return { sent, gone, failed, opening };
 }
 
 export function startOutboxSweeper(rt: Runtime): { stop(): Promise<void> } {
@@ -137,7 +155,15 @@ export function startOutboxSweeper(rt: Runtime): { stop(): Promise<void> } {
       if (stopped) return;
       try {
         await rt.telemetry.startSpan({ name: "pivot.recovery.outbox", attributes: { afterOpen } }, async (span) => {
-          span.setAttributes({ ...(await sweepOutbox(rt, { afterOpen })) });
+          const counts = await sweepOutbox(rt, { afterOpen });
+          span.setAttributes({
+            sent: counts.sent,
+            gone: counts.gone,
+            failed: counts.failed,
+            openingSent: counts.opening.sent,
+            openingDropped: counts.opening.dropped,
+            openingWaiting: counts.opening.waiting,
+          });
         });
       } catch {
         // the span records the failure; the next pass retries

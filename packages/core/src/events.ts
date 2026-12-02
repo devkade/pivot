@@ -20,6 +20,11 @@ export type PivotEvent =
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
   | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
   /**
+   * The Start Thread remained silent past the opening deadline. The core attempted its held fallback; the Receipt
+   * event separately records whether that send reached the Channel.
+   */
+  | { readonly kind: "ticket-unanswered"; readonly ticketId: string; readonly threadKey: ThreadKey }
+  /**
    * One send attempt of an outgoing message ended. `failed`: transient, the Receipt stays pending. `gone`: the Thread is
    * gone. `failed` with `final`: every attempt was used, so the Receipt is `failed` and nothing more of it will be sent.
    * `error` is the Channel's own last words about a failed send.

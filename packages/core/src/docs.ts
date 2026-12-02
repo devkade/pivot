@@ -64,7 +64,7 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
 
 type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
 
-type ThreadState = {
+export type ThreadState = {
   threadKey: string;
   entry: EntryId;
   // The entry that answers in this Thread, when it differs from `entry` (issue 05): who took a Thread and who may
@@ -73,6 +73,9 @@ type ThreadState = {
   channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
+  // Actual time and order of the newest confirmed Pivot post, not when a retry confirmed it.
+  lastMessageAt?: number;
+  lastMessageOrder?: string;
 };
 
 export const THREAD_DOC_KIND = "pivot.thread";
@@ -110,6 +113,10 @@ export type ReceiptState = {
   // Why the last send failed, as the Channel worded it. Absent on a Receipt that never failed, and on rows written
   // before this field existed (no migration: absent reads as "no error recorded").
   lastError?: string;
+  // The first fallback attempt settled; do not emit another opening event on a retry.
+  openingDispatched?: boolean;
+  // Last platform post observed at opening. Null means known empty; absent means unknown.
+  openingAfter?: string | null;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -121,7 +128,14 @@ export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
   checkpointWhen,
 });
 
-type OutboxState = { pending: string[]; failed?: string[] };
+type OutboxState = {
+  pending: string[];
+  failed?: string[];
+  // The opening lines of Tickets whose Thread has not been heard from yet (`create-ticket.ts` writes one per new Ticket).
+  // Not pending: nothing sends them unless the sweeper asks, OPEN_NOTICE_DELAY_MS after the Ticket opened, and finds the
+  // Thread still silent. Main's own reply ends one `gone` instead, so the normal path posts nothing on the core's behalf.
+  opening?: string[];
+};
 
 // The messageIds of Receipts still pending. Durable cannot scan a document family, so the sweeper reads this list. The
 // newest `failed` Receipts are listed beside it: they are never attempted again, but the health board has to be able to
@@ -133,7 +147,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
   kind: "pivot.outbox",
   version: 1,
   scope: "session",
-  initial: () => ({ pending: [], failed: [] }),
+  initial: () => ({ pending: [], failed: [], opening: [] }),
   checkpointWhen,
 });
 
@@ -155,8 +169,11 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   checkpointWhen,
 });
 
-type TicketThreadsState = {
+export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
+  // Set only for Tickets that opened with an answer channel, using the start subscription's timestamp.
+  openingAt?: number;
+  openingAfter?: string | null;
 };
 
 // Every Thread a Ticket is subscribed to, the Start Thread first. The Ticket-side twin of ThreadDoc.subscriptions.

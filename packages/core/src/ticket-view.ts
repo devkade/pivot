@@ -3,14 +3,14 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
-import { triggerKeyOf } from "./ids.ts";
+import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
-// Main's additions to one delivery, as read_ticket shows them; undefined when it added nothing.
+// Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
 function toldOf(entry: { readonly context?: string; readonly pointsAt?: string }, at: number): TicketView["deliveryContext"] {
   if (entry.context === undefined && entry.pointsAt === undefined) return undefined;
   return { ...(entry.context === undefined ? {} : { context: entry.context }), ...(entry.pointsAt === undefined ? {} : { pointsAt: entry.pointsAt }), at };
@@ -35,6 +35,11 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
+    ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
+    ...(attached?.openingAfter === undefined ? {} : { openingAfter: attached.openingAfter }),
+    ...(attached?.openingAt !== undefined && (await rt.harness.snapshot(ReceiptDoc, openingMessageId(input.ticketId), CTX))?.status === "sent"
+      ? { openingFallbackSent: true }
+      : {}),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),

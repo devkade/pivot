@@ -97,6 +97,9 @@ export interface PivotCoreOptions {
   // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
+  // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts
+  // OPEN_NOTICE_DELAY_MS, default 60000). Main's own reply is what a person should see; this only bounds the silence.
+  openNoticeDelayMs?: number;
   // How long `deliver` waits for the previous period to settle before it rejects `unavailable` (default RESUME_WAIT_MS).
   resumeWaitMs?: number;
   // How long `stop` waits for the Ticket task to end before it rejects `unavailable` (default STOP_WAIT_MS).
@@ -111,7 +114,7 @@ export interface PivotCoreOptions {
   readonly mainCodemode?: boolean;
   // The Main Session's codemode section budget; 0 lists no declarations.
   readonly mainCodemodeInlineBudget?: number;
-  // The zone the read tools render times in (`read_health`, `read_ticket`, `find_tickets`). Absent or
+  // The zone the read tools render times in (`read_health`, `read_tickets`). Absent or
   // "UTC": ISO 8601 UTC exactly as before. The compaction snapshot stays UTC either way.
   readonly timeZone?: string;
   // The host's resolved map from a stored package name to the entry id it is now (compose.ts), read and validated at

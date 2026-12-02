@@ -236,7 +236,8 @@ async function collect() {
     ticketId: id,
     stage: view?.stage ?? null,
     pendingReceipts: await theProbe().pendingReceipts(),
-    ackReceipt: (await core().read({ kind: "receipt", messageId: `ack:${id}` }))?.status ?? null,
+    // The core's held opening line (`open:<ticketId>`) is written only when a Channel could send it.
+    ackReceipt: (await core().read({ kind: "receipt", messageId: `open:${id}` }))?.status ?? null,
     workDirExists: existsSync(join(workRoot, id)),
     main: await mainTexts(),
     external: {

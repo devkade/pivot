@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { threadKey } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
-import { ackMessageId, ticketIdOf } from "../src/ids.ts";
+import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE as SOURCE, CONSOLE_THREAD as THREAD, consoleTrigger as triggerOf, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, shownAs, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -21,19 +21,24 @@ test("a Trigger from a source without a messenger runs a Ticket and its result i
 
     assert.match(main.calls[0]!.text, /answer: answer in plain text in this conversation/, "the card says how to answer");
     assert.doesNotMatch(main.calls[0]!.text, /reply in thread/);
+    const instruction = main.conversations.flat().find((entry) => entry.role === "toolResult" && entry.text.startsWith("ticket "));
+    assert.ok(instruction);
+    assert.match(instruction.text, /\nnext: Answer in plain text in this conversation/);
 
     const messages = await probe.mainMessages();
     const created = messages.find((message) => message.text.startsWith(`[ticket ${shownAs(ticketId, "write hello.txt containing hi")} created`));
     assert.ok(created, "the Ticket's creation is a core entry in the Main conversation");
     assert.ok(created.text.includes(`its thread is console:t-${ticketId}]`), "the thread key is core-made");
-    assert.ok(created.text.includes("On it:"), "the ack is that entry");
+    // The creation entry is the record of what Main did; it is NOT a start notice, in this conversation or anywhere else.
+    assert.ok(!created.text.includes("On it:"), "the core writes no start notice into the conversation");
+    assert.equal(created.text.split("\n").length, 1, "the entry is the one line naming the Ticket and the thread");
     assert.ok(
       messages.some((message) => message.role === "assistant" && message.text.includes("The result: hello.txt written")),
       "the result text is in the Main conversation",
     );
 
     assert.deepEqual(await probe.pendingReceipts(), [], "no Receipt is pending");
-    assert.equal(await core.read({ kind: "receipt", messageId: ackMessageId(ticketId) }), undefined, "no ack Receipt exists");
+    assert.equal(await core.read({ kind: "receipt", messageId: openingMessageId(ticketId) }), undefined, "no opening Receipt exists: nothing could send one");
     const view = await core.read({ kind: "ticket", ticketId });
     assert.equal(view?.stage, "completed");
     assert.equal(view?.outcome?.text, "hello.txt written");

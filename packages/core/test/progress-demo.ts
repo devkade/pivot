@@ -90,7 +90,7 @@ await withPivot({ main, exec, executor: profileExecutor(), now: () => clock.t },
   console.log("\n== what each dropped heartbeat told the Executor Session ==");
   for (const entry of exec.calls) if (entry.text.includes("progress not relayed")) console.log(`  ${entry.text}`);
 
-  console.log("\n== find_tickets, the Main Session's surface ==");
+  console.log("\n== read_tickets, the Main Session's surface ==");
   const page = await core.read({ kind: "tickets" });
   for (const item of page.items) console.log(`  ${item.ticketId} (${item.status}) "${item.title}"\n    latest: ${item.latest}`);
 

@@ -63,21 +63,30 @@ export interface Populated {
   readonly completed: string;
   readonly open: string;
   readonly chatter: string;
+  // The Receipts of Main's two start lines: the first sent, the second refused once and still pending.
+  readonly startSent: string;
+  readonly startPending: string;
 }
 
 // Runs a real host against a SQLite file with fake extensions and ends with: one Completed Ticket, one open Ticket whose
-// acknowledgement is still a pending Receipt, and one unaddressed message. The host is closed when this returns.
+// start line (Main's own reply, which the messenger refused once) is still a pending Receipt, and one unaddressed message. The host is closed when this returns.
+export const START_LINE = "started on it";
+
 export async function populate(path: string, extra: { readonly onEvent?: (event: PivotEvent) => void } = {}): Promise<Populated> {
   const log = eventLog();
   const messenger = createFakeMessenger();
   const executor = createFakeExecutor();
+  let starts = 0;
   const main = scripted((last) => {
+    // Main says its own start line in each new thread (the core posts nothing at creation); `start:` ids tell it apart.
+    // The tool result is followed in the same request by the core's `[ticket … created …]` entry; either names the thread.
+    const opened = /^(?:ticket \S+ created; its thread is (\S+);|\[ticket \S+ created from \S+; its thread is (\S+)\])/.exec(last.text);
+    if (opened) return call("reply", { threadKey: (opened[1] ?? opened[2])!, text: `${START_LINE} ${(starts += 1)}` });
     const trigger = parseTrigger(last.text);
     if (trigger && last.text.includes(ASK)) return call("create_ticket", { triggerRef: trigger.ref, brief: ASK });
     const report = REPORT.exec(last.text);
     if (report) return call("reply", { threadKey: report[2]!, text: report[3]! });
-    // A turn that only opened a Ticket ends silent: core never posts the closing text, and the fixture waits on
-    // "the first non-ack Receipt" as the relayed result.
+    // A turn's closing text is never posted by the core.
     return say("");
   });
   const host = await startPivotHost({
@@ -100,23 +109,25 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
     const opened = await log.waitFor((event) => event.kind === "ticket-opened", "the first Ticket to open");
     if (opened.kind !== "ticket-opened") throw new Error("unreachable");
     const completed = opened.ticketId;
-    await log.waitFor((event) => event.kind === "receipt" && event.result === "sent", "the acknowledgement to be sent");
+    const start = await log.waitFor((event) => event.kind === "receipt" && event.result === "sent", "Main's start line to be sent");
+    if (start.kind !== "receipt") throw new Error("unreachable");
 
     const running = host.current();
     if (!running) throw new Error("Pivot is not open");
     await running.core.report({ ticketId: completed, state: "ready", text: RESULT, evidence: "checked" });
     await log.waitFor((event) => event.kind === "ticket-finished", "the first Ticket to finish");
-    await log.waitFor((event) => event.kind === "receipt" && event.result === "sent" && !event.messageId.startsWith("ack:"), "the result to be relayed");
+    await log.waitFor((event) => event.kind === "receipt" && event.result === "sent" && event.messageId !== start.messageId, "the result to be relayed");
 
     messenger.failNextSends(1);
     await messenger.emit({ text: `${ASK} (two)` });
     const second = await log.waitFor((event) => event.kind === "ticket-opened" && event.ticketId !== completed, "the second Ticket to open");
     if (second.kind !== "ticket-opened") throw new Error("unreachable");
-    await log.waitFor((event) => event.kind === "receipt" && event.result === "failed", "the acknowledgement to fail");
+    const refused = await log.waitFor((event) => event.kind === "receipt" && event.result === "failed", "Main's second start line to fail");
+    if (refused.kind !== "receipt") throw new Error("unreachable");
 
     const chatter = await messenger.emit({ text: CHATTER, addressed: false });
     await log.waitFor((event) => event.kind === "disposition" && event.outcome === "filtered", "the unaddressed message to be filtered");
-    return { log, completed, open: second.ticketId, chatter: chatter.triggerId };
+    return { log, completed, open: second.ticketId, chatter: chatter.triggerId, startSent: start.messageId, startPending: refused.messageId };
   } finally {
     await host.close();
   }

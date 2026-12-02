@@ -11,6 +11,7 @@ import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
 import { findTicketIn, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
+import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
 
@@ -86,7 +87,9 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
   switch (query.kind) {
     case "ticket": {
       const record = await rt.harness.commit((tx) => findTicketIn(tx, query.ticketId), CTX);
-      return record ? ticketView(rt, record) : undefined;
+      if (record === undefined) return undefined;
+      const view = await ticketView(rt, record);
+      return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;
     }
     case "open-tickets": {
       const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
@@ -98,11 +101,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       if (!doc?.received || doc.disposition === null) return undefined;
       return toDisposition(doc.disposition) satisfies Disposition;
     }
-    case "thread": {
-      const doc = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(query.threadKey), CTX);
-      if (!doc) return undefined;
-      return { threadKey: query.threadKey, tickets: doc.subscriptions.map((subscription) => subscription.ticketId) };
-    }
+    case "thread":
+      return readThread(rt, query.threadKey);
     case "receipt": {
       const doc = await rt.harness.snapshot(ReceiptDoc, query.messageId, CTX);
       return doc ? toReceipt(query.messageId, doc) : undefined;
@@ -116,4 +116,15 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }
+}
+
+async function readThread(rt: Runtime, threadKey: string) {
+  const doc = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(threadKey), CTX);
+  if (!doc) return undefined;
+  return {
+    threadKey,
+    tickets: doc.subscriptions.map((subscription) => subscription.ticketId),
+    lastMessageAt: doc.lastMessageAt ?? 0,
+    ...(doc.lastMessageOrder === undefined ? {} : { lastMessageOrder: doc.lastMessageOrder }),
+  };
 }

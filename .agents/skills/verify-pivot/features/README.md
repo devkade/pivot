@@ -4,7 +4,7 @@ This directory is the maintained source for verifying what a person can do with 
 
 | Feature | Recipe |
 |---|---|
-| Ask for work in the channel, get a thread, ack and result | [New Ticket](new-ticket.md) |
+| Ask for work in the channel, get a thread, Main's start line and the result | [New Ticket](new-ticket.md) |
 | Follow up in a Ticket's thread; reopen an ended Ticket | [Follow-up and Resume](follow-up-and-resume.md) |
 | Stop a Ticket | [Stop](stop.md) |
 | Ask what is going on without starting a Ticket | [Status reply](status-reply.md) |
@@ -25,12 +25,12 @@ Not mapped yet: the host web page and its extension settings, Executor questions
 - The person speaks only through `$S/say.sh`. Pivot is observed only through `wait-for.sh`, `messages.ts`, `transcript.sh` and `spans.sh`.
 - A Ticket's thread id is the id of the person's message that asked for it (`$MID`).
 - Inside a Pivot thread, post with `--plain`: every message there is addressed to Pivot. A mention is not needed there, and using one hides a broken thread detection.
-- Wait by order (`--after <id>`), and match only Pivot's fixed texts with a regex: `On it: <title> (ticket <16 hex>)`. Everything else is written by a model, so read it yourself instead of matching words. A result longer than Discord's 1,900-character cut is several posts under one Receipt, so the transcript, not one post, is the proof.
+- Wait by order (`--after <id>`) and on Pivot's state (`ticket-id.sh`, `wait-ticket.sh`). Pivot posts no fixed text when a Ticket opens; every post is written by a model, so read it yourself instead of matching words. A result longer than Discord's 1,900-character cut is several posts under one Receipt, so the transcript, not one post, is the proof.
 - Give Executor work that leaves a file under its working directory. That file is the side-effect proof (`evidence/work/<ticketId>/` after `stop.sh`).
 
 ## Proof and skip reporting
 
 - For each feature, keep the driver messages (`actions.jsonl`), transcript, spans, and side-effect proof in private evidence. Report only the feature result and sanitized failure details outside that evidence.
-- Report every negative check you made: no second `On it`, no second thread, no new Ticket where none was expected.
+- Report every negative check you made: no `ticket <id> opened:` fallback line, no second thread, no new Ticket where none was expected.
 - A wait that times out is a failure. Run `doctor.sh`, save the transcript and spans, then report. Do not retry until it passes and call that a pass.
 - If a precondition cannot be met, report the feature as not verified and describe the failing check without IDs, paths, or provider addresses. Do not substitute `packages/e2e` for the live result.

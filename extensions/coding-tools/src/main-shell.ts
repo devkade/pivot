@@ -261,7 +261,7 @@ async function handOver(
   const next = "Do not look for it or wait on it: end your turn now, and answer the next message.";
   const text =
     result.ticket !== undefined
-      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}; Pivot posts the start notice there and the ticket reports the result. ${next}`
+      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}, which reports the result in its own thread; there is nothing to post yourself. ${next}`
       : how.arrival
         ? `Job ${jobId} keeps running in the background. If it ends within ${limit} s of its start its result arrives as a message; otherwise it moves to a ticket of its own. ${next}`
         : `Job ${jobId} keeps running in the background; its result arrives as a message. ${next}`;

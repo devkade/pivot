@@ -142,6 +142,65 @@ message says why and which tests or runs stand behind it. Releases are identifie
   stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
   `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
 
+## 0.3.1 — 2026-12-03
+
+### Added
+
+- GitHub's web issue flow offers bug and task forms, and a new pull request has a template (#252).
+
+### Changed
+
+- A new Ticket's thread no longer gets the core's `On it: <title> (ticket <id>)` line. `create_ticket` tells Main the
+  Ticket's id, title and thread, and Main says in that thread, in the person's language, that the work started: the
+  core no longer writes into a person's thread on Main's behalf; calling it again for the same Ticket does not ask for
+  a second announcement. If Pivot cannot establish that it posted in the thread within a minute, the core attempts one
+  fact-only line, `ticket <id> opened: <title>`, and the host logs `pivot: ticket unanswered`
+  (`ticket-start.test.ts` TS1-TS4, `create-ticket.test.ts` C15-C17, `s1a.e2e.test.ts`). This replaces 0.3.0's
+  instruction that Pivot sends the start notice (#94).
+  An earlier Discord post confirmed during a retry does not cancel the fallback. A channel that cannot prove a post
+  came after the opening may get the fallback as well as Main's reply (`ticket-start.test.ts`, shared-thread cases).
+- The Watchdog's `receipt-pending` finding is now `ticket-silent`: an open Ticket with a tracked messenger opening for
+  which Pivot has no evidence of its own post in the thread `silentThreadMs` (default 900000) after it opened. The
+  `receiptPendingMs` setting is replaced by `silentThreadMs`; a settings file that still names `receiptPendingMs` fails
+  validation, and the Watchdog reads Ticket and Thread snapshots rather than Receipts. A confirmed fallback settles
+  its own Ticket even when the channel cannot establish post order (`connection-silent.test.ts`,
+  `watchdog.e2e.test.ts` E-SILENT).
+- A thread read (`read({ kind: "thread" })`) returns `lastMessageAt` (`0` when no post time is recorded) and, when the
+  channel can prove it, `lastMessageOrder` (`watchdogs.test.ts` W3).
+- While Main answers a Report or a fault note, its `reply` uses a destination from the current input, not an earlier
+  turn. A reply elsewhere is refused with `wrong_thread` and nothing is posted (`reply-thread.test.ts`).
+- A `progress` Report (heartbeat or note) no longer adds the `latest message from` thread as a reply destination; its
+  own and attached threads stay available. A Report that ends or asks can still name it
+  (`reply-thread.test.ts` RT4, RT6).
+- Main's two ticket-reading tools, `find_tickets` and `read_ticket`, are one tool, `read_tickets`: without a ticket id
+  it lists and searches as `find_tickets` did; with one (slug-id or bare id) it reads that ticket as `read_ticket` did.
+  Both modes now say what an open ticket's Executor is doing, so Main can tell a ticket that is silent but working from
+  one with nothing running: the tool or model call in flight and for how long (`bash "npm test" for 18m`, the turn count
+  against the cap), or that no run is in flight and how the last one ended (answered, `turn_limit`, `model_error`,
+  `aborted`). An Executor the core cannot observe, such as an external one without an agent profile, reads
+  `activity unavailable` instead of "no run yet". The list stays within 6000 characters and an activity value within
+  300. A `read({ kind: "ticket" | "tickets" })` caller asks for the same activity with `activity: true`; a read that
+  omits it is unchanged (`ticket-activity.test.ts` TA1-TA5 and its external-Executor case, `read-tools.test.ts`
+  TL1-TL9).
+
+### Fixed
+
+- Main's answer to a Report or a new Ticket's opening keeps the reply destinations that are still owed through the
+  "answer not sent" nudge. A Report and an opening that share a thread are tracked separately, a Report's already
+  settled destinations are not carried into a new Ticket's nudge, and replies queued before an update keep a usable
+  destination. A send whose outcome is uncertain is rechecked under the thread's send lock before any fallback is
+  posted, and only a channel's confirmation counts as a post (#216; `reply-nudge.test.ts`, `reply-thread.test.ts`,
+  `ticket-start.test.ts`).
+
+### Tests and verification
+
+- The pre-push hook rejects outgoing commits whose author or committer email is machine-local, without printing the
+  address, and skips commits a destination ref already has when an existing ref moves (`scripts/pre-push.test.ts`).
+- `verify-pivot` reads the Ticket id from the run's status and checks the thread from the person's opening message,
+  instead of extracting an id from an `On it:` line (`.agents/skills/verify-pivot/scripts/ticket-of.test.ts`). The
+  live Discord journey counts distinct confirmed replies in the Ticket thread, excluding the fallback; the operator
+  checks their content and order (#216; `packages/e2e/live/discord-live.ts`, not run here).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added

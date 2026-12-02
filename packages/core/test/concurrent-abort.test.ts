@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ThreadKey } from "@pivot/extension-api";
 import {
   askFor,
+  askOf,
   assertAllCompleted,
   mainForAsks,
   resultOf,
@@ -110,7 +111,13 @@ test("CA3: aborting Main's turn loses only that turn; the Tickets are background
       const b = await askFor(pivot, telemetry, "b");
       await cluster.exec.whenAllFirstCalls(["a", "b"]);
       const held = await pivot.messenger.emit({ text: "hold" });
-      await withTimeout(cluster.main.whenCalls(5), "Main to start the held turn");
+      await withTimeout(
+        (async () => {
+          // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
+          while (!cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text) === "hold")) await new Promise((r) => setTimeout(r, 10));
+        })(),
+        "Main to start the held turn",
+      );
 
       const aborting = pivot.probe.abortMain();
       hold.resolve();

@@ -5,18 +5,17 @@ import { threadKey, type Assignment, type ExecutorConversation, type ExecutorExt
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { ackText, titleOf } from "../src/messages.ts";
 import {
   call,
   ctx,
   deferred,
   observedTelemetry,
+  openedIn,
   parseReport,
   parseTrigger,
   quiesce,
   say,
   scripted,
-  shownAs,
   SOURCE,
   startPivot,
   type ObservedTelemetry,
@@ -26,6 +25,9 @@ import {
 } from "./kit.ts";
 
 export const RESULT_TEXT = "hello.txt written";
+// What Main says in a new Ticket's Thread. Its wording is the model's own, so tests never assert on it beyond being the
+// first post of the Thread (packages/core/prompts/main.md).
+export const MAIN_START = "started on it";
 export const TEST_OPTIONS = { timeout: 60_000 };
 
 export interface Crash {
@@ -202,8 +204,17 @@ export function profileExecutor(options: { readonly submit: boolean }) {
 // The S1a story's one brief: shared so assertRecovered can compute the exact acknowledgement text it expects.
 export const BRIEF = "write hello.txt containing hi";
 
+// Main's own path: create the Ticket, then answer in the Thread create_ticket named. Nothing is posted there by the core,
+// so this reply is the first message a person sees (packages/core/src/create-ticket.ts).
 export function mainThatRelays(): Scripted {
+  let openedThread: string | undefined;
   return scripted((last) => {
+    const created = openedIn(last);
+    if (created !== undefined) {
+      if (openedThread === created.thread) return say("ok");
+      openedThread = created.thread;
+      return call("reply", { threadKey: created.thread, text: MAIN_START });
+    }
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
     const report = parseReport(last.text);
@@ -250,7 +261,7 @@ export function isSettled(pivot: Started, messenger: FakeMessenger, storage: Sto
     const opened = messenger.openedThreads[0];
     if (!opened) return false;
     const posts = messenger.posts(opened.threadKey);
-    if (!posts.some((post) => post.text === RESULT_TEXT) || !posts.some((post) => post.text.startsWith("On it:"))) return false;
+    if (!posts.some((post) => post.text === RESULT_TEXT) || !posts.some((post) => post.text === MAIN_START)) return false;
     return (await pivot.probe.pendingReceipts()).length === 0;
   };
 }
@@ -314,8 +325,7 @@ export async function assertRecovered(recovered: Recovered): Promise<void> {
 
   assert.equal(messenger.openedThreads.length, 1, "one thread per start message (I1)");
   const thread = messenger.openedThreads[0]!.threadKey;
-  const expectedAck = ackText(shownAs(TICKET_ID, BRIEF), titleOf(BRIEF));
-  assertExactPosts(recovered, thread, [expectedAck, RESULT_TEXT]);
+  assertExactPosts(recovered, thread, [MAIN_START, RESULT_TEXT]);
   assertMainNoDuplicates(main);
 
   const inThisOpen = recovered.conversations.length - (recovered.startsBeforeCrash ?? 0);

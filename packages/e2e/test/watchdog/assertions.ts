@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, type DiscordState } from "../recovery/discord-persistent.ts";
 import { discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "../recovery/events.ts";
-import { ACK_PREFIX } from "../recovery/assertions.ts";
+import { isStartLine } from "../recovery/assertions.ts";
 import { MARKER, readWatchdogEvents, WATCHDOG_SOURCE, type WatchdogEvent, type WatchdogResult } from "./events.ts";
 import { ticketIdFrom } from "@pivot/core";
 
@@ -57,7 +57,7 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
 
   const posted = (discord.channels[threadId]?.messages ?? []).filter((m) => m.author.id === BOT_ID).map((m) => m.content);
   const isMarker = (text: string): boolean => text.startsWith(`${MARKER} stalled-ticket `) && ticketIdFrom(text.slice(`${MARKER} stalled-ticket `.length)) === ticketId;
-  assert.equal(posted.filter((text) => text.startsWith(ACK_PREFIX)).length, 1, `one acknowledgement; thread holds ${JSON.stringify(posted)}`);
+  assert.equal(posted.filter(isStartLine).length, 1, `one start line; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.filter(isMarker).length, 1, `the marker is in the Ticket thread exactly once; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
   const everyMarker = Object.values(discord.channels)

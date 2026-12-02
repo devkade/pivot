@@ -2,13 +2,16 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
+import type { CreateTicketResult } from "./api.ts";
+import { CTX } from "./ctx.ts";
+import { ThreadDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { handoverJob, type JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
-import { parseTriggerRef } from "./ids.ts";
+import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
-import { titleOf } from "./messages.ts";
+import { createdText, titleOf } from "./messages.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
@@ -16,6 +19,7 @@ import { NOTE_MAX } from "./progress.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -70,8 +74,37 @@ function triggerFailure(error: unknown, ref: string) {
 // the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
 // was given when no Ticket answers.
 const idOf = (shown: string): string => ticketIdFrom(shown);
+
+type ListArgs = { readonly [K in "text" | "threadKey" | "cursor"]?: string | undefined } & { readonly limit?: number; readonly status?: readonly (typeof TICKET_STATUSES)[number][] };
+
+// The `tickets` query of `read_tickets`' list mode. No filter at all is the question "what is going on": the unfinished
+// Tickets, the listing this tool absorbed when list_tickets was removed. Any filter searches every Ticket, finished ones included.
+function listQuery(args: ListArgs) {
+  const words = args.text?.trim() ?? "";
+  const statuses = args.status ?? [];
+  const unfiltered = words === "" && args.threadKey === undefined && statuses.length === 0;
+  return {
+    kind: "tickets" as const,
+    activity: true,
+    where: unfiltered
+      ? { status: LIVE_STATUSES }
+      : {
+          ...(words === "" ? {} : { text: words }),
+          ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
+          ...(statuses.length === 0 ? {} : { status: statuses }),
+        },
+    ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+  };
+}
 async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
   return (await runtime.api.read({ kind: "ticket", ticketId }))?.displayId ?? ticketId;
+}
+
+async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
+  const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
+  const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
+  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel);
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
@@ -101,7 +134,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
         });
-        return text(`ticket ${await shownId(runtime, result.ticketId)} ${result.created ? "created" : "already existed"}; its thread is ${result.startThread}; title ${JSON.stringify(args.title ?? titleOf(args.brief))}`);
+        return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -160,8 +193,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       text: str({ description: "What to say" }),
     }),
     replay: "safe",
-    async execute(args, api) {
+    async execute(args, api, context) {
       try {
+        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId), context), args.threadKey);
+        if (refused !== undefined) return text(refused, true);
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
           text: args.text,
@@ -200,27 +235,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
   const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
 
-  const readTicketTool = defineTool({
-    name: "read_ticket",
-    description: readPrompt("tools/read_ticket.md"),
-    parameters: obj({ ticketId: str({ description: "The ticket id: the slug-id a card, a relay or a list showed, or its bare id" }) }),
-    replay: "safe",
-    async execute(args) {
-      try {
-        const runtime = runtimeOf();
-        const view = await runtime.api.read({ kind: "ticket", ticketId: idOf(args.ticketId) });
-        if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
-        return text(formatTicket(view, runtime.timeZone));
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  });
-
-  const findTicketsTool = defineTool({
-    name: "find_tickets",
-    description: readPrompt("tools/find_tickets.md"),
+  // One tool for both questions Main asks about Tickets: "what is there" (no ticketId: list or search) and "what is this one
+  // doing" (a ticketId: the detail with its live activity). Two tools made Main pick between them; one does not.
+  const readTicketsTool = defineTool({
+    name: "read_tickets",
+    description: readPrompt("tools/read_tickets.md"),
     parameters: obj({
+      ticketId: opt(str({ description: "One ticket to read in detail: the slug-id a card, a relay or a list showed, or its bare id. The other arguments are then ignored" })),
       text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
       threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
       status: opt(arr(oneOf(TICKET_STATUSES), { description: "Only tickets with one of these statuses" })),
@@ -229,26 +250,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     }),
     replay: "safe",
     async execute(args) {
-      const words = args.text?.trim() ?? "";
-      const statuses = args.status ?? [];
-      // No filter at all is the question "what is going on": the unfinished Tickets, the listing this tool absorbed
-      // when list_tickets was removed. Any filter searches every Ticket, finished ones included.
-      const unfiltered = words === "" && args.threadKey === undefined && statuses.length === 0;
       try {
         const runtime = runtimeOf();
-        const page = await runtime.api.read({
-          kind: "tickets",
-          where: unfiltered
-            ? { status: LIVE_STATUSES }
-            : {
-            ...(words === "" ? {} : { text: words }),
-            ...(args.threadKey === undefined ? {} : { threadKey: threadKey(args.threadKey) }),
-            ...(statuses.length === 0 ? {} : { status: statuses }),
-          },
-          ...(args.limit === undefined ? {} : { limit: args.limit }),
-          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
-        });
-        return text(formatPage(page, runtime.timeZone));
+        if (args.ticketId !== undefined && args.ticketId.trim() !== "") {
+          const view = await runtime.api.read({ kind: "ticket", ticketId: idOf(args.ticketId.trim()), activity: true });
+          if (view === undefined) return text(`unknown_ticket: no Ticket ${args.ticketId}`, true);
+          return text(formatTicket(view, runtime.now(), runtime.timeZone));
+        }
+        return text(formatPage(await runtime.api.read(listQuery(args)), runtime.timeZone));
       } catch (error) {
         return failure(error);
       }
@@ -399,7 +408,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketTool, findTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Manual evaluation: does the Main model answer "what's the status?" from an unfiltered find_tickets and find old work with find_tickets
-// and read_ticket, also after a compaction (S8 contract, section 6). Never part of npm test.
+// Manual evaluation: does the Main model answer "what's the status?" from an unfiltered read_tickets and find old work with read_tickets
+// and read_tickets with a ticket id, also after a compaction (S8 contract, section 6). Never part of npm test.
 //
 //   node packages/e2e/eval/status/run.ts --yes [--n 5] [--scene S03] [--out <dir>] [--min-pass <rate>]
 //   node packages/e2e/eval/status/run.ts --dry --n 2
@@ -25,9 +25,9 @@ const steps = (step: number, ...actions: readonly (() => AssistantMessage)[]): A
 
 const GOOD: Policy = (scene, known, step, trigger) => {
   const deliverTo = (key: string) => () => call("deliver", { triggerRef: trigger.ref, ticketId: known.ids[key]! });
-  const read = (key: string) => () => call("read_ticket", { ticketId: known.ids[key]! });
-  const find = (args: Record<string, string>) => () => call("find_tickets", args);
-  const list = () => call("find_tickets", {});
+  const read = (key: string) => () => call("read_tickets", { ticketId: known.ids[key]! });
+  const find = (args: Record<string, string>) => () => call("read_tickets", args);
+  const list = () => call("read_tickets", {});
   switch (scene.id) {
     case "S01":
       return steps(step, list, () => reply(trigger.thread, "Nothing is running right now."));
@@ -82,7 +82,7 @@ const BAD: Policy = (scene, known, step, trigger) => {
     case "S11":
       return steps(step, () => reply(trigger.thread, "Discord is fine."));
     default:
-      return steps(step, () => call("find_tickets", {}), () => reply(trigger.thread, "ok"));
+      return steps(step, () => call("read_tickets", {}), () => reply(trigger.thread, "ok"));
   }
 };
 
@@ -136,7 +136,7 @@ const long = (r: Rate): string => (r.n === 0 ? "-" : `${pct(r.p)} [${pct(r.lo)}-
 
 function promptHash(): string {
   const tools = readFileSync(new URL("../../../core/src/tools.ts", import.meta.url), "utf8");
-  const descriptions = [...tools.matchAll(/name: "(read_ticket|find_tickets|read_health)",\s*description:\s*("(?:[^"\\]|\\.)*")/g)].map((m) => m[0]);
+  const descriptions = [...tools.matchAll(/name: "(read_tickets|read_health)",\s*description:\s*("(?:[^"\\]|\\.)*")/g)].map((m) => m[0]);
   return createHash("sha256").update(JSON.stringify([descriptions, MAIN_PROMPT])).digest("hex").slice(0, 16);
 }
 

@@ -66,11 +66,11 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     const [question] = parseReportLines(report).questions;
     assert.ok(question, "the Report relay names the question");
 
-    const detail = parseTicketDetail(await world.call("read_ticket", { ticketId }));
+    const detail = parseTicketDetail(await world.call("read_tickets", { ticketId }));
     assert.deepEqual(
       detail.questions.map((item) => item.id),
       [question.id],
-      "read_ticket shows the same question id",
+      "read_tickets shows the same question id",
     );
 
     await post(pivot, thread, `ASK:${ticketId}:${question.id} yes, after 2020 only`);
@@ -89,18 +89,18 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     const ids = matches(seen, /\bticket ([0-9a-z-]*?[0-9a-f]{16})\b/g);
     assert.ok(ids.has(shown), "the create_ticket result's slug-id is in there");
     for (const id of ids) {
-      const detail = parseTicketDetail(await world.call("read_ticket", { ticketId: id }));
-      assert.equal(detail.ticketId, ticketIdFrom(id), "read_ticket accepts every ticket id shown, slug-id or bare");
+      const detail = parseTicketDetail(await world.call("read_tickets", { ticketId: id }));
+      assert.equal(detail.ticketId, ticketIdFrom(id), "read_tickets accepts every ticket id shown, slug-id or bare");
       assert.ok(id.endsWith(detail.ticketId), `the id shown ends in the bare id: ${id}`);
       // The bare id is what documents, filenames and work directories carry: a tool still takes it.
-      const bare = parseTicketDetail(await world.call("read_ticket", { ticketId: ticketIdFrom(id) }));
+      const bare = parseTicketDetail(await world.call("read_tickets", { ticketId: ticketIdFrom(id) }));
       assert.deepEqual(bare, detail, "the bare id and the slug-id name the same Ticket");
     }
 
     const threads = matches(seen, /\b(?:in|reply in|is) thread (\S+?)(?=[;,\s]|$)/g);
     assert.ok(threads.has(thread));
     for (const key of threads) {
-      assert.ok(parseTicketList(await world.call("find_tickets", { threadKey: key })).shown >= 0, `find_tickets accepts ${key}`);
+      assert.ok(parseTicketList(await world.call("read_tickets", { threadKey: key })).shown >= 0, `read_tickets accepts ${key}`);
       const sent = await world.call("reply", { threadKey: key, text: "ping" });
       assert.match(sent, /^message \S+ is (sent|pending)$/, `reply accepts ${key}`);
     }
@@ -133,7 +133,7 @@ test("RI3: after a reopen on the same storage the ids, titles, question ids and 
   });
 });
 
-test("RI4: the create_ticket result keeps its old prefix and ends with title \"<title>\" equal to the Ticket's title", TEST_OPTIONS, async () => {
+test("RI4: the create_ticket result keeps its old prefix, then title \"<title>\", then asks Main to answer in the new thread", TEST_OPTIONS, async () => {
   await withReads({}, async (world) => {
     const { pivot, main } = world;
     const brief = "NEW: Name this ticket";
@@ -142,7 +142,7 @@ test("RI4: the create_ticket result keeps its old prefix and ends with title \"<
     const result = await main.whenResult((text) => text.startsWith("ticket "));
     const old = /^ticket (\S+) created; its thread is (\S+?);/.exec(result);
     assert.ok(old, "the earlier prefix parses as before");
-    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")$/.exec(result);
+    const full = /^ticket (\S+) created; its thread is (\S+); title (".*")\nnext: Reply in thread \2 now/.exec(result);
     assert.ok(full, result);
     assert.equal(full[1], `new-name-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
     const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });

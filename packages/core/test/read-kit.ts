@@ -114,7 +114,7 @@ export interface MainReads extends Scripted {
 
 // Besides everything mainForAnswers does:
 //   CALL:<tool> <json args>   call that tool once, then reply in the message's thread with its result text
-//   STATUS?                   call find_tickets with no arguments, then reply `ids: <the ticket ids it listed>`
+//   STATUS?                   call read_tickets with no arguments, then reply `ids: <the ticket ids it listed>`
 export function mainForReads(): MainReads {
   const answers = mainForAnswers();
   const calls: Last[] = [];
@@ -165,7 +165,7 @@ export function mainForReads(): MainReads {
       }
       if (message.startsWith("STATUS?")) {
         pending = { thread: trigger.thread, mode: "ids" };
-        return call("find_tickets", {});
+        return call("read_tickets", {});
       }
     }
     return answers.factory(...args);

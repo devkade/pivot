@@ -58,13 +58,13 @@ export function createFakeDiscord(): FakeDiscord {
     async sendMessage(channelId, text, nonce) {
       const target = channel(channelId);
       const existing = nonces.get(`${channelId}:${nonce}`);
-      if (existing) return { id: existing };
+      if (existing) return target.messages.find((message) => message.id === existing)!;
       const event: DiscordMessageEvent = { id: String(++seq), channelId, author: { id: BOT_ID, name: "Pivot", bot: true }, content: text, timestamp: ++clock, mentions: [] };
       target.messages.push(event);
       nonces.set(`${channelId}:${nonce}`, event.id);
       await handlers?.message(event);
       notify();
-      return { id: event.id };
+      return event;
     },
     async createThreadFromMessage(channelId, messageId) {
       // Discord refuses to start a thread from a message that is itself in a thread.
@@ -90,6 +90,9 @@ export function createFakeDiscord(): FakeDiscord {
     async getChannel(channelId) {
       const c = channel(channelId);
       return { id: channelId, ...(c.parentId !== undefined ? { parentId: c.parentId } : {}) };
+    },
+    async lastMessageId(channelId) {
+      return channel(channelId).messages.at(-1)?.id ?? null;
     },
     async post(channelId, content, options = {}) {
       const event: DiscordMessageEvent = {

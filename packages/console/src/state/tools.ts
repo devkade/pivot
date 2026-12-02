@@ -84,6 +84,8 @@ const SUMMARIES: Record<string, (v: Values) => string> = {
   progress: (v) => firstLine(v.step),
   stop_ticket: ticketOf,
   retry_ticket: ticketOf,
+  read_tickets: (v) => (v.ticketId ? ticketOf(v) : pairs(v)),
+  // Earlier names, kept so a conversation recorded before the merge into read_tickets still renders.
   read_ticket: ticketOf,
   find_tickets: pairs,
   list_tickets: pairs,

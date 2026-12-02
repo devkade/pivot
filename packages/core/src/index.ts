@@ -41,6 +41,7 @@ export type {
   TicketStatus,
   TicketSummary,
   TicketsWhere,
+  TicketActivity,
   TicketView,
   ThreadView,
   WatchEntriesInput,

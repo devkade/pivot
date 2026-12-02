@@ -79,6 +79,20 @@ test("fake messenger declares a limit and posts a longer text as pieces within i
   assert.deepEqual(fake.sent, [{ threadKey: fake.channel, text, messageId: "long" }], "one send, its text whole");
 });
 
+test("fake messenger recovers the final post of a completed split retry", async () => {
+  const fake = createFakeMessenger({ textLimit: { max: 10, unit: "code-points" } });
+  const text = "x".repeat(30);
+  const attempt = { earlierAttemptAt: Date.now() };
+  fake.failPost(2);
+  await assert.rejects(fake.send(fake.channel, text, "split"), /post failed/);
+  const completed = await fake.send(fake.channel, text, "split", attempt);
+  assert.deepEqual(completed, { status: "sent", post: await fake.latestPost?.(fake.channel) });
+  const count = fake.posts(fake.channel).length;
+  const restarted = fake.restart();
+  assert.deepEqual(await restarted.send(fake.channel, text, "split", attempt), completed);
+  assert.equal(restarted.posts(fake.channel).length, count);
+});
+
 test("fake messenger opens a thread per start Trigger and records it", async () => {
   const fake = createFakeMessenger();
   const trigger = makeTrigger({ triggerId: "msg-9" });
@@ -109,7 +123,8 @@ test("fake messenger can fail sends and drop a thread", async () => {
   const fake = createFakeMessenger();
   fake.failNextSends(1);
   await assert.rejects(fake.send(fake.channel, "x", "m1"), /send failed/);
-  assert.equal(await fake.send(fake.channel, "x", "m1"), "sent");
+  const sent = await fake.send(fake.channel, "x", "m1");
+  assert.equal(typeof sent === "string" ? sent : sent.status, "sent");
   const other = threadKey("fake:other");
   fake.deleteThread(other);
   assert.equal(await fake.send(other, "x", "m2"), "gone");
