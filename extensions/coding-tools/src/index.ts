@@ -3,8 +3,8 @@
 // each is its own entry — `enabled: false` still switches one tool off without touching the others.
 //
 // One entry serves both roles. What differs between Main and an Executor is not the tool but where it runs: an Executor's
-// conversation has the Ticket's directory as its cwd, Main's has the agent home, and writes are confined to whichever cwd
-// the conversation was given (07). Main's bundle therefore gets the same objects an Executor's does.
+// conversation has the Ticket's directory as its cwd, Main's has the agent home, and Main's writes are confined to that
+// cwd (07); an Executor's are not. Main's bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { defineExtension, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
@@ -12,7 +12,7 @@ import { createBashTool, createEditTool, createReadTool, createWriteTool } from 
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
+import { agentRole, definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { mainShell } from "./main-shell.ts";
@@ -65,13 +65,14 @@ function escapesCwd(path: string): boolean {
   return normalized === ".." || normalized.startsWith(`..${sep}`);
 }
 
-// Refuses a write or edit whose `path` escapes the working directory, with a result the model can correct from.
+// Refuses a write or edit whose `path` escapes the working directory, with a result the model can correct from, except
+// in an Executor: its work edits worktrees and config outside its Ticket, and its bash reaches them anyway.
 export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
   return {
     ...tool,
     async execute(args, api, context) {
       const path = (args as { path?: unknown }).path;
-      if (typeof path === "string" && escapesCwd(path)) {
+      if (typeof path === "string" && escapesCwd(path) && agentRole(await api.agent(context)) !== "executor") {
         return {
           output: [{ type: "text", text: `Refused: "${path}" is outside this session's working directory. Use a path relative to it.` }],
           isError: true,
@@ -126,8 +127,8 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
   }
   const fileTool = tool === "write" ? createWriteTool() : createEditTool();
-  // Writes are confined, reads are not: an absolute path in `write`/`edit` is what put a file in the work root instead of
-  // the Ticket's directory, while reading outside it corrupts nothing and a person may name any file they can reach.
+  // Main's writes are confined, reads are not: reading outside corrupts nothing and a person may name any file they can
+  // reach. An Executor's are not either; the Ticket prompt still tells it where its own files belong.
   return {
     extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool], wraps: [wrapTool(fileTool, confinedToWorkDir)] }),
   };
