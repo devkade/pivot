@@ -1,7 +1,8 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { ReplyInput, ReplyResult } from "./api.ts";
+import type { EntryId } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, type ThreadState, TriggerDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { deliverReceipt } from "./outbox.ts";
@@ -27,10 +28,11 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   }
 
   const messageId = replyMessageId(input.idempotencyKey);
+  const candidate = await newestTrigger(rt, thread);
   await rt.harness.commit(async (tx) => {
     const doc = await tx.doc(ReceiptDoc, messageId, null);
     if (doc.threadKey !== "") return;
-    const answered = await answeredIn(tx, input.threadKey);
+    const answered = await answeredIn(tx, input.threadKey, candidate);
     const now = rt.now();
     doc.threadKey = input.threadKey;
     doc.text = input.text;
@@ -46,14 +48,22 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   return { receipt: await deliverReceipt(rt, messageId) };
 }
 
-// What an answer answers: the Thread's newest Trigger, read in the Receipt's commit so a Trigger received meanwhile is the
-// one named. The Thread exists (reply checked it) and its lastTriggerId is written in the same commit as that Trigger, so
-// neither read creates a document.
-async function answeredIn(tx: Tx, threadKey: string): Promise<{ triggerRef: string; trace?: Record<string, string> } | undefined> {
-  const thread = await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null);
+type Answered = { readonly lastTriggerId: string; readonly entry: EntryId; readonly link: { triggerRef: string; trace?: Record<string, string> } };
+
+// What an answer answers: the Thread's newest Trigger, under the Source that sent it (a follow-up from another Source is
+// filed under that Source). Read as a snapshot, because tx.doc would create a Trigger document that is not there.
+async function newestTrigger(rt: Runtime, thread: Readonly<ThreadState>): Promise<Answered | undefined> {
   if (thread.lastTriggerId === "") return undefined;
-  const source = { entry: thread.entry };
-  const trigger = await tx.doc(TriggerDoc, triggerKeyOf(source, thread.lastTriggerId), null);
-  if (!trigger.received) return undefined;
-  return { triggerRef: triggerRefOf(source, trigger.triggerId), ...(trigger.trace === undefined ? {} : { trace: { ...trigger.trace } }) };
+  const entry = thread.lastTriggerEntry ?? thread.entry;
+  const trigger = await rt.harness.snapshot(TriggerDoc, triggerKeyOf({ entry }, thread.lastTriggerId), CTX);
+  if (trigger?.received !== true) return undefined;
+  return { lastTriggerId: thread.lastTriggerId, entry, link: { triggerRef: triggerRefOf({ entry }, trigger.triggerId), ...(trigger.trace === undefined ? {} : { trace: { ...trigger.trace } }) } };
+}
+
+// The Thread re-read in the Receipt's commit: the link holds only if no newer Trigger arrived since the snapshot.
+async function answeredIn(tx: Tx, threadKey: string, candidate: Answered | undefined): Promise<Answered["link"] | undefined> {
+  if (candidate === undefined) return undefined;
+  const thread = await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null);
+  const same = thread.lastTriggerId === candidate.lastTriggerId && (thread.lastTriggerEntry ?? thread.entry) === candidate.entry;
+  return same ? candidate.link : undefined;
 }

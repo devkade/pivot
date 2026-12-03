@@ -77,6 +77,8 @@ export type ThreadState = {
   channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
+  // That Trigger's Source when another Source posted into the Thread; absent (older rows) reads as `entry`.
+  lastTriggerEntry?: EntryId;
   // Actual time and order of the newest confirmed Pivot post, not when a retry confirmed it.
   lastMessageAt?: number;
   lastMessageOrder?: string;
