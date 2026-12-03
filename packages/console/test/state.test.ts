@@ -1236,3 +1236,11 @@ test("/session writes what the page read of the conversation, then its size as t
   assert.deepEqual(posted(calls), [], "nothing was sent");
   release();
 });
+
+test("/session whose size read fails says so instead of reading forever", async () => {
+  const { actions, store } = harness((call) => (call.path.startsWith("/api/compaction?") ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
+  await actions.send(MAIN, "/session");
+  await settle();
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "session" && [line.tokens, line.sizeError], [undefined, "Pivot is not open"]);
+});

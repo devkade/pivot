@@ -78,6 +78,7 @@ function CompactEchoRow({ view, echo }: { readonly view: View; readonly echo: Co
 const count = (value: number): string => value.toLocaleString("ko-KR");
 
 function sizeLine(echo: SessionEcho): string {
+  if (echo.sizeError !== undefined) return `대화 크기를 읽지 못했습니다: ${echo.sizeError}`;
   if (echo.tokens === undefined) return "대화 크기를 읽는 중…";
   if (echo.tokens === null) return "대화가 아직 없습니다";
   const share = echo.contextWindow ? ` / ${count(echo.contextWindow)} (${((echo.tokens / echo.contextWindow) * 100).toFixed(1)}%)` : "";

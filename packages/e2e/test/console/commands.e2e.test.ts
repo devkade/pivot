@@ -69,6 +69,36 @@ test("Esc in Main's composer stops Main's run; the slash menu and an open picker
   }
 });
 
+test("Esc closes the panel or the shortcuts sheet before it stops Main, and an IME's Escape stops nothing", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    const before = server.aborted.length;
+    await page.waitForSelector('.conv[data-view="main"] .conv-working:not([hidden])');
+    await page.click(MAIN_FIELD);
+    await page.keyboard.press("Control+Period");
+    await page.waitForSelector(".panel-body", { state: "visible" });
+    await page.focus(MAIN_FIELD);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".panel-body", { state: "hidden" });
+    await page.focus(MAIN_FIELD);
+    await page.keyboard.press("Control+Shift+Slash");
+    await page.waitForSelector(".shortcuts-sheet", { state: "visible" });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".shortcuts-sheet", { state: "hidden" });
+    await page.$eval(MAIN_FIELD, (field) => {
+      for (const init of [{ isComposing: true }, { keyCode: 229 }]) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }));
+    });
+    await settleRequests(page);
+    assert.equal(server.aborted.length, before, "the panel, the sheet and a composing Escape stopped nothing");
+    await page.focus(MAIN_FIELD);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".status-line >> text=Main의 실행을 멈췄습니다");
+    assert.equal(server.aborted.length, before + 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Esc in a Ticket's composer stops nothing: a Ticket's only stop is its own button", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {

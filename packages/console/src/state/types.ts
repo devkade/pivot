@@ -181,6 +181,8 @@ export interface SessionEcho extends EchoStart {
   readonly partial: boolean;
   /** The conversation's size in tokens (`GET /api/compaction`), once read; null when it has none yet. */
   readonly tokens?: number | null;
+  /** Why the size could not be read. */
+  readonly sizeError?: string;
   readonly contextWindow: number | undefined;
 }
 
