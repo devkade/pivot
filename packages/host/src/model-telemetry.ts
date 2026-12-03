@@ -1,5 +1,6 @@
 import { lazyStream, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type DeferredHandle, type LazyStreamObserver, type Model, type Models } from "@earendil-works/pi-ai";
 import { VERSION } from "@earendil-works/pi-coding-agent";
+import { requestLabelsOf } from "@pivot/core";
 import { NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, type SpanAttributes, type TelemetryMetrics, type TelemetrySpan } from "@earendil-works/pi-telemetry";
 
 // pi-ai's own `Models.streamSimple` wraps each request in `pi.ai.request` (and each deferred poll in `pi.ai.poll`) and
@@ -42,6 +43,13 @@ type ChatComplete = (model: Model<Api>, context: Context, options?: RequestOptio
 type DeferredStream = (model: Model<Api>, handle: DeferredHandle, options?: RequestOptions) => AssistantMessageEventStream;
 type DeferredComplete = (model: Model<Api>, handle: DeferredHandle, options?: RequestOptions) => Promise<AssistantMessage>;
 
+// Who the request is for (request-labels.ts): the role labels the metrics too (two values); the Ticket and conversation
+// only the span, since one value per Ticket would make a series per Ticket.
+function identityOf(call: RequestCall): { readonly identity: SpanAttributes; readonly labels: SpanAttributes | undefined } {
+  const labels = requestLabelsOf(call.telemetry);
+  return { identity: { provider: call.model.provider, model: call.model.id, ...(labels === undefined ? {} : { role: labels["pivot.role"] }) }, labels };
+}
+
 // One span per request, opened on the caller's telemetry context (Durable hands the run's `pi.durable.phase` span in)
 // and settled by the terminal message. `startSpan` is asynchronous, so the span is opened without awaiting it, exactly
 // as pi-ai does: the stream is returned synchronously and the settle promise ends the span when the answer arrives.
@@ -49,7 +57,7 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
   const started = performance.now();
   const telemetry = call.telemetry ?? NOOP_TELEMETRY_CONTEXT;
   const metrics: TelemetryMetrics = telemetry.metrics ?? NOOP_TELEMETRY_METRICS;
-  const identity: SpanAttributes = { provider: call.model.provider, model: call.model.id };
+  const { identity, labels } = identityOf(call);
   const duration = metrics.histogram("pi.ai.request.duration", INSTRUMENT.duration);
   const firstChunk = metrics.histogram("pi.ai.first_chunk.duration", INSTRUMENT.firstChunk);
   const tokens = metrics.counter("pi.ai.tokens", INSTRUMENT.tokens);
@@ -63,7 +71,7 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
   void telemetry.startSpan(
     {
       name: call.poll ? POLL_SPAN : REQUEST_SPAN,
-      attributes: { ...identity, api: call.model.api, ...(typeof call.reasoning === "string" ? { reasoning: call.reasoning } : {}) },
+      attributes: { ...identity, ...labels, api: call.model.api, ...(typeof call.reasoning === "string" ? { reasoning: call.reasoning } : {}) },
     },
     async (opened) => {
       span = opened;

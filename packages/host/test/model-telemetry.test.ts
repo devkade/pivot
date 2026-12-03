@@ -15,6 +15,7 @@ import {
   type Models,
 } from "@earendil-works/pi-ai";
 import { InMemoryTelemetryContext, type RecordedTelemetryMeasurement, type RecordedTelemetrySpan, type TelemetrySpan } from "@earendil-works/pi-telemetry";
+import { labelRequest } from "@pivot/core/testing";
 import { POLL_SPAN, REQUEST_SPAN, withRequestTelemetry } from "../src/model-telemetry.ts";
 import { buildModels, openPiModels } from "../src/models.ts";
 
@@ -136,6 +137,31 @@ test("a model call is one pi.ai.request span with the terminal usage, cost and s
   );
   assert.deepEqual(measurementsNamed(telemetry, "pi.ai.cost").map((measurement) => measurement.value), [0.27]);
   assert.equal(measurementsNamed(telemetry, "pi.ai.first_chunk.duration").length, 1);
+});
+
+// The core labels each request it prepares (request-labels.ts) on the span Durable hands the model call; the wrapper
+// copies the labels onto the request span, and the role onto the metrics, so Main's and an Executor's requests and each
+// Ticket's are told apart without joining responses to conversations.
+test("a request the core labelled carries its role, conversation and Ticket; the metrics carry the role only", async () => {
+  const models = withRequestTelemetry(scripted({ ...fauxAssistantMessage("hi"), usage }), "1.7.0");
+  const telemetry = new InMemoryTelemetryContext();
+  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => {
+    labelRequest(phase, { "pivot.role": "executor", "pivot.conversation": 7, "pivot.ticket": "abc123" });
+    return models.streamSimple(models.getModel("stub", "stub-1") as Model<Api>, context, { telemetry: phase }).result();
+  });
+  const [request] = await settledSpans(telemetry, REQUEST_SPAN, 1);
+  assert.equal(request!.attributes["pivot.role"], "executor");
+  assert.equal(request!.attributes["pivot.conversation"], 7);
+  assert.equal(request!.attributes["pivot.ticket"], "abc123");
+  assert.equal(request!.attributes.role, "executor");
+  for (const [name, count] of [["pi.ai.request.duration", 1], ["pi.ai.first_chunk.duration", 1], ["pi.ai.tokens", 4], ["pi.ai.cost", 1]] as const) {
+    assert.equal(measurementsNamed(telemetry, name).length, count, name);
+    for (const measurement of measurementsNamed(telemetry, name)) {
+      assert.equal(measurement.attributes["pivot.conversation"], undefined, `${name} has no per-conversation series`);
+      assert.equal(measurement.attributes.role, "executor", name);
+      assert.equal(measurement.attributes["pivot.ticket"], undefined, `${name} has no per-Ticket series`);
+    }
+  }
 });
 
 test("the shipped ModelRuntime records exactly one pi.ai.request span per call, carrying what the provider reported", async () => {
