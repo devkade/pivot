@@ -1,5 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
+import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
@@ -410,9 +411,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
-      tasks: [tasks.Ticket, tasks.Latch, tasks.Job], hooks: [createCompactionNoticeHook(runtimeOf)],
+      tasks: [tasks.Ticket, tasks.Latch, tasks.Job], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], hooks: [createCompactionNoticeHook(runtimeOf)] }),
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)] }),
   };
 }

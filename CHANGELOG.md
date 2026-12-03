@@ -38,6 +38,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   such as provider, model, role, outcome) and metric series are summed into `telemetry_daily` in `telemetry.sqlite`
   (count, sum, min, max, errors, p50, p90), which raw-telemetry retention never prunes. It runs at open and hourly,
   once per day, and never names an id (`telemetry-daily.test.ts`).
+- Every model request says whom it is for: the `pi.ai.request` span (and the `pi.durable.phase` span above it) carries
+  `pivot.role` (`main` or `executor`), `pivot.conversation` and, for an Executor, `pivot.ticket`; the request
+  metrics (`pi.ai.request.duration`, `pi.ai.first_chunk.duration`, `pi.ai.tokens`, `pi.ai.cost`) carry `role`. Main's
+  and the Executors' speed and spend are read without joining responses back to conversations
+  (`request-labels.test.ts`, `model-telemetry.test.ts`).
 - An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and

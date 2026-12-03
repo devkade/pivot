@@ -69,6 +69,8 @@ export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
 export { readUsage } from "./usage.ts";
 export type { UsageAnswer, UsageCall, UsageFacts, UsageReport, UsageRole, UsageTicket, UsageToolCall } from "./usage.ts";
+export { requestLabelsOf } from "./request-labels.ts";
+export type { RequestLabels } from "./request-labels.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";

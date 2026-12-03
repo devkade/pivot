@@ -3,7 +3,7 @@
     "packages/core/src/api.ts": 808,
     "packages/core/src/docs.ts": 402,
     "packages/core/src/runtime.ts": 416,
-    "packages/core/src/tools.ts": 418,
+    "packages/core/src/tools.ts": 419,
     "packages/extension-api/src/testing/fake-messenger.ts": 520,
     "packages/host/src/config.ts": 542,
     "packages/host/src/migrate.ts": 412,
