@@ -41,6 +41,8 @@ export interface LoadedEntry {
 
 export interface LoadedConfig {
   readonly path: string;
+  // The settings file as this load parsed and validated it: what a reload compares with, and what a fingerprint names.
+  readonly root: Readonly<Record<string, unknown>>;
   readonly instance: string;
   readonly entries: readonly LoadedEntry[];
   // The Executor entry new Tickets run on unless Main names another. Absent: the built-in Executor.
@@ -402,6 +404,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
   const builtin = builtinConfigOf(root.executors?.builtin);
   return {
     path,
+    root: root as Record<string, unknown>,
     instance: root.instance,
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
@@ -464,11 +467,6 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
     restartKeys,
     promptSource: promptSourceOf(root, path),
   };
-}
-
-// The parsed settings file as it is now, to compare a later reload with.
-export async function readConfigRoot(path: string): Promise<Record<string, unknown>> {
-  return (await readRoot(path)) as Record<string, unknown>;
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.
