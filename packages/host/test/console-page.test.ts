@@ -132,3 +132,60 @@ test("a first publish that fails part way leaves no half-page behind", async () 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// An earlier publish in this process whose rollback failed left the old file under its `.old` name: the one copy of the
+// page that was live before it (#260). The live directory holds that call's new app.js beside the old other files.
+async function afterFailedRollback(live: string): Promise<string> {
+  await pageIn(live, "old");
+  const kept = join(live, `.app.js.${process.pid}.old`);
+  await writeFile(kept, "old app.js");
+  await writeFile(join(live, "app.js"), "earlier app.js");
+  return kept;
+}
+
+test("a retry that fails before replacing anything keeps the backup an earlier failed rollback left", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    const kept = await afterFailedRollback(live);
+    await pageIn(next, "new");
+    await rm(join(next, "index.html"));
+    await assert.rejects(publishPage(next, live));
+    assert.equal(await readFile(kept, "utf8"), "old app.js", "the earlier call's backup survives the retry");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a retry after a failed rollback puts the earlier backup back first, then publishes whole", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    await afterFailedRollback(live);
+    await pageIn(next, "new");
+    await publishPage(next, live);
+    for (const name of PAGE_FILES) assert.equal(await readFile(join(live, name), "utf8"), `new ${name}`);
+    assert.deepEqual((await readdir(live)).sort(), [...PAGE_FILES].sort(), "no temporary or backup file is left");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a retry after a failed rollback that fails itself leaves the page that was live before both", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  try {
+    const live = join(root, "dist");
+    const next = join(root, ".dist-next");
+    await afterFailedRollback(live);
+    await pageIn(next, "new");
+    await rm(join(live, "app.css"));
+    await mkdir(join(live, "app.css"));
+    await assert.rejects(publishPage(next, live));
+    assert.equal(await readFile(join(live, "app.js"), "utf8"), "old app.js");
+    assert.equal(await readFile(join(live, "index.html"), "utf8"), "old index.html");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
