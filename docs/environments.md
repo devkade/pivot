@@ -190,6 +190,8 @@ state is in the supervisor's log.
 
 ## Release and deploy
 
+Pull requests merge into `dev`, the default branch, and `main` holds releases: a release gathers what is on `dev` and brings it to `main`. How `dev` moves onto `main`, and where the steps below that name `origin/main` fall relative to that move, are not decided yet; see the [release-tag skill](../.agents/skills/release-tag/SKILL.md).
+
 Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
 
 1. Fetch tags. Run `.agents/skills/release-tag/scripts/release-bump.sh <version>` and `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD> --base origin/main`. If the changelog tool reports entries under a previous version, move those entries to `Unreleased` by hand and rerun. `--base` holds a section recorded after its tag (`## 0.2.0`) as `main` has it, and lets it give up only lines its tag never carried, moved to `Unreleased`. Review and commit the result. See the [release-tag skill](../.agents/skills/release-tag/SKILL.md) for choosing a version and getting approval.

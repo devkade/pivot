@@ -4,6 +4,8 @@ Four workflows. `check.yml` is the per-commit gate, `changelog.yml` is the relea
 (`check.yml` skips a markdown-only change), `release.yml` verifies a release tag, and `soak.yml` is a
 low-frequency full-repeat safety net.
 
+Pull requests merge into `dev`; a release gathers what is on `dev` and brings it to `main`.
+
 ## check.yml: what runs when
 
 Triggers: `push` to `dev` (where pull requests merge) and `main` only, plus `pull_request` (any branch). A push to a PR branch used to
