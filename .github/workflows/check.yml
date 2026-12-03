@@ -26,6 +26,8 @@ jobs:
         shard: [1, 2]
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,6 +61,8 @@ jobs:
     env:
       PIVOT_KILL_SET: merge
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
         with:

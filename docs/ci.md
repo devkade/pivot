@@ -88,6 +88,19 @@ When to run what: `npm run check:changed` before each commit (the hook); `npm ru
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
+`check`, `check:dev`, `check:changed`, `test`, `test:unit` and `test:e2e` run under one lock per machine
+(`scripts/check-lock.ts`, a directory `pivot-check.lock` in the OS temp dir). Several sessions on one host running the
+suite at once pushed the load past 50 and made 3–4 tests per run miss their wall-clock deadlines; run one after another,
+the same code failed none. A second run waits and prints, once a minute, which process holds the lock, for how long,
+and in which directory. A lock whose process is gone (killed, or its PID now another program) is removed by the next
+run. A locked script that calls another locked one does not wait on itself (`PIVOT_CHECK_LOCK=held` is set for the
+command). `PIVOT_CHECK_LOCK=off` skips the lock; the CI workflows set it, since each job has its own machine.
+
+The pre-commit hook skips `check:changed` when the commit is exactly what the last passing `check:changed` in this
+worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included
+(`scripts/checked-tree.ts`; the record lives in the worktree's git dir). A run with `--base`, or one during which the
+working tree changed, records nothing.
+
 ## Compile cache
 
 Every job sets `NODE_COMPILE_CACHE=/tmp/node-compile-cache`. The e2e kill suites start one real child `node` per step, and each child imports the whole host assembly: about 0.4 s of CPU per process, half of it recompiling the same modules. Node's compile cache stores the compiled code on disk keyed by file content, so the first child fills it and the rest reuse it. Measured locally on the e2e suite at `PIVOT_KILL_REPEATS=1`: user CPU 2m58 and 2m52 without, 1m40 and 1m34 with (a cold cache each time started from an empty directory); the cache is safe across concurrent processes and invalidates itself when a file or the Node version changes. Locally: `NODE_COMPILE_CACHE=/tmp/ncc npm run test:e2e`.
