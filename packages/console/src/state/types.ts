@@ -4,9 +4,6 @@
 /** The views a person can open: Main, All, or one Ticket. */
 export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
 
-/** Whose conversation a row belongs to: Main's, or an Executor's (a Ticket's). */
-export type Role = "main" | "executor";
-
 export interface Usage {
   readonly input: number;
   readonly output: number;
