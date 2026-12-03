@@ -34,6 +34,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   its tool call); the `pivot.receive` and `pivot.route` spans carry `triggerId`, the `pivot.outbox.send` span carries
   `triggerRef` and links to the receive span; and Main's copy of the message carries `receivedAt`. Older records lack
   the fields and read as before (`trigger-links.test.ts`).
+- Telemetry keeps a permanent daily summary: once a UTC day ends, its spans (by name and low-cardinality attributes
+  such as provider, model, role, outcome) and metric series are summed into `telemetry_daily` in `telemetry.sqlite`
+  (count, sum, min, max, errors, p50, p90), which raw-telemetry retention never prunes. It runs at open and hourly,
+  once per day, and never names an id (`telemetry-daily.test.ts`).
 - An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and
