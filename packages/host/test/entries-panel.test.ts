@@ -59,7 +59,7 @@ test("the panel lists every entry, the host's own included, with the scopes its 
   const byId = new Map(rows.map((row) => [row.id, row]));
   assert.deepEqual(
     rows.map((row) => row.id),
-    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills"],
+    ["room", "tool-bash", "tool-wait-for", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills"],
   );
   assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
   assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
