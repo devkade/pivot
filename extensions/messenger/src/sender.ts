@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { type ChannelAPI, type ChannelSendResult, type TextLimit, splitText } from "@pivot/extension-api";
+import type { ChannelAPI, ChannelSendResult, TextLimit } from "@pivot/extension-api";
+import { splitMarkdown } from "./fences.ts";
 import { channelOf } from "./keys.ts";
 import { type Chunk, findOwnChunks } from "./own-chunks.ts";
 import { DiscordGoneError, type DiscordPostedMessage, type DiscordTransport } from "./transport.ts";
@@ -36,7 +37,7 @@ export function createSender(options: SenderOptions): Sender {
   const { transport, now, nonceWindowMs = DEFAULT_NONCE_WINDOW_MS, botUserId, botMessageIds, postedNonces, replyTarget } = options;
   const sent = new Map<string, Exclude<ChannelSendResult, "gone">>();
   const chunksOf = (text: string, messageId: string): Chunk[] =>
-    splitText(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
+    splitMarkdown(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
   const findLanded = (channelId: string, chunks: readonly Chunk[], earlier: number) =>
     findOwnChunks({ transport, botUserId: botUserId(), postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS);
   return {

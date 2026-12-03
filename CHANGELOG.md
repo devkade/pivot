@@ -313,6 +313,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - `npm run usage` counts a messenger message as answered by a `reply` only once that reply's Receipt was sent, and
   measures the person's wait to the first reply that was sent; a reply still pending, or into a Thread that was gone,
   no longer counts (`packages/core/test/usage.test.ts`).
+- A long Discord answer whose fenced code block is cut between two messages no longer leaves one message with an
+  unclosed block and the next starting mid-block: the first piece closes the fence and the next reopens it with the same
+  info string, within the same per-message budget. A text with no fence, or with one inside a list item or a
+  quote, is cut as before; tables still arrive as raw `|` lines (`extensions/messenger/test/split-send.test.ts` S7, S8).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
