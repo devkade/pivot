@@ -317,7 +317,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
                   ? ""
                   : `; open questions: ${view.questions.map((item) => `${item.id} (${item.blocking ? "blocking" : "non-blocking"}) ${JSON.stringify(item.text)}`).join("; ")}`
               }`;
-        return text(`report ${result.result}; the ticket is ${result.stage}${tail}`);
+        return text(`report ${result.result}; ${result.result === "ignored" && (result.stage === "completed" || result.stage === "dropped") ? "the period's result is already recorded; " : ""}the ticket is ${result.stage}${tail}`);
       } catch (error) {
         return failure(error);
       }

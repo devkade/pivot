@@ -25,6 +25,7 @@ anchor StartCommitChecksStop          packages/core/src/ticket-task.ts 1 'if (st
 anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await isStopping(runtime, input.ticketId))'
 anchor ReportChecksStopping           packages/core/src/report.ts      1 'if (state.stopping === true) return { kind: "ignored", stage: "stopped" };'
 anchor ReportNeedsStartCommit         packages/core/src/report.ts      1 'if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };'
+anchor "ReportCommit needs no result"  packages/core/src/report.ts      1 'if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), latch };'
 anchor DeliverChecksStopping          packages/core/src/deliver.ts     1 'if (state?.stopping === true) throw new CoreError("ticket_stopped"'
 anchor DriveChecksStop                packages/core/src/deliver.ts     1 'if (state?.stopping === true) return;'
 anchor UseLock                        packages/core/src/deliver.ts     1 'await rt.lock(ticketId, async () => {'

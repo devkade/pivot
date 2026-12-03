@@ -1,6 +1,6 @@
 {
   "files": {
-    "packages/core/src/api.ts": 808,
+    "packages/core/src/api.ts": 807,
     "packages/core/src/docs.ts": 402,
     "packages/core/src/runtime.ts": 416,
     "packages/core/src/tools.ts": 421,
@@ -51,8 +51,8 @@
     "packages/core/src/recovery.ts:recoverAssignments.startSpan()": 46,
     "packages/core/src/recovery.ts:sweepOutbox": 41,
     "packages/core/src/reply-nudge.ts:readRun": 51,
-    "packages/core/src/report.ts:report": 108,
-    "packages/core/src/report.ts:report.commit()": 86,
+    "packages/core/src/report.ts:report": 103,
+    "packages/core/src/report.ts:report.commit()": 81,
     "packages/core/src/retry.ts:retry": 111,
     "packages/core/src/retry.ts:retry.startSpan()": 106,
     "packages/core/src/retry.ts:retry.startSpan().lock()": 102,

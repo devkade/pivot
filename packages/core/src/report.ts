@@ -60,13 +60,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };
     const latch = checkpoint.latch;
     const recorded = state.result;
-    if (recorded !== null) {
-      const recordedState = recorded.state ?? "ready";
-      const repeats = recordedState === input.state && recorded.text === input.text && recorded.evidence === evidence;
-      if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
-    }
+    if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), latch };
     const latest = state.latestReport;
-    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
+    if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     const seq = state.reportSeq + 1;
@@ -124,11 +120,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         data: reportEntryData(input, { evidence, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
-    const firstEnding = ending !== undefined && recorded === null;
     return {
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
-      latch: firstEnding ? latch : undefined,
+      latch: ending === undefined ? undefined : latch,
       attention: ending === undefined && effect.changed,
     };
   }, CTX);

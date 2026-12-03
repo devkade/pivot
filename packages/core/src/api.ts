@@ -204,15 +204,14 @@ export interface ReplyResult {
 export type ReportResult =
   /**
    * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a) and a
-   * `dropped` Report ends it as Dropped (S4); a later `ready` or `dropped` Report while the period has not ended
-   * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change;
+   * `dropped` Report ends it as Dropped (S4). The other states are recorded and relayed to the Main Session without a stage change;
    * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`); a `failed` Report makes the Ticket
    * retryable (S6).
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
   /**
-   * The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told
-   * off. A Report that arrives after a stop was decided is also ignored, with `stage: "stopped"` (S6).
+   * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
+   * also ignored, with `stage: "stopped"` (S6).
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
@@ -646,9 +645,9 @@ export interface Core {
    * finishes), and relays the Report to the Main Session so a person gets the result. `dropped` does the same and
    * ends the period as Dropped.
    *
-   * Idempotent: a later `ready` or `dropped` Report while the open period has not ended replaces the recorded result
-   * (unless it repeats it); once the period ended, Reports return `ignored`. A Report with `question`, `withdraw`, or
-   * state `blocked` or `idle` changes `TicketView.status` and `questions` in the same commit as its relay (S5).
+   * Idempotent: once a terminal result is recorded or the period has ended, further Reports return `ignored`.
+   * A Report with `question`, `withdraw`, or state `blocked` or `idle` changes `TicketView.status` and `questions`
+   * in the same commit as its relay (S5).
    * Rejects `invalid_input` (unknown state, a malformed or over-limit question, `question` with `ready`/`dropped`),
    * `unknown_ticket`, `unavailable`.
    *
