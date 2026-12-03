@@ -37,34 +37,44 @@ def blocks_under_bundle1(verdict):
 def replay(reviews, reward, rounds=ROUNDS):
     """Bundle 1 counts each person request on its own: the third failing review, or the third without a verdict, ends
     that request's reviews, and a later message from the person starts a new count. A review past a limit is refused,
-    so what it would have changed is not counted."""
+    so what it would have changed is not counted. The limits count each verdict as bundle 1 reads it. Once a verdict in
+    a request reads differently, the stored reviews after it answer a run that would not have happened, so a limit the
+    request reaches after that is an estimate and is marked uncertain."""
     kinds = [reading(r) for r in reviews]
     keys = [(r.get('parent'), r.get('request', 0)) for r in reviews]  # one count per conversation and request
     changes = []
-    failing, unjudged, ended, refused, none = Counter(), Counter(), {}, Counter(), 0
+    failing, unjudged, ended, refused, none, diverged = Counter(), Counter(), {}, Counter(), 0, set()
     for i, review in enumerate(reviews):
-        if keys[i] in ended:
-            refused[keys[i]] += 1
+        key = keys[i]
+        if key in ended:
+            refused[key] += 1
             continue
         verdict = review['verdict']
-        if kinds[i] == 'pass' and unmet(verdict):
+        kind = kinds[i]
+        if kind == 'pass' and unmet(verdict):
             changes.append({'rule': 'missed criterion blocks a pass', 'review': i + 1, 'criteria': [c.get('id') for c in unmet(verdict)]})
-        if kinds[i] == 'fail' and not blocks_under_bundle1(verdict):
+            kind = 'fail'
+        elif kind == 'fail' and not blocks_under_bundle1(verdict):
             changes.append({'rule': 'a note does not block', 'review': i + 1})
-        if kinds[i] == 'fail':
-            failing[keys[i]] += 1
-        if kinds[i] == 'none':
-            unjudged[keys[i]] += 1
+            kind = 'pass'
+        if kind == 'fail':
+            failing[key] += 1
+        if kind == 'none':
+            unjudged[key] += 1
             none += 1
-        if failing[keys[i]] >= rounds:
-            ended[keys[i]] = {'rule': f'failing-review limit ({rounds}) ends the request', 'review': i + 1, 'request': keys[i][1]}
-        elif unjudged[keys[i]] >= UNJUDGED_LIMIT:
-            ended[keys[i]] = {'rule': f'no-verdict limit ({UNJUDGED_LIMIT}) ends the request', 'review': i + 1, 'request': keys[i][1]}
+        uncertain = {'uncertain': True} if key in diverged else {}
+        if failing[key] >= rounds:
+            ended[key] = {'rule': f'failing-review limit ({rounds}) ends the request', 'review': i + 1, 'request': key[1], **uncertain}
+        elif unjudged[key] >= UNJUDGED_LIMIT:
+            ended[key] = {'rule': f'no-verdict limit ({UNJUDGED_LIMIT}) ends the request', 'review': i + 1, 'request': key[1], **uncertain}
+        if kind != kinds[i]:
+            diverged.add(key)
     changes += [{**end, 'refused_after': refused[key]} for key, end in ended.items()]
     sequence = ''.join(MARK[k] if i == 0 or keys[i] == keys[i - 1] else '/' + MARK[k] for i, k in enumerate(kinds))
+    caps = [e for e in ended.values() if e['rule'].startswith('failing-review')]
     return {'sequence': sequence, 'none': none, 'reward': reward,
             'none_limit_hit': any(e['rule'].startswith('no-verdict') for e in ended.values()),
-            'capped': any(e['rule'].startswith('failing-review') for e in ended.values()), 'changes': changes}
+            'capped': bool(caps), 'cap_uncertain': any(e.get('uncertain') for e in caps), 'changes': changes}
 
 
 def trial_reward(trial):
@@ -103,7 +113,8 @@ def markdown(rows):
              'Sequence: ✓ pass, ✕ fail, ∅ no verdict, / a new request from the person. Reward is the grader result of the stored run.', '',
              '| Arm | Item | Reviews | Reward | What changes |', '| --- | --- | --- | --- | --- |']
     for r in changed:
-        what = '; '.join(f"{c['rule']} (review {c['review']}" + (f", {c['refused_after']} later reviews refused" if 'refused_after' in c else '') + ')' for c in r['changes'])
+        what = '; '.join(f"{c['rule']} (review {c['review']}" + (f", {c['refused_after']} later reviews refused" if 'refused_after' in c else '')
+                         + (', uncertain: an earlier verdict in the request changed' if c.get('uncertain') else '') + ')' for c in r['changes'])
         lines.append(f"| {r['arm']} | {r['item']} | {r['sequence']} | {r['reward']} | {what} |")
     return '\n'.join(lines) + '\n'
 
