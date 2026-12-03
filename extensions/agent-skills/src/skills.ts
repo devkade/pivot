@@ -63,17 +63,19 @@ export function parseSkillFile(text: string, fallbackName: string): ParsedSkill 
       for (let i = 0; i < lines.length; i++) {
         const match = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i]!);
         if (!match) continue;
-        let value = match[2]!.trim().replace(/^["'](.*)["']$/, "$1");
+        const raw = match[2]!.trim();
+        let value = raw.replace(/^["'](.*)["']$/, "$1");
         // A block scalar (`>`, `>-`, `|`, ...) carries its text on the indented lines below; the prompt shows one line,
-        // so both styles fold to single spaces.
-        if (/^[>|][+-]?\d*$/.test(value)) {
+        // so both styles fold to single spaces. A quoted `">"` is plain text, not a marker.
+        if (/^[>|][+-]?\d*(\s+#.*)?$/.test(raw)) {
           const block: string[] = [];
           while (i + 1 < lines.length && (lines[i + 1]!.trim() === "" || /^\s/.test(lines[i + 1]!))) block.push(lines[++i]!.trim());
           value = block.filter((line) => line.length > 0).join(" ");
         }
         if (match[1] === "name" && value.length > 0) name = value;
         if (match[1] === "description") description = value;
-        if (match[1] === "disable-model-invocation") userOnly = value === "true";
+        // Read the way YAML reads a boolean (`True`, a trailing comment): a misread here would offer the skill to "*".
+        if (match[1] === "disable-model-invocation") userOnly = /^true$/i.test(value.replace(/\s+#.*$/, "").replace(/^["'](.*)["']$/, "$1"));
       }
     }
   }

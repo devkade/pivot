@@ -7,8 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder to Executors without
-  listing each name. It leaves out a skill marked `disable-model-invocation: true` (one written for a person to type)
+- `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
+  list reaches Main and the Executor alike, one prompt line per skill on every request. It leaves out a skill marked `disable-model-invocation: true` (one written for a person to type)
   unless `include` names it too; an explicit list without `"*"` behaves as before. The skills loader also follows a
   skill folder that is a symbolic link and reads a YAML block description (`>`, `>-`, `|`) instead of showing the
   marker (`extensions/agent-skills/test/skills.test.ts`).
