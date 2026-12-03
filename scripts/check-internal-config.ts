@@ -33,7 +33,7 @@ const RULES: readonly Rule[] = [
   { kind: "platform ID", pattern: /(?<![\p{L}\d])\d{17,20}(?![\p{L}\d])/gu },
   { kind: "verification run ID", pattern: /\b20\d{6}-\d{6}\b/g },
   // One skill inside a person's own agent folder is their setup; the folder alone is a product default.
-  { kind: "personal skill path", pattern: /(?<![\w./-])(?:~|\$\{?HOME\}?)[/\\]\.(?:agents|claude|codex|cursor)[/\\]skills[/\\][\w.-]+/gi },
+  { kind: "personal skill path", pattern: /(?<![\w./-])(?:~|\$\{?HOME\}?)[/\\]\.(?:agents|claude|codex|cursor)[/\\]skills[/\\][\p{L}\p{N}_.-]+/giu },
 ];
 
 // Exceptions are exact values at exact paths, never an exemption for everything in a test or docs directory.
