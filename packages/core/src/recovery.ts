@@ -148,6 +148,11 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
   return { sent, gone, failed, opening };
 }
 
+async function outboxIsEmpty(rt: Runtime): Promise<boolean> {
+  const index = await rt.harness.snapshot(OutboxDoc, CTX);
+  return (index?.pending.length ?? 0) === 0 && (index?.opening?.length ?? 0) === 0;
+}
+
 export function startOutboxSweeper(rt: Runtime): { stop(): Promise<void> } {
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
@@ -155,6 +160,10 @@ export function startOutboxSweeper(rt: Runtime): { stop(): Promise<void> } {
     running = running.then(async () => {
       if (stopped) return;
       try {
+        // A pass with nothing queued does nothing, so it records nothing (neither this span nor the opening sweep's): on
+        // a quiet instance these passes were two thirds of every span stored. The first pass of a process is always
+        // recorded, so each open shows its sweep. A read that fails counts as not empty, so the span records the failure.
+        if (!afterOpen && (await outboxIsEmpty(rt).catch(() => false))) return;
         await rt.telemetry.startSpan({ name: "pivot.recovery.outbox", attributes: { afterOpen } }, async (span) => {
           const counts = await sweepOutbox(rt, { afterOpen });
           span.setAttributes({

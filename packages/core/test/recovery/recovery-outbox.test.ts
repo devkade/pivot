@@ -4,7 +4,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { SendAttempt } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../../src/index.ts";
-import { deferred, say, scripted, startPivot, withPivot, withTimeout } from "../kit.ts";
+import { deferred, observedTelemetry, say, scripted, startPivot, withPivot, withTimeout } from "../kit.ts";
 import { crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 
 function spied(messenger: FakeMessenger = createFakeMessenger()) {
@@ -199,5 +199,31 @@ test("a Receipt that lands on its last attempt is sent, not failed", TEST_OPTION
     assert.deepEqual(await probe.pendingReceipts(), []);
     const board = await core.read({ kind: "health" });
     assert.deepEqual(board.filter((entry) => entry.key.startsWith("core/answer-not-delivered")), [], "nothing is lost");
+  });
+});
+
+// The sweeper runs every few seconds for the life of the process. A pass over an empty outbox did nothing and stored a
+// span saying so; on the dev instance those were 20,151 of 30,953 spans in a week. Only the first pass of a process and
+// a pass with something queued are recorded now, for the pass's own span and the opening sweep's below it.
+test("an outbox sweep pass with nothing queued records no span; the first pass and a pass with a queued answer do", TEST_OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  const telemetry = observedTelemetry();
+  let clock = Date.now();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), messenger, telemetry, outboxSweepMs: 5, now: () => clock }, async ({ core }) => {
+    await telemetry.waitEnded("pivot.recovery.outbox");
+    // About a dozen 5 ms passes over an empty outbox. The answer below is sent by one of these passes, which shows the
+    // timer kept running while nothing was recorded.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(telemetry.endedCount("pivot.recovery.outbox"), 1, "idle passes after the first record no pass span");
+    assert.equal(telemetry.endedCount("pivot.outbox.opening"), 1, "nor an opening-sweep span");
+
+    await messenger.emit({ text: "hi", addressed: false });
+    messenger.failNextSends(1);
+    const stuck = (await core.reply({ threadKey: messenger.channel, text: "late", idempotencyKey: "k-idle" })).receipt;
+    assert.equal(stuck.status, "pending");
+    clock += 10 * 60_000;
+    await telemetry.waitFor(async () => (await core.read({ kind: "receipt", messageId: stuck.messageId }))?.status === "sent", "a pass to send the queued answer");
+    // The Receipt is committed `sent` inside the pass, before its span ends.
+    await withTimeout(telemetry.waitEnded("pivot.recovery.outbox", 2), "the span of the pass that had an answer queued");
   });
 });
