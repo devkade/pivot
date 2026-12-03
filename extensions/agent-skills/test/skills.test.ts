@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import fc from "fast-check";
 import { describeSkills, formatSkillsForPrompt, loadSkills, parseSkillFile } from "../src/skills.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-skills-"));
@@ -146,4 +147,40 @@ test("skills: the user-only mark is read as YAML reads a boolean, so \"*\" never
   const marked = (value: string): boolean => parseSkillFile(`---\nname: x\ndisable-model-invocation: ${value}\n---\nbody\n`, "x").userOnly;
   assert.deepEqual(["true", "True", "TRUE", "true # person only", '"true"'].map(marked), [true, true, true, true, true]);
   assert.deepEqual(["false", "no-such", ""].map(marked), [false, false, false]);
+});
+
+test("41169a62: wildcard discovery honors supported user-only frontmatter spellings", async () => {
+  const { home: base, shared, agent } = await home();
+  await fc.assert(fc.asyncProperty(
+    fc.boolean(),
+    fc.constantFrom("", "upper", "title"),
+    fc.constantFrom("", "'", '"'),
+    fc.constantFrom(" ", "  ", "\t"),
+    fc.constantFrom("", " # person preference"),
+    async (marked, casing, quote, space, comment) => {
+      const word = marked ? "true" : "false";
+      const value = casing === "upper" ? word.toUpperCase() : casing === "title" ? word[0]!.toUpperCase() + word.slice(1) : word;
+      const text = `---\nname: sample\ndisable-model-invocation:${space}${quote}${value}${quote}${comment}\ndescription: Sample\n---\nbody\n`;
+      await put(shared, "sample", text);
+      const { skills } = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*"] } });
+      assert.deepEqual(skills.map(({ name }) => name), marked ? [] : ["sample"]);
+    },
+  ), { seed: 41169, numRuns: 80 });
+});
+
+test("fc29b755: indentation and chomping indicator order preserve a block description", () => {
+  fc.assert(fc.property(
+    fc.constantFrom(">", "|"),
+    fc.integer({ min: 1, max: 9 }),
+    fc.constantFrom("+", "-"),
+    fc.constantFrom("", " # description"),
+    fc.constantFrom(" ", "  ", "\t"),
+    (style, indent, chomp, comment, space) => {
+      const padding = " ".repeat(indent);
+      for (const header of [`${style}${indent}${chomp}`, `${style}${chomp}${indent}`]) {
+        const text = `---\ndescription:${space}${header}${comment}\n${padding}First line\n\n${padding}Second line\nname: sample\n---\nbody\n`;
+        assert.deepEqual(parseSkillFile(text, "fallback"), { name: "sample", description: "First line Second line", userOnly: false });
+      }
+    },
+  ), { seed: 292755, numRuns: 100 });
 });
