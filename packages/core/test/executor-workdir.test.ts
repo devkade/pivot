@@ -96,7 +96,8 @@ test("the built-in Executor's file tools write and edit outside the Ticket's dir
   });
 });
 
-test("Main's file tools still refuse a path that escapes its working directory", OPTIONS, async () => {
+// The owner, 2026-12-04: no file tool limits paths in any role. Main writes and edits outside its working directory too.
+test("Main's file tools write and edit outside its working directory", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const absolute = join(dir, "absolute.txt");
@@ -106,18 +107,15 @@ test("Main's file tools still refuse a path that escapes its working directory",
     const main = scripted((last, index) => {
       if (index > 0) results.push(last.text);
       if (index === 0) return call("write", { path: absolute, content: "hi\n" });
-      if (index === 1) return call("write", { path: "../relative.txt", content: "hi\n" });
-      if (index === 2) return call("edit", { path: outside, edits: [{ oldText: "kept", newText: "edited" }] });
+      if (index === 1) return call("edit", { path: outside, edits: [{ oldText: "kept", newText: "edited" }] });
       return say("done");
     });
     const codingTools = [{ tool: "write", scope: "main" }, { tool: "edit", scope: "main" }] as const;
-    await withPivot({ main, exec: scripted(() => say("unused")), builtin, codingTools, env: workDirEnv, messengerless: true }, async ({ core }) => {
+    await withPivot({ main, exec: scripted(() => say("unused")), builtin, mainWorkDir: builtin.agentHome, codingTools, env: workDirEnv, messengerless: true }, async ({ core }) => {
       await core.receive(consoleTrigger("m1", "write outside"));
-      await until(() => results.length >= 3, "Main's three results");
-      assert.equal(existsSync(absolute), false, "Main's absolute write did not land");
-      assert.equal(existsSync(join(dir, "relative.txt")), false, "Main's ../ write did not land");
-      assert.equal(readFileSync(outside, "utf8"), "kept\n", "Main's edit left the outside file as it was");
-      for (const result of results) assert.match(result, /outside this session's working directory/, `Main was told why: ${JSON.stringify(result)}`);
+      await until(() => results.length >= 2, "Main's two results");
+      assert.equal(readFileSync(absolute, "utf8"), "hi\n", `Main's absolute write landed: ${JSON.stringify(results)}`);
+      assert.equal(readFileSync(outside, "utf8"), "edited\n", "Main's edit changed the outside file");
     });
   });
 });

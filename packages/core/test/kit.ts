@@ -303,6 +303,8 @@ export interface StartConfig {
   readonly executors?: Readonly<Record<string, ExecutorExtension>>;
   readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
+  // Main's working directory, as the host passes the agent home. Absent: Main has no environment for its path tools.
+  readonly mainWorkDir?: string;
   readonly env?: HarnessOptions["env"];
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
@@ -424,6 +426,7 @@ export async function startPivot(config: StartConfig) {
       ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name, ...toolEntries("executor").map((entry) => entry.name)] } }
       : {}),
     ...(config.env ? { env: config.env } : {}),
+    ...(config.mainWorkDir ? { mainWorkDir: config.mainWorkDir } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
     ...(config.homeChannel === undefined ? {} : { homeChannel: config.homeChannel }),
     ...(config.mainAgent === undefined && toolEntries("main").length === 0
