@@ -29,8 +29,8 @@ const PINNED = {
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
-  // on 15 live Tickets each (PR 316).
-  executorTools: "54a71f8e681ce0ab31cca901492883ca0b8519b4cb9179bbd70658424f100bf2",
+  // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way.
+  executorTools: "b34766d344dea3dfacacdd9640da5baefd2756e339d6f6f49e3630e303bd5939",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 

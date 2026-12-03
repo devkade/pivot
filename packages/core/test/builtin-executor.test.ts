@@ -119,7 +119,9 @@ test("the built-in Executor's prompt names its offered coding tools in pi's word
   assert.equal(await render("tools", ["report", "write", "read"]), "- read: Read file contents\n- write: Create or overwrite files");
   assert.equal(
     await render("rules", ["report", "write", "read"]),
-    "- Use read to examine files instead of cat or sed.\n- Use write only for new files or complete rewrites.",
+    "- Use read to examine files instead of cat or sed.\n" +
+      "- To look at a file's contents, call read, not cat, head, tail or sed -n through bash; read only the range you need, and several reads in one turn are fine. Keep bash for git, builds, tests and searches.\n" +
+      "- Use write only for new files or complete rewrites.",
   );
   assert.equal(await render("tools", ["report"]), undefined);
   assert.equal(await render("rules", ["bash"]), undefined, "bash has no rule: pi's 'Use bash for file operations' is left out");
