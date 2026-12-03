@@ -21,7 +21,8 @@ const BEFORE = {
   sections: ["codemode", "skills", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
-  promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  // Since then it gained the line sending file work to read, write and edit.
+  promptSha256: "1d7121959c2749ed20f20c95cf243c2aa9aa50805b6b6d092ef5b3fa69190266",
 };
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");

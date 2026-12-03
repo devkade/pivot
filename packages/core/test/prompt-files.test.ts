@@ -23,7 +23,7 @@ const PINNED = {
   // not the age of its last report, says whether anything is still running.
   // 14: the core no longer posts a start notice; after create_ticket Main says one short line in the new thread itself.
   main: "87c8124eed936b080cc4e78157060e08b6439d028761e8e277e6b06a39520527",
-  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  executor: "1d7121959c2749ed20f20c95cf243c2aa9aa50805b6b6d092ef5b3fa69190266",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
