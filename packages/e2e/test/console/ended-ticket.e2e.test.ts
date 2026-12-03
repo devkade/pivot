@@ -33,8 +33,9 @@ before(async () => {
       { ticketId: "T6", title: "Write the notes", ...done, outcome: { state: "ready", text: "The notes are written.", endedAt: STARTED + 192 * MINUTE } },
       { ticketId: "T7", title: "Rewrite the parser", status: "stopped", startedAt: STARTED, updatedAt: STARTED + 50 * MINUTE, assignments: 1 },
       { ticketId: "T8", title: "Tidy the docs", ...done, outcome: { state: "ready", text: "The first pass is done.", endedAt: STARTED + 192 * MINUTE } },
+      { ticketId: "T9", title: "Format the outcome", ...done, outcome: { state: "ready", text: "**Fixed.**\n\n- one\n- <b>two</b>", endedAt: STARTED + 192 * MINUTE } },
     ],
-    entries: { main: answers("main", [undefined]), T5: answers("five", [0.25, undefined, 0.5]), T6: answers("six", [0.1]), T7: answers("seven", [0.2]), T8: answers("eight", [0.1]) },
+    entries: { main: answers("main", [undefined]), T5: answers("five", [0.25, undefined, 0.5]), T6: answers("six", [0.1]), T7: answers("seven", [0.2]), T8: answers("eight", [0.1]), T9: answers("nine", [0.1]) },
   });
   browser = await launchBrowser();
 });
@@ -85,6 +86,17 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     }
   });
 }
+
+test("an outcome written in Markdown is drawn as Markdown, and raw HTML in it stays text", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T9`, DESKTOP);
+  try {
+    await page.waitForSelector(".ticket-head .ticket-outcome strong >> text=Fixed.");
+    assert.deepEqual(await page.locator(".ticket-head .ticket-outcome li").allTextContents(), ["one", "<b>two</b>"]);
+    assert.equal(await page.locator(".ticket-head .ticket-outcome b").count(), 0);
+  } finally {
+    await context.close();
+  }
+});
 
 test("sending to a Completed Ticket resumes it: the status line says so, and the view reads it as working again", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T6`, DESKTOP);
