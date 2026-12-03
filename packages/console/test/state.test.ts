@@ -1010,6 +1010,21 @@ test("/compact that a Stop cannot abort (a model request waits for it) keeps run
   assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "압축했습니다: 300,000 토큰 → 30,000 토큰, 1.0초"]);
 });
 
+test("a Stop that reaches a later request (this one had ended between reads) says so instead of claiming this one stopped", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0, last: { requestId: "other", state: "aborted", startedAt: 2_000, tokensBefore: 1 } } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "compact" && [line.phase, line.said], ["done", "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다"]);
+});
+
 test("a running /compact keeps its line however many commands follow it; ended lines go first", async () => {
   const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
   const { actions, store } = harness((call) => {

@@ -118,9 +118,11 @@ async function stopCompaction(ctx: Context, view: View, id: string): Promise<voi
   let notice: string | undefined;
   let error: string | undefined;
   try {
-    const answer = await ctx.client.post<{ aborted: number; blocking: number }>("/api/compaction/abort", { conversation: conversationParam(view) });
+    const answer = await ctx.client.post<{ aborted: number; blocking: number; last?: CompactionRequest }>("/api/compaction/abort", { conversation: conversationParam(view) });
     const now = compactEcho(ctx, view, id);
-    if (answer.aborted > 0) return void (now && end(ctx, view, now, { said: "압축을 중단했습니다", tone: "quiet" }));
+    // The abort is the conversation's: when the newest request is not this line's, this one had ended and a later one stopped.
+    const later = echo.phase === "running" && answer.last !== undefined && answer.last.requestId !== echo.requestId;
+    if (answer.aborted > 0) return void (now && end(ctx, view, now, { said: later ? "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다" : "압축을 중단했습니다", tone: "quiet" }));
     if (answer.blocking > 0) notice = "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다";
   } catch (failure) {
     error = message(failure);
