@@ -32,14 +32,14 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
         exit 1
     fi
 
-    [ -n "$commits" ] || continue
-
-    # The tests run once, for the checked-out branch: they read the working tree, which is that commit.
+    # The tests run once, for the checked-out branch, even when the destination already has its commits (a
+    # fast-forward of one branch to another's tip): they read the working tree, which is that commit.
     if [ -z "${test_tip:-}" ] && [ "$local_oid" = "$(git rev-parse HEAD)" ]; then
         case "$remote_ref" in
             refs/heads/*)
                 test_tip=$local_oid
                 # Only what the destination lacks: its old tip, or for a new branch the remote's default branch.
+                # With neither known, every unit test runs.
                 case "$remote_oid" in
                     *[!0]*) test_base=$remote_oid ;;
                     *) test_base=$(git rev-parse --verify -q "refs/remotes/$1/HEAD") || test_base= ;;
@@ -47,6 +47,9 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
                 ;;
         esac
     fi
+
+    [ -n "$commits" ] || continue
+
     printf '%s\n' "$commits" | LC_ALL=C awk '
         NR % 3 == 1 { commit = $0; next }
         {
@@ -69,9 +72,15 @@ if [ ! -f "$root/scripts/affected.ts" ]; then
     exit 0
 fi
 cd "$root" || exit 1
+# A tracked edit not in the commit would be tested in its place.
+if ! git diff --quiet HEAD --; then
+    printf 'pre-push: tracked files differ from the pushed commit, so its tests cannot run here. Commit or stash them and push again.\n' >&2
+    exit 1
+fi
 npm run check:static </dev/null || exit 1
 if [ -n "$test_base" ]; then
     node scripts/affected.ts --base "$test_base" </dev/null
 else
-    node scripts/affected.ts </dev/null
+    printf 'pre-push: no base known for a new branch (git remote set-head %s --auto sets one); running every unit test.\n' "$1" >&2
+    node scripts/test-unit.ts </dev/null
 fi
