@@ -6,7 +6,7 @@
 //   node .agents/skills/verify-codebase/scripts/metrics.ts [--tests none|fast|full] [--out <dir>] [--baseline <dir>]
 //
 // --tests none   static only (seconds)
-// --tests fast   also times typecheck, check:deps, check:stale-paths, check:tests, check:size and each unit area (default, ~30 s)
+// --tests fast   also times typecheck, check:deps, check:stale-paths, check:tests and each unit area (default, ~30 s)
 // --tests full   also times the e2e suite at PIVOT_KILL_REPEATS=1 with the compile cache (~1 min more)
 // --baseline     a previous run's directory; metrics.md gets a delta column against its metrics.json
 //
@@ -241,7 +241,6 @@ const branches: Branch[] = [
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
   { id: "check:internal-config", command: "npm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["npm", "run", "-s", "check:internal-config"] } },
   { id: "check:tests", command: "npm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:tests"] } },
-  { id: "check:size", command: "npm run check:size", touches: "source text (file and function lengths), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:size"] } },
   ...unitAreas(root).map(
     (area): Branch => ({
       id: `unit:${areaName(area.dir)}`,

@@ -35,7 +35,7 @@ Single-context: one `GLOSSARY.md` at the repo root, and no decision records. See
 
 ## Rules no check enforces
 
-A decision that must keep holding becomes a check or a test (`check:deps`, `check:stale-paths`, `check:tests`, `check:size`, a pinned hash, a contract test), and its reason goes in the commit message. Only what no check can hold is a line below; keep the list short. A mistake caught in review, CI or use goes through the `mistake-to-rule` skill (`.agents/skills/`), which records it as a GitHub issue labelled `area:mistakes` and lands it as one of these.
+A decision that must keep holding becomes a check or a test (`check:deps`, `check:stale-paths`, `check:tests`, a pinned hash, a contract test), and its reason goes in the commit message. Only what no check can hold is a line below; keep the list short. A mistake caught in review, CI or use goes through the `mistake-to-rule` skill (`.agents/skills/`), which records it as a GitHub issue labelled `area:mistakes` and lands it as one of these.
 
 - Wording a model reads (`prompts/*.md`, the Watchdog's in its extension) is pinned by hash: edit the file and its pin in one commit and say what you measured. The core text is only appended to, never replaced.
 - A new option that is off leaves text and behaviour byte for byte unchanged, with a test that says so.

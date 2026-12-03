@@ -1,5 +1,5 @@
 // A committed baseline that may only fall, shared by the guards that tolerate what predates them (check-tests,
-// check-size). The baseline maps a group and a key to the count the tree had when the guard landed; the current tree
+// import cycles). The baseline maps a group and a key to the count the tree had when the guard landed; the current tree
 // fails when any count rises above it, a new key included (its baseline is 0), and also when a count fell and the
 // baseline was not lowered with it, so the slack cannot be spent again later. `--update` writes the lower numbers; it
 // never raises one or adds a key. Raising a number is a hand edit to the baseline file, reviewed with its reason.
