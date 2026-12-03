@@ -77,6 +77,25 @@ class Bundle1ReplayTests(unittest.TestCase):
         self.assertEqual(replay([fail(note, {'claim': 'real', **WITNESS})], 0)['changes'], [])
         self.assertEqual(replay([fail(note, previous=[{'id': 'D1', 'status': 'open'}])], 0)['changes'], [])
 
+    def test_a_fail_that_no_longer_blocks_does_not_count_toward_the_cap(self):
+        defect = {'claim': 'wrong', **WITNESS}
+        note = {'claim': 'NOTE (non-blocking): style', **WITNESS}
+        row = replay([fail(defect), fail(note), fail(defect)], 0)
+        self.assertFalse(row['capped'])
+        self.assertEqual([c['rule'] for c in row['changes']], ['a note does not block'])
+
+    def test_a_cap_reached_after_a_changed_verdict_is_marked_uncertain(self):
+        defect = {'claim': 'wrong', **WITNESS}
+        missed = pas(criteria=[{'id': 'c1', 'result': 'unproven'}])
+        row = replay([missed, fail(defect), fail(defect), pas()], 0)
+        cap = next(c for c in row['changes'] if c['rule'].startswith('failing-review'))
+        self.assertEqual((cap['review'], cap['uncertain']), (3, True))
+        self.assertEqual((row['capped'], row['cap_uncertain']), (True, True))
+        self.assertIn('uncertain: an earlier verdict in the request changed', markdown([{'arm': 'R', 'item': 'x', **row}]))
+        sure = replay([fail(defect), fail(defect), fail(defect)], 0)
+        self.assertEqual((sure['capped'], sure['cap_uncertain']), (True, False))
+        self.assertNotIn('uncertain', next(c for c in sure['changes'] if c['rule'].startswith('failing-review')))
+
     def test_the_report_lists_only_trials_that_change(self):
         rows = [{'arm': 'R', 'item': 'a', 'sequence': '✓', 'reward': 1, 'changes': []},
                 {'arm': 'R', 'item': 'b', 'sequence': '✕✕✕', 'reward': 0, 'changes': [{'rule': 'cap', 'review': 3, 'refused_after': 0}]}]
