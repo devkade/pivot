@@ -80,6 +80,8 @@ export interface ConsoleServer {
   readonly stopped: string[];
   /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
   readonly compacted: unknown[];
+  /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
+  readonly compaction: { hold(): void; release(): void };
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
@@ -101,24 +103,41 @@ type Listener = { readonly key: string; readonly listener: (entries: readonly Fa
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
 // A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
-// The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once.
+// The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once,
+// or, while held, runs until it is released or aborted.
 function fakeCompaction(compacted: unknown[]) {
   const TOKENS = 823_000;
-  let last: { requestId: string; state: string; startedAt: number; endedAt: number; tokensBefore: number; tokensAfter: number } | undefined;
+  type Last = { requestId: string; state: string; startedAt: number; endedAt?: number; tokensBefore: number; tokensAfter?: number };
+  let last: Last | undefined;
+  let held = false;
+  const running = () => (last?.state === "running" ? [{ trigger: "manual", blocking: false, attempt: 1 }] : []);
   return {
-    status: () => ({ tokens: last === undefined ? TOKENS : last.tokensAfter, running: [], ...(last === undefined ? {} : { last }) }),
+    hold: () => void (held = true),
+    release() {
+      held = false;
+      if (last?.state === "running") last = { ...last, state: "compacted", endedAt: last.startedAt + 2_500, tokensAfter: TOKENS / 10 };
+    },
+    status: () => ({ tokens: last?.tokensAfter ?? TOKENS, running: running(), ...(last === undefined ? {} : { last }) }),
     compact: async (input: { requestId: string }) => {
       compacted.push(input);
-      last = { requestId: input.requestId, state: "compacted", startedAt: 1_000, endedAt: 3_500, tokensBefore: TOKENS, tokensAfter: TOKENS / 10 };
+      if (last?.state === "running") return { result: "busy", running: running() };
+      last = held
+        ? { requestId: input.requestId, state: "running", startedAt: Date.now(), tokensBefore: TOKENS }
+        : { requestId: input.requestId, state: "compacted", startedAt: 1_000, endedAt: 3_500, tokensBefore: TOKENS, tokensAfter: TOKENS / 10 };
       return { result: "started", compaction: { ...last, state: "running" } };
+    },
+    abortCompaction: async () => {
+      if (last?.state !== "running") return { aborted: 0, blocking: 0 };
+      last = { ...last, state: "aborted", endedAt: Date.now() };
+      return { aborted: 1, blocking: 0, last };
     },
   };
 }
 
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compacted: unknown[]): ConsoleCore {
-  const compaction = fakeCompaction(compacted);
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compaction: ReturnType<typeof fakeCompaction>): ConsoleCore {
   return {
     compact: compaction.compact,
+    abortCompaction: compaction.abortCompaction,
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
       // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
@@ -189,7 +208,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compacted);
+  const compaction = fakeCompaction(compacted);
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -211,7 +231,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, compacted, push, update, dropFollows, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, update, dropFollows, close: () => server.close() };
 }
 
 /**
