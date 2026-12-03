@@ -102,6 +102,9 @@ test("skills: a block description (`>`, `>-`, `|`) is read from its indented lin
   assert.equal(parseSkillFile(folded, "dir").description, "First line of the description and its second line. After a blank line.");
   const literal = "---\ndescription: |\n    Kept as one prompt line\n    all the same.\nname: literal\n---\nbody\n";
   assert.deepEqual(parseSkillFile(literal, "dir"), { name: "literal", description: "Kept as one prompt line all the same.", userOnly: false });
+  const kept = "---\nname: kept\ndescription: >+ # a comment\n  Kept text.\nnext: y\n---\nbody\n";
+  assert.equal(parseSkillFile(kept, "dir").description, "Kept text.");
+  assert.equal(parseSkillFile("---\nname: quoted\ndescription: \">\"\n---\nbody\n", "dir").description, ">", "a quoted marker is plain text");
   // A block marker with nothing indented under it is no description, so the body's first line stands in, as before.
   assert.equal(parseSkillFile("---\nname: empty\ndescription: >\n---\nbody line\n", "dir").description, "body line");
 });
@@ -124,15 +127,22 @@ test("skills: include \"*\" offers every shared skill except one marked for a pe
   await put(shared, "alpha", skill("alpha", "First"));
   await put(shared, "beta", skill("beta", "Second"));
   await put(shared, "typed", "---\nname: typed\ndisable-model-invocation: true\ndescription: A person types this one\n---\nbody\n");
+  await put(shared, "unmarked", "---\nname: unmarked\ndisable-model-invocation: false\ndescription: Marked false\n---\nbody\n");
   await put(agent, "own-typed", "---\nname: own-typed\ndisable-model-invocation: true\ndescription: Pivot's own\n---\nbody\n");
 
   const all = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*"] } });
-  assert.deepEqual(all.skills.map((s) => s.name), ["alpha", "beta", "own-typed"], "the agent directory is unchanged: everything in it loads");
+  assert.deepEqual(all.skills.map((s) => s.name), ["alpha", "beta", "unmarked", "own-typed"], "the agent directory is unchanged: everything in it loads");
 
   const named = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*", "typed"] } });
-  assert.deepEqual(named.skills.map((s) => s.name), ["alpha", "beta", "typed", "own-typed"]);
+  assert.deepEqual(named.skills.map((s) => s.name), ["alpha", "beta", "typed", "unmarked", "own-typed"]);
 
   // Without the wildcard an explicit list behaves exactly as before, a marked skill included.
   const listed = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["typed"] } });
   assert.deepEqual(listed.skills.map((s) => s.name), ["typed", "own-typed"]);
+});
+
+test("skills: the user-only mark is read as YAML reads a boolean, so \"*\" never offers a marked skill by a spelling slip", () => {
+  const marked = (value: string): boolean => parseSkillFile(`---\nname: x\ndisable-model-invocation: ${value}\n---\nbody\n`, "x").userOnly;
+  assert.deepEqual(["true", "True", "TRUE", "true # person only", '"true"'].map(marked), [true, true, true, true, true]);
+  assert.deepEqual(["false", "no-such", ""].map(marked), [false, false, false]);
 });
