@@ -1,4 +1,5 @@
 import type { Tx } from "@earendil-works/pi-durable";
+import type { SpanAttributes, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { Receipt } from "./api.ts";
 import { type ChannelAPI, type ChannelPost, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
@@ -18,6 +19,7 @@ export function toReceipt(messageId: string, state: Readonly<ReceiptState>): Rec
     ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
     ...(state.dismissedAt !== undefined ? { dismissedAt: state.dismissedAt } : {}),
     ...(state.dismissedBy !== undefined ? { dismissedBy: state.dismissedBy } : {}),
+    ...(state.triggerRef !== undefined ? { triggerRef: state.triggerRef } : {}),
   };
 }
 
@@ -59,8 +61,17 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
   });
 }
 
+function sendAttributes(messageId: string, receipt: Readonly<ReceiptState>): SpanAttributes {
+  return { messageId, ...(receipt.triggerRef === undefined ? {} : { triggerRef: receipt.triggerRef }) };
+}
+
+// The receive span and the send span start from async boundaries that never call each other: a link joins the traces.
+function linkToTrigger(span: TelemetrySpan, receipt: Readonly<ReceiptState>): void {
+  if (receipt.trace !== undefined && span.propagation !== undefined) span.addLink({ context: span.propagation.extract(receipt.trace) });
+}
+
 function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptState>): Promise<Receipt> {
-  return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: { messageId } }, async (span) => {
+  return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: sendAttributes(messageId, receipt) }, async (span) => { linkToTrigger(span, receipt);
     const opening = isOpeningReceipt(messageId);
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
     // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
