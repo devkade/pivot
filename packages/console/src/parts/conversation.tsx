@@ -169,7 +169,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   return (
     <>
       <div className="conv-scroller flex-1 overflow-y-auto" ref={scrollerRef} onScroll={(event) => updateBottom(event.currentTarget)}>
-        <div className="conv-column ml-[calc((100cqw-min(46rem,100cqw-24px))/2)] flex w-[min(46rem,100cqw-24px)] flex-col gap-4 pt-5 pb-10">
+        <div className="conv-column ml-[calc((100cqw-min(--spacing(184),100cqw-24px))/2)] flex w-[min(--spacing(184),100cqw-24px)] flex-col gap-4 pt-5 pb-10">
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
