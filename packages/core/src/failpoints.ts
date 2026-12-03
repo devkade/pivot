@@ -34,6 +34,8 @@ export const FAILPOINTS = [
   "recovery.after-assignments",
   "compaction.before-summary",
   "compaction.after-summary",
+  "compact.after-record",
+  "compact.after-admit",
   "job.after-kill-commit",
   "loop-stop.before-commit",
   "loop-stop.after-commit",

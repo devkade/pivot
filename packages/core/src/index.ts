@@ -1,5 +1,12 @@
 export type {
+  AbortCompactionResult,
   AgentChangeInput,
+  CompactInput,
+  CompactionRequestState,
+  CompactionRequestView,
+  CompactionStatus,
+  CompactionTrigger,
+  CompactResult,
   AgentSettings,
   ConsoleCore,
   ConsoleEntryPoint,
@@ -22,6 +29,7 @@ export type {
   QuestionView,
   ReadQuery,
   ReadResult,
+  RunningCompaction,
   ReceiveResult,
   Receipt,
   ReplyInput,
@@ -47,6 +55,7 @@ export type {
   WatchEntriesInput,
 } from "./api.ts";
 export { CoreError } from "./errors.ts";
+export { COMPACT_INSTRUCTIONS_MAX } from "./manual-compaction.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";

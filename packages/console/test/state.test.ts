@@ -885,3 +885,60 @@ test("when a conversation's first page is told, whether older entries remain is 
   assert.deepEqual(seen, [true]);
   release();
 });
+
+// ---- compacting a conversation on request ---------------------------------------------------------------------------
+
+test("Compact: the confirmation reads the size, the request runs until it ended, and the line says tokens and time", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 823_000 };
+  let reads = 0;
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") {
+      reads += 1;
+      if (reads === 1) return { status: 200, body: { tokens: 823_000, running: [] } };
+      const last = reads < 3 ? request : { ...request, state: "compacted", endedAt: 5_200, tokensAfter: 21_000 };
+      return { status: 200, body: { tokens: 21_000, running: [], last } };
+    }
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.askCompaction(MAIN);
+  assert.equal(store.state.compactions.get("main")?.phase, "asking");
+  assert.equal(store.state.compactions.get("main")?.status?.tokens, 823_000, "the confirmation names the size");
+
+  await actions.compactNow(MAIN, "  keep the invoice range ");
+  await settle();
+  const posted = calls.find((call) => call.method === "POST" && call.path === "/api/compaction");
+  assert.deepEqual(posted?.body, { conversation: "main", requestId: "m-1", instructions: "keep the invoice range" });
+  assert.equal(store.state.compactions.get("main")?.phase, "running");
+  assert.equal(timers.length, 1, "a running request is read again later");
+  timers.shift()?.();
+  await settle();
+  assert.equal(store.state.compactions.get("main")?.phase, "done");
+  assert.equal(store.state.status, "압축했습니다: 823,000 토큰 → 21,000 토큰, 4.2초");
+  assert.equal(timers.length, 0, "an ended request is not read again");
+  assert.ok(calls.some((call) => call.path === "/api/health"), "the Health board is read again");
+});
+
+test("Compact: busy and no-model answers stay in the confirmation; Stop says it stopped", async () => {
+  const answers = [{ result: "busy", running: [{}] }, { result: "no_model" }];
+  const { actions, store, calls } = harness((call) => {
+    if (call.path.startsWith("/api/compaction?")) return { status: 200, body: { tokens: 10, running: [] } };
+    if (call.path === "/api/compaction") return { status: 200, body: answers.shift() };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0 } };
+    return undefined;
+  });
+  const view = ticket("T1");
+  await actions.askCompaction(view);
+  await actions.compactNow(view, "");
+  assert.equal(store.state.compactions.get("ticket:T1")?.error, "이미 압축이 진행 중입니다");
+  await actions.compactNow(view, "");
+  assert.equal(store.state.compactions.get("ticket:T1")?.error, "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다");
+  const asked = calls.find((call) => call.path === "/api/compaction")?.body as { instructions?: string } | undefined;
+  assert.ok(asked !== undefined && !("instructions" in asked), "no words, no instructions");
+  await actions.stopCompaction(view);
+  assert.deepEqual(calls.find((call) => call.path === "/api/compaction/abort")?.body, { conversation: "T1" });
+  assert.equal(store.state.status, "압축을 중단했습니다");
+  actions.closeCompaction(view);
+  assert.equal(store.state.compactions.has("ticket:T1"), false);
+});

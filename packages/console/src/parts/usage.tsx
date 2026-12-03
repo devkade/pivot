@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
+import { Compact } from "./compact.tsx";
 import { useStore } from "../lib/hooks.ts";
 import { sortedEntries } from "../state/actions/index.ts";
 import { contextTone, contextUsePercent, formatContext, formatCost, formatHitRate, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
@@ -50,6 +51,7 @@ export function Usage({ view }: { view: View }) {
           <span>{`적중률 ${details.hit}`}</span>
           <span>{formatCost(details.usage.cost)}</span>
           {context && <span className={tone && cx(tone, tone === "warn" ? "text-warn" : "text-error")}>{formatContext(context.percent, context.window)}</span>}
+          <Compact view={view} />
         </>
       )}
     </div>

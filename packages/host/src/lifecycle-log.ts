@@ -34,5 +34,7 @@ export function lifecycleLine(event: PivotEvent): string {
       return `pivot: reply nudged threads=${idsOf(event.threadKeys)}`;
     case "answer-not-sent":
       return `pivot: answer not sent threads=${idsOf(event.threadKeys)}`;
+    case "compaction":
+      return `pivot: compaction ${event.state} conversation=${event.conversation} request=${event.requestId} tokens=${event.tokensBefore}${event.tokensAfter === undefined ? "" : `->${event.tokensAfter}`}`;
   }
 }

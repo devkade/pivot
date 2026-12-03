@@ -278,13 +278,15 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
     point.startsWith("stop.") ||
     point.startsWith("retry.") ||
     point.startsWith("compaction.") ||
+    point.startsWith("compact.") ||
     point.startsWith("job.") ||
     point.startsWith("loop-stop.") ||
     point === "report.after-attention-commit"
   ) {
     // The S1a story never delivers, asks, stops, retries, runs a job or loops, so no crash can happen there: it runs to its end and is
     // closed cleanly. The deliver points are crashed in follow-recovery.test.ts, the attention point in attention-recovery.test.ts,
-    // the stop and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts, the job point
+    // the stop and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts, the requested compaction's
+    // in manual-compaction-recovery.test.ts, the job point
     // in jobs.test.ts, the loop stop's points in 140-loop-stop.test.ts.
     const telemetry = observedTelemetry();
     const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base), telemetry });

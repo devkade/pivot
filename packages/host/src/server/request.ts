@@ -1,9 +1,13 @@
-import type { ConversationRef, CoreErrorCode, TicketStatus } from "@pivot/core";
+import type { ConversationRef, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { SCOPES, type Scope } from "../entries-panel.ts";
 import { ROLES, type Role } from "../models-panel.ts";
+import { compactionRoute, type CompactionRequest } from "./compaction-route.ts";
+import { BOUNDS, conversationOfString, optionalTextField, RequestError, textField, type ApiError, type Args } from "./request-fields.ts";
+
+export { BOUNDS, RequestError, statusOf, type ApiError } from "./request-fields.ts";
 
 // The one place a raw request becomes a value the rest of the server trusts (boundary discipline). Two Records over
 // the union's kinds say what each request is allowed to do, so a new kind that forgets either does not compile.
@@ -35,6 +39,7 @@ export type Request =
   // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
   | { readonly kind: "dismiss-receipt"; readonly messageId: string }
   | { readonly kind: "abort"; readonly target: "main" }
+  | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
@@ -79,6 +84,9 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "kill-job": true,
   "dismiss-receipt": true,
   abort: true,
+  compaction: false,
+  compact: true,
+  "abort-compaction": true,
   "stop-ticket": true,
   say: true,
   deliver: true,
@@ -107,6 +115,9 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "kill-job": "person",
   "dismiss-receipt": "person",
   abort: "person",
+  compaction: "person",
+  compact: "person",
+  "abort-compaction": "person",
   "stop-ticket": "person",
   say: "person",
   deliver: "person",
@@ -114,69 +125,15 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   webhook: "push",
 };
 
-// Every bound of a person's request lives here and nowhere else; past this module the server trusts its types. A
-// webhook's own bounds are the extension API's (WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS).
-export const BOUNDS = { text: 100_000, id: 200, history: 50, tickets: 25, body: 104_096 } as const;
-
 const HISTORY_LIMIT_DEFAULT = 20;
 const TICKETS_LIMIT_DEFAULT = 20;
 // The Tickets `tasks` reports: everything that has not ended.
 export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
 
-type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
-
-export interface ApiError {
-  readonly code: ApiErrorCode;
-  readonly message: string;
-}
-
-// Thrown by the field readers below and caught by the two parsers; no caller outside this module sees it thrown.
-export class RequestError extends Error {
-  readonly code: ApiErrorCode;
-  constructor(code: ApiErrorCode, message: string) {
-    super(message);
-    this.name = "RequestError";
-    this.code = code;
-  }
-}
-
-// One code maps to one status, here and nowhere else.
-export function statusOf(code: ApiErrorCode): number {
-  if (code === "invalid_input") return 400;
-  if (code === "forbidden") return 403;
-  if (code === "unknown_ticket" || code === "not_found") return 404;
-  if (code === "trigger_owned" || code === "ticket_stopped") return 409;
-  if (code === "too_many") return 429;
-  if (code === "unavailable") return 503;
-  return 500;
-}
-
-type Args = Readonly<Record<string, unknown>>;
-
 function argsOf(value: unknown): Args {
   if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "args must be an object");
   return value as Args;
-}
-
-function textField(args: Args, name: string, max: number): string {
-  const value = args[name];
-  if (typeof value !== "string" || value.length === 0 || value.length > max) {
-    throw new RequestError("invalid_input", `${name} must be a non-empty string of at most ${max} characters`);
-  }
-  return value;
-}
-
-function optionalTextField(args: Args, name: string, max: number): string | undefined {
-  return args[name] === undefined ? undefined : textField(args, name, max);
-}
-
-// The query string's shape: "main" or a Ticket id.
-function conversationOfString(raw: string | null | undefined): ConversationRef {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {
-    throw new RequestError("invalid_input", "conversation must be main or a Ticket id");
-  }
-  return raw === "main" ? "main" : { ticketId: raw };
 }
 
 // Absent changes nothing, null clears it, an object names a model of Pi's registry.
@@ -322,7 +279,7 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
-    const routed = idRoute(method, path);
+    const routed = idRoute(method, path) ?? compactionRoute(method, path, query, body);
     if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };

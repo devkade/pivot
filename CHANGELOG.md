@@ -13,6 +13,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
   by whom on the Receipt, keeps the Receipt and its text, sends nothing, and takes the entry off the health board and
   `npm run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
   `server-request.test.ts`, `server-http.test.ts`).
+- A person can compact a conversation now, Main by default or a Ticket's Executor: the console's **압축** button on a
+  conversation's usage line asks once, naming the conversation, its size in tokens and what compacting costs, takes
+  optional words of what to keep, then shows the run with a Stop and ends with the tokens before and after and how long
+  it took, or why it did not. The core's new `compact` and `abortCompaction` (and `read({ kind: "compaction" })`) go
+  through Durable's own compaction, so Main's summary is still the ticket-state snapshot, now with a `kept on request:`
+  line for the person's words, and an Executor's summarizer gets them as its focus. A request while one runs is refused
+  as busy, a repeat starts nothing, an abort answers once the task settled, and a crash at each step ends in exactly one
+  compaction after the reopen. Routes: `GET/POST /api/compaction`, `POST /api/compaction/abort`; the Health board's
+  `core/main-compaction` says when one runs. Main gets no tool for it (`manual-compaction.test.ts`,
+  `recovery/manual-compaction-recovery.test.ts`, `server-request.test.ts`, `server-http.test.ts`,
+  `packages/console/test/state.test.ts`, `packages/e2e/test/console/compact.e2e.test.ts`).
+
 - A Ticket's view in the console shows the Ticket's state over its conversation and, while the Ticket is in flight,
   a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
   the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a

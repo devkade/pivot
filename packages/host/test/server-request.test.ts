@@ -34,6 +34,21 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
   assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
+
+  assert.deepEqual(get("/api/compaction"), { ok: true, request: { kind: "compaction", conversation: "main" } }, "Main by default");
+  assert.deepEqual(get("/api/compaction", "conversation=t-1"), { ok: true, request: { kind: "compaction", conversation: { ticketId: "t-1" } } });
+  assert.deepEqual(post("/api/compaction", { requestId: "c1" }), { ok: true, request: { kind: "compact", conversation: "main", requestId: "c1" } });
+  assert.deepEqual(post("/api/compaction", { conversation: "t-1", requestId: "c1", instructions: "keep the ids" }), {
+    ok: true,
+    request: { kind: "compact", conversation: { ticketId: "t-1" }, requestId: "c1", instructions: "keep the ids" },
+  });
+  for (const body of [{}, { requestId: "" }, { requestId: "c1", instructions: "k".repeat(2001) }, { requestId: "c1", conversation: 7 }]) {
+    const refused = post("/api/compaction", body);
+    assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 60));
+  }
+  assert.deepEqual(post("/api/compaction/abort", {}), { ok: true, request: { kind: "abort-compaction", conversation: "main" } });
+  assert.deepEqual(post("/api/compaction/abort", { conversation: "t-1" }), { ok: true, request: { kind: "abort-compaction", conversation: { ticketId: "t-1" } } });
+  assert.equal(get("/api/compaction/abort").ok, false, "an abort is a POST");
   assert.deepEqual(post("/api/tickets/t%2D1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } }, "the id decodes");
   const longStop = post(`/api/tickets/${"t".repeat(BOUNDS.id + 1)}/stop`, {});
   assert.equal(longStop.ok === false && longStop.error.code, "invalid_input", "a Ticket id past its bound");

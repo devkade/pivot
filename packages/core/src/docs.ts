@@ -349,3 +349,43 @@ export const JobIndexDoc = defineDoc<JobIndexState>({
   initial: () => ({ seq: 0, running: [], recent: [] }),
   checkpointWhen,
 });
+
+/** One compaction a person asked for (`Core.compact`), keyed by its requestId. `requestId` is "" on an unwritten seed. */
+export type CompactionRequestRecord = {
+  requestId: string;
+  conversationId: number;
+  // The reference the person used: "main", or the Ticket whose Executor conversation it is.
+  ref: "main" | { ticketId: string };
+  instructions: string | null;
+  startedAt: number;
+  tokensBefore: number;
+  // Durable's compaction task; null between the commit that records the request and the one that admits it.
+  taskId: number | null;
+  // The newest compaction task of the conversation before this request: Recovery adopts the first manual one after it.
+  taskFloor: number;
+  state: "running" | "compacted" | "nothing" | "failed" | "aborted";
+  endedAt: number | null;
+  tokensAfter: number | null;
+  error: string | null;
+};
+
+export const CompactionRequestDoc = defineDocFamily<CompactionRequestRecord, null>({
+  kind: "pivot.compaction-request",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ requestId: "", conversationId: 0, ref: "main", instructions: null, startedAt: 0, tokensBefore: 0, taskId: null, taskFloor: 0, state: "running", endedAt: null, tokensAfter: null, error: null }),
+  checkpointWhen,
+});
+
+// A family cannot be scanned: the requests still running (Recovery follows them again), and each conversation's newest.
+// `latest` is keyed by the conversation id as text.
+type CompactionIndexState = { pending: { requestId: string; conversationId: number }[]; latest: Record<string, string> };
+
+export const CompactionIndexDoc = defineDoc<CompactionIndexState>({
+  kind: "pivot.compaction-requests",
+  version: 1,
+  scope: "session",
+  initial: () => ({ pending: [], latest: {} }),
+  checkpointWhen,
+});
