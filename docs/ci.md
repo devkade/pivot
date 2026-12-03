@@ -84,7 +84,7 @@ two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill
   `release only (PIVOT_KILL_SET=merge)`. `npm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
 - `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all npm run check`) and `release.yml` use it.
 
-When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill test before tagging a release.
+When to run what: `npm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `npm run check:changed -- --base origin/dev` per pull request; `npm run check` once on `dev` after a batch of merges; every kill test before tagging a release.
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
@@ -96,7 +96,7 @@ and in which directory. A lock whose process is gone (killed, or its PID now ano
 run. A locked script that calls another locked one does not wait on itself (`PIVOT_CHECK_LOCK=held` is set for the
 command). `PIVOT_CHECK_LOCK=off` skips the lock; the CI workflows set it, since each job has its own machine.
 
-The pre-commit hook skips `check:changed` when the commit is exactly what the last passing `check:changed` in this
+The pre-commit hook skips `check:static` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included
 (`scripts/checked-tree.ts`; the record lives in the worktree's git dir). A run with `--base`, or one during which the
 working tree changed, records nothing.
