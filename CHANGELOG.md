@@ -104,7 +104,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - An Executor's `write` and `edit` now take any path, absolute or `../`, not only paths inside its Ticket's directory,
   so it can edit a worktree, the shared checkout or its own instructions without falling back to `sed` through `bash`.
   `read` was never confined. Main's `write` and `edit` still refuse a path outside its working directory
-  (`packages/core/test/executor-workdir.test.ts`).
+  (`packages/core/test/executor-workdir.test.ts`). The Executor's work-directory line now says it covers the files a
+  Ticket makes for itself, so a file the work names elsewhere is changed in place instead of the Executor stopping to
+  ask (live runs: 1 of 1 blocked before, 3 of 3 edited and created files there after).
 - The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
