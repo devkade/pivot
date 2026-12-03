@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -14,18 +14,17 @@ function repository(t: TestContext) {
   const remote = join(root, "remote.git");
   const work = join(root, "work");
   const run = (args: string[], author = publicEmail, committer = publicEmail) => {
-    const result = spawnSync("git", args, {
-      cwd: root,
-      encoding: "utf8",
-      env: isolatedGitEnv({
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_SYSTEM: "/dev/null",
-        GIT_AUTHOR_NAME: "Contributor",
-        GIT_COMMITTER_NAME: "Contributor",
-        GIT_AUTHOR_EMAIL: author,
-        GIT_COMMITTER_EMAIL: committer,
-      }),
+    const env = isolatedGitEnv({
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
+      GIT_AUTHOR_NAME: "Contributor",
+      GIT_COMMITTER_NAME: "Contributor",
+      GIT_AUTHOR_EMAIL: author,
+      GIT_COMMITTER_EMAIL: committer,
     });
+    // node:test marks its children; a hook's own node --test would otherwise skip its files as a nested run.
+    delete env.NODE_TEST_CONTEXT;
+    const result = spawnSync("git", args, { cwd: root, encoding: "utf8", env });
     if (result.error) throw result.error;
     return result;
   };
@@ -97,3 +96,57 @@ for (const [role, suffix, ref] of [
     assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
   });
 }
+
+// The tests run at push, not at commit, so a failing-test-first commit needs no --no-verify.
+function testedRepository(t: TestContext) {
+  const repo = repository(t);
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  mkdirSync(join(work, "scripts"));
+  for (const name of ["affected.ts", "test-unit.ts"]) copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
+  // check:static stands in for the whole-tree checks, which have no project to read here; the tests are the real selector.
+  writeFileSync(join(work, "package.json"), JSON.stringify({ private: true, type: "module", workspaces: [], scripts: { "check:static": "node -e 0" } }));
+  writeFileSync(join(work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a - b;\n");
+  repo.git(["add", "--all"]);
+  repo.commit();
+  repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "main"]);
+  repo.git(["remote", "set-head", "origin", "main"]);
+  repo.git(["checkout", "--quiet", "-b", "topic"]);
+  const write = (path: string, text: string) => {
+    writeFileSync(join(work, path), text);
+    repo.git(["add", "--all"]);
+    return repo.commit();
+  };
+  const redTest = () =>
+    write("scripts/sum.test.ts", 'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { sum } from "./sum.ts";\ntest("sum adds", () => assert.equal(sum(2, 3), 5));\n');
+  return { ...repo, write, redTest };
+}
+
+test("pre-push lets a failing-test commit followed by its fix through", (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  repo.write("scripts/sum.ts", "export const sum = (a: number, b: number): number => a + b;\n");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout + result.stderr, /pass 1\b/);
+});
+
+test("pre-push rejects a tip whose reached tests fail, and leaves the destination unchanged", (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /fail 1\b/);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-commit runs no tests, so the failing-test commit is made without --no-verify", (t) => {
+  const repo = testedRepository(t);
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  copyFileSync(new URL("../.githooks/pre-commit", import.meta.url), join(work, ".githooks", "pre-commit"));
+  const red = repo.redTest();
+  assert.equal(repo.git(["rev-parse", "HEAD"]), red);
+  // The fixture stubs check:static; the real one must stay free of test runs for the above to hold.
+  const scripts = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> }).scripts;
+  assert.ok(scripts["check:static"], "package.json defines check:static");
+  assert.doesNotMatch(scripts["check:static"], /affected|test-unit|npm test|node --test/);
+});
