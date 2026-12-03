@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -422,6 +422,12 @@ test("telemetry.retentionDays is optional, a whole number of days of at least on
     const error = await rejection(loadPivotConfig({ path: await write(valid({ telemetry: { retentionDays: bad } })), importPackage }));
     assert.match(error.message, /telemetry\.retentionDays/);
   }
+});
+
+test("the loaded config carries the file exactly as this load parsed it", async () => {
+  const path = await write(valid({ timeZone: "UTC" }));
+  const loaded = await loadPivotConfig({ path, importPackage });
+  assert.deepEqual(loaded.root, JSON.parse(await readFile(path, "utf8")));
 });
 
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {
