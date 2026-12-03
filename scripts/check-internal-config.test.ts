@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { scan } from "./check-internal-config.ts";
+import { privateWords, scan } from "./check-internal-config.ts";
 
 const samples = [
   ["absolute home path", "/Users/fixture/work"],
@@ -69,4 +69,52 @@ test("the CLI checks tracked and unignored files, respects Git ignores, and neve
   assert.doesNotMatch(result.stdout, /ignored\.md|link\.md/);
   assert.ok(!result.stdout.includes(samples[0][1]));
   assert.ok(!result.stdout.includes(samples[11][1]));
+});
+
+test("a path naming one skill in a person's own tool folder is flagged; the folder itself is a product default", () => {
+  // Split so this file does not hold the shape it tests.
+  const skills = "skills";
+  const leaks = [`~/.agents/${skills}/fixture-mode/playbooks/a.md`, `$HOME/.claude/${skills}/fixture/SKILL.md`, `\${HOME}/.codex/${skills}/fixture`, `~\\.cursor\\${skills}\\fixture`];
+  for (const leak of leaks) assert.deepEqual(scan("docs/plan.md", `Read ${leak} first.`), [{ path: "docs/plan.md", line: 1, kind: "personal skill path" }], leak);
+  assert.deepEqual(scan("docs/example.md", "Skills load from ~/.agents/skills and .agents/skills/release-tag/SKILL.md; `~/.agents/skills/` too."), []);
+});
+
+test("private words from the person's list are flagged whole, in any case, and only when a list is given", () => {
+  const words = ["fixturename", "fixture-org"];
+  const text = "We ran FixtureName here.\nfixture-org's bot\nfixturenames and prefixturename are other words";
+  assert.deepEqual(scan("docs/notes.md", text, words), [
+    { path: "docs/notes.md", line: 1, kind: "private word" },
+    { path: "docs/notes.md", line: 2, kind: "private word" },
+  ]);
+  assert.deepEqual(scan("docs/notes.md", text), []);
+});
+
+test("the private word list is read from the file the environment names, and an absent file adds no rule", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-private-words-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "words.txt");
+  writeFileSync(file, "# one word per line\n\nFixtureName \nfixture-org\n");
+  assert.deepEqual(privateWords({ PIVOT_PRIVATE_WORDS: file }), { file, words: ["fixturename", "fixture-org"] });
+  assert.deepEqual(privateWords({ PIVOT_PRIVATE_WORDS: join(dir, "missing.txt") }), { file: join(dir, "missing.txt"), words: [] });
+  assert.equal(privateWords({ XDG_CONFIG_HOME: dir }).file, join(dir, "pivot", "private-words.txt"));
+});
+
+test("the CLI applies the private word list without echoing a word, and runs unchanged without one", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pivot-internal-words-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  const env: NodeJS.ProcessEnv = { ...process.env, PIVOT_PRIVATE_WORDS: join(root, "words.txt") };
+  for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).trim().split("\n")) delete env[key];
+  execFileSync("git", ["init", "-q", repo], { env });
+  writeFileSync(join(repo, "plan.md"), "Ask fixturename first.\n");
+  const cli = fileURLToPath(new URL("./check-internal-config.ts", import.meta.url));
+  const without = spawnSync(process.execPath, [cli, repo], { encoding: "utf8", env });
+  assert.equal(without.status, 0, without.stdout);
+  assert.match(without.stdout, /no private word list/);
+  writeFileSync(join(root, "words.txt"), "fixturename\n");
+  const withList = spawnSync(process.execPath, [cli, repo], { encoding: "utf8", env });
+  assert.equal(withList.status, 1, withList.stdout);
+  assert.match(withList.stdout, /plan\.md:1: private word/);
+  assert.ok(!withList.stdout.includes("fixturename"));
 });
