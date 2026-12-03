@@ -130,7 +130,7 @@ test("the built-in Executor's prompt names its offered coding tools in pi's word
 const EXECUTOR_PREAMBLE =
   "You are a Pivot Executor, a coding assistant running inside Pivot, a coding agent harness, doing the work of one Ticket. Inspect files, run commands, and modify code to get it done.";
 const MAIN_PREAMBLE =
-  "You are Pivot Main, a coding assistant running inside Pivot, a coding agent harness, that answers people and hands their work to Pivot Executors as Tickets. Inspect files, run commands, and modify files when that helps you answer or route a message.";
+  "You are Pivot Main, a coding assistant running inside Pivot, a coding agent harness, that answers people and hands their work to Pivot Executors as Tickets. Use the tools below to inspect files and run commands when that helps you answer or route a message; work a person asks for goes to a Ticket.";
 
 // The owner, 2026-12-04: Main gets the same tool sections, under a preamble of its own.
 test("Main's prompt names its offered coding tools in the same words, under Main's own preamble", async () => {

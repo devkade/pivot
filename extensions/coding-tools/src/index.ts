@@ -3,17 +3,17 @@
 // each is its own entry — `enabled: false` still switches one tool off without touching the others.
 //
 // One entry serves both roles. What differs between Main and an Executor is not the tool but where it runs: an Executor's
-// conversation has the Ticket's directory as its cwd, Main's has the agent home, and Main's writes are confined to that
-// cwd (07); an Executor's are not. Main's bundle therefore gets the same objects an Executor's does.
+// conversation has the Ticket's directory as its cwd, Main's has the agent home, and relative paths resolve there. Main's
+// bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { defineExtension, wrapTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { agentRole, definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
@@ -43,7 +43,7 @@ export const codingToolSettings = obj({
   ),
   scope: opt(
     oneOf(["main", "executor", "both"] as const, {
-      description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either except that Main's write and edit stay inside its working directory.",
+      description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
     }),
   ),
   extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. bash only." })),
@@ -56,33 +56,6 @@ export const codingToolSettings = obj({
   ),
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
-
-// Reject absolute paths and paths that normalize outside the conversation's cwd. An unchecked absolute write once
-// landed in the shared work root rather than the Ticket's own directory.
-function escapesCwd(path: string): boolean {
-  if (isAbsolute(path)) return true;
-  const normalized = normalize(path);
-  return normalized === ".." || normalized.startsWith(`..${sep}`);
-}
-
-// Refuses a write or edit whose `path` escapes the working directory, with a result the model can correct from, except
-// in an Executor: its work edits worktrees and config outside its Ticket, and its bash reaches them anyway.
-export function confinedToWorkDir(tool: ToolRegistration): ToolRegistration {
-  return {
-    ...tool,
-    async execute(args, api, context) {
-      const path = (args as { path?: unknown }).path;
-      if (typeof path === "string" && escapesCwd(path) && agentRole(await api.agent(context)) !== "executor") {
-        return {
-          output: [{ type: "text", text: `Refused: "${path}" is outside this session's working directory. Use a path relative to it.` }],
-          isError: true,
-        };
-      }
-      return tool.execute(args, api, context);
-    },
-  };
-}
-
 
 // Photon's WebAssembly is created on the first image, not when the entry is built: `create` is synchronous, and a session
 // that never reads an image should not pay for it (issue 07's note in the structure sketch).
@@ -127,11 +100,9 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
   }
   const fileTool = tool === "write" ? createWriteTool() : createEditTool();
-  // Main's writes are confined, reads are not: reading outside corrupts nothing and a person may name any file they can
-  // reach. An Executor's are not either; the Ticket prompt still tells it where its own files belong.
-  return {
-    extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool], wraps: [wrapTool(fileTool, confinedToWorkDir)] }),
-  };
+  // No path limit in any role (the owner, 2026-12-04): a tool takes any path its process can reach, as bash already did.
+  // A relative path resolves against the conversation's cwd; the Ticket prompt says where a Ticket's own files belong.
+  return { extension: defineExtension({ name: `pivot.tool.${tool}`, tools: [fileTool] }) };
 }
 
 export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>({
