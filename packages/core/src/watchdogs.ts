@@ -10,6 +10,7 @@ import {
 } from "@pivot/extension-api";
 import type { S4Core, TicketView } from "./api.ts";
 import { CoreError } from "./errors.ts";
+import { FROM_WATCHDOG, type InternalReceiveOptions } from "./receive.ts";
 import type { RunningPivot } from "./options.ts";
 
 // A Watchdog's scoped read of the core API: three reads, narrowed to the snapshots the extension-api names. It holds no
@@ -119,7 +120,7 @@ export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
   let stopped: Promise<void> | undefined;
   const receive: Receive = async (trigger) => {
     if (stopped) throw new CoreError("unavailable", "This Watchdog generation has stopped");
-    await host.core.receive(trigger);
+    await host.core.receive(trigger, { [FROM_WATCHDOG]: true } as InternalReceiveOptions);
   };
   const report = (error: unknown): void => {
     try {

@@ -133,7 +133,25 @@ async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
   if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
 }
 
-export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions = {}): Promise<ReceiveResult> {
+// Marks a Trigger a Watchdog raised (watchdogs.ts), so a reader of Main's conversation can tell a notice from a person
+// without guessing from the Source's name. A symbol key: no caller of the public `receive` can name it.
+export const FROM_WATCHDOG: unique symbol = Symbol("pivot.fromWatchdog");
+export type InternalReceiveOptions = ReceiveOptions & { readonly [FROM_WATCHDOG]?: true };
+
+// Main's copy of a relayed Trigger. `from` and `answerBy` are for `usage`: a Watchdog notice is no person's message, and a
+// Source with a messenger is answered by `reply`, one without by text in Main's conversation.
+function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean) {
+  return {
+    triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
+    from: fromWatchdog ? "watchdog" : "source",
+    answerBy: hasChannel ? "reply" : "text",
+    threadKey: trigger.threadKeys[0],
+    replyOwed: trigger.addressed && hasChannel,
+    text: trigger.text,
+  };
+}
+
+export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
   const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
@@ -220,12 +238,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             whenBusy: "followUp", onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
-              data: {
-                triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
-                threadKey: trigger.threadKeys[0],
-                replyOwed: trigger.addressed && channel !== undefined,
-                text: trigger.text,
-              },
+              data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true),
             },
           });
           return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };
