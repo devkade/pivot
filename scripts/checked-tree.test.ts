@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isolatedGitEnv } from "./release-fixture.ts";
 
 const SCRIPT = fileURLToPath(new URL("./checked-tree.ts", import.meta.url));
 
 function repo(t: TestContext): { dir: string; git: (...args: string[]) => void; script: (...args: string[]) => number } {
   const dir = mkdtempSync(join(tmpdir(), "pivot-checked-tree-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
+  // Inside a git hook, GIT_DIR and GIT_INDEX_FILE point at the outer repository; inheriting them commits into it.
+  const env = isolatedGitEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" });
   const git = (...args: string[]): void => {
     const result = spawnSync("git", args, { cwd: dir, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
