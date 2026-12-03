@@ -17,7 +17,7 @@ Write all docs in English. Each commit runs `npm run check:static` (the pre-comm
 
 The [pre-push hook](.githooks/pre-push) rejects machine-local author or committer emails in outgoing commits and shows how to fix them, then runs the static checks and the tests the pushed branch reaches. See `scripts/pre-push.test.ts`.
 
-Keep machine-specific operating details out of the repository, commit messages, PRs, and shared evidence. Use placeholders, configurable values, or documented product defaults. Keep actual paths, service labels, hosts, accounts, bot and channel IDs, run IDs, and machine-specific runbooks outside the repository. Use synthetic test fixtures. Run `npm run check:internal-config`; also review prose and attachments for details the check cannot recognize.
+Keep machine-specific operating details out of the repository, commit messages, PRs, and shared evidence. Use placeholders, configurable values, or documented product defaults. Keep actual paths, service labels, hosts, accounts, bot and channel IDs, run IDs, and machine-specific runbooks outside the repository. Use synthetic test fixtures. Run `npm run check:internal-config`; also review prose and attachments for details the check cannot recognize. It flags a path to one skill in a person's own agent folder, and the private names of your own setup (tools, projects, organisations) when you list them one per line in a file outside the repository: `$PIVOT_PRIVATE_WORDS`, else `~/.config/pivot/private-words.txt`. Never commit those words.
 
 ## Agent skills
 
