@@ -28,6 +28,7 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
     { kind: "trigger-received", source, triggerId: "t2", addressed: false, duplicate: false },
     { kind: "receipt", messageId: "m3", threadKey: thread, result: "failed", attempts: 2, error: "boom" },
     { kind: "compaction", conversation: "main", requestId: "r2", state: "failed", tokensBefore: 900 },
+    { kind: "compaction-started", conversation: "executor", conversationId: 41, reason: "threshold", entries: 120 },
   ];
   for (const event of events) count(event);
   const rows = telemetry.getMetrics().filter((row) => row.name === EVENTS_COUNTER);
@@ -50,6 +51,7 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
       [1, { kind: "trigger-received", outcome: "unaddressed", source: "discord" }],
       [1, { kind: "receipt", outcome: "failed" }],
       [1, { kind: "compaction", outcome: "failed", conversation: "main" }],
+      [1, { kind: "compaction-started", outcome: "threshold", conversation: "executor" }],
     ],
   );
   const leaked = JSON.stringify(rows.map((row) => row.attributes));

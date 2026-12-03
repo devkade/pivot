@@ -30,12 +30,15 @@ function outcomeOf(event: PivotEvent): string {
       return "not-sent";
     case "compaction":
       return event.state;
+    case "compaction-started":
+      return event.reason;
   }
 }
 
 function attributesOf(event: PivotEvent): SpanAttributes {
   const base: SpanAttributes = { kind: event.kind, outcome: outcomeOf(event) };
   if (event.kind === "trigger-received" || event.kind === "disposition") return { ...base, source: event.source.entry };
+  if (event.kind === "compaction-started") return { ...base, conversation: event.conversation };
   if (event.kind === "compaction") return { ...base, conversation: event.conversation === "main" ? "main" : "executor" };
   return base;
 }
