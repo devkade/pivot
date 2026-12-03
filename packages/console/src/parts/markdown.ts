@@ -1,5 +1,7 @@
 // A small markdown subset for assistant text. Everything is escaped first, then the supported tags are added.
 
+import type { MouseEvent } from "react";
+
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
 function escapeHtml(text: unknown): string {
@@ -33,6 +35,22 @@ function inline(raw: string): string {
 function codeBlock(language: string, body: string): string {
   const label = `<span class="code-lang">${escapeHtml(language)}</span>`;
   return `<div class="code-block">${label}<button class="copy" type="button" data-copy>복사</button><pre><code>${escapeHtml(body)}</code></pre></div>`;
+}
+
+/**
+ * The click handler for an area that holds rendered Markdown: the HTML carries no handler of its own, so one delegated
+ * listener on each such area (the conversation's rows, a finished Ticket's result) serves every code block's copy button.
+ */
+export function copyCode(event: MouseEvent<HTMLElement>): void {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("[data-copy]");
+  const code = button?.parentElement?.querySelector("code");
+  if (!button || !code) return;
+  void navigator.clipboard?.writeText(code.textContent ?? "");
+  button.textContent = "복사됨";
+  setTimeout(() => {
+    button.textContent = "복사";
+  }, 1200);
 }
 
 const HEADING = /^(#{1,6})\s+(.*)$/;

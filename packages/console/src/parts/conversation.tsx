@@ -1,6 +1,6 @@
 // A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
 
-import { memo, type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
@@ -9,6 +9,7 @@ import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
+import { copyCode } from "./markdown.ts";
 import { RowList } from "./transcript.tsx";
 
 const NEAR_BOTTOM_PX = 80;
@@ -64,19 +65,6 @@ function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition
 }
 
 const rowSelector = (key: string): string => `[data-row-key="${CSS.escape(key)}"]`;
-
-// Markdown owns the buttons, so one delegated listener serves every block.
-function copyCode(event: MouseEvent<HTMLDivElement>) {
-  if (!(event.target instanceof Element)) return;
-  const button = event.target.closest("[data-copy]");
-  const code = button?.parentElement?.querySelector("code");
-  if (!button || !code) return;
-  void navigator.clipboard?.writeText(code.textContent ?? "");
-  button.textContent = "복사됨";
-  setTimeout(() => {
-    button.textContent = "복사";
-  }, 1200);
-}
 
 export function Conversation({ view }: { view: View }) {
   const key = viewKey(view);

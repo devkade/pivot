@@ -284,8 +284,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   caps come from the same 736 px theme width, so they also line up at a larger root font size
   (`packages/e2e/test/console/look.e2e.test.ts`; the font-size case is checked on the built CSS only).
 - A Report in the console shows only what the Executor wrote: Main's relay lines (`evidence:`, questions, `status:`,
-  `title:`, `threads:`) no longer appear under it. Its text and an ended Ticket's outcome are drawn as Markdown, and its
-  evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
+  `title:`, `threads:`) no longer appear under it. Its text and an ended Ticket's outcome are drawn as Markdown (a code
+  block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
   (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
