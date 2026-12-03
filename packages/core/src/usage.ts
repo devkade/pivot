@@ -88,8 +88,13 @@ const num = (value: unknown): number => (typeof value === "number" && Number.isF
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 // A path into a skill folder: `.../skills/<name>/SKILL.md`.
 const SKILL_RE = /skills\/([A-Za-z0-9._-]+)\/SKILL\.md/g;
-// Sources whose Triggers are a person's words (the console's `user`, and messengers); Watchdog and webhook ones are not.
-const isPersonSource = (source: string): boolean => !source.startsWith("watchdog") && source !== "webhook";
+// A person's message, from the entry's own mark (`from`, written since #293). Entries written before it carry no mark;
+// for those alone the Source's name is the guess: the Watchdog's notices came from a `watchdog` entry.
+function isPerson(data: Json, source: string): boolean {
+  if (data.from === "watchdog") return false;
+  if (data.from === "source") return true;
+  return !source.startsWith("watchdog") && source !== "webhook";
+}
 
 async function* pages<T>(read: (cursor: Cursor | undefined) => Promise<{ readonly items: readonly T[]; readonly next?: Cursor }>): AsyncGenerator<T> {
   let cursor: Cursor | undefined;
@@ -113,14 +118,16 @@ function skillsIn(message: Message): string[] {
   return found;
 }
 
-// Main answered this message: text in its conversation (a messenger-less source reads that), a `reply` into the message's
-// own Thread, or a Ticket created for it. A reply into another Thread answers someone else.
-function answers(message: Message, threadKey: string | undefined): boolean {
+// Main answered this message when the answer reaches its writer: text in Main's conversation only for a Source with no
+// messenger (that is where its writer reads), a `reply` into the message's own Thread otherwise, or a Ticket created for
+// this very message (`create_ticket`'s triggerRef). A reply into another Thread, or a Ticket for another message, does not.
+function answers(message: Message, answer: OpenAnswer): boolean {
   return contentParts(message).some((part) => {
-    if (part.type === "text") return typeof part.text === "string" && part.text.trim() !== "";
+    const args = part.arguments as Json | undefined;
+    if (part.type === "text") return answer.answerBy === "text" && typeof part.text === "string" && part.text.trim() !== "";
     if (part.type !== "toolCall") return false;
-    if (part.name === "create_ticket") return true;
-    return part.name === "reply" && (threadKey === undefined || (part.arguments as Json | undefined)?.threadKey === threadKey);
+    if (part.name === "create_ticket") return args?.triggerRef === answer.ref;
+    return part.name === "reply" && (answer.threadKey === undefined || args?.threadKey === answer.threadKey);
   });
 }
 
@@ -168,7 +175,16 @@ async function readTriggers(storage: Storage): Promise<{ received: Map<string, n
   return { received, deliveries, untimed };
 }
 
-type OpenAnswer = { source: string; receivedAt: number; enteredAt: number; firstResponseAt?: number; answeredAt?: number; threadKey?: string };
+type OpenAnswer = {
+  source: string;
+  receivedAt: number;
+  enteredAt: number;
+  firstResponseAt?: number;
+  answeredAt?: number;
+  readonly ref: string;
+  readonly threadKey?: string;
+  readonly answerBy: "reply" | "text";
+};
 
 // One conversation's entries, oldest first, folded into the shared lists.
 class Collector {
@@ -198,7 +214,7 @@ class Collector {
     const end = at + num(message.durationMs);
     for (const answer of this.open) {
       answer.firstResponseAt ??= end;
-      if (answers(message, answer.threadKey)) answer.answeredAt = end;
+      if (answers(message, answer)) answer.answeredAt = end;
     }
     this.open = this.open.filter((answer) => answer.answeredAt === undefined);
     if (at >= this.since) this.calls.push(callOf(role, conversationId, ticketId, message, this.lastEnd));
@@ -226,11 +242,13 @@ class Collector {
   trigger(data: Json, at: number): void {
     const ref = str(data.triggerRef) ?? "";
     const source = ref.split(":")[0] ?? "";
-    if (!isPersonSource(source) || at < this.since) return;
+    if (!isPerson(data, source) || at < this.since) return;
     // A ref written before the source-identity migration is `<source>:<instance>:<id>`; the document is keyed by the id.
     const receivedAt = typeof data.receivedAt === "number" ? data.receivedAt : (this.received.get(ref) ?? this.received.get(`${source}:${ref.split(":").at(-1)}`) ?? at);
     const threadKey = str(data.threadKey);
-    const answer: OpenAnswer = { source, receivedAt, enteredAt: at, ...(threadKey === undefined ? {} : { threadKey }) };
+    // Written since #293; before it, a message owed a reply (`replyOwed`) came from a Source with a messenger.
+    const answerBy = data.answerBy === "text" || data.answerBy === "reply" ? data.answerBy : data.replyOwed === true ? "reply" : "text";
+    const answer: OpenAnswer = { source, receivedAt, enteredAt: at, ref, answerBy, ...(threadKey === undefined ? {} : { threadKey }) };
     this.open.push(answer);
     this.answers.push(answer);
   }
