@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { UsageCall, UsageFacts } from "@pivot/core";
+import { coldCauseOf, formatUsage, isColdWrite, percentile, ticketRows, waitedOnPerson } from "../src/usage.ts";
+
+const call = (over: Partial<UsageCall>): UsageCall => ({ role: "executor", conversationId: 2, ticketId: "t1", model: "p/m", at: 0, durationMs: 1000, input: 10, output: 100, cacheRead: 0, cacheWrite: 0, cost: 0.1, stop: "stop", ...over });
+
+const facts: UsageFacts = {
+  calls: [
+    call({ at: 1_000, idleGapMs: undefined, cacheWrite: 150_000, cost: 1, responseId: "r1" }),
+    call({ at: 10_000, idleGapMs: 6 * 60_000, cacheWrite: 120_000, cost: 2 }),
+    call({ at: 20_000, idleGapMs: 1_000, cacheWrite: 200_000, cost: 3 }),
+    call({ role: "main", conversationId: 1, ticketId: undefined, at: 30_000, cost: 0.5 }),
+  ],
+  tools: [
+    { role: "executor", ticketId: "t1", tool: "edit", at: 2_000, durationMs: 10, isError: true },
+    { role: "executor", ticketId: "t1", tool: "edit", at: 3_000, durationMs: 10, isError: false },
+  ],
+  tickets: [
+    {
+      ticketId: "t1",
+      slug: "fix-it",
+      startedAt: 0,
+      firstEndedAt: 600_000,
+      endedAt: 600_000,
+      final: "ready",
+      runs: 1,
+      reports: [
+        { at: 5_000, state: "progress", blocked: false },
+        { at: 100_000, state: "blocked", blocked: true },
+        { at: 590_000, state: "ready", blocked: false },
+      ],
+      deliveries: [400_000],
+      untimedDeliveries: 0,
+      skills: ["release-tag"],
+    },
+  ],
+  answers: [{ source: "user", receivedAt: 0, enteredAt: 500, firstResponseAt: 3_000, answeredAt: 4_000 }],
+};
+
+test("a Ticket's row: wall time, first report and ready, turns, tools, errors, cost, and the time it waited on a person", () => {
+  const [row] = ticketRows(facts);
+  assert.deepEqual(
+    { wall: row?.wallMs, first: row?.firstReportMs, ready: row?.firstReadyMs, turns: row?.turns, tools: row?.tools, errors: row?.toolErrors, cost: row?.cost, blocked: row?.blockedReports, waited: row?.personWaitMs },
+    { wall: 600_000, first: 5_000, ready: 590_000, turns: 3, tools: 2, errors: 1, cost: 6, blocked: 1, waited: 300_000 },
+  );
+});
+
+test("a large cache write is a cold cache; its cause is the idle gap before it", () => {
+  assert.deepEqual(facts.calls.map((item) => (isColdWrite(item) ? coldCauseOf(item) : "-")), ["first", "idle", "warm", "-"]);
+  assert.equal(percentile([1, 2, 3, 4], 0.5), 2.5);
+  assert.equal(percentile([], 0.5), undefined);
+});
+
+test("the report prints each section with the Ticket, spend by role, cold-cache cost, answers and tool errors", () => {
+  const text = formatUsage({ facts, timings: [{ responseId: "r1", durationMs: 1000, firstChunkMs: 400 }] }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n");
+  assert.match(text, /fix-it-t1 +ready +10m/);
+  assert.match(text, /release-tag/);
+  assert.match(text, /total +\$0\.50 +\$6\.00/);
+  assert.match(text, /cold-cache rewrites \(cache write >= 100000 tokens\): 3 calls, \$6\.00 of \$6\.50/);
+  assert.match(text, /after a gap over 5 min: 1, \$2\.00/);
+  assert.match(text, /ttfc n=1 p50 0\.4s/);
+  assert.match(text, /first answer \(text, reply or create_ticket\) n=1 p50 4\.0s/);
+  assert.match(text, /executor edit +2 calls +1 errors \(50\.0%\)/);
+});
+
+test("two blocked Reports before one answer count the wait once; a wait with no answer runs to the end", () => {
+  const ticket = facts.tickets[0]!;
+  const overlapping = { ...ticket, reports: [{ at: 10, state: "blocked", blocked: true }, { at: 20, state: "blocked", blocked: true }], deliveries: [50], endedAt: 100 };
+  assert.equal(waitedOnPerson(overlapping), 40);
+  assert.equal(waitedOnPerson({ ...overlapping, deliveries: [] }), 90);
+  assert.equal(waitedOnPerson({ ...overlapping, reports: [] }), undefined);
+  assert.equal(waitedOnPerson({ ...overlapping, untimedDeliveries: 1 }), undefined, "a hand-over with no time leaves the wait unknown");
+});
+
+test("a summary of many samples does not overflow the argument limit", () => {
+  const many = Array.from({ length: 150_000 }, (_, index) => call({ at: index, durationMs: index }));
+  const text = formatUsage({ facts: { ...facts, calls: many }, timings: [] }, { timeZone: "UTC", since: 0, asOf: 0 }).join("\n");
+  assert.match(text, /150000 calls/);
+});

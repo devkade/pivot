@@ -67,6 +67,8 @@ export { displayIdOf, SLUG_MAX, SLUG_WORDS_MAX, slugOf, slugOfTicket, ticketIdFr
 export { IdentityMigrationError } from "./migrate-identity.ts";
 export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
+export { readUsage } from "./usage.ts";
+export type { UsageAnswer, UsageCall, UsageFacts, UsageReport, UsageRole, UsageTicket, UsageToolCall } from "./usage.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
