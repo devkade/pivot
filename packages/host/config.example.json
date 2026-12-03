@@ -16,20 +16,5 @@
   "executors": {
     "default": "builtin"
   },
-  "extensions": {
-    "discord": {
-      "package": "@pivot/extension-messenger",
-      "settings": {
-        "botId": "<id of the bot user, registered in agent-messenger>",
-        "guildId": "<id of the server>",
-        "channelId": "<id of the watched channel>"
-      }
-    },
-    "watchdog": {
-      "package": "@pivot/extension-watchdog",
-      "settings": {
-        "notify": "discord"
-      }
-    }
-  }
+  "extensions": {}
 }

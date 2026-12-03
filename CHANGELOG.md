@@ -193,6 +193,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
   even though its exit file said 0; it now reads the exit file again after seeing the process gone. This was the
   intermittent #105 timeout on Ubuntu CI (#142; `jobs.test.ts` JB12).
 
+### Deprecated
+
+- The Discord messenger (`@pivot/extension-messenger`, the `extensions.discord` entry) is deprecated: Pivot is used
+  through its console. A deployment that configures it keeps working as before; each start logs one line
+  `pivot: extensions.<id>: @pivot/extension-messenger is deprecated: use the console instead; …` in `pivot.out.log`,
+  `check-config` prints the same text on a `WARN` line (a warning never fails the check or changes its exit code), and
+  `setup` says it after writing the entry. A package declares this through the new optional `deprecated` sentence of its
+  extension definition. The sample settings file `packages/host/config.example.json` now has no messenger and no
+  Watchdog (whose notices need a messenger) (`packages/host/test/deprecation.test.ts`, `check-config.test.ts`,
+  `setup.test.ts`, `config-schema.test.ts`, `packages/extension-api/test/definition.test.ts`,
+  `extensions/messenger/test/definition.test.ts`).
+
 ### Removed
 
 - `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers

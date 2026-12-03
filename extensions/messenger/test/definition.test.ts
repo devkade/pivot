@@ -21,6 +21,12 @@ describe("messenger extension definition", () => {
     assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "catchUpMaxPerThread", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
   });
 
+  it("is deprecated in favour of the console, and still builds for a deployment that configures it", () => {
+    assert.match(pivotExtension.deprecated ?? "", /^use the console instead; this messenger still works/);
+    const apis = pivotExtension.create(settings, services());
+    assert.ok(apis.trigger !== undefined && apis.channel !== undefined);
+  });
+
   it("homeThread is the watched channel's Thread key, built by the extension, fused under both trigger and channel", () => {
     const apis = pivotExtension.create(settings, services());
     assert.equal(apis.trigger, apis.channel, "one object serves both keys (structure 01 answer 10; issue 04 splits them)");

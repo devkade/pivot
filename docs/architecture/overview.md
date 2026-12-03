@@ -6,7 +6,7 @@ Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources
 
 ## What Pivot is
 
-Pivot talks with people in Discord and Slack server channels, turns requests into Tickets, runs each Ticket in its own Executor Session, and reports back in the same thread. It runs 24/7 on an always-on Mac.
+Pivot talks with people through its console, turns requests into Tickets, runs each Ticket in its own Executor Session, and reports back in the same conversation. It runs 24/7 on an always-on Mac. The console is the supported surface; the Discord messenger extension is deprecated (it still loads and works where configured, and the host logs that it is deprecated), and Slack was never built.
 
 ![Components](figures/01-components.svg)
 
@@ -25,7 +25,7 @@ Everything runs on one pi-durable Harness: one storage, one writer.
 | Module | Interface | Seam and adapters |
 |---|---|---|
 | Pivot core | The `Core` interface in `packages/core/src/api.ts` (its members are listed under [Core API and capabilities](#core-api-and-capabilities)). Only glossary terms cross it; idempotency and error behaviour are part of it (a repeated `createTicket` for the same Trigger returns the same Ticket; `deliver` to an ended Ticket resumes it; a stopped Ticket refuses) | Uses pi-durable directly; storage varies only inside Durable (`MemoryStorage` in tests, SQLite in production) |
-| Messenger extension | `start(receive)`, `send(threadKey, text, messageId) → sent \| gone`, `openThread`, `threadContext`, Health entries. Thread keys are opaque | Discord, Slack (via a pinned `agent-messenger`), fake |
+| Messenger extension | `start(receive)`, `send(threadKey, text, messageId) → sent \| gone`, `openThread`, `threadContext`, Health entries. Thread keys are opaque | Discord (deprecated; via a pinned `agent-messenger`), fake |
 | Executor | `description`, `start(assignment)`, `deliver(ticketId, input)`, `stop(ticketId)`; results come back through `core.report`. With an `agentProfile` the core runs it as a durable conversation; without one it is an external agent that reports itself. Several may be configured (each with a `description`, optionally its own `model`), plus the core's built-in Executor, always available under the reserved id `builtin`. A Ticket stores its Executor id; Recovery, `deliver` and `stop` reach the same one. A Ticket whose stored Executor is not available stays open and waits (its start phase re-checks every 30 s and after a restart), and the Health board shows a `core/executor:<id>` entry as `down` until the Executor is back | built-in, fake; later Claude Code, Codex, pi-coding-agent |
 | Watchdog extension | Reuses the Source seam | none new |
 | Models | pi-ai `Models` | Pi's registry (pi-coding-agent `ModelRuntime`: pi-ai's built-in providers and Pi's `models.json`), faux (tests) |

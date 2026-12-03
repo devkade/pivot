@@ -378,8 +378,14 @@ export async function checkMessengerSettings(settings: MessengerSettings, tokenS
   return [{ ok: true, message: "settings.botId: the bot is registered with agent-messenger" }];
 }
 
+// Pivot is used through its console; this messenger keeps working for a deployment that configures it, and gets no new
+// features.
+export const DEPRECATION =
+  "use the console instead; this messenger still works but gets no new features. To run console-only, remove this entry and any Watchdog entry whose notify names it.";
+
 export const pivotExtension = definePivotExtensionDefinition({
   settingsSchema: messengerSettings,
+  deprecated: DEPRECATION,
   // TriggerAPI and ChannelAPI are two separate interfaces (issue 04); one client serves both directions, so the
   // same object satisfies both and is returned under both keys.
   create: (settings, services) => {

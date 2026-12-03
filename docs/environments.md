@@ -8,8 +8,10 @@ Use separate state directories for release, development and lab instances so the
 | Code | a versioned release under `<install dir>/releases` | any development checkout | any lab checkout |
 | State | `~/.pivot/{bot,agent}` | `PIVOT_HOME=~/.pivot-dev` | `PIVOT_HOME=~/.pivot-lab` |
 | Runs under | launchd (default label `ai.pivot.bot`) | foreground | foreground |
-| Discord | its own bot | another bot, a test channel | none |
+| Discord (deprecated) | its own bot | another bot, a test channel | none |
 | Model logins | Pi's (`~/.pi/agent`) | Pi's, shared | Pi's, shared |
+
+People use Pivot through its console, the page the host serves. The Discord messenger (`@pivot/extension-messenger`) is deprecated: an instance that still configures it keeps working and logs one `is deprecated` line per start, and a new instance starts console-only.
 
 Verification runs keep evidence outside the default instance's home. See `verify-pivot` and `verify-environments` for their run roots (`PIVOT_VERIFY_ROOT` and `PIVOT_ENVCHK_ROOT`).
 
@@ -52,12 +54,12 @@ The console page makes this matter once. A checkout whose supervisor started bef
 ```
 export PIVOT_HOME=~/.pivot-dev            # or ~/.pivot-lab
 mkdir -p -m 700 "$PIVOT_HOME/bot" "$PIVOT_HOME/agent"
-npm run setup -w @pivot/host -- <entryId>   # writes $PIVOT_HOME/bot/config.json
+cp packages/host/config.example.json "$PIVOT_HOME/bot/config.json"   # console only; fill in instance and models
 npm run check-config -w @pivot/host
 npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab npm start
 ```
 
-Use separate messenger accounts for different instances (`botId`). Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute.
+The sample has no extension entries: the host supplies the coding tools and skills itself, and people reach the instance through its console. `npm run setup -w @pivot/host -- <entryId> --package <name>` adds an extension entry. An instance that still runs the deprecated Discord messenger needs its own bot (`botId`). Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute.
 
 ### Work on the page alone
 

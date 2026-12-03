@@ -14,10 +14,11 @@ const loaded = await loadPivotConfig({ path: samplePath });
 const validate = compile(configJsonSchema(loaded.entries));
 
 describe("the sample settings file", () => {
-  it("passes the strict loader with the real extension packages", () => {
+  // Console only: a new deployment starts with no messenger (the Discord messenger is deprecated) and so no Watchdog,
+  // whose notices need one.
+  it("passes the strict loader and names no messenger: only the entries the host supplies itself", () => {
+    assert.deepEqual(sample.extensions, {});
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName]), [
-      ["discord", "@pivot/extension-messenger"],
-      ["watchdog", "@pivot/extension-watchdog"],
       ["tool-bash", "@pivot/coding-tools"],
       ["tool-read", "@pivot/coding-tools"],
       ["tool-write", "@pivot/coding-tools"],
@@ -52,9 +53,11 @@ describe("the generated editor schema", () => {
       return copy;
     };
     assert.equal(validate.check(mutate((c) => (c.extra = 1))), false);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.package = "@pivot/extension-other"))), false);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.settings.channelId = 5))), false);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.settings.unknown = "x"))), false);
+    const tool = (settings: object, pkg = "@pivot/coding-tools") => (c: Record<string, any>) => (c.extensions["tool-bash"] = { package: pkg, settings });
+    assert.equal(validate.check(mutate(tool({ scope: "both" }))), true);
+    assert.equal(validate.check(mutate(tool({ scope: "both" }, "@pivot/extension-other"))), false);
+    assert.equal(validate.check(mutate(tool({ scope: 5 }))), false);
+    assert.equal(validate.check(mutate(tool({ scope: "both", unknown: "x" }))), false);
     assert.equal(validate.check(mutate((c) => delete c.instance)), false);
     assert.equal(validate.check(mutate((c) => delete c.models)), false);
     assert.equal(validate.check(mutate((c) => (c.providers = {}))), false, "providers is no longer a settings key");
@@ -67,8 +70,9 @@ describe("the generated editor schema", () => {
       return copy;
     };
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "coder" }))), true);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.description = "Says what it is for."))), true);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.model = { provider: "p", model: "m" }))), true);
+    const entry = (patch: object) => (c: Record<string, any>) => (c.extensions["tool-bash"] = { package: "@pivot/coding-tools", settings: {}, ...patch });
+    assert.equal(validate.check(mutate(entry({ description: "Says what it is for." }))), true);
+    assert.equal(validate.check(mutate(entry({ model: { provider: "p", model: "m" } }))), true);
     // `default` is optional so a file can set only `maxTurns`; an empty block just means the built-in Executor.
     assert.equal(validate.check(mutate((c) => (c.executors = {}))), true);
     assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 200 }))), true);
@@ -78,7 +82,7 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.runtime = { stopWaitMs: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "a", other: 1 }))), false);
-    assert.equal(validate.check(mutate((c) => (c.extensions.discord.description = ""))), false);
+    assert.equal(validate.check(mutate(entry({ description: "" }))), false);
   });
 
   it("accepts an entry for an extension that is not installed yet, so setup can add one", () => {
