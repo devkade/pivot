@@ -67,7 +67,7 @@ export function parseSkillFile(text: string, fallbackName: string): ParsedSkill 
         let value = raw.replace(/^["'](.*)["']$/, "$1");
         // A block scalar (`>`, `>-`, `|`, ...) carries its text on the indented lines below; the prompt shows one line,
         // so both styles fold to single spaces. A quoted `">"` is plain text, not a marker.
-        if (/^[>|][+-]?\d*(\s+#.*)?$/.test(raw)) {
+        if (/^[>|]([+-]?\d*|\d+[+-])(\s+#.*)?$/.test(raw)) {
           const block: string[] = [];
           while (i + 1 < lines.length && (lines[i + 1]!.trim() === "" || /^\s/.test(lines[i + 1]!))) block.push(lines[++i]!.trim());
           value = block.filter((line) => line.length > 0).join(" ");
