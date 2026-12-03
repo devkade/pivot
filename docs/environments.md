@@ -147,7 +147,12 @@ start of the composer opens the command menu (filtered as you type; ↑ ↓, Tab
 running with a Stop, then the tokens before and after and how long it took, or why it did not. `/help` lists the
 commands. A draft that starts with an unknown `/name` stays in the composer with an error; start it with a space to send
 it as a message. A path such as `/tmp/notes.md` is sent as usual (`packages/console/test/commands.test.ts`,
-`packages/e2e/test/console/slash.e2e.test.ts`).
+`packages/e2e/test/console/slash.e2e.test.ts`). The other commands act on the open conversation the same way:
+`/model [provider/model]` and `/thinking [level]` open their pickers or, given a name, change to it; `/copy` puts the
+newest answer on the clipboard as written; `/session` shows the model, the message counts and the tokens and cost of
+what the page has read, and the conversation's size as the host counts it. Esc in Main's composer while Main works stops
+Main's run, as the header's 중지 does; an open slash menu, picker, panel or sheet closes first, and Esc in a Ticket's
+composer stops nothing (`packages/e2e/test/console/commands.e2e.test.ts`).
 
 Main has no tool to compact itself: when to give up the verbatim context is a person's call, compaction already runs on
 its own near the window, and a tool Main calls mid-run would drop the context the run is using.

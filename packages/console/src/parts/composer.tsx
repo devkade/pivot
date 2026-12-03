@@ -245,7 +245,7 @@ function Destination({ view, inputId, input, actions, state }: {
           title="모든 단축키"
           onClick={() => actions.setSheetOpen(true)}
         >
-          {`\u21b5 ${to.hint} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`}
+          {`${slash.escapeStops ? "esc 중지 \u00b7 " : ""}\u21b5 ${to.hint} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`}
         </button>
         <button
           type="submit"

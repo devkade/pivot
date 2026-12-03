@@ -2,9 +2,11 @@
 // never sent to anyone. One entry in COMMANDS adds a command; the menu, /help and the parser read only this list.
 // The menu's state is plain data here (typedMenu, menuKey), so the keys it answers are tested without a page.
 
+import { pickModel, pickThinking } from "./actions/agent.ts";
 import { compact } from "./actions/compaction.ts";
 import type { Context } from "./actions/context.ts";
 import { addEcho } from "./actions/echo.ts";
+import { copyLast, showSession } from "./actions/session.ts";
 import type { EchoStart, View } from "./types.ts";
 
 export interface Command {
@@ -29,6 +31,10 @@ export function costWords(view: View): string {
 
 export const COMMANDS: readonly Command[] = [
   { name: "compact", args: "[남길 내용]", summary: "이 대화를 지금 요약해 줄입니다", note: costWords, run: (ctx, view, args, start) => compact(ctx, view, args, start) },
+  { name: "model", args: "[provider/model]", summary: "모델을 고릅니다. 이름을 붙이면 바로 바꿉니다", run: (ctx, view, args) => pickModel(ctx, view, args) },
+  { name: "thinking", args: "[수준]", summary: "사고 수준을 고릅니다. 수준을 붙이면 바로 바꿉니다", run: (ctx, view, args) => pickThinking(ctx, view, args) },
+  { name: "copy", summary: "마지막 답을 클립보드에 복사합니다", run: (ctx, view) => copyLast(ctx, view) },
+  { name: "session", summary: "이 대화의 모델, 메시지 수, 토큰과 비용을 봅니다", run: (ctx, view, _args, start) => showSession(ctx, view, start) },
   { name: "help", summary: "명령 목록을 봅니다", run: (ctx, view, _args, start) => addEcho(ctx, view, { ...start, kind: "help" }) },
 ];
 

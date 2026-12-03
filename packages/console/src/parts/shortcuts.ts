@@ -17,6 +17,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { label: "보내기", keys: ["\u21b5"] },
       { label: "줄바꿈", keys: ["\u21e7", "\u21b5"] },
       { label: "명령 목록 (입력란 맨 앞에서)", keys: ["/"] },
+      { label: "Main 실행 중지 (Main 입력란에서, 실행 중일 때)", keys: ["esc"] },
     ],
   },
   { group: "모델", items: [{ label: "사고 수준 순환 (전체를 제외한 대화)", keys: ["\u21e7", "\u21e5"] }] },

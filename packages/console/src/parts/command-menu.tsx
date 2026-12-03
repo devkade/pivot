@@ -4,8 +4,11 @@
 
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
-import { useStoreEvent } from "../lib/hooks.ts";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
+import { entriesOfView } from "../state/actions/index.ts";
 import { choiceText, type Command, closedMenu, type Menu, menuKey, menuOptions, typedMenu } from "../state/commands.ts";
+import { buildRows } from "../state/rows.ts";
+import { MAIN, viewKey } from "../state/store.ts";
 import type { View } from "../state/types.ts";
 import { isSendKey } from "./shortcuts.ts";
 
@@ -82,6 +85,17 @@ function useOutsidePress(open: boolean, box: RefObject<HTMLDivElement | null>, i
   }, [open, box, input]);
 }
 
+/**
+ * Whether Escape in this field stops Main's run, as Escape stops the agent in Pi: in Main's own composer, while Main
+ * works, and only when no picker, panel or sheet is open for the page-wide Escape to close first. A Ticket's composer
+ * never stops anything with it: a Ticket's only stop is the permanent one, behind its own button and question.
+ */
+function useEscapeStops(view: View): { readonly stops: boolean; readonly stop: () => void } {
+  const { state, actions } = useStore(["conversation", viewKey(MAIN)], "picker", "panel", "sheet");
+  const working = view.kind === "main" && buildRows(entriesOfView(state, MAIN)).working;
+  return { stops: working && state.openPicker === undefined && !state.panelOpen && !state.sheetOpen, stop: () => void actions.stopMain() };
+}
+
 /** Puts `command` in the field as typed text, so the field's own input handler sizes it, keeps the draft and tells the menu. */
 function chooseIn(node: HTMLTextAreaElement | null, command: Command, run: boolean): void {
   if (!node) return;
@@ -93,7 +107,7 @@ function chooseIn(node: HTMLTextAreaElement | null, command: Command, run: boole
 
 /**
  * The menu of one composer's field: the menu (nothing while closed), the field's combobox attributes, what the field's
- * input tells it, and the field's keys (the menu's first, then Enter sends). The draft it reads changes only on input, so
+ * input tells it, and the field's keys (the menu's first, then Escape stops Main's run, then Enter sends). The draft it reads changes only on input, so
  * a draft restored from an earlier visit opens nothing until a key is typed.
  */
 export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTextAreaElement | null>) {
@@ -109,6 +123,7 @@ export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTex
   const active = options === undefined ? 0 : Math.min(menu.active, options.length - 1);
   const listed = options !== undefined && options.length > 0;
 
+  const escStop = useEscapeStops(view);
   useStoreEvent("sent", (sentKey) => sentKey === key && setMenu(closedMenu));
   useOutsidePress(options !== undefined, box, input, () => setMenu((now) => ({ ...now, dismissed: now.text })));
 
@@ -121,6 +136,10 @@ export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTex
       event.stopPropagation();
       setMenu(step.menu);
       if (step.choose) chooseIn(input.current, step.choose.command, step.choose.run);
+    } else if (event.key === "Escape" && !modified && escStop.stops) {
+      event.preventDefault();
+      event.stopPropagation();
+      escStop.stop();
     } else if (isSendKey(event)) {
       event.preventDefault();
       input.current?.form?.requestSubmit();
@@ -129,5 +148,5 @@ export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTex
 
   const field = { role: "combobox", "aria-autocomplete": "list", "aria-expanded": listed, "aria-controls": listed ? listId : undefined, "aria-activedescendant": listed ? `${listId}-${active}` : undefined } as const;
   const rendered = options && <CommandMenu box={box} listId={listId} options={options} active={active} view={view} onHover={(index) => setMenu((now) => ({ ...now, active: index }))} onChoose={(command) => chooseIn(input.current, command, command.args === undefined)} />;
-  return { field, menu: rendered, onText: (text: string) => setMenu((now) => typedMenu(now, text)), onKey };
+  return { field, menu: rendered, onText: (text: string) => setMenu((now) => typedMenu(now, text)), onKey, escapeStops: escStop.stops };
 }

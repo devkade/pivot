@@ -167,5 +167,22 @@ export interface CompactEcho extends EchoStart {
   readonly loop?: number;
 }
 
+/** /session: what the page knows of the open conversation when it ran, and its size as the host counts it. */
+export interface SessionEcho extends EchoStart {
+  readonly kind: "session";
+  /** Main, or the Ticket's title. */
+  readonly who: string;
+  readonly model: string | undefined;
+  readonly thinkingLevel: string | undefined;
+  readonly messages: { readonly user: number; readonly assistant: number; readonly tools: number };
+  /** Summed over every answer the page has read. */
+  readonly usage: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly cost: number };
+  /** Older entries remain unread, so the counts and sums cover only the part read. */
+  readonly partial: boolean;
+  /** The conversation's size in tokens (`GET /api/compaction`), once read; null when it has none yet. */
+  readonly tokens?: number | null;
+  readonly contextWindow: number | undefined;
+}
+
 /** What a slash command wrote into its conversation's transcript: on this page only, never sent, gone on a reload. */
-export type Echo = CompactEcho | (EchoStart & { readonly kind: "help" });
+export type Echo = CompactEcho | SessionEcho | (EchoStart & { readonly kind: "help" });

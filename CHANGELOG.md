@@ -59,6 +59,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   by whom on the Receipt, keeps the Receipt and its text, sends nothing, and takes the entry off the health board and
   `npm run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
   `server-request.test.ts`, `server-http.test.ts`).
+- The console's composer takes `/model [provider/model]` and `/thinking [level]` (open the picker, or change to the
+  one named), `/copy` (the newest answer onto the clipboard, as written) and `/session` (model, message counts, tokens
+  and cost of what the page read, and the conversation's size). Esc in Main's composer while Main works stops Main's
+  run, as the header's 중지 does; Esc closes an open menu, picker or panel first and stops nothing in a Ticket's
+  composer (`packages/console/test/state.test.ts`, `commands.test.ts`,
+  `packages/e2e/test/console/commands.e2e.test.ts`).
 - A person can compact a conversation now, Main by default or a Ticket's Executor: type `/compact` in the console's
   composer, optionally with words of what to keep, as in Pi. The command is never sent; its line in the transcript says
   what compacting costs while it runs, offers a Stop, and ends with the tokens before and after and how long it took, or
