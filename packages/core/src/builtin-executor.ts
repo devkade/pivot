@@ -8,7 +8,7 @@ import type {
   ExecutorConversation,
   ExecutorRun,
 } from "@pivot/extension-api";
-import { readPrompt } from "./prompt-files.ts";
+import { readPrompt, readSections } from "./prompt-files.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
@@ -42,13 +42,46 @@ export function builtinExecutorPrompt(): string {
   return PROMPT;
 }
 
+// pi-coding-agent 1.7.0's default prompt in Pivot's name: its preamble, a one-line snippet per tool and that tool's
+// guidelines, for the coding tools this conversation is offered (prompts/executor-tools.md: first line the snippet, the
+// rest guidelines). Pi's "Use bash for file operations like ls, rg, find" and its harness-docs section are left out: the
+// first pulls file work back to the shell, the second describes pi, not Pivot.
+const TOOL_TEXT = readSections("executor-tools.md");
+const textOf = (key: string): string => {
+  const text = TOOL_TEXT[key];
+  if (text === undefined) throw new Error(`executor-tools.md has no section "${key}"`);
+  return text;
+};
+const PREAMBLE = textOf("preamble");
+// In pi's order, each coding tool's snippet and guidelines.
+const TOOL_GUIDES = (["read", "bash", "edit", "write"] as const).map((name) => {
+  const [snippet = "", ...guidelines] = textOf(name).split("\n");
+  return { name, snippet, guidelines };
+});
+type ToolNames = { readonly agent: { readonly tools?: readonly { readonly name: string }[] } };
+const offered = (input: ToolNames) => {
+  const names = new Set((input.agent.tools ?? []).map((tool) => tool.name));
+  return TOOL_GUIDES.filter(({ name }) => names.has(name));
+};
+const toolSections = [
+  section("preamble", () => PREAMBLE, { tag: false }),
+  section("tools", (input: ToolNames) => {
+    const tools = offered(input);
+    return tools.length === 0 ? undefined : tools.map(({ name, snippet }) => `- ${name}: ${snippet}`).join("\n");
+  }),
+  section("rules", (input: ToolNames) => {
+    const rules = offered(input).flatMap(({ guidelines }) => guidelines);
+    return rules.length === 0 ? undefined : rules.map((rule) => `- ${rule}`).join("\n");
+  }),
+];
+
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
 export function builtinExecutorExtension(): Extension {
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
     // The coding tools are entries now (`@pivot/coding-tools`); the core's own bundle keeps the self-check section, so a
     // Pivot with no tool entry still has an Executor and a prompt.
-    sections: [section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT)],
+    sections: [...toolSections, section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT)],
   }) as Extension;
 }
 

@@ -28,6 +28,9 @@ const PINNED = {
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
+  // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
+  // on 15 live Tickets each (PR 316).
+  executorTools: "54a71f8e681ce0ab31cca901492883ca0b8519b4cb9179bbd70658424f100bf2",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
@@ -52,6 +55,7 @@ test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
+  assert.equal(sha(readPrompt("executor-tools.md")), PINNED.executorTools);
 });
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
@@ -69,7 +73,7 @@ test("the self-check nudge, the continue and the built-in Executor's description
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor-tools.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);

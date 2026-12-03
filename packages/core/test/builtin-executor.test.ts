@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
-import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
+import { builtinExecutorExtension, builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
 // Pinned literally: the built-in Executor's prompt is what it is today, byte for byte. A change to this string,
@@ -108,4 +108,19 @@ test("the built-in Executor's shell has HOME at the agent home and inherits no p
 
 test("opening a core with neither an Executor entry nor a built-in Executor fails", OPTIONS, async () => {
   await assert.rejects(withPivot({ main: scripted(() => say("ok")), messengerless: true }, async () => {}), /No Executor/);
+});
+
+// pi's tool snippets and guidelines reach the Executor for the coding tools it is offered, and nothing of a tool it is not.
+test("the built-in Executor's prompt names its offered coding tools in pi's words, and only those", async () => {
+  const sections = builtinExecutorExtension().sections ?? [];
+  const render = async (key: string, tools: readonly string[]) =>
+    sections.find((s) => s.key === key)!.render({ agent: { tools: tools.map((name) => ({ name })) } } as never, {} as never);
+  assert.equal(await render("preamble", []), "You are a coding assistant running inside Pivot, a coding agent harness. Help users inspect files, run commands, and modify code.");
+  assert.equal(await render("tools", ["report", "write", "read"]), "- read: Read file contents\n- write: Create or overwrite files");
+  assert.equal(
+    await render("rules", ["report", "write", "read"]),
+    "- Use read to examine files instead of cat or sed.\n- Use write only for new files or complete rewrites.",
+  );
+  assert.equal(await render("tools", ["report"]), undefined);
+  assert.equal(await render("rules", ["bash"]), undefined, "bash has no rule: pi's 'Use bash for file operations' is left out");
 });

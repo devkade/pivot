@@ -18,7 +18,8 @@ import { loadPivotConfig } from "../src/config.ts";
 const BEFORE = {
   profile: ["pivot.core.builtin-executor"],
   tools: ["bash", "read", "write", "edit", "codemode"],
-  sections: ["codemode", "skills", "pivot-self-check"],
+  // The core's bundle later gained pi's preamble, tool snippets and tool guidelines ahead of its self-check.
+  sections: ["codemode", "skills", "preamble", "tools", "rules", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
   // Since then it gained the line sending file work to read, write and edit.
