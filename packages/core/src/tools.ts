@@ -18,6 +18,7 @@ import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import { NOTE_MAX } from "./progress.ts";
+import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
@@ -414,6 +415,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)] }),
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], tasks: [EndExecutorRound],
+      hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };
 }

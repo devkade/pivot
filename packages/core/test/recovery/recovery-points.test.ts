@@ -47,6 +47,7 @@ for (const point of SECOND_HITS) {
 test("a second open changes nothing and never starts the finished Ticket again (I5)", TEST_OPTIONS, async () => {
   const recovered = await crashAndReopen("report.after-commit", 1);
   await assertRecovered(recovered);
+  assert.equal(recovered.exec.calls.length, 1, "replaying an accepted Report does not make another model request");
   const started = recovered.conversations.length;
   const posts = recovered.messenger.posts(recovered.messenger.openedThreads[0]!.threadKey).length;
   await recovered.pivot.stop();

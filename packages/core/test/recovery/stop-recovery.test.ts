@@ -46,27 +46,20 @@ const nothingNewStarted = (recovered: StopRecovered) => {
 // Main dedupe (`assertSettled`'s "a Trigger reached Main twice in one conversation"). Core calls `core.stop`/`core.retry`
 // directly, so, unlike e2e's Main-tool-call stop, no confirmation text is posted here outside the stop_ticket variant.
 //
-// `strayOk`: `resumedTicket`'s follow-up (`resume()` posts the message through the ordinary addressed-message path,
-// then calls `core.deliver` directly) also reaches Main, whose script answers a message matching no
-// FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix with reply "ok". That reply races the crash's own arm time, so whether it lands
-// depends on how many cooperative turns run before the injected crash arms the storage at each point: it was present at
-// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort and absent at stop.before-commit on
-// 8caa427, and adding a Durable hook to Main's runs (the loop stop's settle hook) moved it at stop.after-intent-commit.
-// So with `strayOk` the start thread holds the result, and "ok" after it only if it landed, once, at the first read; nothing
-// else. Once recovered Main is idle and nothing is pending it must hold "ok" exactly once, whichever side of the race it fell.
-const STOP_POSTS = (resumed: boolean, strayLanded: boolean) => (resumed ? ["result one", ...(strayLanded ? ["ok"] : [])] : []);
+// The follow-up that resumes the Ticket also reaches Main, which answers "ok". The reply can land
+// on either side of the crash. Once recovered Main is idle, it must have landed exactly once.
 const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, string])[] =>
   resumed ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
 
-async function checkStopStory(recovered: StopRecovered, resumed: boolean, strayOk = false): Promise<void> {
-  const strayLanded = strayOk && postedTexts(recovered.pivot, recovered.startThread).includes("ok");
-  assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, strayLanded));
+async function checkStopStory(recovered: StopRecovered, resumed: boolean): Promise<void> {
+  const followUpAnswered = resumed && postedTexts(recovered.pivot, recovered.startThread).includes("ok");
+  assertExactPosts(recovered, recovered.startThread, resumed ? (followUpAnswered ? [RESULT1, "ok"] : [RESULT1]) : []);
   await assertPeriods(recovered, recovered.ticketId, STOP_PERIODS(resumed));
   assertMainNoDuplicates(recovered.main);
-  if (strayOk && resumed) {
+  if (resumed) {
     await withTimeout(recovered.pivot.probe.mainIdle(), "recovered Main to answer the follow-up");
     await quiesce(recovered.pivot, recovered.messenger);
-    assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, true));
+    assertExactPosts(recovered, recovered.startThread, [RESULT1, "ok"]);
   }
 }
 
@@ -103,7 +96,7 @@ for (const variant of ["open", "resume"] as const) {
         assert.ok(recovered.executor.stops.length > recovered.stopsBeforeCrash, "extension.stop was called in the new process");
         assert.deepEqual(await recovered.pivot.core.read({ kind: "open-tickets" }), []);
 
-        await checkStopStory(recovered, variant === "resume", variant === "resume");
+        await checkStopStory(recovered, variant === "resume");
         recovered = await assertQuietStopReopen(recovered);
       } finally {
         crashed.release();
@@ -121,7 +114,7 @@ for (const variant of ["open", "resume"] as const) {
       await stoppedAndSealed(recovered);
       nothingNewStarted(recovered);
 
-      await checkStopStory(recovered, variant === "resume", variant === "resume");
+      await checkStopStory(recovered, variant === "resume");
       recovered = await assertQuietStopReopen(recovered);
     } finally {
       crashed.release();
@@ -277,7 +270,7 @@ for (const variant of ["open", "resume"] as const) {
   test(`QX10 (${variant}): a stop through Main's stop_ticket tool call, crashed at the intent commit: Recovery finishes it and Main replies once`, TEST_OPTIONS, async () => {
     const crash = crashAt("stop.after-intent-commit", 1);
     const main = mainForStops();
-    const exec = gatedExec({ from: { index: variant === "resume" ? 2 : 0, until: new Promise<void>(() => {}) } });
+    const exec = gatedExec({ from: { index: variant === "resume" ? 1 : 0, until: new Promise<void>(() => {}) } });
     const executor = stopExecutor();
     const base = new MemoryStorage();
     const platform = createFakeMessenger();
@@ -320,8 +313,7 @@ for (const variant of ["open", "resume"] as const) {
       await withTimeout(pivot.probe.mainIdle(), "Main to post its reply");
       await quiesce(pivot, next);
 
-      // `resumedTicket`'s follow-up reaches mainForStops too, whose `decide()` only recognizes `STOP:`: the
-      // same stray "ok" reply `checkStopStory` documents for mainForFollowUps.
+      // The addressed follow-up also reaches Main, whose script answers it with "ok".
       const posts = variant === "resume" ? [RESULT1, "ok", replyTextFor("stop_ticket", ticketId)] : [replyTextFor("stop_ticket", ticketId)];
       const periods: readonly (readonly [string, boolean, string])[] =
         variant === "resume" ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];

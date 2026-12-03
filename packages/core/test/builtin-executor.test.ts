@@ -63,6 +63,7 @@ test("with no extension at all, a Trigger runs a Ticket on the built-in Executor
         messages.some((message) => message.role === "assistant" && message.text.includes("The result: hello.txt written")),
         "the result text is in the Main conversation",
       );
+      assert.equal(messages.filter((message) => message.text.startsWith("[report ticket ") && message.text.includes("hello.txt written")).length, 1);
       assert.deepEqual(await probe.pendingReceipts(), [], "no Receipt is pending");
       // A messengerless source: nothing could ever send a start notice, so no Receipt for one exists (the held opening
       // line of a Ticket is written only when a Channel could send it).
@@ -73,7 +74,9 @@ test("with no extension at all, a Trigger runs a Ticket on the built-in Executor
       assert.equal(view?.outcome?.text, "hello.txt written");
       assert.equal(view?.outcome?.evidence, "cat hello.txt printed hi");
       assert.equal(await probe.sealed(ticketId), true, "the Executor conversation is sealed");
-      assert.equal(execFaux.state.callCount, 2, "one model call for the report, one for the closing answer");
+      const entries = (await core.entries({ conversation: { ticketId } })).items;
+      assert.ok(entries.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.text.includes("report accepted")), "the Report tool result is committed before the Executor stops");
+      assert.equal(execFaux.state.callCount, 1, "no Executor model request after the accepted ready Report");
       assert.ok(existsSync(join(builtin.workRoot, ticketId)), "the host's ExecutionEnv mapping made the Ticket's work directory");
     });
   });

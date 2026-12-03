@@ -60,7 +60,6 @@ export function execForFollowUps(options: ExecOptions = {}): ExecScript {
   const requests: string[][] = [];
   const inner = scripted(async (last, index) => {
     await options.gates?.[index];
-    if (last.role === "toolResult") return say("finished");
     if (last.text.includes(FOLLOW_MARKER)) return call("report", { state: "ready", text: RESULT2, evidence: "checked the follow-up" });
     return call("report", { state: options.first ?? "ready", text: RESULT1, evidence: "checked the first brief" });
   });
@@ -250,7 +249,7 @@ export interface FollowRecovered {
 //   live     the follow-up arrives while the ticket is open (its first run is held)
 //   resume   the ticket completed, then the follow-up arrives
 //   attach   as resume, but the message is in another thread that links the ticket
-//   wait     the ready result is recorded, the run is still finishing, then the follow-up arrives
+//   wait     the follow-up arrives after the result is recorded but before the period seals
 //   stopped  the ticket was aborted, then Main is asked to deliver anyway
 export async function crashFollowUp(
   point: FailpointName,
@@ -261,9 +260,9 @@ export async function crashFollowUp(
   recoverKills: readonly (readonly [FailpointName, number])[] = [],
 ): Promise<FollowRecovered> {
   const hold = deferred();
-  const gates: Record<number, Promise<void>> = variant === "live" || variant === "stopped" ? { 0: hold.promise } : variant === "wait" ? { 1: hold.promise } : {};
+  const settling = deferred();
+  const exec = execForFollowUps(variant === "live" || variant === "stopped" ? { gates: { 0: hold.promise } } : {});
   const main = mainForFollowUps();
-  const exec = execForFollowUps({ gates });
   const executor = profileExecutor({ submit: true });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
@@ -271,14 +270,21 @@ export async function crashFollowUp(
   const telemetry = observedTelemetry();
   const testHooks = {
     async failpoint(name: FailpointName, count: number) {
-      if (variant === "wait" && name === "deliver.before-commit") hold.resolve();
+      if (variant === "wait") {
+        if (name === "settle.before-seal" && count === 1) {
+          settling.resolve();
+          await hold.promise;
+        }
+        // Let the in-memory deliver transaction reach its wait before the seal or crash.
+        if (name === "deliver.before-commit") setImmediate(hold.resolve);
+      }
       await crash.hooks.failpoint!.call(crash.hooks, name, count);
     },
   };
   const first = await startPivot({ main, exec, executor: executor.extension, messenger, storage: crash.wrap(base), testHooks, telemetry });
   const { ticketId, startThread } = await newTicket(first, () => executor.whenStarted(1));
   if (variant === "live") await withTimeout(exec.whenCalls(1), "the first run, held at the gate");
-  if (variant === "wait") await withTimeout(exec.whenCalls(2), "the closing request, held at the gate");
+  if (variant === "wait") await withTimeout(settling.promise, "the first period to reach settle.before-seal");
   if (variant === "resume" || variant === "attach") await telemetry.waitFor(periodsSettled(first, ticketId, 1), "the first period to end and seal");
   if (variant === "stopped") {
     await first.probe.abortTicket(ticketId);

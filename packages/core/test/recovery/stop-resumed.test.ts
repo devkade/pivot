@@ -11,7 +11,7 @@ const stoppedError = (error: unknown) => error instanceof CoreError && error.cod
 
 test("SR1: stopping a resumed Ticket really stops its run (the roadmap check)", TEST_OPTIONS, async () => {
   const gate = deferred();
-  await withStop({ gates: { 2: gate.promise } }, async (world) => {
+  await withStop({ gates: { 1: gate.promise } }, async (world) => {
     const { pivot, executor, exec } = world;
     const { ticketId, startThread } = await resumedTicket(world);
     assert.equal(await pivot.probe.sealed(ticketId), false, "the Resume unsealed the reused lane");
@@ -47,14 +47,14 @@ test("SR1: stopping a resumed Ticket really stops its run (the roadmap check)", 
 
 test("SR2: a Ticket resumed twice: only the third period changes state", TEST_OPTIONS, async () => {
   const gate = deferred();
-  await withStop({ from: { index: 4, until: gate.promise } }, async (world) => {
+  await withStop({ from: { index: 2, until: gate.promise } }, async (world) => {
     const { pivot, executor, exec, telemetry } = world;
     const { ticketId, startThread } = await openTicket(world);
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "period 1 to seal");
     await resume(pivot, ticketId, startThread, "second round");
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "period 2 to seal");
     await resume(pivot, ticketId, startThread, "third round");
-    await exec.whenCalls(5);
+    await exec.whenCalls(3);
     const run = executor.runs.at(-1)!;
     const calls = modelCalls(exec);
 

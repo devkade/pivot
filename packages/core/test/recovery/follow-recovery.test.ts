@@ -105,8 +105,7 @@ async function crashed(
   try {
     await assertRecovered(recovered, variant);
     check?.(recovered);
-    // Phase 1 lesson: judge an open only once it is quiesced, not merely once `assertRecovered`'s looser predicate
-    // held, since a follow story's closing turn can land between one post and the next read (review finding 1).
+    // Wait for both sessions and the outbox to finish before checking exact posts and reopening.
     await quiesce(recovered.pivot, recovered.messenger);
     assertFollowPosts(recovered, variant);
     assertFollowDeliveries(recovered, variant);
