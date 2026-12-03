@@ -117,6 +117,9 @@ export type ReceiptState = {
   openingDispatched?: boolean;
   // Last platform post observed at opening. Null means known empty; absent means unknown.
   openingAfter?: string | null;
+  // A person closed this `failed` Receipt (`dismissReceipt`): when and who. Absent on every other Receipt.
+  dismissedAt?: number;
+  dismissedBy?: string;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({

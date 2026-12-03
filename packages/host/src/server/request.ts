@@ -32,6 +32,8 @@ export type Request =
     }
   | { readonly kind: "jobs" }
   | { readonly kind: "kill-job"; readonly jobId: string }
+  // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
+  | { readonly kind: "dismiss-receipt"; readonly messageId: string }
   | { readonly kind: "abort"; readonly target: "main" }
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
@@ -75,6 +77,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   model: true,
   jobs: false,
   "kill-job": true,
+  "dismiss-receipt": true,
   abort: true,
   "stop-ticket": true,
   say: true,
@@ -102,6 +105,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   model: "person",
   jobs: "person",
   "kill-job": "person",
+  "dismiss-receipt": "person",
   abort: "person",
   "stop-ticket": "person",
   say: "person",
@@ -271,12 +275,14 @@ function boundedPathId(segment: string, what: string): string {
   return id;
 }
 
-// The routes that carry a Ticket's or a job's id in the path; `undefined` for any other path.
+// The routes that carry a Ticket's, a job's or a Receipt's id in the path; `undefined` for any other path.
 function idRoute(method: string, path: string): Request | undefined {
   const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
   if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
   const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
   if (method === "POST" && killJob) return { kind: "kill-job", jobId: boundedPathId(killJob[1]!, "job") };
+  const dismiss = /^\/api\/receipts\/([^/]+)\/dismiss$/.exec(path);
+  if (method === "POST" && dismiss) return { kind: "dismiss-receipt", messageId: boundedPathId(dismiss[1]!, "Receipt") };
   const stopTicket = /^\/api\/tickets\/([^/]+)\/stop$/.exec(path);
   if (method === "POST" && stopTicket) return { kind: "stop-ticket", ticketId: boundedPathId(stopTicket[1]!, "Ticket") };
   return undefined;

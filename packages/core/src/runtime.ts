@@ -25,6 +25,7 @@ import { abortMain } from "./abort-main.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { killJob, listJobs } from "./jobs.ts";
+import { dismissReceipt } from "./outbox.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
@@ -100,6 +101,7 @@ function createApi(
     abortMain: () => guarded(() => abortMain(runtime)),
     jobs: () => guarded(() => listJobs(runtime)),
     killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
+    dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
   };
   return { api, guarded };
 }

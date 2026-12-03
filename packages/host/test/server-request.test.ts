@@ -26,6 +26,10 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
 
   assert.deepEqual(get("/api/jobs"), { ok: true, request: { kind: "jobs" } });
   assert.deepEqual(post("/api/jobs/j1/kill", {}), { ok: true, request: { kind: "kill-job", jobId: "j1" } });
+  assert.deepEqual(post("/api/receipts/r_1/dismiss", {}), { ok: true, request: { kind: "dismiss-receipt", messageId: "r_1" } });
+  const longDismiss = post(`/api/receipts/${"r".repeat(BOUNDS.id + 1)}/dismiss`, {});
+  assert.equal(longDismiss.ok === false && longDismiss.error.code, "invalid_input", "a Receipt id past its bound");
+  assert.equal(get("/api/receipts/r_1/dismiss").ok, false, "a dismissal is a POST");
   assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");

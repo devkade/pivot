@@ -36,6 +36,9 @@ export interface HandleDeps {
   readonly roles?: ModelsPanel;
 }
 
+// What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
+const DISMISSED_BY = "a person through the HTTP API";
+
 const json = (body: unknown, status = 200): Reply => ({ kind: "json", status, body });
 
 function headersOf(request: Extract<Request, { kind: "webhook" }>): WebhookRequest {
@@ -219,6 +222,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "kill-job":
       await need().killJob({ jobId: request.jobId });
       return json({ ok: true });
+
+    case "dismiss-receipt":
+      return json(await need().dismissReceipt({ messageId: request.messageId, by: DISMISSED_BY }));
 
     case "abort":
       await need().abortMain();

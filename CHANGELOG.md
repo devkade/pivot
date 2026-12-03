@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
+  `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
+  `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and
+  by whom on the Receipt, keeps the Receipt and its text, sends nothing, and takes the entry off the health board and
+  `npm run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
+  `server-request.test.ts`, `server-http.test.ts`).
 - A Ticket's view in the console shows the Ticket's state over its conversation and, while the Ticket is in flight,
   a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
   the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a
