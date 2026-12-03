@@ -996,12 +996,33 @@ test("/compact refused as busy keeps following, with its Stop, while the other r
   const [pending] = echoes(store, "main");
   assert.equal(pending?.kind === "compact" && pending.phase, "busy", "still busy: the other request has not ended");
   assert.equal(timers.length, 1, "and read again");
+  assert.ok(pending?.kind === "compact" && pending.phase === "busy", "its Stop shows while it is busy");
   status = { tokens: 40_000, running: [], last: { ...other, state: "compacted", endedAt: 3_000, tokensAfter: 40_000 } };
   timers.shift()?.();
   await settle();
   const [ended] = echoes(store, "main");
   assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요"]);
   assert.equal(timers.length, 0);
+});
+
+test("Stop on a busy /compact line while the other request's summary waits withdraws it, and the old loop ends (#303)", async () => {
+  const other = { requestId: "other", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "busy", running: [] } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 500_000, running: [], last: other } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0, last: { ...other, state: "aborted" } } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  assert.deepEqual(calls.find((call) => call.path === "/api/compaction/abort")?.body, { conversation: "main" });
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "compact" && [line.phase, line.said], ["done", "압축을 중단했습니다"]);
+  for (const fire of timers.splice(0)) fire();
+  await settle();
+  assert.equal(timers.length, 0, "the loop from before the Stop reads nothing more");
 });
 
 test("/compact that a Stop cannot abort (a model request waits for it) keeps running, says why, and still ends with its result", async () => {
