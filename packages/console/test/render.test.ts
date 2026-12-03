@@ -3,10 +3,13 @@
 // pixels, no driver, the real renderer.
 
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { after, test } from "node:test";
 import { createElement } from "react";
+import { cardsFor, createActions } from "../src/state/actions/index.ts";
 import type { Row } from "../src/state/rows.ts";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
+import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
 import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
 
@@ -289,6 +292,35 @@ test("a card or thought opened by hand inside a run is drawn open again on the n
   assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
   assert.equal(tools.find((node) => classes(node.className).includes("tool-error"))!.open, false, "an errored card the person shut stays shut");
   assert.equal(only(again.root, "thought").open, true, "a thought inside the run keeps its state too");
+});
+
+test("d93e70e3: a manual card choice survives new entries and a run redraw", () => {
+  fc.assert(fc.property(fc.tuple(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean()), fc.nat(100), (choices, added) => {
+    const store = createStore(initialState());
+    const unexpected = () => { throw new Error("card toggles require no I/O"); };
+    const actions = createActions({
+      store,
+      client: { request: unexpected, post: unexpected, follow: unexpected },
+      storage: { getItem: unexpected, setItem: unexpected, removeItem: unexpected },
+      setTimeout: unexpected,
+      randomId: unexpected,
+    });
+    const drawRun = (entries: readonly Entry[]) => draw(entries, {
+      level: "lines",
+      cards: cardsFor(store.state, MAIN),
+      onCard: (id, open) => actions.rememberCard(MAIN, id, open),
+    }).root;
+    const cards = (root: Fake) => [only(root, "thought"), ...tagged(root, "tool").slice(0, 3)];
+    cards(drawRun(TURN)).forEach((card, index) => {
+      card.open = choices[index]!;
+      card.fire("toggle");
+    });
+    const redraw = drawRun([...TURN.map((item) => ({ ...item })),
+      entry({ id: `${5 + added}.1`, kind: "tool_call", tool: "bash", callId: "new", args: '{"command":"pwd"}' }),
+    ]);
+    assert.deepEqual(cards(redraw).map((card) => card.open), choices);
+    assert.equal(tagged(redraw, "tool").length, 4);
+  }), { seed: 93, examples: [[[true, true, true, false], 0]] });
 });
 
 test("two Tickets with overlapping entry ids share one run without sharing a key or a card's open state", () => {
