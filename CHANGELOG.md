@@ -11,6 +11,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
   (`log-rotate.test.ts`, `config.test.ts`).
+- `npm run merge -- <PR>...` merges pull requests into `dev` one way. It refuses the batch when a PR's latest review
+  requests changes or leaves a high or medium finding open, when a PR is a draft (unless `--allow-draft=<PR>`), closed,
+  from a fork, or aimed at a branch other than `dev` or another batch PR's branch, and prints why; `--gate-only` stops
+  there. Otherwise it rebases the batch in dependency order (stacked PRs after their base, `CHANGELOG.md` by union, any
+  other conflict stops it), runs `npm run check:dev` once on the batch tip against `dev` as it was, rerunning once and
+  naming flaky tests when tests fail, then per PR pushes the rebased head with `--force-with-lease`, retargets a stacked PR
+  and runs `gh pr merge --rebase --match-head-commit`. `--pull=<checkout>` or `PIVOT_MERGE_PULL` pulls a checkout on
+  `dev` afterwards (`scripts/merge-gate.test.ts`, `scripts/merge.test.ts`).
 - `npm run dev-flow [-- --limit N]` reports the development flow from GitHub, read-only: per pull request how long it
   was open, how long its CI took, reruns, failed runs and runs that failed within 10 s (for example on a billing stop), and
   the independent review's findings from the body's `Review findings: high N, medium N, low N` line. A run counts for the
