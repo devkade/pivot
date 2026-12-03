@@ -62,7 +62,8 @@ test("spans younger than the retention are kept and older ones pruned: 90 days b
   const path = join(dir, "metrics.sqlite");
   await (await openTelemetry(path)).close();
   const db = new DatabaseSync(path);
-  for (const age of [1, 91]) {
+  // 30 days tells a 90-day window from the old 7-day one.
+  for (const age of [1, 30, 91]) {
     db.prepare("INSERT INTO telemetry_metrics (interval_ms, series_key, name, kind, unit, attributes, count, sum, min, max) VALUES (?, ?, 'old', 'counter', null, '{}', 1, 1, 1, 1)").run(Date.now() - age * 86_400_000, `s${age}`);
   }
   db.close();
@@ -71,6 +72,6 @@ test("spans younger than the retention are kept and older ones pruned: 90 days b
   await reopened.context.flush();
   await reopened.close();
   const read = new DatabaseSync(path, { readOnly: true });
-  assert.deepEqual((read.prepare("SELECT series_key FROM telemetry_metrics WHERE name = 'old'").all() as { series_key: string }[]).map((row) => row.series_key), ["s1"]);
+  assert.deepEqual((read.prepare("SELECT series_key FROM telemetry_metrics WHERE name = 'old'").all() as { series_key: string }[]).map((row) => row.series_key).sort(), ["s1", "s30"]);
   read.close();
 });
