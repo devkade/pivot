@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Executors can use `wait_for` instead of shell sleep loops to wait for a file or a successful command. It returns
+  when the condition holds or the deadline arrives, and stops when the Ticket stops (`wait-for.test.ts`).
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one lock per machine instead of running alongside another session's check, print who holds it and for how long,
   and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).

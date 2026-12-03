@@ -1,6 +1,4 @@
-// The coding tools as one package with four entries (`.scratch/agent-entries/issues/02`, decided 2026-11-12 after reading
-// Ultimate's `coding-tools`): read, write, edit and bash are always wanted together, so they share this package, while
-// each is its own entry — `enabled: false` still switches one tool off without touching the others.
+// Each coding tool is its own entry, so `enabled: false` switches one off without touching the others.
 //
 // One entry serves both roles. What differs between Main and an Executor is not the tool but where it runs: an Executor's
 // conversation has the Ticket's directory as its cwd, Main's has the agent home, and Main's writes are confined to that
@@ -17,11 +15,12 @@ import { isAbsolute, join, normalize, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
+import { createWaitForTool } from "./wait-for.ts";
 
 export { shellEnv } from "./shell-env.ts";
 export type { ShellEnvConfig } from "./shell-env.ts";
 
-export const CODING_TOOLS = ["bash", "read", "write", "edit", "codemode"] as const;
+export const CODING_TOOLS = ["bash", "wait-for", "read", "write", "edit", "codemode"] as const;
 export type CodingTool = (typeof CODING_TOOLS)[number];
 
 // codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
@@ -46,7 +45,7 @@ export const codingToolSettings = obj({
       description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either except that Main's write and edit stay inside its working directory.",
     }),
   ),
-  extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. bash only." })),
+  extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. Used by bash and wait_for." })),
   inlineBudget: opt(str({ description: "codemode only: characters of tool declarations inlined into its prompt. Default 0." })),
   mainCommandSeconds: opt(
     int({
@@ -111,14 +110,13 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
       }) as Extension,
     };
   }
-  if (tool === "bash") {
+  if (tool === "bash" || tool === "wait-for") {
     const env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
-    const bash = createBashTool({
-      prepare(execution) {
-        execution.inheritEnv = false;
-        execution.env = env;
-      },
-    });
+    const shell = { inheritEnv: false, env };
+    if (tool === "wait-for") {
+      return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
+    }
+    const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
     const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
     const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };

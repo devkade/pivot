@@ -19,6 +19,7 @@ describe("the sample settings file", () => {
       ["discord", "@pivot/extension-messenger"],
       ["watchdog", "@pivot/extension-watchdog"],
       ["tool-bash", "@pivot/coding-tools"],
+      ["tool-wait-for", "@pivot/coding-tools"],
       ["tool-read", "@pivot/coding-tools"],
       ["tool-write", "@pivot/coding-tools"],
       ["tool-edit", "@pivot/coding-tools"],
