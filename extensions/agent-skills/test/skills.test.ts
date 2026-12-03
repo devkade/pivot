@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,12 +71,13 @@ test("skills: a directory without SKILL.md is not a skill, and a missing directo
 });
 
 test("skills: the file's own name and description win; without a frontmatter block the directory names it", () => {
-  assert.deepEqual(parseSkillFile(skill("from-file", "the description"), "from-dir"), { name: "from-file", description: "the description" });
+  assert.deepEqual(parseSkillFile(skill("from-file", "the description"), "from-dir"), { name: "from-file", description: "the description", userOnly: false });
   assert.deepEqual(parseSkillFile("# Heading\n\nWhen you report, check the file.\n", "from-dir"), {
     name: "from-dir",
     description: "When you report, check the file.",
+    userOnly: false,
   });
-  assert.deepEqual(parseSkillFile("---\nname: only-name\n---\nbody line\n", "from-dir"), { name: "only-name", description: "body line" });
+  assert.deepEqual(parseSkillFile("---\nname: only-name\n---\nbody line\n", "from-dir"), { name: "only-name", description: "body line", userOnly: false });
 });
 
 test("skills: the prompt text carries name, description and path, one line per skill, and nothing when there is none", async () => {
@@ -94,4 +95,44 @@ test("skills: the prompt text carries name, description and path, one line per s
   const described = describeSkills(loaded);
   assert.ok(described.some((line) => line.startsWith("listed (shared) ")));
   assert.ok(described.some((line) => line.startsWith("own (agent) ")));
+});
+
+test("skills: a block description (`>`, `>-`, `|`) is read from its indented lines, folded to one line", () => {
+  const folded = "---\nname: folded\ndescription: >-\n  First line of the description\n  and its second line.\n\n  After a blank line.\nother: x\n---\nbody\n";
+  assert.equal(parseSkillFile(folded, "dir").description, "First line of the description and its second line. After a blank line.");
+  const literal = "---\ndescription: |\n    Kept as one prompt line\n    all the same.\nname: literal\n---\nbody\n";
+  assert.deepEqual(parseSkillFile(literal, "dir"), { name: "literal", description: "Kept as one prompt line all the same.", userOnly: false });
+  // A block marker with nothing indented under it is no description, so the body's first line stands in, as before.
+  assert.equal(parseSkillFile("---\nname: empty\ndescription: >\n---\nbody line\n", "dir").description, "body line");
+});
+
+test("skills: a skill directory reached through a symbolic link loads like any other", async () => {
+  const { home: base, shared, agent } = await home();
+  const elsewhere = join(base, "elsewhere");
+  await put(elsewhere, "linked", skill("linked", "Lives in another folder"));
+  await symlink(join(elsewhere, "linked"), join(shared, "linked"));
+  await writeFile(join(shared, "a-file"), "not a directory");
+  await symlink(join(shared, "a-file"), join(shared, "file-link"));
+  await symlink(join(base, "nowhere"), join(shared, "dangling"));
+  const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["linked", "file-link", "dangling"] } });
+  assert.deepEqual(loaded.skills.map((s) => [s.name, s.path]), [["linked", join(shared, "linked", "SKILL.md")]]);
+  assert.deepEqual(loaded.warnings, []);
+});
+
+test("skills: include \"*\" offers every shared skill except one marked for a person to invoke; a named one still loads", async () => {
+  const { home: base, shared, agent } = await home();
+  await put(shared, "alpha", skill("alpha", "First"));
+  await put(shared, "beta", skill("beta", "Second"));
+  await put(shared, "typed", "---\nname: typed\ndisable-model-invocation: true\ndescription: A person types this one\n---\nbody\n");
+  await put(agent, "own-typed", "---\nname: own-typed\ndisable-model-invocation: true\ndescription: Pivot's own\n---\nbody\n");
+
+  const all = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*"] } });
+  assert.deepEqual(all.skills.map((s) => s.name), ["alpha", "beta", "own-typed"], "the agent directory is unchanged: everything in it loads");
+
+  const named = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*", "typed"] } });
+  assert.deepEqual(named.skills.map((s) => s.name), ["alpha", "beta", "typed", "own-typed"]);
+
+  // Without the wildcard an explicit list behaves exactly as before, a marked skill included.
+  const listed = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["typed"] } });
+  assert.deepEqual(listed.skills.map((s) => s.name), ["typed", "own-typed"]);
 });
