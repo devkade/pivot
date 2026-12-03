@@ -176,6 +176,27 @@ test("check-config: a broken settings file fails once, and a deployment without 
   assert.match(invalid[0]!, /^extensions\.chat\.settings/);
 });
 
+test("check-config: an enabled entry of a deprecated package passes with one warning line naming the entry; a disabled one has none", async () => {
+  const table = {
+    ...packages(passing),
+    "pkg-old": { pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({}), create: never, deprecated: "use pkg-new instead." }) },
+  };
+  const enabled = await deployment({ config: validConfig({ extensions: { old: { package: "pkg-old", settings: {} } } }) });
+  const lines = await checkConfig({ ...enabled, importPackage: importFrom(table) });
+  assert.deepEqual(failed(lines), [], "a deprecation never fails the check");
+  assert.deepEqual(
+    lines.filter((line) => line.warning === true).map((line) => line.text),
+    ["extensions.old: pkg-old is deprecated: use pkg-new instead."],
+  );
+  assert.equal(lines.at(-1)?.text, "extensions.old: pkg-old is deprecated: use pkg-new instead.", "printed after the entries' own lines");
+
+  const disabled = await deployment({ config: validConfig({ extensions: { old: { package: "pkg-old", settings: {}, enabled: false } } }) });
+  assert.ok(!(await checkConfig({ ...disabled, importPackage: importFrom(table) })).some((line) => line.warning === true));
+
+  const current = await deployment();
+  assert.ok(!(await checkConfig({ ...current, importPackage: importFrom(packages(passing)) })).some((line) => line.warning === true));
+});
+
 const cliScript = fileURLToPath(new URL("../src/check-config-cli.ts", import.meta.url));
 
 test("check-config: the command, with the real messenger package, checks the bot against agent-messenger's store", async () => {
@@ -201,6 +222,8 @@ test("check-config: the command, with the real messenger package, checks the bot
   const ok = await runScript(cliScript, env);
   assert.equal(ok.code, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /^ok {3}extensions\.discord\.settings\.botId: the bot is registered with agent-messenger$/m);
+  // The messenger is deprecated (console only): the command says so on a WARN line and still exits 0.
+  assert.match(ok.stdout, /^WARN extensions\.discord: @pivot\/extension-messenger is deprecated: use the console instead; /m);
   assert.ok(!(ok.stdout + ok.stderr).includes(SECRET));
 
   await register({});

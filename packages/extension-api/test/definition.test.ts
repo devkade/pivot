@@ -31,6 +31,14 @@ test("definePivotExtensionDefinition rejects a missing schema, a missing create 
   assert.throws(() => definePivotExtensionDefinition(null as never), /object/);
 });
 
+test("definePivotExtensionDefinition takes an optional deprecation sentence and rejects one that is empty or not text", () => {
+  const bad = (patch: object) => definePivotExtensionDefinition({ ...watchdogDefinition, ...patch } as never);
+  assert.equal(bad({ deprecated: "use the console instead." }).deprecated, "use the console instead.");
+  assert.throws(() => bad({ deprecated: "" }), /deprecated/);
+  assert.throws(() => bad({ deprecated: true }), /deprecated/);
+  assert.equal(definePivotExtensionDefinition(watchdogDefinition).deprecated, undefined, "absent unless the package sets it");
+});
+
 test("a settings schema built with pi-schema compiles and validates the settings slice", () => {
   const validator = compile(watchdogDefinition.settingsSchema);
   assert.equal(validator.check({ name: "x" }), true);

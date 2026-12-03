@@ -30,6 +30,10 @@ const packages: Record<string, unknown> = {
     },
   },
   "pkg-nosetup": { pivotExtension: definition },
+  "pkg-old": {
+    pivotExtension: definePivotExtensionDefinition({ ...definition, deprecated: "use pkg-chat instead." }),
+    setup: async () => ({ settings: { room: "r1" } }),
+  },
 };
 const importPackage = async (specifier: string): Promise<unknown> => {
   if (!(specifier in packages)) throw new Error("not installed");
@@ -95,6 +99,15 @@ describe("host setup", () => {
     assert.equal(contexts[0]?.entryId, "chat");
     assert.equal(contexts[0]?.homeDir, p.dir);
     assert.ok(lines.length === 1 && lines[0]!.includes(p.configPath) && !lines[0]!.includes("auth"), "the log line names only the settings file");
+  });
+
+  it("still writes the entry of a deprecated package, and says once that it is deprecated", async () => {
+    const p = paths();
+    const lines: string[] = [];
+    await runSetup(deps(p, ["old", "--package", "pkg-old", "--instance", "inst-1"], lines));
+    const written = JSON.parse(await readFile(p.configPath, "utf8"));
+    assert.deepEqual(written.extensions.old, { package: "pkg-old", settings: { room: "r1" } });
+    assert.deepEqual(lines, ["setup: pkg-old is deprecated: use pkg-chat instead.", `setup: wrote extensions.old to ${p.configPath}`]);
   });
 
   it("merges into an existing config, keeping other entries, and leaves an existing auth.json untouched", async () => {

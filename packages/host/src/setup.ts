@@ -85,6 +85,7 @@ async function configurePackage(
   packageName: string,
   importPackage: NonNullable<SetupDeps["importPackage"]>,
   context: Parameters<ExtensionSetup>[0],
+  log: SetupDeps["log"],
 ): Promise<unknown> {
   let loaded: { pivotExtension?: PivotExtensionDefinition; setup?: ExtensionSetup };
   try {
@@ -100,6 +101,8 @@ async function configurePackage(
   if (!validate.check(result.settings)) {
     throw new HostSetupError(`setup of "${packageName}" produced settings that fail the extension's own schema`);
   }
+  // The entry is still written: a deprecated package keeps working; the person is told what to move to.
+  if (loaded.pivotExtension.deprecated !== undefined) log(`setup: ${packageName} is deprecated: ${loaded.pivotExtension.deprecated}`);
   return result.settings;
 }
 
@@ -120,7 +123,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     throw new HostSetupError("the settings file has no instance yet; pass --instance <name>");
   }
 
-  const settings = await configurePackage(packageName, importPackage, { entryId, homeDir: deps.homeDir, options, choose: deps.choose });
+  const settings = await configurePackage(packageName, importPackage, { entryId, homeDir: deps.homeDir, options, choose: deps.choose }, deps.log);
   const { entry, reset } = configuredEntry(current, packageName, settings);
   const next = {
     ...config,

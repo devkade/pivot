@@ -54,10 +54,13 @@ export interface PivotExtensionDefinition<S = unknown> {
   // Optional offline check of the entry's settings against the machine (no network, no connection, nothing started). It runs
   // after the settings passed the schema; `services.messenger` is not available.
   check?(settings: S, services: HostServices): Promise<readonly CheckResult[]>;
+  // Set when the package is deprecated: one sentence a person reads, saying what to use instead. The package still loads
+  // and works; the host logs it at start for each enabled entry, and `check-config` and `setup` print it.
+  readonly deprecated?: string;
 }
 
 export function definePivotExtensionDefinition<S>(definition: PivotExtensionDefinition<S>): PivotExtensionDefinition<S> {
-  const candidate = definition as { settingsSchema?: unknown; create?: unknown; check?: unknown } | null;
+  const candidate = definition as { settingsSchema?: unknown; create?: unknown; check?: unknown; deprecated?: unknown } | null;
   if (typeof candidate !== "object" || candidate === null) {
     throw new TypeError("Pivot extension definition must be an object");
   }
@@ -69,6 +72,9 @@ export function definePivotExtensionDefinition<S>(definition: PivotExtensionDefi
   }
   if (candidate.check !== undefined && typeof candidate.check !== "function") {
     throw new TypeError("Pivot extension definition check must be a function");
+  }
+  if (candidate.deprecated !== undefined && (typeof candidate.deprecated !== "string" || candidate.deprecated.length === 0)) {
+    throw new TypeError("Pivot extension definition deprecated must be a non-empty string");
   }
   return definition;
 }

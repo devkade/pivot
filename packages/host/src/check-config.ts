@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { DEFAULT_TIME_ZONE, entryId, PersonError, systemClock, type HostServices } from "@pivot/extension-api";
 import { configPath, loadPivotConfig, type LoadedConfig, type LoadedEntry } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
+import { deprecationLines } from "./deprecation.ts";
 import { loadPromptsFromConfig } from "./prompts.ts";
 import { buildModels, openPiModels, type PiModelPaths } from "./models.ts";
 import { agentHomeOf, AGENT_DIR, BOT_DIR, executorSkillsDirOf } from "./paths.ts";
@@ -10,6 +11,8 @@ import { agentHomeOf, AGENT_DIR, BOT_DIR, executorSkillsDirOf } from "./paths.ts
 export interface CheckLine {
   readonly ok: boolean;
   readonly text: string;
+  // A line that passes but asks the person to act (a deprecated extension). It never fails the check.
+  readonly warning?: true;
 }
 
 export interface CheckConfigOptions {
@@ -121,5 +124,5 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
       fail(`${where}: the extension's check failed (${error instanceof PersonError ? error.message : error instanceof Error ? error.name : "error"})`);
     }
   }
-  return lines;
+  return [...lines, ...deprecationLines(config.entries).map((text) => ({ ok: true, text, warning: true as const }))];
 }

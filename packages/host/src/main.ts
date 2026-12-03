@@ -8,6 +8,7 @@ import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
+import { deprecationLines } from "./deprecation.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
@@ -86,6 +87,7 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
+for (const line of deprecationLines(config.entries)) log(`pivot: ${line}`);
 let prompts: LoadedPrompts;
 try {
   prompts = await loadPromptsFromConfig(config, { botDir: BOT_DIR, agentDir: AGENT_DIR });
