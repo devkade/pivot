@@ -16,10 +16,10 @@ import {
   TEST_OPTIONS,
 } from "../recovery-kit.ts";
 
-// Every point of the closed list except two. recovery.after-assignments only exists once a pass has run (see the cascade).
+// Recovery-only points need a prior process with a Ticket; they cannot fire in this cold-start story.
 // receive.after-handover-commit only fires for `receive(trigger, { deliverTo })`, which this story does not use; the
 // stop-between-commit-and-hand-over case is in receive-deliver-to.test.ts.
-const POINTS = FAILPOINTS.filter((name) => name !== "recovery.after-assignments" && name !== "receive.after-handover-commit");
+const POINTS = FAILPOINTS.filter((name) => !name.startsWith("recovery.") && name !== "receive.after-handover-commit");
 
 for (const point of POINTS) {
   test(`crash at ${point}#1: Recovery leaves one Ticket, one ack, one result, sealed`, TEST_OPTIONS, async () => {

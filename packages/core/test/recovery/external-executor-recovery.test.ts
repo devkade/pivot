@@ -9,9 +9,10 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { ExecutorExtension } from "@pivot/extension-api";
+import type { PivotProbe } from "../../src/failpoints.ts";
 import { ticketIdOf } from "../../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, openedIn, parseReport, parseTrigger, quiesce, say, scripted, startPivot, type Scripted, type Started, withPivot, withTimeout } from "../kit.ts";
-import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, MAIN_START, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import { armedBy, assertExactPosts, assertQuietReopen, crashAt, fell, fellArmed, MAIN_START, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
 import { holdAt, hooksOf } from "../stop-kit.ts";
 
 // The brief `mainThatRelays` gives `create_ticket`, and the line Main itself says in the new thread: shared by EX1-EX3
@@ -207,6 +208,39 @@ test("V3: a start that survived a crash still owns the last session", TEST_OPTIO
     recovered.release();
     await opening;
   }
+});
+
+test("V4: Recovery does not start a period that ended after its snapshot", TEST_OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("ticket.after-start-commit");
+
+  const ticketId = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const starts: string[] = [];
+  const executor: ExecutorExtension & { maxSessions: number } = {
+    kind: "executor", name: "external", description: "External session", maxSessions: 1,
+    async start(assignment) { starts.push(assignment.ticketId); },
+    async deliver() {},
+    async stop() {},
+  };
+  const config = { main: mainThatAnswersInText(), messengerless: true, executor };
+  const first = await startPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks });
+  await first.core.receive(consoleTrigger("a", "first"));
+  await fell(first, crash);
+
+  const sealed = deferred();
+  let probe: PivotProbe;
+  await withPivot({ ...config, storage: shield(base), testHooks: {
+    onOpen(opened) { probe = opened; },
+    async failpoint(name) {
+      if (name === "settle.after-seal") sealed.resolve();
+      if (name !== "recovery.before-start") return;
+      assert.equal((await probe.report({ ticketId, state: "ready", text: RESULT_TEXT, evidence: "done" })).result, "accepted");
+      await withTimeout(sealed.promise, "the reported period to end");
+    },
+  } }, async (pivot) => {
+    assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.stage, "completed");
+    assert.deepEqual(starts, [], "Recovery must not start an ended period");
+  });
 });
 
 test("EX2: a crash right after extension.deliver's own effect lands: the Ticket converges, one distinct delivery key, Main gets one card and one report, exact posts, quiet reopen", TEST_OPTIONS, async () => {

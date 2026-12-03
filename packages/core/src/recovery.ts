@@ -40,8 +40,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         stopped += 1;
         continue;
       }
-      if (checkpoint?.phase !== "settle") continue;
-      if (!state) continue;
+      if (checkpoint?.phase !== "settle" || !state) continue;
       if (state.result !== null) {
         await rt.harness.abortTask(checkpoint.latch as TaskId, CTX);
         latches += 1;
@@ -53,6 +52,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         continue;
       }
       await rt.lock(input.ticketId, async () => {
+        await rt.failpoint("recovery.before-start");
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
         await startAssignment(rt, input, lane, () => {});
         const current = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);

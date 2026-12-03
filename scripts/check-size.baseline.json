@@ -42,7 +42,7 @@
     "packages/core/src/job-task.ts:createJobTask.deliver": 43,
     "packages/core/src/outbox.ts:sendInThread": 64,
     "packages/core/src/outbox.ts:sendInThread.startSpan()": 62,
-    "packages/core/src/probe.ts:createProbe": 106,
+    "packages/core/src/probe.ts:createProbe": 107,
     "packages/core/src/receive.ts:receive": 134,
     "packages/core/src/receive.ts:receive.startSpan()": 127,
     "packages/core/src/receive.ts:receive.startSpan().commit()": 75,
