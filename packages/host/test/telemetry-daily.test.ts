@@ -104,3 +104,26 @@ test("a span still in the recorder when a day is summarised is written first, so
     await telemetry.close();
   }
 });
+
+test("a pass that failed does not swallow the next one: the next call summarises again", async () => {
+  const path = join(dir, "retry.sqlite");
+  let failing = false;
+  let reads = 0;
+  const clock = (): number => {
+    reads += 1;
+    if (failing) throw new Error("clock unavailable");
+    return NOW;
+  };
+  const telemetry = await openTelemetry(path, 90, clock);
+  try {
+    await telemetry.rollUp();
+    failing = true;
+    await assert.rejects(telemetry.rollUp(), /clock unavailable/);
+    failing = false;
+    const before = reads;
+    await telemetry.rollUp();
+    assert.equal(reads, before + 1, "the call after the failure ran a pass of its own");
+  } finally {
+    await telemetry.close();
+  }
+});
