@@ -199,6 +199,9 @@ const runtimeSchema = obj({
   ),
 });
 
+// Log rotation of the supervisor's log files (log-rotate.ts); the supervisor reads these as plain JSON.
+const logsSchema = obj({ maxBytes: opt(int({ minimum: 1, description: "Size in bytes past which pivot.out.log and pivot.err.log are copied aside and emptied. Default 10485760 (10 MiB)." })), keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is the newest). Default 5." })) });
+
 // Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
@@ -231,6 +234,7 @@ export const rootSchema = obj({
   server: opt(serverSchema),
   home: opt(homeSchema),
   runtime: opt(runtimeSchema),
+  logs: opt(logsSchema),
   prompts: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
   extensions: map(extensionEntrySchema),

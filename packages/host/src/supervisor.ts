@@ -29,6 +29,7 @@ const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/tailnet.ts",
   "packages/host/src/paths.ts",
   "packages/host/src/log-stamp.ts",
+  "packages/host/src/log-rotate.ts",
 ]);
 
 function isSupervisorOwnFile(path: string): boolean {

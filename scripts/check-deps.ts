@@ -56,7 +56,7 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts", "log-rotate.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).

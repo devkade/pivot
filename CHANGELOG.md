@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
+  (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
+  in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
+  (`log-rotate.test.ts`, `config.test.ts`).
 - `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
   list reaches Main and the Executor alike, one prompt line per skill on every request. It leaves out a skill marked
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list

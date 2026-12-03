@@ -407,6 +407,14 @@ test("an unset timeZone follows the OS zone the process runs in", async () => {
   }
 });
 
+test("logs.maxBytes and logs.keep are accepted as positive whole numbers and refused otherwise", async () => {
+  await loadPivotConfig({ path: await write(valid({ logs: { maxBytes: 1048576, keep: 3 } })), importPackage });
+  for (const bad of [{ maxBytes: 0 }, { keep: 0 }, { keep: "5" }, { size: 1 }]) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid({ logs: bad })), importPackage }));
+    assert.match(error.message, /logs\./);
+  }
+});
+
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {
   assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).runtime, {});
 
