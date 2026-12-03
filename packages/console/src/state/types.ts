@@ -118,3 +118,33 @@ export interface ConversationState {
   loaded: boolean;
   error: string | undefined;
 }
+
+/** One compaction a person asked for, as `GET /api/compaction` reports it (the core's `CompactionRequestView`). */
+export interface CompactionRequest {
+  readonly requestId: string;
+  readonly state: "running" | "compacted" | "nothing" | "failed" | "aborted";
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  readonly tokensBefore: number;
+  readonly tokensAfter?: number;
+  readonly error?: string;
+}
+
+/** `GET /api/compaction`: a conversation's size, its running compactions and the newest requested one. */
+export interface CompactionStatus {
+  readonly tokens: number;
+  readonly running: readonly { readonly trigger: string; readonly blocking: boolean; readonly attempt: number }[];
+  readonly last?: CompactionRequest;
+  readonly failure?: { readonly trigger: string; readonly error: string };
+}
+
+/**
+ * The Compact control of one conversation: `asking` while the confirmation names the conversation and its size,
+ * `running` while a requested compaction is followed, `done` once it ended (`said` is what the status line said).
+ */
+export interface CompactionUi {
+  phase: "asking" | "running" | "done";
+  status: CompactionStatus | undefined;
+  error: string | undefined;
+  said: string | undefined;
+}

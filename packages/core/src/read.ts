@@ -10,6 +10,7 @@ import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
+import { readCompaction } from "./manual-compaction.ts";
 import { findTicketIn, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
@@ -19,11 +20,13 @@ const HEALTH_DETAIL_MAX = 160;
 
 export function mainCompactionEntry(live: Readonly<LiveState> | undefined, now: number): HealthBoardEntry {
   const failure = live?.compactionFailure;
-  if (failure === undefined) return { key: "core/main-compaction", status: "ok", detail: "no compaction failure", updatedAt: now };
+  // A running compaction does not change the status; the detail says so, so a person watching one sees it on the board.
+  const running = live?.compactions?.map((status) => `${status.trigger} compaction running (attempt ${status.attempt})`).join("; ");
+  if (failure === undefined) return { key: "core/main-compaction", status: "ok", detail: running || "no compaction failure", updatedAt: now };
   return {
     key: "core/main-compaction",
     status: "degraded",
-    detail: clip(`compaction (${failure.trigger}) failed: ${failure.error}`, HEALTH_DETAIL_MAX),
+    detail: clip(`compaction (${failure.trigger}) failed: ${failure.error}${running ? `; ${running}` : ""}`, HEALTH_DETAIL_MAX),
     updatedAt: now,
   };
 }
@@ -113,6 +116,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       return searchTickets(rt, query);
     case "agent":
       return readAgentSettings(rt, validConversationRef(query.conversation, "read"));
+    case "compaction":
+      return readCompaction(rt, validConversationRef(query.conversation, "read"));
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }

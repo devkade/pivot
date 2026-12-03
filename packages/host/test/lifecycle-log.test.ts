@@ -53,6 +53,8 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     lifecycleLine({ kind: "reply-nudged", threadKeys: ["chat:1"] }),
     lifecycleLine({ kind: "answer-not-sent", threadKeys: ["chat:1", "chat:2"] }),
     lifecycleLine({ kind: "ticket-unanswered", ticketId: "k1", threadKey: "chat:1" as never }),
+    lifecycleLine({ kind: "compaction", conversation: "main", requestId: "r1", state: "requested", tokensBefore: 823000 }),
+    lifecycleLine({ kind: "compaction", conversation: "k1", requestId: "r2", state: "compacted", tokensBefore: 90000, tokensAfter: 21000 }),
   ];
   assert.deepEqual(lines, [
     "pivot: trigger received source=chat trigger=t1 addressed=no duplicate",
@@ -67,5 +69,7 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     "pivot: reply nudged threads=chat:1",
     "pivot: answer not sent threads=chat:1,chat:2",
     "pivot: ticket unanswered ticket=k1 thread=chat:1",
+    "pivot: compaction requested conversation=main request=r1 tokens=823000",
+    "pivot: compaction compacted conversation=k1 request=r2 tokens=90000->21000",
   ]);
 });

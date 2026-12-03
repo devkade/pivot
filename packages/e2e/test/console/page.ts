@@ -78,6 +78,8 @@ export interface ConsoleServer {
   readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
   /** The Ticket id of every stop the core was asked for, in order. */
   readonly stopped: string[];
+  /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
+  readonly compacted: unknown[];
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
@@ -99,8 +101,24 @@ type Listener = { readonly key: string; readonly listener: (entries: readonly Fa
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
 // A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
+// The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once.
+function fakeCompaction(compacted: unknown[]) {
+  const TOKENS = 823_000;
+  let last: { requestId: string; state: string; startedAt: number; endedAt: number; tokensBefore: number; tokensAfter: number } | undefined;
   return {
+    status: () => ({ tokens: last === undefined ? TOKENS : last.tokensAfter, running: [], ...(last === undefined ? {} : { last }) }),
+    compact: async (input: { requestId: string }) => {
+      compacted.push(input);
+      last = { requestId: input.requestId, state: "compacted", startedAt: 1_000, endedAt: 3_500, tokensBefore: TOKENS, tokensAfter: TOKENS / 10 };
+      return { result: "started", compaction: { ...last, state: "running" } };
+    },
+  };
+}
+
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compacted: unknown[]): ConsoleCore {
+  const compaction = fakeCompaction(compacted);
+  return {
+    compact: compaction.compact,
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
       // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
@@ -121,6 +139,7 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
         return ticket && { ...ticket, startThread: `${ticket.source ?? "user"}:t-${ticket.ticketId}`, start: { source: { entry: ticket.source ?? "user" } } };
       }
       if (query.kind === "agent") return undefined;
+      if (query.kind === "compaction") return compaction.status();
       return undefined;
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
@@ -167,9 +186,10 @@ const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
   const stopped: string[] = [];
+  const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners);
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compacted);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -191,7 +211,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, dropFollows, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, compacted, push, update, dropFollows, close: () => server.close() };
 }
 
 /**

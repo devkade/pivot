@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, CompactionUi, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
 
 /** The views a person can open, and the one key each is stored under. */
 export const MAIN: View = Object.freeze({ kind: "main" });
@@ -93,6 +93,8 @@ export interface State {
   sheetOpen: boolean;
   // What the last action did, said on the page's one status line.
   status: string;
+  // The Compact control per conversation, keyed by viewKey; absent while it shows only its button.
+  compactions: Map<string, CompactionUi>;
 }
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
@@ -132,17 +134,18 @@ export function initialState(saved: SavedChoices = {}): State {
     query: "",
     sheetOpen: false,
     status: "",
+    compactions: new Map(),
   };
 }
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
+ * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`, `compaction` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "sheet" | "status";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "sheet" | "status" | "compaction";
 
 export interface Store {
   readonly state: State;

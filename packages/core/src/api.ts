@@ -13,6 +13,9 @@
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
+
+export type * from "./api-conversation.ts";
 
 /** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
 export type TicketId = string;
@@ -443,7 +446,9 @@ export type ReadQuery =
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
   | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string; readonly activity?: boolean }
   /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
-  | { readonly kind: "agent"; readonly conversation: ConversationRef };
+  | { readonly kind: "agent"; readonly conversation: ConversationRef }
+  /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
+  | { readonly kind: "compaction"; readonly conversation: ConversationRef };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -462,7 +467,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
               ? TicketPage
               : Q extends { readonly kind: "agent" }
                 ? AgentSettings | undefined
-                : never;
+                : Q extends { readonly kind: "compaction" }
+                  ? CompactionStatus | undefined
+                  : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 export interface JobSummary {
@@ -483,9 +490,6 @@ export interface JobSummary {
   readonly out: string;
   readonly pid: number;
 }
-
-/** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
-export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
 /** What a conversation's next request would ask for. @slice S10 */
 export interface AgentSettings {
@@ -761,6 +765,29 @@ export interface Core {
    * same Receipt. Rejects `invalid_input` for an unknown messageId or a Receipt that is not `failed`, `unavailable`.
    */
   dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
+
+  /**
+   * Compacts one conversation now (Main by default), through Durable's own compaction task, so Main's summary is still the
+   * ticket-state snapshot and an Executor conversation's is Durable's one summarizer call, with `instructions` as its
+   * focus. Resolves once the compaction is admitted; `read({ kind: "compaction" })` follows it to its end. Refuses with
+   * `busy` while any compaction runs in that conversation, and with `no_model` for a sealed Executor conversation. The
+   * request is recorded before Durable admits it, so a crash in between is finished by Recovery.
+   *
+   * Idempotent per `requestId`: a repeat returns `repeat` and the recorded request. Rejects `invalid_input`,
+   * `unknown_ticket`, `unavailable` (also for a Ticket whose Executor conversation does not exist yet).
+   *
+   * @slice S11
+   */
+  compact(input: CompactInput): Promise<CompactResult>;
+
+  /**
+   * Stops the compactions running in one conversation and resolves once each has settled. A compaction a model request
+   * waits for is left alone and counted in `blocking`: stopping that run ends it. Nothing running is `aborted: 0`; a
+   * stopped compaction leaves the context as it was. Idempotent. Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
+   *
+   * @slice S11
+   */
+  abortCompaction(input: { readonly conversation?: ConversationRef }): Promise<AbortCompactionResult>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -773,7 +800,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job and Main controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

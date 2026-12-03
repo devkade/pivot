@@ -4,6 +4,7 @@ import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
 import type { FakeMessenger } from "@pivot/extension-api/testing";
+import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -19,6 +20,31 @@ export const COMPACTING = {
   mainContextWindow: 8000,
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
+
+// For a compaction a person asks for: automatic compaction off, and little kept verbatim, so a few fillers are enough.
+export const ON_REQUEST = { compaction: { enabled: false, keepRecentTokens: 400 } } as const satisfies Pick<StartConfig, "compaction">;
+
+/** Polls `read` until it holds; a requested compaction's settle commit ends no span, so `telemetry.waitFor` would not see it. */
+export async function until<T>(read: () => Promise<T>, holds: (value: T) => boolean, what: string, ms = 15_000): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (holds(value)) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** The newest requested compaction of `conversation`, once it is no longer running. */
+export async function settledRequest(pivot: Pick<Started, "core">, conversation: ConversationRef = "main"): Promise<CompactionRequestView> {
+  const status = await until(
+    () => pivot.core.read({ kind: "compaction", conversation }),
+    (value) => value?.last !== undefined && value.last.state !== "running",
+    "the requested compaction to end",
+  );
+  assert.ok(status?.last);
+  return status.last;
+}
 
 export const NOT_COMPACTING = { ...COMPACTING, compaction: { enabled: false } } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 

@@ -53,4 +53,16 @@ export type PivotEvent =
    */
   | { readonly kind: "reply-nudged"; readonly threadKeys: readonly string[] }
   /** The run that nudge started also ended without `reply`: the person in these threads got no answer. */
-  | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] };
+  | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] }
+  /**
+   * A compaction a person asked for (`Core.compact`): `requested` once it is recorded, then how it ended. `conversation`
+   * is "main" or the Ticket's id; token counts are estimates of the model context.
+   */
+  | {
+      readonly kind: "compaction";
+      readonly conversation: string;
+      readonly requestId: string;
+      readonly state: "requested" | "compacted" | "nothing" | "failed" | "aborted";
+      readonly tokensBefore: number;
+      readonly tokensAfter?: number;
+    };
