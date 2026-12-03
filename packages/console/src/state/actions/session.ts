@@ -52,12 +52,12 @@ export function sessionOf(ctx: Context, view: View, start: EchoStart): SessionEc
 /** /session: the line at once from what the page read, then the size the host counts. */
 export async function showSession(ctx: Context, view: View, start: EchoStart): Promise<void> {
   addEcho(ctx, view, sessionOf(ctx, view, start));
-  let tokens: number | null;
+  let read: Pick<SessionEcho, "tokens" | "sizeError">;
   try {
-    tokens = (await ctx.client.request<CompactionStatus | null>(`/api/compaction?conversation=${encodeURIComponent(conversationParam(view))}`))?.tokens ?? null;
-  } catch {
-    return;
+    read = { tokens: (await ctx.client.request<CompactionStatus | null>(`/api/compaction?conversation=${encodeURIComponent(conversationParam(view))}`))?.tokens ?? null };
+  } catch (error) {
+    read = { sizeError: message(error) };
   }
   const echo = echoOf(ctx, view, start.id);
-  if (echo?.kind === "session") putEcho(ctx, view, { ...echo, tokens });
+  if (echo?.kind === "session") putEcho(ctx, view, { ...echo, ...read });
 }
