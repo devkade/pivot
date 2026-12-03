@@ -184,6 +184,10 @@ export interface Receipt {
   readonly updatedAt: number;
   /** The Channel's own words about the last failed send; present once a send has failed, cleared when one lands. */
   readonly lastError?: string;
+  /** When a person closed this `failed` Receipt (`dismissReceipt`): it left the health board and the status view. Milliseconds since the Unix epoch. */
+  readonly dismissedAt?: number;
+  /** Who closed it, as the caller of `dismissReceipt` named them. */
+  readonly dismissedBy?: string;
 }
 
 /** @slice S1a */
@@ -749,6 +753,14 @@ export interface Core {
    * @slice S11
    */
   killJob(input: { readonly jobId: string }): Promise<void>;
+
+  /**
+   * Closes one `failed` Receipt: a person has seen the answer that never arrived and wants it off the health board.
+   * Records when and by whom, keeps the Receipt and its text, sends nothing, and drops it from the outbox's `failed`
+   * list (the board and `readStatus` read that list). `by` is kept as `dismissedBy`. Repeating the call returns the
+   * same Receipt. Rejects `invalid_input` for an unknown messageId or a Receipt that is not `failed`, `unavailable`.
+   */
+  dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -761,7 +773,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, and the job and Main controls the page drives. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job and Main controls the page drives, and closing a failed Receipt. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

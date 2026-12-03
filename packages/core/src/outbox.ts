@@ -2,6 +2,7 @@ import type { Tx } from "@earendil-works/pi-durable";
 import type { Receipt } from "./api.ts";
 import { type ChannelAPI, type ChannelPost, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
+import { CoreError } from "./errors.ts";
 import { OutboxDoc, OUTBOX_FAILED_KEPT, ReceiptDoc, type ReceiptState, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -15,6 +16,8 @@ export function toReceipt(messageId: string, state: Readonly<ReceiptState>): Rec
     attempts: state.attempts,
     updatedAt: state.updatedAt,
     ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
+    ...(state.dismissedAt !== undefined ? { dismissedAt: state.dismissedAt } : {}),
+    ...(state.dismissedBy !== undefined ? { dismissedBy: state.dismissedBy } : {}),
   };
 }
 
@@ -211,6 +214,27 @@ function finalizeExhausted(rt: Runtime, messageId: string): Promise<Receipt | un
     outbox.failed = [...(outbox.failed ?? []).filter((id) => id !== messageId), messageId].slice(-OUTBOX_FAILED_KEPT);
     return toReceipt(messageId, doc);
   }, CTX);
+}
+
+// A person closes a `failed` Receipt they have seen. Only the outbox's `failed` list puts it on the health board, so
+// leaving that list is the whole close; the Receipt, its text and its status stay, and nothing is sent.
+export function dismissReceipt(rt: Runtime, messageId: string, by: string): Promise<Receipt> {
+  if (by.trim() === "") return Promise.reject(new CoreError("invalid_input", "dismissReceipt: by is empty"));
+  return rt.lock(`receipt:${messageId}`, async () => {
+    const found = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (!found || found.threadKey === "") throw new CoreError("invalid_input", `dismissReceipt: no Receipt ${messageId}`);
+    if (found.status !== "failed") throw new CoreError("invalid_input", `dismissReceipt: Receipt ${messageId} is ${found.status}, not failed`);
+    return rt.harness.commit(async (tx) => {
+      const doc = await tx.doc(ReceiptDoc, messageId, null);
+      if (doc.dismissedAt === undefined) {
+        doc.dismissedAt = rt.now();
+        doc.dismissedBy = by;
+      }
+      const outbox = await tx.doc(OutboxDoc);
+      if (outbox.failed?.includes(messageId)) outbox.failed = outbox.failed.filter((id) => id !== messageId);
+      return toReceipt(messageId, doc);
+    }, CTX);
+  });
 }
 
 // How long a newly created Ticket's Thread may stay without a message before the core writes the one line that says the

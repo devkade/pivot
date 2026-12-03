@@ -35,6 +35,10 @@ function fakeCore(): ConsoleCore {
     jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
     killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
     abortMain: async () => void jobCalls.push("abortMain"),
+    dismissReceipt: async (input: { messageId: string; by: string }) => {
+      jobCalls.push(`dismiss ${input.messageId} by ${input.by}`);
+      return { messageId: input.messageId, status: "failed", dismissedBy: input.by };
+    },
     // The core's own answer for a Ticket it does not know; any other id stops.
     stop: async (input: { ticketId: string }) => {
       jobCalls.push(`stop ${input.ticketId}`);
@@ -91,7 +95,7 @@ test("the server answers a person's reads on loopback and refuses a write with n
   });
 });
 
-test("the job routes read the jobs, kill one and stop Main, each as a person's write", async () => {
+test("the job routes read the jobs, kill one and stop Main, and a failed Receipt is dismissed, each as a person's write", async () => {
   jobCalls.length = 0;
   await withServer({}, async (server) => {
     const listed = await send(server.port, "/api/jobs", { headers: loopback(server) });
@@ -103,6 +107,12 @@ test("the job routes read the jobs, kill one and stop Main, each as a person's w
     assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, origin), body: "{}" })).status, 200);
     assert.equal((await send(server.port, "/api/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ target: "main" }) })).status, 200);
     assert.deepEqual(jobCalls, ["kill j1", "abortMain"]);
+
+    assert.equal((await send(server.port, "/api/receipts/r_1/dismiss", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a dismissal with no Origin");
+    const dismissed = await send(server.port, "/api/receipts/r_1/dismiss", { method: "POST", headers: loopback(server, origin), body: "{}" });
+    assert.equal(dismissed.status, 200);
+    assert.equal((dismissed.json() as { dismissedBy: string }).dismissedBy, "a person through the HTTP API");
+    assert.deepEqual(jobCalls.slice(2), ["dismiss r_1 by a person through the HTTP API"]);
 
     const malformed = await send(server.port, "/api/jobs/%ZZ/kill", { method: "POST", headers: loopback(server, origin), body: "{}" });
     assert.equal(malformed.status, 400);
