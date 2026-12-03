@@ -58,7 +58,7 @@ test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals 
   });
 });
 
-test("LR1: a later ready replaces the recorded result while the period is open; once it ended a Report is ignored", TEST_OPTIONS, async () => {
+test("LR1: later Reports are ignored both before and after the period settles", TEST_OPTIONS, async () => {
   const gate = deferred();
   const main = scripted(() => say("ok"));
   const exec = scripted(async () => {
@@ -72,29 +72,32 @@ test("LR1: a later ready replaces the recorded result while the period is open; 
     const { ticketId } = await newTicket(pivot, () => whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the Executor's first model call, held at the gate");
 
-    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "first answer" }), { result: "accepted", stage: "completed" });
-    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "second answer" }), { result: "accepted", stage: "completed" });
-    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "second answer" }), { result: "ignored", stage: "completed" });
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "still going" }), { result: "ignored", stage: "completed" });
+    try {
+      assert.deepEqual(await core.report({ ticketId, state: "ready", text: "first answer" }), { result: "accepted", stage: "completed" });
+      assert.deepEqual(await core.report({ ticketId, state: "ready", text: "second answer" }), { result: "ignored", stage: "completed" });
+      assert.deepEqual(await core.report({ ticketId, state: "ready", text: "first answer" }), { result: "ignored", stage: "completed" });
+      assert.deepEqual(await core.report({ ticketId, state: "progress", text: "still going" }), { result: "ignored", stage: "completed" });
+    } finally {
+      gate.resolve();
+    }
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "completed");
-    assert.equal(open?.outcome?.text, "second answer");
+    assert.equal(open?.outcome?.text, "first answer");
 
-    await withTimeout(main.whenCalls(2), "both results relayed");
-    assert.deepEqual(main.calls.map((last) => parseReport(last.text)?.body), ["first answer", "second answer"]);
-
-    gate.resolve();
+    await withTimeout(main.whenCalls(1), "the first result to be relayed");
+    await pivot.probe.mainIdle();
+    assert.deepEqual(main.calls.map((last) => parseReport(last.text)?.body), ["first answer"]);
     await telemetry.waitEnded("pivot.ticket");
     const ended = await core.read({ kind: "ticket", ticketId });
     assert.equal(ended?.stage, "completed");
     assert.equal(ended?.assignments, 1);
-    assert.equal(ended?.outcome?.text, "second answer");
+    assert.equal(ended?.outcome?.text, "first answer");
 
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "third answer" }), { result: "ignored", stage: "completed" });
-    assert.equal((await core.read({ kind: "ticket", ticketId }))?.outcome?.text, "second answer");
+    assert.equal((await core.read({ kind: "ticket", ticketId }))?.outcome?.text, "first answer");
     const tickets = await pivot.storage.scanTasks({ kind: "pivot.ticket" }, 20, undefined, ctx);
     assert.equal(tickets.items.length, 1, "one period");
-    assert.equal(main.calls.length, 2, "the ignored Reports were not relayed");
+    assert.equal(main.calls.length, 1, "the ignored Reports were not relayed");
   });
 });
 

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout } from "./kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
@@ -51,5 +52,41 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
     await withTimeout(main.whenCalls(3), "the ready Report's relay");
     assert.equal(main.calls.length, 3, "ignored Reports were not relayed");
+  });
+});
+
+test("the first terminal Report is final even before the period settles", { timeout: 30_000 }, async () => {
+  const seal = holdAt("settle.before-seal");
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, testHooks: hooksOf(seal) }, async (pivot) => {
+    const { core, messenger, probe } = pivot;
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const first = { ticketId, state: "ready", text: "first result", evidence: "first check" } as const;
+
+    try {
+      assert.deepEqual(await core.report(first), { result: "accepted", stage: "completed" });
+      await withTimeout(seal.reached, "the period to reach settle.before-seal");
+      assert.deepEqual(await core.report(first), { result: "ignored", stage: "completed" });
+      assert.equal(
+        (await core.report({ ...first, text: "replacement result" })).result,
+        "ignored",
+        "a different ready Report must not be accepted before settle",
+      );
+      assert.equal((await core.report({ ...first, state: "dropped" })).result, "ignored");
+    } finally {
+      seal.release();
+    }
+
+    await telemetry.waitEnded("pivot.ticket");
+    const ended = await core.read({ kind: "ticket", ticketId });
+    assert.equal(ended?.stage, "completed");
+    assert.equal(ended?.outcome?.text, first.text);
+    assert.equal(ended?.outcome?.evidence, first.evidence);
+    await withTimeout(main.whenCalls(1), "the first result's relay");
+    await probe.mainIdle();
+    assert.deepEqual(main.calls.map((last) => parseReport(last.text)?.body), [first.text]);
   });
 });

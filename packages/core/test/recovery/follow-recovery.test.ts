@@ -52,7 +52,9 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
   const done = async (): Promise<boolean> => {
     if (JSON.stringify(await pivot.probe.periods(ticketId)) !== JSON.stringify(expected)) return false;
     if ((await pivot.probe.pendingReceipts()).length > 0) return false;
-    return variant === "stopped" ? countIn(postedTexts(pivot, startThread), ACK) === 1 : countIn(postedTexts(pivot, resultThread), RESULT2) === 1;
+    if (variant === "stopped") return countIn(postedTexts(pivot, startThread), ACK) === 1;
+    const posts = postedTexts(pivot, resultThread);
+    return variant === "live" ? countIn(posts, RESULT1) + countIn(posts, RESULT2) === 1 : countIn(posts, RESULT2) === 1;
   };
   await telemetry.waitFor(done, "the follow-up story to settle after Recovery");
 
@@ -66,9 +68,11 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
     assert.equal(executor.deliveries.length, 0);
     assert.equal(executor.starts.length, 1, "a stopped ticket is not started again");
   } else {
-    assert.equal(countIn(resultPosts, RESULT2), 1, "the second result once");
-    if (variant === "live") assert.ok(countIn(posts, RESULT1) <= 1);
-    else assert.equal(countIn(posts, RESULT1), 1, "the first result once");
+    if (variant === "live") assert.equal(countIn(posts, RESULT1) + countIn(posts, RESULT2), 1, "one result for the live period");
+    else {
+      assert.equal(countIn(resultPosts, RESULT2), 1, "the second result once");
+      assert.equal(countIn(posts, RESULT1), 1, "the first result once");
+    }
     assert.equal(countIn(exec.lastRequest(), NEEDLE[variant]), 1, "the follow-up is in the Executor conversation once");
     assert.equal(await pivot.probe.sealed(ticketId), true, "the conversation ends sealed (I11)");
   }
@@ -76,7 +80,7 @@ async function assertRecovered(recovered: FollowRecovered, variant: Variant): Pr
   const view = await pivot.core.read({ kind: "ticket", ticketId });
   if (variant !== "stopped") {
     assert.equal(view?.assignments, variant === "live" ? 1 : 2);
-    assert.equal(view?.outcome?.text, RESULT2);
+    assert.equal(view?.outcome?.text, variant === "live" && posts.includes(RESULT1) ? RESULT1 : RESULT2);
   }
   assert.deepEqual(await pivot.core.read({ kind: "open-tickets" }), []);
   const tickets = await recovered.storage.scanTasks({ kind: "pivot.ticket" }, 50, undefined, ctx);

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import { builtinExecutorExtension, builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
@@ -78,6 +79,27 @@ test("with no extension at all, a Trigger runs a Ticket on the built-in Executor
       assert.ok(entries.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.text.includes("report accepted")), "the Report tool result is committed before the Executor stops");
       assert.equal(execFaux.state.callCount, 1, "no Executor model request after the accepted ready Report");
       assert.ok(existsSync(join(builtin.workRoot, ticketId)), "the host's ExecutionEnv mapping made the Ticket's work directory");
+    });
+  });
+});
+
+test("a second terminal Report tool call explains why it was ignored", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const exec = scripted(() => fauxAssistantMessage([
+      fauxToolCall("report", { state: "ready", text: "first result" }),
+      fauxToolCall("report", { state: "ready", text: "replacement result" }),
+    ], { stopReason: "toolUse" }));
+    const telemetry = observedTelemetry();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+
+      const entries = (await core.entries({ conversation: { ticketId } })).items;
+      const results = entries.flatMap((entry) => entry.kind === "tool_result" && entry.tool === "report" ? [entry.text] : []);
+      assert.equal(results.length, 2);
+      assert.ok(results.some((result) => result.includes("report ignored; the period's result is already recorded")));
     });
   });
 });

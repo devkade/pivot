@@ -181,9 +181,9 @@ test("DL6: an extension that throws in deliver is reported, the call is retryabl
   });
 });
 
-test("DL7: a late result replaces the first one while the period is open (D9), end to end", TEST_OPTIONS, async () => {
+test("DL7: a live follow-up cannot replace the period's first terminal result", TEST_OPTIONS, async () => {
   const hold = deferred();
-  await withFollow({ gates: { 0: hold.promise } }, async ({ pivot, main, exec, executor, telemetry }) => {
+  await withFollow({ gates: { 0: hold.promise } }, async ({ pivot, exec, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the Executor's first model call");
     const follow = await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
@@ -191,13 +191,12 @@ test("DL7: a late result replaces the first one while the period is open (D9), e
 
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");
-    // Main's calls: the follow-up (deliver, reply, ok), report 1 (reply, ok), report 2 (reply, ok); the 7th is the last tool result.
-    await withTimeout(main.whenCalls(7), "Main to relay both results");
+    await pivot.probe.mainIdle();
 
     const posts = postedTexts(pivot, startThread).filter((text) => text === RESULT1 || text === RESULT2);
-    assert.deepEqual(posts, [RESULT1, RESULT2], "both results were relayed, in order");
+    assert.deepEqual(posts, [RESULT1], "only the first result was relayed");
     const view = await pivot.core.read({ kind: "ticket", ticketId });
-    assert.equal(view?.outcome?.text, RESULT2);
+    assert.equal(view?.outcome?.text, RESULT1);
     assert.equal(view?.stage, "completed");
     assert.equal((await pivot.probe.periods(ticketId)).length, 1);
     assert.ok(follow.triggerId);

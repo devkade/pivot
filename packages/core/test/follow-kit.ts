@@ -341,9 +341,7 @@ export const followCounters = (recovered: FollowRecovered) => (): Record<string,
 });
 
 // The exact bot texts this story leaves, derived from the story and not from a run (e2e assertFollow,
-// packages/e2e/test/follow/assertions.ts:83 to :112). `live`'s first result can land before or after the crash
-// (FR1 to FR3 crash at deliver.* points, before the first period settles), so it alone is read from the run instead
-// of fixed, and bounded to 0 or 1 either way; every other variant's count is a fact of the story's script.
+// packages/e2e/test/follow/assertions.ts:83 to :112). A live follow-up stays in one period, so only one result posts.
 export function assertFollowPosts(recovered: FollowRecovered, variant: Variant): void {
   const { pivot, ticketId, startThread } = recovered;
   // The story opens its Ticket through the core API, not through Main, so nothing is posted at creation: the core writes
@@ -364,10 +362,7 @@ export function assertFollowPosts(recovered: FollowRecovered, variant: Variant):
     return;
   }
   const posts = postedTexts(pivot, startThread);
-  const result1Count = countIn(posts, RESULT1);
-  assert.ok(result1Count <= 1, "the first result posts at most once");
-  if (variant !== "live") assert.equal(result1Count, 1, `${variant} settles the first period before the follow-up arrives, so the first result posts once`);
-  const expected = [ACK, RESULT2, ...(result1Count === 1 ? [RESULT1] : [])].sort();
+  const expected = variant === "live" ? [ACK, posts.includes(RESULT1) ? RESULT1 : RESULT2].sort() : [ACK, RESULT1, RESULT2].sort();
   assert.deepEqual(posts.sort(), expected, "no other bot message in the start thread");
 }
 

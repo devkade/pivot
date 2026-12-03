@@ -290,6 +290,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
 - Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
   (`packages/core/test/builtin-executor.test.ts`).
+- The first ready or dropped Report is final for its Ticket period. Later Reports cannot replace it or send a duplicate
+  result to Main, even before the period finishes settling (`packages/core/test/report.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
