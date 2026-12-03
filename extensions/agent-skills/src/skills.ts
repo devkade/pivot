@@ -7,7 +7,9 @@ import { join } from "node:path";
 // core adds to the Executor's prompt. Skills are read by the Executor itself, with `read`; nothing is loaded or run here.
 // - Everything under the Executors' own `.agents/skills/` is available: it is inside the home an Executor may write.
 // - A skill from any other path (the user's `~/.agents/skills`) needs its name in `include`: those directories are shared
-//   with the user's other agents, and a skill the person did not choose must not reach a Ticket.
+//   with the user's other agents, and a skill the person did not choose must not reach a Ticket. `"*"` in `include` is the
+//   person choosing the whole directory; it still leaves out a skill marked `disable-model-invocation: true`, which is
+//   written for a person to type, unless `include` also names it.
 // - A later path wins a name clash, and the Executors' own directory comes last, so a Pivot-specific copy wins.
 
 export interface SkillsConfig {
@@ -32,6 +34,14 @@ export interface LoadedSkills {
 // The user's own skills directory, then the Executors' (the caller appends that one, which must come last to win).
 const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
 const DESCRIPTION_LIMIT = 300;
+const ALL_SHARED = "*";
+
+export interface ParsedSkill {
+  readonly name: string;
+  readonly description: string;
+  // `disable-model-invocation: true`: the skill is for a person to type, so a wildcard does not offer it.
+  readonly userOnly: boolean;
+}
 
 function expandHome(path: string, home: string = homedir()): string {
   if (path === "~") return home;
@@ -40,21 +50,30 @@ function expandHome(path: string, home: string = homedir()): string {
 
 // A skill file is markdown with an optional `---` block naming it. Only name and description are read: a full YAML
 // parser would be a dependency for two lines, and a malformed block must not keep a Ticket from starting.
-export function parseSkillFile(text: string, fallbackName: string): { readonly name: string; readonly description: string } {
+export function parseSkillFile(text: string, fallbackName: string): ParsedSkill {
   let name = fallbackName;
   let description = "";
+  let userOnly = false;
   let body = text;
   if (text.startsWith("---\n")) {
     const end = text.indexOf("\n---", 4);
     if (end !== -1) {
-      const front = text.slice(4, end);
+      const lines = text.slice(4, end).split("\n");
       body = text.slice(text.indexOf("\n", end + 1) + 1);
-      for (const line of front.split("\n")) {
-        const match = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
+      for (let i = 0; i < lines.length; i++) {
+        const match = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i]!);
         if (!match) continue;
-        const value = match[2]!.trim().replace(/^["'](.*)["']$/, "$1");
+        let value = match[2]!.trim().replace(/^["'](.*)["']$/, "$1");
+        // A block scalar (`>`, `>-`, `|`, ...) carries its text on the indented lines below; the prompt shows one line,
+        // so both styles fold to single spaces.
+        if (/^[>|][+-]?\d*$/.test(value)) {
+          const block: string[] = [];
+          while (i + 1 < lines.length && (lines[i + 1]!.trim() === "" || /^\s/.test(lines[i + 1]!))) block.push(lines[++i]!.trim());
+          value = block.filter((line) => line.length > 0).join(" ");
+        }
         if (match[1] === "name" && value.length > 0) name = value;
         if (match[1] === "description") description = value;
+        if (match[1] === "disable-model-invocation") userOnly = value === "true";
       }
     }
   }
@@ -62,7 +81,7 @@ export function parseSkillFile(text: string, fallbackName: string): { readonly n
     const first = body.split("\n").find((line) => line.trim().length > 0 && !line.startsWith("#"));
     description = first?.trim() ?? "";
   }
-  return { name, description: description.length > DESCRIPTION_LIMIT ? `${description.slice(0, DESCRIPTION_LIMIT - 1)}…` : description };
+  return { name, description: description.length > DESCRIPTION_LIMIT ? `${description.slice(0, DESCRIPTION_LIMIT - 1)}…` : description, userOnly };
 }
 
 async function skillsIn(dir: string, agentSkillsDir: string, include: readonly string[], warnings: string[]): Promise<LoadedSkill[]> {
@@ -72,7 +91,10 @@ async function skillsIn(dir: string, agentSkillsDir: string, include: readonly s
   if (shared && include.length === 0) return [];
   let entries: string[];
   try {
-    entries = (await readdir(dir, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    // A link is kept for the SKILL.md read below to resolve: a skill folder kept elsewhere is linked in, and a link to a
+    // file or to nothing fails that read like a folder without SKILL.md.
+    const all = await readdir(dir, { withFileTypes: true });
+    entries = all.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name);
   } catch (error) {
     // A default directory that does not exist is normal; an unreadable one is worth a warning.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") warnings.push(`${dir}: cannot be read (${(error as NodeJS.ErrnoException).code ?? "error"})`);
@@ -85,10 +107,10 @@ async function skillsIn(dir: string, agentSkillsDir: string, include: readonly s
     try {
       text = await readFile(path, "utf8");
     } catch {
-      continue; // a directory without a SKILL.md is not a skill
+      continue; // a directory without a SKILL.md is not a skill; nor is a link to a file or to nothing
     }
-    const { name, description } = parseSkillFile(text, entry);
-    if (shared && !include.includes(name)) continue;
+    const { name, description, userOnly } = parseSkillFile(text, entry);
+    if (shared && !include.includes(name) && !(include.includes(ALL_SHARED) && !userOnly)) continue;
     found.push({ name, description, path, shared });
   }
   return found;

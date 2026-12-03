@@ -90,7 +90,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run. A run cut off at the cap is continued for up to three more runs and then ends with a `failed` Report, so one Ticket can take four times this many rounds | 120 | automatic |
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
 | `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
-| `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |
+| `extensions.skills.settings` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow; `"*"` allows every shared skill not marked `disable-model-invocation: true` (name one beside it to add it). A skill folder may be a symbolic link | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | automatic swap |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | automatic swap |
 | `executors.builtin.images` | Downscale a large image in the Executor's `read` | true | automatic swap |
 | `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | true | automatic swap |
