@@ -131,6 +131,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   prompt on every request. `npm run prompts -w @pivot/host` now prints each role's skills
   (`extensions/agent-skills/test/contract.test.ts`, `packages/host/test/agent-entries.test.ts`,
   `packages/core/test/main-agent-entry.test.ts`).
+- A resumed Ticket re-selects its Executor's extensions from the current settings instead of keeping the ones its
+  conversation was created with, so a change to an agent entry's scope reaches it at its next
+  Assignment (`packages/core/test/agent-settings.test.ts`); an Assignment already running keeps what it started with (untested).
 - The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
