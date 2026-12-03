@@ -2,7 +2,7 @@
 // counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
-import { type MouseEventHandler, type ReactNode, useState } from "react";
+import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
@@ -45,6 +45,8 @@ interface RowListProps extends CardProps {
   readonly overrides: ReadonlyMap<string, string>;
   readonly runningRowId?: string;
   readonly onToggle: ToggleRow;
+  /** What a slash command placed after the row of this key. */
+  readonly after?: (rowKey: string) => ReactNode;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
@@ -279,19 +281,24 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-export function RowList({ rows, overrides, cards, runningRowId, onToggle, onCard, now }: RowListProps) {
-  return rows.map((row) => {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now }: RowListProps): ReactNode {
+  switch (row.kind) {
+    case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
+    case "thought":
+    case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
+    case "report": return <ReportRow key={key} row={row} now={now} />;
+    case "user": return <UserRow key={key} row={row} now={now} />;
+    case "assistant": return <AssistantRow key={key} row={row} now={now} />;
+    default: return <QuietRow key={key} row={row} now={now} />;
+  }
+}
+
+export function RowList(props: RowListProps) {
+  return props.rows.flatMap((row) => {
     // Each row carries its key on its outermost node so folding and scroll restoration find the same line.
     const key = row.key ?? row.id;
-    const level = overrides.get(key) ?? defaultLevel(row.kind, row.role);
-    switch (row.kind) {
-      case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
-      case "thought":
-      case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-      case "report": return <ReportRow key={key} row={row} now={now} />;
-      case "user": return <UserRow key={key} row={row} now={now} />;
-      case "assistant": return <AssistantRow key={key} row={row} now={now} />;
-      default: return <QuietRow key={key} row={row} now={now} />;
-    }
+    const drawn = rowElement(row, key, props.overrides.get(key) ?? defaultLevel(row.kind, row.role), props);
+    const extra = props.after?.(key);
+    return extra === undefined ? [drawn] : [drawn, <Fragment key={`after:${key}`}>{extra}</Fragment>];
   });
 }

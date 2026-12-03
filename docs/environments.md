@@ -122,8 +122,9 @@ Executor conversations use Durable's defaults regardless of Main's settings.
 
 ### Compacting on request
 
-A person can compact one conversation now instead of waiting for the threshold: the console's **압축** button on a
-conversation's usage line, or the HTTP API (`GET /api/compaction?conversation=main|<ticketId>` for the size and what runs,
+A person can compact one conversation now instead of waiting for the threshold: type `/compact` in the console's
+composer, optionally followed by what to keep (`/compact keep the invoice range`), in the conversation to compact (Main,
+or a Ticket's view for its Executor), or use the HTTP API (`GET /api/compaction?conversation=main|<ticketId>` for the size and what runs,
 `POST /api/compaction` with `{ conversation?, requestId, instructions? }` to start one, `POST /api/compaction/abort` with
 `{ conversation? }` to stop one; the writes need the same loopback `Origin` as every other write, for example
 `curl -H "Origin: http://127.0.0.1:<port>" -H 'content-type: application/json' -d '{"requestId":"r1"}' http://127.0.0.1:<port>/api/compaction`).
@@ -139,6 +140,14 @@ prefix (the snapshot plus about `keepRecentTokens` of recent context) to the pro
 at Opus 5.5's $5 per million cache-written tokens that is about $0.1, after which each response reads tens of thousands of
 tokens instead of ~800k (about $0.16 a response at $0.20 per million). An Executor's summarizer reads the part it
 compacts once, uncached: about $3 for 800k tokens at Opus 5.5's $4 per million input.
+
+The command runs as Pi's interactive `/compact` does and is never sent to Main or the Executor. Typing `/` at the
+start of the composer opens the command menu (filtered as you type; ↑ ↓, Tab to insert, Enter, Esc to close); its
+`/compact` row shows the cost note below for the open conversation. The command's line in the transcript shows it
+running with a Stop, then the tokens before and after and how long it took, or why it did not. `/help` lists the
+commands. A draft that starts with an unknown `/name` stays in the composer with an error; start it with a space to send
+it as a message. A path such as `/tmp/notes.md` is sent as usual (`packages/console/test/commands.test.ts`,
+`packages/e2e/test/console/slash.e2e.test.ts`).
 
 Main has no tool to compact itself: when to give up the verbatim context is a person's call, compaction already runs on
 its own near the window, and a tool Main calls mid-run would drop the context the run is using.

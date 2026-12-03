@@ -138,13 +138,30 @@ export interface CompactionStatus {
   readonly failure?: { readonly trigger: string; readonly error: string };
 }
 
-/**
- * The Compact control of one conversation: `asking` while the confirmation names the conversation and its size,
- * `running` while a requested compaction is followed, `done` once it ended (`said` is what the status line said).
- */
-export interface CompactionUi {
-  phase: "asking" | "running" | "done";
-  status: CompactionStatus | undefined;
-  error: string | undefined;
-  said: string | undefined;
+/** Where a command's lines sit in its conversation: after the row that was newest when it ran, and what was typed. */
+export interface EchoStart {
+  readonly id: string;
+  /** The key of that row; absent when the conversation had none, or once the row is gone, the lines sit at the end. */
+  readonly after: string | undefined;
+  readonly typed: string;
 }
+
+/**
+ * A compaction a person asked for with /compact: `starting` until the core answered, `running` while the page follows
+ * it, `busy` when another one already ran there, `stopping` while an abort settles, `done` once it ended; `said` is how
+ * it ended and `tone` how that reads.
+ */
+export interface CompactEcho extends EchoStart {
+  readonly kind: "compact";
+  readonly phase: "starting" | "running" | "busy" | "stopping" | "done";
+  readonly requestId?: string;
+  /** The request as last read; its `startedAt` times the running line. */
+  readonly last?: CompactionRequest;
+  readonly said?: string;
+  readonly tone?: "ok" | "quiet" | "error";
+  /** Why the last read failed, while the request is still followed. */
+  readonly error?: string;
+}
+
+/** What a slash command wrote into its conversation's transcript: on this page only, never sent, gone on a reload. */
+export type Echo = CompactEcho | (EchoStart & { readonly kind: "help" });
