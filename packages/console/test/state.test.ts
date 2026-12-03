@@ -981,6 +981,29 @@ test("/compact in a Ticket: busy is followed until the other one ended; Stop abo
   assert.deepEqual(sealed?.kind === "compact" && [sealed.phase, sealed.tone, sealed.said], ["done", "error", "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다"]);
 });
 
+test("/compact refused as busy keeps following, with its Stop, while the other request's summary waits to be applied (#303)", async () => {
+  const other = { requestId: "other", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  // The other request's task ended and nothing runs, but its summary is not placed yet: the request is still running.
+  let status: object = { tokens: 500_000, running: [], last: other };
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "busy", running: [] } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: status };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  const [pending] = echoes(store, "main");
+  assert.equal(pending?.kind === "compact" && pending.phase, "busy", "still busy: the other request has not ended");
+  assert.equal(timers.length, 1, "and read again");
+  status = { tokens: 40_000, running: [], last: { ...other, state: "compacted", endedAt: 3_000, tokensAfter: 40_000 } };
+  timers.shift()?.();
+  await settle();
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요"]);
+  assert.equal(timers.length, 0);
+});
+
 test("/compact that a Stop cannot abort (a model request waits for it) keeps running, says why, and still ends with its result", async () => {
   const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
   let last: object = request;
