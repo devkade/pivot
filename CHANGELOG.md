@@ -7,6 +7,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
+  for one lock per machine instead of running alongside another session's check, print who holds it and for how long,
+  and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).
+- The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
+  exactly what is being committed (`scripts/checked-tree.test.ts`).
 - The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)

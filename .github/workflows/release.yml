@@ -43,6 +43,8 @@ jobs:
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
       PIVOT_KILL_SET: all
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
         with:
