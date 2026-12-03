@@ -133,7 +133,8 @@ export interface DeliveryCall {
   readonly key: string;
 }
 
-export function profileExecutor(options: { readonly submit: boolean }) {
+// `extensions`: the Durable extension names its agentProfile asks for (default none), as a host's agent entries would.
+export function profileExecutor(options: { readonly submit: boolean; readonly extensions?: readonly string[] }) {
   const conversations: ExecutorConversation[] = [];
   const starts: Assignment[] = [];
   const deliveries: DeliveryCall[] = [];
@@ -157,7 +158,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ extensions: [...(options.extensions ?? [])], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
