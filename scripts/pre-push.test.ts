@@ -150,3 +150,35 @@ test("pre-commit runs no tests, so the failing-test commit is made without --no-
   assert.ok(scripts["check:static"], "package.json defines check:static");
   assert.doesNotMatch(scripts["check:static"], /affected|test-unit|npm test|node --test/);
 });
+
+test("pre-push tests a tip the destination already has under another branch, as a fast-forward does", (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "HEAD:refs/heads/other"]);
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /fail 1\b/);
+});
+
+test("pre-push refuses to test a working tree whose tracked files differ from the pushed commit", (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  // The fix is on disk but not in the commit being pushed.
+  writeFileSync(join(work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /tracked files differ from the pushed commit/);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-push with no known base for a new branch runs every unit test and says why", (t) => {
+  const repo = testedRepository(t);
+  repo.git(["remote", "set-head", "origin", "--delete"]);
+  repo.redTest();
+  repo.write("scripts/sum.ts", "export const sum = (a: number, b: number): number => a + b;\n");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /no base known for a new branch/);
+  assert.match(result.stdout + result.stderr, /pass 1\b/);
+});

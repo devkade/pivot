@@ -19,7 +19,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `npm run check:changed -- --base origin/dev` passes (the pre-push hook runs the same tests).
+- [ ] `npm run check:changed -- --base origin/dev` passes: the whole branch's tests (the pre-push hook tests only what each push adds).
 - [ ] A change a person can see has a `CHANGELOG.md` line under Unreleased.
 - [ ] Wording a model reads (`prompts/*.md`) is edited together with its hash pin, and the PR says what was measured.
 - [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`npm run check:internal-config`).
