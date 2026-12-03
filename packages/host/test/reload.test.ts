@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
-import { reloadLive } from "../src/reload.ts";
+import fc from "fast-check";
+import { loadPivotConfig } from "../src/config.ts";
+import { liveOf, reloadLive } from "../src/reload.ts";
 
 const KNOWN = new Set(["p/a", "p/b"]);
 const models = {
@@ -77,4 +79,39 @@ test("a changed runtime block is reported as needing a restart", async () => {
     assert.match(lines.join("\n"), /only a restart applies them: runtime/);
     assert.deepEqual(applied.map((live) => live.maxTurns), [null]);
   });
+});
+
+test("b89fa614: reloads and fresh loads agree when a turn limit is changed or removed", async () => {
+  const limit = fc.integer({ min: 1, max: 10000 });
+  const edits = fc.record({
+    main: fc.constantFrom("a", "b"),
+    executor: fc.constantFrom("a", "b"),
+    thinkingLevel: fc.constantFrom("low", "off", "high", undefined),
+    maxTurns: fc.option(limit, { nil: undefined }),
+  });
+  await fc.assert(
+    fc.asyncProperty(limit, fc.array(edits, { maxLength: 4 }), async (initial, subsequent) => {
+      await setup(async ({ path, applied, reload }) => {
+        let effective: number | null = null;
+        const changes = [
+          { main: "a", executor: "a", thinkingLevel: undefined, maxTurns: initial },
+          ...subsequent,
+          { main: "b", executor: "a", thinkingLevel: undefined, maxTurns: undefined },
+        ];
+        for (const { main, executor, thinkingLevel, maxTurns } of changes) {
+          await writeFile(path, file(
+            maxTurns === undefined ? {} : { executors: { builtin: { maxTurns } } },
+            { main: { provider: "p", model: main }, executor: { provider: "p", model: executor }, thinkingLevel },
+          ));
+          const fresh = await loadPivotConfig({ path });
+          assert.equal(await reload(), true);
+          const live = applied.at(-1)!;
+          if (live.maxTurns !== undefined) effective = live.maxTurns;
+          assert.equal(effective, maxTurns ?? null);
+          assert.deepEqual(live, liveOf(fresh.models, fresh.builtin?.maxTurns));
+        }
+      });
+    }),
+    { seed: 890614, numRuns: 40 },
+  );
 });
