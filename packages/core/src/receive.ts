@@ -209,7 +209,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               thread.threadKey = threadKey;
               thread.entry = trigger.source.entry;
             }
-            thread.lastTriggerId = trigger.triggerId;
+            thread.lastTriggerId = trigger.triggerId; thread.lastTriggerEntry = trigger.source.entry;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
