@@ -62,7 +62,7 @@
     "packages/core/src/search.ts:searchTickets": 43,
     "packages/core/src/ticket-task.ts:createTicketTasks": 121,
     "packages/core/src/ticket-task.ts:createTicketTasks.start": 65,
-    "packages/core/src/ticket-view.ts:ticketView": 77,
+    "packages/core/src/ticket-view.ts:ticketView": 76,
     "packages/core/src/tools.ts:createCoreExtensions": 308,
     "packages/extension-api/src/testing/agent-contract.ts:agentContractCases": 79,
     "packages/extension-api/src/testing/channel-contract.ts:channelContractCases": 164,
