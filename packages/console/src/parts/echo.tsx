@@ -67,6 +67,7 @@ function CompactEchoRow({ view, echo }: { readonly view: View; readonly echo: Co
           </button>
         )}
       </div>
+      {echo.notice !== undefined && <div className="echo-notice text-xs text-warn">{echo.notice}</div>}
       {echo.error !== undefined && <div className="echo-error text-xs text-warn">{echo.error}</div>}
       {!done && <div className="echo-cost text-xs text-mute">{costWords(view)}</div>}
     </div>

@@ -1,6 +1,6 @@
 // /compact: the request goes to POST /api/compaction, and the page follows it until it ended, then says what it did
 // (tokens before and after, how long it took, or why it did not) on the command's own line in the transcript. A running
-// one can be stopped (POST /api/compaction/abort).
+// one can be stopped (POST /api/compaction/abort); a request refused as busy is followed until the other one ended.
 
 import { conversationParam } from "../store.ts";
 import type { CompactEcho, CompactionRequest, CompactionStatus, EchoStart, View } from "../types.ts";
@@ -48,24 +48,35 @@ function end(ctx: Context, view: View, echo: CompactEcho, ended: Pick<CompactEch
   void refreshHealth(ctx);
 }
 
+const following = (echo: CompactEcho | undefined): echo is CompactEcho => echo?.phase === "running" || echo?.phase === "busy";
+
 /**
- * Reads the request again until it ended; then says how it ended and reads the Health board, which it may change.
- * Another client can start a newer request once the tracked one ended and before the next read; the latest then names
- * the newer one, so the page follows that one instead of waiting for an ID that will never be the latest again.
+ * How a followed echo ended, by one read of its conversation, or undefined while it goes on. A busy one ends once nothing
+ * compacts there. A running one ends with its request. A newer request can be the latest only once this one ended, and
+ * its tokens are not this one's, so the line says only that this one ended.
  */
+function endedBy(echo: CompactEcho, status: CompactionStatus | null): Pick<CompactEcho, "said" | "tone" | "last"> | undefined {
+  if (echo.phase === "busy") return (status?.running.length ?? 0) > 0 ? undefined : { said: "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요", tone: "quiet" };
+  const last = status?.last;
+  if (last === undefined || (last.state === "running" && last.requestId === echo.requestId)) return undefined;
+  if (last.requestId !== echo.requestId) return { said: "압축이 끝났고, 그 뒤 다른 곳에서 새 압축이 시작됐습니다", tone: "quiet" };
+  return { ...endedWords(last), last };
+}
+
+/** Reads the conversation again until the followed echo ended; then says how, and reads the Health board, which it may change. */
 async function poll(ctx: Context, view: View, id: string): Promise<void> {
-  const echo = compactEcho(ctx, view, id);
-  if (echo?.phase !== "running") return;
+  if (!following(compactEcho(ctx, view, id))) return;
   try {
     const status = await ctx.client.request<CompactionStatus | null>(`/api/compaction?conversation=${encodeURIComponent(conversationParam(view))}`);
-    const last = status?.last;
     const now = compactEcho(ctx, view, id);
-    if (now?.phase !== "running") return;
-    if (last !== undefined && last.state !== "running") return end(ctx, view, now, { ...endedWords(last), last });
-    putEcho(ctx, view, { ...now, ...(last === undefined ? {} : { last, requestId: last.requestId }), error: undefined });
+    if (!following(now)) return;
+    const ended = endedBy(now, status);
+    if (ended !== undefined) return end(ctx, view, now, ended);
+    const last = status?.last?.requestId === now.requestId ? status?.last : undefined;
+    putEcho(ctx, view, { ...now, ...(last === undefined ? {} : { last }), error: undefined });
   } catch (error) {
     const now = compactEcho(ctx, view, id);
-    if (now?.phase !== "running") return;
+    if (!following(now)) return;
     putEcho(ctx, view, { ...now, error: message(error) });
   }
   ctx.setTimeout(() => void poll(ctx, view, id), COMPACTION_POLL_MS);
@@ -79,7 +90,10 @@ export async function compact(ctx: Context, view: View, instructions: string, st
   const body = { conversation: conversationParam(view), requestId: ctx.randomId(), ...(kept === "" ? {} : { instructions: kept }) };
   try {
     const answer = await ctx.client.post<CompactAnswer>("/api/compaction", body);
-    if (answer.result === "busy") return putEcho(ctx, view, { ...echo, phase: "busy" });
+    if (answer.result === "busy") {
+      putEcho(ctx, view, { ...echo, phase: "busy" });
+      return void poll(ctx, view, echo.id);
+    }
     if (answer.result === "no_model") return putEcho(ctx, view, { ...echo, phase: "done", said: "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다", tone: "error" });
     putEcho(ctx, view, { ...echo, phase: "running", requestId: answer.compaction.requestId, last: answer.compaction });
     announce(ctx, "압축을 시작했습니다");
@@ -89,22 +103,29 @@ export async function compact(ctx: Context, view: View, instructions: string, st
   }
 }
 
-/** Stops what compacts in the conversation; the answer comes once it settled, so the line says how it ended. */
+/**
+ * Stops what compacts in the conversation; the answer comes once it settled. Only an abort that stopped something ends
+ * the line: one a model request waits for is left running (the line says so and goes on), and one that already ended
+ * is told by the next read.
+ */
 async function stopCompaction(ctx: Context, view: View, id: string): Promise<void> {
   const echo = compactEcho(ctx, view, id);
-  if (echo === undefined || (echo.phase !== "running" && echo.phase !== "busy")) return;
+  if (!following(echo)) return;
   putEcho(ctx, view, { ...echo, phase: "stopping", error: undefined });
+  let notice: string | undefined;
+  let error: string | undefined;
   try {
     const answer = await ctx.client.post<{ aborted: number; blocking: number }>("/api/compaction/abort", { conversation: conversationParam(view) });
-    const said = answer.blocking > 0 && answer.aborted === 0 ? "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다" : answer.aborted > 0 ? "압축을 중단했습니다" : "진행 중인 압축이 없습니다";
     const now = compactEcho(ctx, view, id);
-    if (now !== undefined) end(ctx, view, now, { said, tone: "quiet" });
-  } catch (error) {
-    const now = compactEcho(ctx, view, id);
-    if (now === undefined) return;
-    putEcho(ctx, view, { ...now, phase: echo.phase, error: message(error) });
-    if (echo.phase === "running") void poll(ctx, view, id);
+    if (answer.aborted > 0) return void (now && end(ctx, view, now, { said: "압축을 중단했습니다", tone: "quiet" }));
+    if (answer.blocking > 0) notice = "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다";
+  } catch (failure) {
+    error = message(failure);
   }
+  const now = compactEcho(ctx, view, id);
+  if (now === undefined) return;
+  putEcho(ctx, view, { ...now, phase: echo.phase, error, ...(notice === undefined ? {} : { notice }) });
+  void poll(ctx, view, id);
 }
 
 export function compactionActions(ctx: Context) {

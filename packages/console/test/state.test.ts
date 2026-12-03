@@ -926,50 +926,98 @@ test("/compact is never sent: it asks the core, follows the request on its own l
   assert.ok(calls.some((call) => call.path === "/api/health"), "the Health board is read again");
 });
 
-test("/compact follows a newer request that replaced the tracked one until it ended, so polling stops", async () => {
+test("/compact whose request ended before a newer one became the latest says only that it ended, and stops polling", async () => {
   const mine = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
   const newer = { requestId: "m-2", state: "running", startedAt: 3_000, tokensBefore: 400_000 };
-  const lasts = [newer, { ...newer, state: "compacted", endedAt: 4_000, tokensAfter: 20_000 }];
   const { actions, store, timers } = harness((call) => {
-    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 400_000, running: [], last: lasts.length > 1 ? lasts.shift() : lasts[0] } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 400_000, running: [{}], last: newer } };
     if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: mine } };
     if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
     return undefined;
   });
   await actions.send(MAIN, "/compact");
   await settle();
-  const [following] = echoes(store, "main");
-  assert.deepEqual(following?.kind === "compact" && [following.phase, following.requestId], ["running", "m-2"], "the newer request still runs");
-  timers.shift()?.();
-  await settle();
-  assert.equal(store.state.status, "압축했습니다: 400,000 토큰 → 20,000 토큰, 1.0초");
-  assert.equal(timers.length, 0, "polling ends once the request that replaced the tracked one ended");
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said, ended.last?.requestId], ["done", "압축이 끝났고, 그 뒤 다른 곳에서 새 압축이 시작됐습니다", "m-1"], "the newer request's tokens are not this one's");
+  assert.equal(timers.length, 0, "polling ends");
 });
 
-test("/compact in a Ticket: busy offers a Stop that aborts, and a sealed conversation says it has no model", async () => {
-  const answers = [{ result: "busy", running: [{}] }, { result: "no_model" }];
-  const { actions, store, calls } = harness((call) => {
+test("/compact in a Ticket: busy is followed until the other one ended; Stop aborts; a sealed conversation says it has no model", async () => {
+  const answers = [{ result: "busy", running: [{}] }, { result: "busy", running: [{}] }, { result: "no_model" }];
+  let running: unknown[] = [{}];
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=T1") return { status: 200, body: { tokens: 10, running } };
     if (call.path === "/api/compaction") return { status: 200, body: answers.shift() };
     if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0 } };
     return undefined;
   });
   const view = ticket("T1");
+  const line = (index: number) => {
+    const echo = echoes(store, "ticket:T1")[index];
+    return echo?.kind === "compact" ? [echo.phase, echo.said] : undefined;
+  };
   await actions.send(view, "/compact");
   await settle();
-  const [busy] = echoes(store, "ticket:T1");
-  assert.equal(busy?.kind === "compact" && busy.phase, "busy");
+  assert.deepEqual(line(0), ["busy", undefined]);
   const asked = calls.find((call) => call.path === "/api/compaction")?.body as { conversation?: string; instructions?: string } | undefined;
   assert.ok(asked?.conversation === "T1" && !("instructions" in asked), "the Ticket's conversation, and no words, no instructions");
-  await actions.stopCompaction(view, busy?.id ?? "");
+  running = [];
+  timers.shift()?.();
+  await settle();
+  assert.deepEqual(line(0), ["done", "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요"], "no Stop is left to abort a later one");
+  assert.equal(timers.length, 0);
+
+  running = [{}];
+  await actions.send(view, "/compact");
+  await settle();
+  await actions.stopCompaction(view, echoes(store, "ticket:T1")[1]?.id ?? "");
   assert.deepEqual(calls.find((call) => call.path === "/api/compaction/abort")?.body, { conversation: "T1" });
-  const [stopped] = echoes(store, "ticket:T1");
-  assert.deepEqual(stopped?.kind === "compact" && [stopped.phase, stopped.said], ["done", "압축을 중단했습니다"]);
+  assert.deepEqual(line(1), ["done", "압축을 중단했습니다"]);
   assert.equal(store.state.status, "압축을 중단했습니다");
 
   await actions.send(view, "/compact");
   await settle();
-  const sealed = echoes(store, "ticket:T1")[1];
+  const sealed = echoes(store, "ticket:T1")[2];
   assert.deepEqual(sealed?.kind === "compact" && [sealed.phase, sealed.tone, sealed.said], ["done", "error", "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다"]);
+});
+
+test("/compact that a Stop cannot abort (a model request waits for it) keeps running, says why, and still ends with its result", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  let last: object = request;
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 0, blocking: 1 } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  timers.length = 0;
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  await settle();
+  const [held] = echoes(store, "main");
+  assert.deepEqual(held?.kind === "compact" && [held.phase, held.notice], ["running", "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다"]);
+  last = { ...request, state: "compacted", endedAt: 2_000, tokensAfter: 30_000 };
+  timers.shift()?.();
+  await settle();
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "압축했습니다: 300,000 토큰 → 30,000 토큰, 1.0초"]);
+});
+
+test("a running /compact keeps its line however many commands follow it; ended lines go first", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  for (let count = 0; count < 25; count += 1) await actions.send(MAIN, "/help");
+  const kept = echoes(store, "main");
+  assert.equal(kept.length, 20);
+  assert.deepEqual(kept[0]?.kind === "compact" && kept[0].phase, "running");
 });
 
 test("/help writes the list after the newest row; an unknown name stays in the draft with an error; a path is a message", async () => {

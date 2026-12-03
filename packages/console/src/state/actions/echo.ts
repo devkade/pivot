@@ -4,12 +4,17 @@ import { viewKey } from "../store.ts";
 import type { Echo, View } from "../types.ts";
 import type { Context } from "./context.ts";
 
-// The newest this many stay per conversation, so a long session cannot grow without end.
+// At most this many stay per conversation, so a long session cannot grow without end; the oldest ended ones go first.
 const ECHO_MAX = 20;
+
+const ended = (echo: Echo): boolean => echo.kind !== "compact" || echo.phase === "done";
 
 export function addEcho(ctx: Context, view: View, echo: Echo): void {
   const key = viewKey(view);
-  ctx.state.echoes.set(key, [...(ctx.state.echoes.get(key) ?? []), echo].slice(-ECHO_MAX));
+  const echoes = [...(ctx.state.echoes.get(key) ?? []), echo];
+  // One still running keeps its line and its Stop however many commands follow it.
+  for (let index = echoes.findIndex(ended); echoes.length > ECHO_MAX && index !== -1; index = echoes.findIndex(ended)) echoes.splice(index, 1);
+  ctx.state.echoes.set(key, echoes);
   ctx.store.emit("echo", key);
 }
 
