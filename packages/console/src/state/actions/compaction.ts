@@ -55,14 +55,19 @@ async function askCompaction(ctx: Context, view: View): Promise<void> {
   }
 }
 
-/** Reads the request again until it ended; then says how it ended and reads the Health board, which it may change. */
+/**
+ * Reads the request again until it ended; then says how it ended and reads the Health board, which it may change.
+ * Another client can start a newer request once the tracked one ended and before the next read; the latest then names
+ * the newer one, so the page follows that one instead of waiting for an ID that will never be the latest again.
+ */
 async function poll(ctx: Context, view: View, requestId: string): Promise<void> {
   const ui = ctx.state.compactions.get(viewKey(view));
   if (ui?.phase !== "running") return;
   try {
     const status = await read(ctx, view);
     const last = status?.last;
-    if (last?.requestId === requestId && last.state !== "running") {
+    if (last !== undefined && last.requestId !== requestId) requestId = last.requestId;
+    if (last !== undefined && last.state !== "running") {
       const said = endedWords(last);
       put(ctx, view, { phase: "done", status: status ?? undefined, error: undefined, said });
       announce(ctx, said);
