@@ -23,7 +23,8 @@ import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
 import { startHotReload, type HotReload } from "./hot-reload.ts";
-import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
+import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
+import { recordConfigChange, recordProcessOpen, type RunsOn } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -283,6 +284,13 @@ process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0
 if (supervised) await told;
 if (stopping) process.exit(0);
 host = await prepared.go();
+// What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
+// supervisor started it. A record that fails is not a reason to stop serving.
+const runsOn = (loaded: LoadedPrompts, live: string): RunsOn => ({ settings: live, mainPrompt: loaded.main, executorPrompt: loaded.executor });
+recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_ENV]), {
+  ...runsOn(prompts, JSON.stringify(liveOf(config.models, config.builtin?.maxTurns))),
+  config: JSON.stringify(startedRoot),
+}).catch(() => {});
 effective = liveOf(config.models, config.builtin?.maxTurns);
 // migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
 // and removed only while it still names this process: during a swap the next generation writes its own before the
@@ -311,6 +319,7 @@ hotReload = startHotReload({
     log(`pivot: ${reason}; asking the supervisor for a new process`);
     send({ type: "swap-requested", reason });
   },
+  applied: (what, now) => void recordConfigChange(telemetry.context, what, runsOn(now.prompts, now.live)).catch(() => {}),
   log,
 });
 

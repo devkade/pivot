@@ -43,6 +43,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   metrics (`pi.ai.request.duration`, `pi.ai.first_chunk.duration`, `pi.ai.tokens`, `pi.ai.cost`) carry `role`. Main's
   and the Executors' speed and spend are read without joining responses back to conversations
   (`request-labels.test.ts`, `model-telemetry.test.ts`).
+- Each Pivot process records its own open in telemetry (`pivot.process.open`): why the supervisor started it (first
+  start, restart after a crash, or a swap with the supervisor's reason), its generation number, and short fingerprints of
+  the settings file as parsed, the live settings applied and Main's and the Executors' prompt layers. A prompt or settings change applied while running is
+  recorded as `pivot.config.change` with the new fingerprints. Counters `pivot.process.opens` and `pivot.config.changes`
+  count both; no file content is stored (`process-telemetry.test.ts`, `supervisor.test.ts`, `hot-reload.test.ts`).
 - An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and

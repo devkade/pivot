@@ -133,6 +133,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
     reconfigure: (live) => host.reconfigure(live),
     restartNeeded: (keys) => void restarts.push([...keys]),
     log: (line) => void lines.push(line),
+    applied: (what, now) => void lines.push(`applied ${what} main=${now.prompts.main.length} live=${now.live}`),
   });
   await delay(WATCH_REGISTRATION_MS);
   try {
@@ -169,6 +170,7 @@ test("an edit to bot/AGENTS.md reaches Main without a restart, and Main keeps an
     assert.match(now, /MAIN AFTER/);
     assert.doesNotMatch(now, /MAIN BEFORE/);
     assert.match(lines.join("\n"), new RegExp(`${mainFile.replaceAll(".", "\\.")} \\(11 chars\\)`), "the line names the file and its size, never its content");
+    assert.ok(lines.some((line) => line.startsWith("applied prompts")), "the applied change is handed on for its telemetry record");
 
     const before = mainCalls.length;
     await messenger.emit({ text: "second please" });
@@ -203,6 +205,7 @@ test("an edit to config.json applies the live keys the way SIGHUP does", OPTIONS
     await until("the settings reload", async () => (await probe().mainSettings()).model === "faux-main/main-2");
     assert.deepEqual(await probe().mainSettings(), { model: "faux-main/main-2", thinkingLevel: "high" });
     assert.equal(lines.filter((line) => line.startsWith("pivot: reload applied")).length, 1);
+    assert.equal(lines.filter((line) => line.startsWith("applied settings")).length, 1);
   });
 });
 

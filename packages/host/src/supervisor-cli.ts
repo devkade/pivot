@@ -8,7 +8,7 @@ import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
 import { createSupervisor } from "./supervisor.ts";
-import { isChildMessage } from "./supervisor-protocol.ts";
+import { isChildMessage, PROCESS_START_ENV, type ProcessStart } from "./supervisor-protocol.ts";
 import { logStamp } from "./log-stamp.ts";
 import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type TailnetKeeper, type TailnetSettings } from "./tailnet.ts";
 
@@ -104,20 +104,21 @@ const tailnet: TailnetKeeper | undefined =
         onReady: () => supervisor.requestSwap("the tailnet is up"),
       });
 
-function spawnMain(): ChildProcess {
+function spawnMain(start: ProcessStart): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
   const child = fork(MAIN, [], {
     cwd: REPO,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
-    ...(proxy === undefined
-      ? {}
-      : {
-          env: {
-            ...process.env,
+    env: {
+      ...process.env,
+      [PROCESS_START_ENV]: JSON.stringify(start),
+      ...(proxy === undefined
+        ? {}
+        : {
             PIVOT_PUBLIC_PORT: String(proxy.port),
             ...(tailnet?.current.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.current.authority) }),
-          },
-        }),
+          }),
+    },
   });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
     child.once("exit", (code, signal) => resolve({ code, signal })),
