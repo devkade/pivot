@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, threadKey, type Trigger, type WatchdogFactory } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { CTX } from "../src/ctx.ts";
 import { readUsage } from "../src/usage.ts";
 import { call, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 import { execForQuestions, periodsSettled, rep, withAttention } from "./attention-kit.ts";
@@ -65,5 +66,31 @@ test("readUsage counts a person's message as answered only by what reaches them,
     assert.equal(facts.answers.length, 3, "the Watchdog's notice is not counted, though its Source name looks like a person's");
     assert.deepEqual(facts.answers.map((answer) => answer.answeredAt !== undefined), [true, false, false]);
     assert.ok(facts.answers.every((answer) => answer.firstResponseAt !== undefined), "Main responded to each");
+  });
+});
+
+// Review of #293 (#299): a reply answers the person only once its Receipt is sent, and the wait ends when it was sent,
+// not when Main called `reply`. A reply into a Thread that is gone never reached them.
+test("readUsage counts a reply as an answer only once its Receipt is sent, at the time it was sent", TEST_OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.includes("gone before the reply")) messenger.deleteThread(threadKey(trigger.thread));
+    if (trigger) return call("reply", { threadKey: trigger.thread, text: "here you go" });
+    return say("ok");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), messenger }, async ({ probe, storage }) => {
+    await messenger.emit({ text: "gone before the reply", inThread: threadKey("fake:gone") });
+    await probe.mainIdle();
+    await messenger.emit({ text: "this one arrives" });
+    await probe.mainIdle();
+    const sent: number[] = [];
+    for (const doc of (await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.receipt" }, 50, undefined, CTX)).items) {
+      const value = (await storage.document(doc.id, "current", CTX))?.value as { status?: string; updatedAt?: number } | undefined;
+      if (value?.status === "sent" && typeof value.updatedAt === "number") sent.push(value.updatedAt);
+    }
+    assert.equal(sent.length, 1, "one Receipt reached its Thread");
+    const facts = await readUsage(storage);
+    assert.deepEqual(facts.answers.map((answer) => answer.answeredAt), [undefined, sent[0]]);
   });
 });
