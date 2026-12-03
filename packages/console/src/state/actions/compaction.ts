@@ -116,7 +116,6 @@ async function stopCompaction(ctx: Context, view: View, id: string): Promise<voi
   if (echo?.phase !== "running" && echo?.phase !== "busy") return;
   putEcho(ctx, view, { ...echo, phase: "stopping", error: undefined });
   let notice: string | undefined;
-  let error: string | undefined;
   try {
     const answer = await ctx.client.post<{ aborted: number; blocking: number; last?: CompactionRequest }>("/api/compaction/abort", { conversation: conversationParam(view) });
     const now = compactEcho(ctx, view, id);
@@ -125,12 +124,13 @@ async function stopCompaction(ctx: Context, view: View, id: string): Promise<voi
     if (answer.aborted > 0) return void (now && end(ctx, view, now, { said: later ? "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다" : "압축을 중단했습니다", tone: "quiet" }));
     if (answer.blocking > 0) notice = "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다";
   } catch (failure) {
-    error = message(failure);
+    // A notice, not `error`: the next read clears `error`, and that read starts at once.
+    notice = `중단하지 못했습니다: ${message(failure)}`;
   }
   const now = compactEcho(ctx, view, id);
   if (now === undefined) return;
   const loop = (echo.loop ?? 0) + 1;
-  putEcho(ctx, view, { ...now, phase: echo.phase, loop, error, ...(notice === undefined ? {} : { notice }) });
+  putEcho(ctx, view, { ...now, phase: echo.phase, loop, error: undefined, ...(notice === undefined ? {} : { notice }) });
   void poll(ctx, view, id, loop);
 }
 
