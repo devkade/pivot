@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { entryId, threadKey, type Trigger, type WatchdogFactory } from "@pivot/extension-api";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { readUsage } from "../src/usage.ts";
+import { call, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 import { execForQuestions, periodsSettled, rep, withAttention } from "./attention-kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
@@ -34,5 +37,33 @@ test("readUsage finds Main's conversation with no Ticket yet", TEST_OPTIONS, asy
     assert.equal(facts.tickets.length, 0);
     assert.ok(facts.calls.some((call) => call.role === "main"), "Main's calls are read without a Ticket to find Main by");
     assert.ok(facts.answers.length >= 1);
+  });
+});
+
+// Review of #293: a Watchdog notice is no person's message whatever its Source is named; a messenger message is answered
+// only by a reply into its Thread (Main's plain text never reaches that person); a Ticket created for one message does
+// not answer another.
+test("readUsage counts a person's message as answered only by what reaches them, and leaves Watchdog notices out", TEST_OPTIONS, async () => {
+  let notify: ((trigger: Trigger) => Promise<void>) | undefined;
+  const watchdog: WatchdogFactory = () => ({ kind: "watchdog", name: "people-watcher", start: async (receive) => void (notify = receive) });
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger && last.text.includes("reply to me")) return call("reply", { threadKey: trigger.thread, text: "here you go" });
+    if (trigger && last.text.includes("make a ticket for the other one")) return call("create_ticket", { triggerRef: "fake-messenger:not-this-one", brief: "x" });
+    return say("noted in my own conversation");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), messenger: createFakeMessenger(), watchdogs: [watchdog] }, async ({ messenger, probe, storage }) => {
+    await messenger.emit({ text: "reply to me" });
+    await probe.mainIdle();
+    await messenger.emit({ text: "text is not delivered to me" });
+    await probe.mainIdle();
+    await messenger.emit({ text: "make a ticket for the other one" });
+    await probe.mainIdle();
+    await notify?.({ source: { entry: entryId("people-watcher") }, triggerId: "w1", threadKeys: [threadKey("watch:1")], author: { id: "watchdog" }, text: "a ticket is silent", addressed: true, receivedAt: Date.now(), raw: {} });
+    await probe.mainIdle();
+    const facts = await readUsage(storage);
+    assert.equal(facts.answers.length, 3, "the Watchdog's notice is not counted, though its Source name looks like a person's");
+    assert.deepEqual(facts.answers.map((answer) => answer.answeredAt !== undefined), [true, false, false]);
+    assert.ok(facts.answers.every((answer) => answer.firstResponseAt !== undefined), "Main responded to each");
   });
 });
