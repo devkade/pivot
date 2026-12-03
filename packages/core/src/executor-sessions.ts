@@ -29,7 +29,8 @@ export async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLim
   if (own === undefined) return { kind: admission };
   const taskId = own.id as TaskId;
   const state = await tx.doc(TicketStateDoc, taskId);
-  if (state.holdsSession === true) return { kind: admission };
+  // Recovery cannot tell whether the previous process called start before dying. A replay must not give up its slot.
+  if (state.holdsSession === true || state.holdsSession === "reserved") return { kind: admission };
   if (admission === "full") {
     state.holdsSession = false;
     return { kind: "full" };
