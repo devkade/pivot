@@ -42,6 +42,15 @@ verification/ticket-periods/sync-check.sh # does the model still describe the co
 
 Read every TLC result, including a counterexample, with the pstack `/statechart` skill. It tells the shortest path to a violation in plain words, and when a check passes it draws how the Ticket moves between states. Do not hand-read the raw state dump.
 
+## Companion lifecycle models
+
+Run [`verification/ticket-lifecycle/run.sh`](../../../verification/ticket-lifecycle/run.sh) manually. It uses the same pinned TLC and Java setup as the period runner. It is not part of `npm check`.
+
+- `PivotTickets.tla` models up to two Tickets sharing one available Executor with `maxSessions = 1`. Recovery overlaps resumed Durable phases, Main, and the Executor. Liveness assumes weak fairness for internal steps and both timers. The model omits non-ending Reports, retries, task faults, foreign aborts, Recovery stop timeouts, compaction, jobs, and Watchdogs. It allows one live delivery entry per period and treats the Recovery scan and extension stop with lane abort as atomic. The suite does not check liveness for two Tickets and crashes together.
+- `RouterOutbox.tla` models one Thread with Main's reply, a held opening line, Discord nonce and history dedupe, and one `/api/deliver` hand-over. It allows three send attempts and two crashes, and omits backoff timing.
+
+The runner compares each check with its expected result, including the named V1–V7 violations and the passing variants for modeled fixes. V6 and V7 are temporal properties, not invariants. When a fix lands, update the model and expect the affected check to pass. Run [`verification/ticket-lifecycle/sync-check.sh`](../../../verification/ticket-lifecycle/sync-check.sh) to flag changes to modeled source files for review.
+
 ## Finding F2 (fixed, `1bc5aee`): a stop landed between the start check and the start call
 
 Introduced by `314afe4` (structure 07), which put P7's session limit (`refuseOverLimit`) between `startAssignment`'s `isStopping` check and `executor.extension.start` (`assignment.ts`). Its comment said the two "stay one step apart"; they did not: `refuseOverLimit` awaits `overLimit`, which for an Executor with a finite `maxSessions` runs a whole `harness.commit` scan of every Ticket, and the start path takes no `rt.lock`. Sequence, in the code's words (the model's `safety-current-code` counterexample of that day, 6 states; today `./run.sh trace no-start-recheck`):
