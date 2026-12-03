@@ -18,6 +18,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Executors; per role and model the call duration, time to first chunk, tokens per second, prompt size and cost per
   call; cold-cache rewrites and their cost by idle gap; a person's wait for Main's first answer; and tool error rates
   (`packages/core/test/usage.test.ts`, `packages/host/test/usage.test.ts`).
+- Every compaction is reported as it starts, not only one a person asked for: Durable's own compactions at the
+  threshold or on a context overflow, in Main or an Executor, now print `pivot: compaction started conversation=…
+  reason=… entries=…` and count in `pivot.events` (`compaction-notice.test.ts`).
 - Lifecycle events are counted in telemetry, not only printed: every `pivot:` event line (Trigger received, disposition,
   Ticket opened and finished, Receipt sent or failed, Main loop steered or stopped, reply nudged, answer not sent,
   compaction) also adds one to the `pivot.events` counter by kind and outcome, so how often each happens can be read
