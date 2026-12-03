@@ -14,7 +14,7 @@
 //
 //   node scripts/check-changelog.ts                 # the newest release tag against CHANGELOG.md
 //   node scripts/check-changelog.ts --tag v0.2.0    # one tag, for a check of a specific release
-//   node scripts/check-changelog.ts --base origin/main   # also every released section the base branch already has
+//   node scripts/check-changelog.ts --base origin/dev    # also every released section the base branch already has
 //
 // Exit codes: 0 every published section is unchanged, 1 the check failed (including an unknown --tag),
 // 2 no release tag was found for the default comparison.

@@ -1,4 +1,4 @@
-<!-- Closes #N for the issue this lands, or Part of #N. When the base is not main, GitHub does not close the issue on merge: say so, and "Stacked on #N" when it builds on another change. -->
+<!-- Closes #N for the issue this lands, or Part of #N. When the base is not the default branch (`dev`), GitHub does not close the issue on merge: say so, and "Stacked on #N" when it builds on another change. -->
 Closes #
 
 ## Why

@@ -6,7 +6,7 @@ low-frequency full-repeat safety net.
 
 ## check.yml: what runs when
 
-Triggers: `push` to `main` only, plus `pull_request` (any branch). A push to a PR branch used to
+Triggers: `push` to `dev` (where pull requests merge) and `main` only, plus `pull_request` (any branch). A push to a PR branch used to
 fire both events and run the full suite twice; now a PR branch only fires `pull_request`.
 
 `paths-ignore` skips the workflow entirely when a change touches only `docs/**`,
@@ -17,7 +17,7 @@ Two jobs, run in parallel (no `needs:` dependency between them):
 
 - `unit`: `typecheck`, `lint` (Biome, failing on errors and warnings), `check:deps`, `check:stale-paths`, `check:tests`, `check:size`, then the unit
   tests. A pull request runs the ones its change reaches (`node scripts/affected.ts --base origin/<base>`, after printing
-  the selection with `--list`); a push to `main` runs `npm run test:unit` (every `*.test.ts` under
+  the selection with `--list`); a push to `dev` or `main` runs `npm run test:unit` (every `*.test.ts` under
   `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except `packages/e2e`). The job
   has a `shard: [1, 2]` matrix that no step reads, so both entries run the same steps.
 - `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1` and `PIVOT_KILL_SET=merge`, sharded 4 ways with Node's
@@ -39,7 +39,7 @@ using trigger-level `paths-ignore` and instead skip the expensive step inside th
 
 ## changelog.yml: the released sections of CHANGELOG.md
 
-Triggers: `push` to `main` and `pull_request`, both narrowed to `paths: ["CHANGELOG.md"]`.
+Triggers: `push` to `dev` or `main` and `pull_request`, both narrowed to `paths: ["CHANGELOG.md"]`.
 
 `check.yml`'s `paths-ignore` skips `**/*.md`, and the one accident `scripts/check-changelog.ts` exists for is
 markdown-only: a merge that lands an entry under a heading a release already published. That edit never reaches
@@ -77,7 +77,7 @@ is what the release policy forbids (a tag on `origin` always names what was atte
 
 ## soak.yml: the full-repeat run
 
-`schedule` (daily, 02:00 KST) and `workflow_dispatch` only, not `push` to `main`. One job,
+`schedule` (daily, 02:00 KST) and `workflow_dispatch` only, not `push`. A schedule runs on the default branch, `dev`. One job,
 `e2e-soak`, same 4-way shard, `PIVOT_KILL_REPEATS` unset (defaults to 5, the harness's own
 default) and `PIVOT_KILL_SET=all`, so every SIGKILL test runs. A failure here and not in the PR tier means the extra repeats caught something the
 single run did not: see the report for what class of bug that targets, and the honest caveat that
