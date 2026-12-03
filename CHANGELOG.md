@@ -12,6 +12,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
   without `"*"` behaves as before. The skills loader also follows a skill folder that is a symbolic link and reads a
   YAML block description (`>`, `>-`, `|`) instead of showing the marker (`extensions/agent-skills/test/skills.test.ts`).
+- `npm run usage -w @pivot/host [-- --days N]` (default 7, `0` for everything kept) prints, read-only from snapshots:
+  each Ticket's wall time, runs, time to its first Report and first ready, model turns, tool calls and errors, cost,
+  blocked Reports, time it waited on a person and the skills its Executor read; spend per day for Main and the
+  Executors; per role and model the call duration, time to first chunk, tokens per second, prompt size and cost per
+  call; cold-cache rewrites and their cost by idle gap; a person's wait for Main's first answer; and tool error rates
+  (`packages/core/test/usage.test.ts`, `packages/host/test/usage.test.ts`).
 - An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and
