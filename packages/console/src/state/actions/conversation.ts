@@ -25,12 +25,12 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
 
 
 /** Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). */
-async function post(ctx: Context, view: View, body: string, toExecutor: boolean): Promise<boolean> {
+async function post(ctx: Context, view: View, body: string, clientMessageId: string, toExecutor: boolean): Promise<boolean> {
   if (!toExecutor) {
-    await ctx.client.post("/api/say", { text: body, clientMessageId: ctx.randomId(), ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
+    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
     return false;
   }
-  const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId: ctx.randomId() });
+  const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
   return delivered?.delivery === "resumed";
 }
 
@@ -72,8 +72,16 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   store.emit("composer", key);
   // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
   const toExecutor = destinationOf(state, view).to === "ticket";
+  const retryKey = `pivot.deliver.retry.${key}`;
   try {
-    const resumed = await post(ctx, view, body, toExecutor);
+    const previous = toExecutor ? storage.getItem(retryKey) : null;
+    const separator = previous?.indexOf("\n") ?? -1;
+    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === body
+      ? previous.slice(0, separator)
+      : ctx.randomId();
+    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
+    const resumed = await post(ctx, view, body, clientMessageId, toExecutor);
+    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // The conversation that was written to shows its newest entry, where the answer will land.
     store.emit("sent", key);

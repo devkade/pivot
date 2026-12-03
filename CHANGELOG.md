@@ -272,6 +272,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - After a restart, a reply found in Discord history suppresses the Ticket's fallback opening line without posting the
   reply again (`extensions/messenger/test/send-retry.test.ts`, `packages/core/test/ticket-start.test.ts`).
+- Retrying a failed send to a Ticket reuses the original message ID, so a hand-over interrupted by a restart can
+  finish without sending the text twice (`packages/console/test/state.test.ts`, `packages/core/test/receive-deliver-to.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
