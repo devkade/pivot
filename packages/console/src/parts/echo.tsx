@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { COMMANDS, costWords } from "../state/commands.ts";
-import type { CompactEcho, Echo, View } from "../state/types.ts";
+import { thinkingLabel } from "../state/model.ts";
+import type { CompactEcho, Echo, SessionEcho, View } from "../state/types.ts";
 
 const MONO = "font-mono text-xs leading-auto";
 const BLOCK = "row echo my-2 flex flex-col gap-1 rounded-md border border-solid border-hair px-3 py-2 text-sm";
@@ -74,8 +75,37 @@ function CompactEchoRow({ view, echo }: { readonly view: View; readonly echo: Co
   );
 }
 
+const count = (value: number): string => value.toLocaleString("ko-KR");
+
+function sizeLine(echo: SessionEcho): string {
+  if (echo.tokens === undefined) return "대화 크기를 읽는 중…";
+  if (echo.tokens === null) return "대화가 아직 없습니다";
+  const share = echo.contextWindow ? ` / ${count(echo.contextWindow)} (${((echo.tokens / echo.contextWindow) * 100).toFixed(1)}%)` : "";
+  return `대화 크기: 약 ${count(echo.tokens)} 토큰${share}`;
+}
+
+function SessionEchoRow({ echo }: { readonly echo: SessionEcho }) {
+  const { usage, messages } = echo;
+  const lines = [
+    [echo.who, echo.model ?? "기본 모델", `사고 수준 ${thinkingLabel(echo.thinkingLevel)}`].join(" \u00b7 "),
+    `메시지: 사람 ${count(messages.user)} \u00b7 답 ${count(messages.assistant)} \u00b7 도구 ${count(messages.tools)}${echo.partial ? " (불러온 범위)" : ""}`,
+    `토큰: 입력 ${count(usage.input)} \u00b7 출력 ${count(usage.output)} \u00b7 캐시 읽기 ${count(usage.cacheRead)} \u00b7 캐시 쓰기 ${count(usage.cacheWrite)} \u00b7 비용 $${usage.cost.toFixed(3)}`,
+    sizeLine(echo),
+  ];
+  return (
+    <div className={cx(BLOCK, "echo-session")} data-row-key={echo.id}>
+      <Typed text={echo.typed} />
+      {lines.map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: four fixed lines in a fixed order.
+        <div key={index} className={cx("echo-session-line", index === 0 ? "text-ink" : "text-xs text-mute")}>{line}</div>
+      ))}
+    </div>
+  );
+}
+
 function EchoRow({ view, echo }: { readonly view: View; readonly echo: Echo }) {
-  return echo.kind === "compact" ? <CompactEchoRow view={view} echo={echo} /> : <HelpEcho echo={echo} />;
+  if (echo.kind === "compact") return <CompactEchoRow view={view} echo={echo} />;
+  return echo.kind === "session" ? <SessionEchoRow echo={echo} /> : <HelpEcho echo={echo} />;
 }
 
 /** The echoes of `view` placed in its transcript: each after the row it followed, or at the end once that row is gone. */

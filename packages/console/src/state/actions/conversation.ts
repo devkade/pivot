@@ -9,7 +9,7 @@ import { stateLabel } from "../tools.ts";
 import type { Caret, Entry, Page, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
-import { message, type Context } from "./context.ts";
+import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, targetOf } from "./selectors.ts";
@@ -23,11 +23,6 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
   while (map.size > OVERRIDE_MAX) map.delete(map.keys().next().value as string);
 }
 
-export function setError({ state, store }: Context, view: View, text: string | undefined): void {
-  if (text === undefined) state.errors.delete(viewKey(view));
-  else state.errors.set(viewKey(view), text);
-  store.emit("composer", viewKey(view));
-}
 
 /** Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). */
 async function post(ctx: Context, view: View, body: string, toExecutor: boolean): Promise<boolean> {
