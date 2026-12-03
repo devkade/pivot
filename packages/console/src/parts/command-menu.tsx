@@ -97,10 +97,12 @@ function chooseIn(node: HTMLTextAreaElement | null, command: Command, run: boole
  * a draft restored from an earlier visit opens nothing until a key is typed.
  */
 export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTextAreaElement | null>) {
-  // The menu is held with the conversation it belongs to: another conversation's draft starts with it closed.
+  // The menu is held with the conversation it belongs to: another conversation's draft, or this one's on the way back,
+  // starts with it closed (React's way to reset state when a prop changes: set it while rendering).
   const [held, setHeld] = useState<{ readonly key: string; readonly menu: Menu }>({ key, menu: closedMenu });
+  if (held.key !== key) setHeld({ key, menu: closedMenu });
   const menu = held.key === key ? held.menu : closedMenu;
-  const setMenu = (next: Menu | ((now: Menu) => Menu)) => setHeld((now) => ({ key, menu: typeof next === "function" ? next(now.key === key ? now.menu : closedMenu) : next }));
+  const setMenu = (next: Menu | ((now: Menu) => Menu)) => setHeld((now) => ({ key: now.key, menu: typeof next === "function" ? next(now.menu) : next }));
   const listId = `command-menu-${useId()}`;
   const box = useRef<HTMLDivElement>(null);
   const options = menuOptions(menu);
