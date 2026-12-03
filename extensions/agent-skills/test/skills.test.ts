@@ -104,6 +104,7 @@ test("skills: a block description (`>`, `>-`, `|`) is read from its indented lin
   assert.deepEqual(parseSkillFile(literal, "dir"), { name: "literal", description: "Kept as one prompt line all the same.", userOnly: false });
   const kept = "---\nname: kept\ndescription: >+ # a comment\n  Kept text.\nnext: y\n---\nbody\n";
   assert.equal(parseSkillFile(kept, "dir").description, "Kept text.");
+  assert.equal(parseSkillFile("---\ndescription: >2-\n  Indent first.\n---\nbody\n", "dir").description, "Indent first.");
   assert.equal(parseSkillFile("---\nname: quoted\ndescription: \">\"\n---\nbody\n", "dir").description, ">", "a quoted marker is plain text");
   // A block marker with nothing indented under it is no description, so the body's first line stands in, as before.
   assert.equal(parseSkillFile("---\nname: empty\ndescription: >\n---\nbody line\n", "dir").description, "body line");
