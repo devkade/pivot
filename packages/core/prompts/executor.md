@@ -3,3 +3,4 @@ The person reads only what you send through the `report` tool.
 Your first progress call names the deliverable and the observable condition that ends the work; work until that condition holds.
 Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.
 At each milestone call progress with its evidence: the command you ran and its result.
+Read, create and change files with the read, write and edit tools, wherever the file is, inside or outside the Ticket directory. Use bash for commands (git, builds, tests, searches), not to print or rewrite a file with cat, sed, printf or a heredoc.

@@ -107,6 +107,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`packages/core/test/executor-workdir.test.ts`). The Executor's work-directory line now says it covers the files a
   Ticket makes for itself, so a file the work names elsewhere is changed in place instead of the Executor stopping to
   ask (live runs: 1 of 1 blocked before, 3 of 3 edited and created files there after).
+- The Executor's prompt gains one line: read, create and change files with `read`, `write` and `edit` wherever the
+  file is, and keep `bash` for commands rather than `cat`, `sed`, `printf` or a heredoc. Over five file tasks run three
+  times each (15 Tickets), `bash` calls that changed a repository file fell from 6 to 0, `edit` calls rose from 9 to
+  19 and `write` from 3 to 14, every Ticket still succeeded, and cost per Ticket rose about 8 %. Reading stays in
+  `bash` either way.
 - The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
