@@ -5,7 +5,7 @@ import { buildRows, type Row } from "../src/state/rows.ts";
 import type { Entry } from "../src/state/types.ts";
 
 export { buildRows, type Row };
-export { cacheHitRate, contextUsePercent, defaultLevel, reportBody, reportState, toggleFold } from "../src/state/model.ts";
+export { cacheHitRate, contextUsePercent, formatHitRate, defaultLevel, reportBody, reportState, toggleFold } from "../src/state/model.ts";
 export type { Entry, Usage } from "../src/state/types.ts";
 
 /** A conversation entry as the core serves it: `entry({ id: "1.1", kind: "tool_call", tool: "bash" })`. */

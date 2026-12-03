@@ -4,14 +4,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cacheHitRate, contextUsePercent, type Usage } from "./kit.ts";
+import { cacheHitRate, contextUsePercent, formatHitRate, type Usage } from "./kit.ts";
 
 const usage = (over: Partial<Usage>): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, ...over });
 
 test("a cache write counts as a miss: an Anthropic response with 2 input tokens is not a 100% hit", () => {
   // One response as the Anthropic API reported it on a live host.
   const hit = cacheHitRate(usage({ input: 2, output: 294, cacheRead: 7_549, cacheWrite: 1_387 }));
-  assert.equal(hit.toFixed(1), "84.5");
+  assert.equal(hit.toFixed(2), "84.46");
 });
 
 test("with no cache write the rate is cacheRead over input plus cacheRead, as a proxy reports it", () => {
@@ -21,6 +21,15 @@ test("with no cache write the rate is cacheRead over input plus cacheRead, as a 
 test("a cold cache reads 0%, and no prompt tokens at all read 0% rather than NaN", () => {
   assert.equal(cacheHitRate(usage({ input: 3, cacheWrite: 40_000 })), 0);
   assert.equal(cacheHitRate(usage({})), 0);
+});
+
+test("the status line shows the rate with two decimals, so a near-full cache does not round to 99.9%", () => {
+  // Main's context near 800k tokens: one decimal read this as 99.9%.
+  assert.equal(formatHitRate(usage({ input: 2, cacheRead: 823_000, cacheWrite: 1_200 })), "99.85%");
+  assert.equal(formatHitRate(usage({ input: 2, output: 294, cacheRead: 7_549, cacheWrite: 1_387 })), "84.46%");
+  assert.equal(formatHitRate(usage({ input: 250, cacheRead: 750 })), "75.00%");
+  assert.equal(formatHitRate(usage({ input: 3, cacheWrite: 40_000 })), "0.00%");
+  assert.equal(formatHitRate(usage({})), "0.00%");
 });
 
 test("context use counts the tokens written to the cache, and is undefined with no known window", () => {

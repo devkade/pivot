@@ -197,6 +197,12 @@ export function cacheHitRate(usage: Usage): number {
   return base === 0 ? 0 : (usage.cacheRead / base) * 100;
 }
 
+/** `99.85%`: two decimals, because a context near a million tokens puts almost every response between 99.5% and 100%,
+ * where one decimal reads them all as `99.9%`. */
+export function formatHitRate(usage: Usage): string {
+  return `${cacheHitRate(usage).toFixed(2)}%`;
+}
+
 /** `(input + cacheRead + cacheWrite) / contextWindow` in percent; `undefined` with no known window, never a guess. */
 export function contextUsePercent(usage: Usage, contextWindow: number | undefined): number | undefined {
   if (!contextWindow) return undefined;
