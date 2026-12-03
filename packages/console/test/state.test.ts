@@ -62,11 +62,10 @@ function listed(tickets: readonly { ticketId: string; status?: string }[], call:
   return { status: 200, body: { items: tickets.filter((ticket) => statuses.includes(ticket.status ?? "working")), counts: {} } };
 }
 
-function harness(route: Route = () => undefined) {
+function harness(route: Route = () => undefined, randomId = () => "m-1", stored = new Map<string, string>()) {
   FakeEventSource.streams = new Streams();
   const calls: Call[] = [];
   const timers: (() => void)[] = [];
-  const stored = new Map<string, string>();
   const storage = {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => void stored.set(key, value),
@@ -82,7 +81,7 @@ function harness(route: Route = () => undefined) {
   const store = createStore(initialState());
   const topics: string[] = [];
   for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
-  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId: () => "m-1" });
+  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId });
   return { store, actions, calls, timers, stored, topics, client, streams: FakeEventSource.streams };
 }
 
@@ -226,6 +225,27 @@ test("a sent message clears its draft; a refused one keeps the draft and says wh
   assert.equal(store.state.errors.get("main"), "Pivot is not open");
   assert.equal(await actions.send(MAIN, "   "), false);
   assert.equal(calls.length, 2, "the blank one never left");
+});
+
+test("retrying a failed Ticket send keeps its id until it succeeds", async () => {
+  let id = 0;
+  let failing = true;
+  const randomId = () => `m-${++id}`;
+  const route = () => failing ? { status: 503, body: { message: "Connection lost" } } : undefined;
+  const first = harness(route, randomId);
+  const view = ticket("T1");
+  first.actions.setDraft(view, "keep going");
+  assert.equal(await first.actions.send(view, "keep going"), false);
+  const { actions, calls } = harness(route, randomId, first.stored);
+  assert.equal(await actions.send(view, "keep going"), false);
+  assert.equal(actions.draftOf(view), "keep going");
+  failing = false;
+  assert.equal(await actions.send(view, "keep going"), true);
+  assert.equal(actions.draftOf(view), "");
+  assert.equal(await actions.send(view, "keep going"), true);
+  assert.deepEqual([...first.calls, ...calls].map((call) => [call.path, call.body]), ["m-1", "m-1", "m-1", "m-2"].map((clientMessageId) =>
+    ["/api/deliver", { ticketId: "T1", text: "keep going", clientMessageId }],
+  ));
 });
 
 test("a sent message leaves the draft and tells every composer of its view; text typed while it was sending stays", async () => {
