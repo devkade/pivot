@@ -117,7 +117,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<vo
   if (!open || !rt.started.has(open.taskId)) return;
 
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
-  if (state?.stopping === true) return;
+  if (state?.stopping === true || state?.holdsSession === false) return;
   for (const entry of state?.deliveries ?? []) {
     const marker = `${open.taskId}:${entry.key}`;
     if (rt.driven.has(marker)) continue;
