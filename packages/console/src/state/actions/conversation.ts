@@ -1,7 +1,9 @@
 // What a person does in a conversation: send, load older entries, stop Main or a Ticket, pick where the composer sends,
 // fold a row, and the little the page remembers about a part that went away (its reading position, its caret).
 
+import { parseCommand } from "../commands.ts";
 import { defaultLevel, toggleFold } from "../model.ts";
+import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
 import type { Caret, Entry, Page, ScrollPosition, View } from "../types.ts";
@@ -10,7 +12,7 @@ import { announce } from "./connection.ts";
 import { message, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { draftKey } from "./saved.ts";
-import { conversationIn, destinationOf, targetOf } from "./selectors.ts";
+import { conversationIn, destinationOf, entriesOfView, targetOf } from "./selectors.ts";
 
 // At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
 const OVERRIDE_MAX = 200;
@@ -38,15 +40,38 @@ async function post(ctx: Context, view: View, body: string, toExecutor: boolean)
 }
 
 /**
+ * Runs a slash command typed in the composer of `view`: its lines go after the newest row, the draft empties as a sent
+ * one does, and nothing reaches Main or the Executor. An unknown name stays in the draft with the composer's error.
+ */
+function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnType<typeof parseCommand>, { kind: "message" }>): boolean {
+  if (parsed.kind === "unknown") {
+    setError(ctx, view, `알 수 없는 명령입니다: /${parsed.name} (/help로 목록을 봅니다. 메시지로 보내려면 맨 앞에 공백을 넣으세요)`);
+    return false;
+  }
+  setError(ctx, view, undefined);
+  const after = buildRows(entriesOfView(ctx.state, view)).rows.at(-1)?.key;
+  if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
+  ctx.store.emit("sent", viewKey(view));
+  echoCount += 1;
+  void parsed.command.run(ctx, view, parsed.args, { id: `echo-${echoCount}`, after, typed: text.trim() });
+  return true;
+}
+
+// Names the echoes; unique on the page, which is all they live on.
+let echoCount = 0;
+
+/**
  * Sends `text` from the composer of `view`: to the Ticket's Executor or to Main, as `targetOf` says. Once sent, the
  * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
- * that sent it), so the sent text leaves it, and only if nothing was typed since.
+ * that sent it), so the sent text leaves it, and only if nothing was typed since. A slash command runs instead.
  */
 async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
   if (body === "" || state.sending.has(key)) return false;
+  const parsed = parseCommand(text);
+  if (parsed.kind !== "message") return command(ctx, view, text, parsed);
   state.sending.add(key);
   state.errors.delete(key);
   store.emit("composer", key);

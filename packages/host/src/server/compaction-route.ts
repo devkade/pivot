@@ -1,7 +1,7 @@
 import { COMPACT_INSTRUCTIONS_MAX, type ConversationRef } from "@pivot/core";
 import { type Args, BOUNDS, conversationOfString, optionalTextField, textField } from "./request-fields.ts";
 
-// The three compaction routes a person drives (the console's Compact button, or curl): read a conversation's size and
+// The three compaction routes a person drives (the console's /compact command, or curl): read a conversation's size and
 // running compactions, ask for one now, and stop a running one. request.ts folds these into its Request union.
 
 export type CompactionRequest =

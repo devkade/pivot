@@ -1,5 +1,5 @@
 // The shortcuts sheet: one list of the keys the page answers, shown on Cmd+Shift+/ or Ctrl+Shift+/ instead of spelled out
-// under the input. The list names only keys the page handles (the app, or the composer for Enter):
+// under the input. The list names only keys the page handles (the app, or the composer's field for Enter and /):
 // shortcuts.test.ts fails when a listed key has no handler, so a new key is added here, with its handler pattern
 // in that test, in the same change.
 
@@ -16,6 +16,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     items: [
       { label: "보내기", keys: ["\u21b5"] },
       { label: "줄바꿈", keys: ["\u21e7", "\u21b5"] },
+      { label: "명령 목록 (입력란 맨 앞에서)", keys: ["/"] },
     ],
   },
   { group: "모델", items: [{ label: "사고 수준 순환 (전체를 제외한 대화)", keys: ["\u21e7", "\u21e5"] }] },

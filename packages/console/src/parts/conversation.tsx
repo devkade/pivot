@@ -8,6 +8,7 @@ import { cardsFor, conversationsOf, entriesOfView, overridesFor } from "../state
 import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, View } from "../state/types.ts";
+import { placeEchoes } from "./echo.tsx";
 import { RowList } from "./transcript.tsx";
 
 const NEAR_BOTTOM_PX = 80;
@@ -94,7 +95,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", ["rows", key], ...specs);
+  const { actions, state } = useStore("tickets", ["rows", key], ["echo", key], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -160,6 +161,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   }
 
   const built = buildRows(entriesOfView(state, view));
+  const echoes = placeEchoes(view, state.echoes.get(key), built.rows.map((row) => row.key));
   const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
   // Only a tool call with no result is work in progress, and the model says which run that is.
   const working = built.working || ticket?.status === "working";
@@ -173,7 +175,8 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the rows are not controls. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef} onClick={copyCode}>
-            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} after={echoes.after} /> : <Placeholder state={state} view={view} />}
+            {echoes.tail}
           </div>
           <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>
             <span className="dot size-2 rounded-full bg-ink" />

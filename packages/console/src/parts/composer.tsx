@@ -8,7 +8,8 @@ import { type Actions, currentCatalogueModel, destinationOf } from "../state/act
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
-import { isSendKey, modKey } from "./shortcuts.ts";
+import { useCommandMenu } from "./command-menu.tsx";
+import { modKey } from "./shortcuts.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -204,8 +205,10 @@ function Destination({ view, inputId, input, actions, state }: {
   // The chip, label, hint and placeholder all name one destination. All is several Tickets, so it has no composer.
   const to = destinationOf(state, view);
   const sending = state.sending.has(key);
+  const slash = useCommandMenu(view, key, input);
   return (
-    <div className="composer-frame mx-auto my-0 w-full max-w-184 rounded-md border border-soft bg-paper">
+    <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-md border border-soft bg-paper">
+      {slash.menu}
       <label className="composer-label block px-3 pt-2 text-xs text-mute" htmlFor={inputId}>{to.label}</label>
       <p className="composer-note m-0 px-3 pt-0.5 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
       <textarea
@@ -215,16 +218,13 @@ function Destination({ view, inputId, input, actions, state }: {
         rows={1}
         placeholder={to.placeholder}
         readOnly={sending}
+        {...slash.field}
         onInput={({ currentTarget }) => {
           autosize(currentTarget);
           actions.setDraft(view, currentTarget.value);
+          slash.onText(currentTarget.value);
         }}
-        onKeyDown={({ nativeEvent: event }) => {
-          if (isSendKey(event)) {
-            event.preventDefault();
-            input.current?.form?.requestSubmit();
-          }
-        }}
+        onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
       />
       <div className="composer-foot flex items-center gap-2 px-2 pb-2">
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
