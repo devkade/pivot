@@ -82,6 +82,8 @@ export type ThreadState = {
   // Actual time and order of the newest confirmed Pivot post, not when a retry confirmed it.
   lastMessageAt?: number;
   lastMessageOrder?: string;
+  // Absent for threads that did not need a durable platform open, including pre-upgrade threads.
+  opening?: "pending" | "ready" | "failed";
 };
 
 export const THREAD_DOC_KIND = "pivot.thread";

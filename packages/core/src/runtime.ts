@@ -222,6 +222,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       telemetry,
       spans: createTicketSpans(telemetry),
       ticketTask: tasks.Ticket,
+      openingTask: tasks.Opening,
       failpoint: createFailpoint(options.testHooks),
       get api() {
         return api;

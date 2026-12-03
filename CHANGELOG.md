@@ -101,6 +101,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - An Executor's `write` and `edit` now take any path, absolute or `../`, not only paths inside its Ticket's directory,
   so it can edit a worktree, the shared checkout or its own instructions without falling back to `sed` through `bash`.
   `read` was never confined. Main's `write` and `edit` still refuse a path outside its working directory

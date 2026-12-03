@@ -86,7 +86,7 @@ function assertMain(ctx: AttentionContext, kind: Kind): void {
   assert.equal(relays.filter((r) => r.status === "attention").length, kind === "ask" ? 1 : 0, `attention relays: ${JSON.stringify(relays)}`);
   for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.entry}:${answer.id}`), "Main saw the answer");
   const delivered = results.filter((text) => {
-    const shown = /^ticket (\S+) delivered; answered (\S+)/.exec(text);
+    const shown = /^ticket (\S+) follow-up recorded for delivery; answered (\S+)/.exec(text);
     return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === opened[0]!.opened[0];
   });
   assert.ok(delivered.length >= 1, `Main's deliver linked the answer to ${opened[0]!.opened[0]}; it saw ${JSON.stringify(results)}`);

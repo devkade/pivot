@@ -8,6 +8,7 @@ import { CoreError } from "./errors.ts";
 import { killJobsOfTicket } from "./jobs.ts";
 import { appendPrompt, workDirText } from "./messages.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
+import { createOpeningTask } from "./thread-opening.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
@@ -56,6 +57,15 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
       start: async (task, rt, context) => {
         const runtime = runtimeOf();
         const input = task.input;
+        if (input.openingTask !== undefined) {
+          const opening = await rt.waitForTask(input.openingTask as TaskId, context);
+          if (opening.state.outcome?.status !== "completed") {
+            await rt.commit(() => ({ status: "terminal", outcome: { status: "failed", error: { message: "The Ticket thread could not be opened" } } }), context);
+            await runtime.spans.close(input.ticketId, "aborted");
+            runtime.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
+            return;
+          }
+        }
         const executor = runtime.executors.of(input);
         if (!executor) {
           await rt.sleepUntil(rt.now() + EXECUTOR_RECHECK_MS, { phase: "start" }, context);
@@ -156,5 +166,5 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
     },
   });
 
-  return { Ticket, Latch };
+  return { Ticket, Latch, Opening: createOpeningTask(runtimeOf) };
 }

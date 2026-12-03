@@ -61,13 +61,13 @@ function assertMain(ctx: FollowContext): void {
   for (const message of ctx.followMessages) {
     assert.ok(seen.has(`${SOURCE.entry}:${message.id}`), "Main saw the follow-up");
   }
-  const delivered = results.filter((text) => /^ticket \S+ (?:delivered|resumed)/.test(text));
+  const delivered = results.filter((text) => /^ticket \S+ (?:follow-up recorded for delivery|resume recorded)/.test(text));
   assert.ok(
     delivered.some((text) => {
-      const shown = /^ticket (\S+) (\w+)/.exec(text);
-      return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === "resumed";
+      const shown = /^ticket (\S+) resume recorded\b/.exec(text);
+      return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId;
     }),
-    `Main's deliver answered resumed; it saw ${JSON.stringify(delivered)}`,
+    `Main's deliver confirmed the saved Resume; it saw ${JSON.stringify(delivered)}`,
   );
 }
 

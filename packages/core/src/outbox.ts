@@ -74,6 +74,16 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
   return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: sendAttributes(messageId, receipt) }, async (span) => { linkToTrigger(span, receipt);
     const opening = isOpeningReceipt(messageId);
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+    if (thread?.opening === "pending") return toReceipt(messageId, receipt);
+    if (thread?.opening === "failed") {
+      return rt.harness.commit(async (tx) => {
+        const doc = await tx.doc(ReceiptDoc, messageId, null);
+        doc.status = "gone";
+        doc.updatedAt = rt.now();
+        await removePending(tx, messageId);
+        return toReceipt(messageId, doc);
+      }, CTX);
+    }
     // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
     if (opening && postIsAfter(thread?.lastMessageOrder, receipt.openingAfter)) {
       return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);

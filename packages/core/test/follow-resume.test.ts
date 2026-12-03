@@ -118,6 +118,7 @@ test("RS3: a ready result is recorded but the run is still finishing: deliver wa
     events.push("release");
     release1.resolve();
     assert.deepEqual(await pending, { result: "resumed", ticketId, attached: false });
+    assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
     assert.deepEqual(events, ["release", "deliver.after-wait"], "deliver finished waiting only after the gate was released");
     assert.deepEqual(await pivot.probe.periods(ticketId), [
       { reason: "start", hasPrev: false, status: "completed" },
@@ -143,6 +144,7 @@ test("RS3b: when the wait is longer than resumeWaitMs the call rejects unavailab
       pivot.core.deliver(deliverInput(ticketId, trigger)),
       (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
     );
+    assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
     assert.equal((await pivot.probe.periods(ticketId)).length, 1, "nothing was written");
     const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
     assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, []);

@@ -106,7 +106,7 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
 async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
   const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
   const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
-  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel);
+  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel, result.opening);
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
@@ -179,8 +179,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const follows = result.attached ? "; this thread now follows the ticket" : "";
         const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;
         const shown = await shownId(runtime, result.ticketId);
-        if (result.result === "delivered") return text(`ticket ${shown} delivered${answered}${follows}`);
-        return text(`ticket ${shown} resumed; it is open again${follows}`);
+        if (result.result === "delivered") return text(`ticket ${shown} follow-up recorded for delivery${answered}${follows}`);
+        return text(`ticket ${shown} resume recorded; it is open again${follows}`);
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -411,7 +411,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
-      tasks: [tasks.Ticket, tasks.Latch, tasks.Job], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
+      tasks: [tasks.Ticket, tasks.Latch, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)] }),
