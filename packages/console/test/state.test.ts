@@ -920,6 +920,27 @@ test("Compact: the confirmation reads the size, the request runs until it ended,
   assert.ok(calls.some((call) => call.path === "/api/health"), "the Health board is read again");
 });
 
+test("Compact: a newer request that replaced the tracked one is followed until it ended, so polling stops", async () => {
+  const mine = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  const newer = { requestId: "m-2", state: "running", startedAt: 3_000, tokensBefore: 400_000 };
+  const lasts = [newer, { ...newer, state: "compacted", endedAt: 4_000, tokensAfter: 20_000 }];
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 400_000, running: [], last: lasts.length > 1 ? lasts.shift() : lasts[0] } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: mine } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.compactNow(MAIN, "");
+  await settle();
+  assert.equal(store.state.compactions.get("main")?.phase, "running", "the newer request still runs");
+  assert.equal(timers.length, 1);
+  timers.shift()?.();
+  await settle();
+  assert.equal(store.state.compactions.get("main")?.phase, "done");
+  assert.equal(store.state.status, "압축했습니다: 400,000 토큰 → 20,000 토큰, 1.0초");
+  assert.equal(timers.length, 0, "polling ends once the request that replaced the tracked one ended");
+});
+
 test("Compact: busy and no-model answers stay in the confirmation; Stop says it stopped", async () => {
   const answers = [{ result: "busy", running: [{}] }, { result: "no_model" }];
   const { actions, store, calls } = harness((call) => {
