@@ -271,7 +271,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           trigger.delivered.push({
             ticketId,
             result: kind === "live" ? "delivered" : "resumed",
-            attached: attach,
+            attached: attach, at: now,
             ...(answered === undefined ? {} : { answers: [...answered] }),
             ...record,
           });

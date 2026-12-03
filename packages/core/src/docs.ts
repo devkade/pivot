@@ -34,7 +34,9 @@ export type TriggerState = {
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
   // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
   // earlier message it quoted); absent when Main added nothing and on every record written before the fields existed.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; context?: string; pointsAt?: string }[];
+  // `at`: when the hand-over was committed; the Ticket's own delivery ledger goes with its period, this one is kept.
+  // Absent on records written before the field existed.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({

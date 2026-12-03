@@ -3,7 +3,7 @@ import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
@@ -121,7 +121,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
+        data: reportEntryData(input, { evidence, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
     const firstEnding = ending !== undefined && recorded === null;
@@ -138,6 +138,32 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
   return { result: committed.kind, stage: committed.stage };
+}
+
+// The Ticket's live state document is task-scoped and goes when the period ends; this entry is kept for ever, so it
+// carries what a later reader needs to tell how long a Ticket waited on a person: when the Report was accepted (the
+// entry's own timestamp is when Main's queue placed it, later while Main is busy), the question asked, whether it
+// blocks, which questions it opened, escalated or withdrew, and which stay open after it.
+function reportEntryData(
+  input: ReportInput,
+  fields: { readonly evidence: string | null; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
+  effect: ReturnType<typeof applyReport>,
+  state: { readonly attention: TicketStateValue["attention"] },
+) {
+  return {
+    ticketId: input.ticketId,
+    state: input.state,
+    text: input.text,
+    ...fields,
+    question: input.question?.trim() ?? null,
+    blocking: input.blocking === true,
+    ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),
+    ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
+    ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
+    open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
+    ...(input.heartbeat === true ? { heartbeat: true } : {}),
+    ...(input.note === true ? { note: true } : {}),
+  };
 }
 
 // A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent

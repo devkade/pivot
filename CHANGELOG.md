@@ -51,6 +51,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
   idle passes were 20,151 of 30,953 spans in a week, all with zero counts (`recovery/recovery-outbox.test.ts`).
+- A Report's entry in Main's conversation now keeps the question it asked, its blocking flag and which questions stay
+  open after it, and a Trigger's delivery record keeps when each answer was handed to the Ticket. Both outlive the
+  Ticket, whose own state document goes when it ends, so the time a Ticket waited on a person can be measured
+  afterwards (`attention-answer.test.ts`, "AW-keep").
 - Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
   the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
   or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'
