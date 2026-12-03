@@ -93,7 +93,7 @@ function git(args: string[]): string[] {
 }
 
 // Staged, unstaged and untracked files: what the next commit can carry. With a base, also what was committed since the
-// merge base with it (`--base origin/main` checks a whole branch).
+// merge base with it (`--base origin/dev` checks a whole branch).
 export function changedPaths(base?: string): string[] {
   const paths = new Set([
     ...(base ? git(["diff", "--name-only", `${base}...HEAD`]) : []),

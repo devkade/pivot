@@ -134,9 +134,9 @@ here once and the run that cut `v0.2.0` is left as it was:
 changelog"). That section belongs to no tag, so no tag can hold it fixed — and the first merge after it proved the gap: a
 rebase of the change that added these gates put its new `## Unreleased` lines under `## 0.2.0`, and the tag-only check
 passed. `check-changelog.ts --base <ref>` closes it: every released section the base branch already has is compared
-too, and `.github/workflows/changelog.yml` passes the pull request's base (or, on a push to `main`, the commit the push
-replaced). A section recorded after its tag is therefore fixed from the moment it lands on `main`, the same as one a tag
-published. Run `npm run check:changelog -- --base origin/main` before pushing a branch that touches `CHANGELOG.md`.
+too, and `.github/workflows/changelog.yml` passes the pull request's base (or, on a push to `dev` or `main`, the commit the push
+replaced). A section recorded after its tag is therefore fixed from the moment it lands on `dev` or `main`, the same as one a tag
+published. Run `npm run check:changelog -- --base origin/dev` before pushing a branch that touches `CHANGELOG.md` (pull requests target `dev`).
 
 One change to such a section still passes, in both `check-changelog.ts --base` and `release-changelog.mjs --base`:
 moving out lines its tag never carried. #66 and #67 landed their lines under `## 0.2.0` after `v0.2.0`, which never
