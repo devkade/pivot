@@ -57,5 +57,5 @@ test("a run counts for the PR GitHub links it to, or for the one PR whose reposi
   ]);
   assert.deepEqual(rows.map((row) => [row.number, row.runs]), [[1, 2], [2, 1], [3, 0], [4, 1]], "same branch name in another repository is another PR's run");
   assert.equal(unattributed, 3, "an unknown or unrelated repository and a run two PRs fit are left out, not guessed");
-  assert.match(formatFlow(rows, unattributed).join("\n"), /3 pull_request runs matched no single PR/);
+  assert.match(formatFlow(rows, unattributed).join("\n"), /3 pull_request runs fit no listed PR, or more than one/);
 });

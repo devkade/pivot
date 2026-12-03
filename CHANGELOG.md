@@ -13,8 +13,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`log-rotate.test.ts`, `config.test.ts`).
 - `npm run dev-flow [-- --limit N]` reports the development flow from GitHub, read-only: per pull request how long it
   was open, how long its CI took, reruns, failed runs and runs that failed within 10 s (for example on a billing stop), and
-  the independent review's findings from the body's `Review findings: high N, medium N, low N` line
-  (`scripts/dev-flow.test.ts`).
+  the independent review's findings from the body's `Review findings: high N, medium N, low N` line. A run counts for the
+  PR GitHub links it to, or the one PR whose head repository, branch and open window it fits; any other is reported as
+  unattributed (`scripts/dev-flow.test.ts`).
 - `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
   list reaches Main and the Executor alike, one prompt line per skill on every request. It leaves out a skill marked
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
