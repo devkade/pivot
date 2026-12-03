@@ -3,7 +3,7 @@
 Reach for the doc that answers the question:
 
 - Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
-- What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; see [Release and deploy](docs/environments.md#release-and-deploy) to promote them. `npm run check:changelog` protects released sections.
+- What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; Git merges the file with the union driver (`.gitattributes`), so two entries never conflict, but a line both sides edited comes out twice. See [Release and deploy](docs/environments.md#release-and-deploy) to promote them. `npm run check:changelog` protects released sections.
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
 - Scope and slices: `docs/roadmap.md`. Open work and what blocks it: GitHub Issues, read through `npm run issues` (and `npm run issues:frontier` for what can start now).
