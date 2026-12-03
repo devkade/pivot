@@ -116,8 +116,9 @@ export interface CreateTicketResult {
   readonly ticketId: TicketId;
   /** `false`: the Ticket already existed; no second Ticket, thread, acknowledgement, or Assignment was made. */
   readonly created: boolean;
-  /** The Thread the Ticket started in: the thread the messenger opened for it, else the Trigger's primary Thread. */
+  /** The answer destination. It is not yet usable when `opening` is pending. */
   readonly startThread: ThreadKey;
+  readonly opening?: "pending" | "failed";
 }
 
 /** @slice S4 */

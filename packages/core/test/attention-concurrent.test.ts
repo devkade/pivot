@@ -173,6 +173,7 @@ test("CX4: a plain deliver and an answer at once: the ledger follows the commit 
       { result: "delivered", ticketId, attached: false },
       { result: "delivered", ticketId, attached: false, answered: ["q1"] },
     ]);
+    await telemetry.waitFor(async () => executor.deliveries.length === 2, "both handoffs after acknowledgement");
     assert.equal(executor.deliveries.length, 2, "both delivered once");
     const plainAt = executor.deliveries.findIndex((delivery) => delivery.input.includes("just a note"));
     const answerAt = executor.deliveries.findIndex((delivery) => delivery.input.includes("the real answer"));

@@ -285,6 +285,11 @@ export function createDiscordMessenger(
       return { order: id, postedAt: Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS };
     },
 
+    planThread(trigger) {
+      const primary = trigger.threadKeys[0];
+      return isTop(channelOf(primary)) ? { threadKey: discordThreadKey(trigger.triggerId), open: true } : { threadKey: primary, open: false };
+    },
+
     async openThread(trigger, title) {
       const known = openedThreads.get(trigger.triggerId);
       if (known !== undefined) return discordThreadKey(known);

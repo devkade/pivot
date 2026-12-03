@@ -9,8 +9,11 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { ExecutorExtension } from "@pivot/extension-api";
-import { call, deferred, observedTelemetry, openedIn, parseReport, parseTrigger, quiesce, say, scripted, startPivot, type Scripted, type Started } from "../kit.ts";
-import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, MAIN_START, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import type { PivotProbe } from "../../src/failpoints.ts";
+import { ticketIdOf } from "../../src/ids.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, openedIn, parseReport, parseTrigger, quiesce, say, scripted, startPivot, type Scripted, type Started, withPivot, withTimeout } from "../kit.ts";
+import { armedBy, assertExactPosts, assertQuietReopen, crashAt, fell, fellArmed, MAIN_START, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
+import { holdAt, hooksOf } from "../stop-kit.ts";
 
 // The brief `mainThatRelays` gives `create_ticket`, and the line Main itself says in the new thread: shared by EX1-EX3
 // so each can assert the exact per-thread post list, the same shape X2/X3/X6 expect of a real SIGKILL at the same points.
@@ -147,6 +150,97 @@ test("EX1: a crash right after extension.start's own effect lands: the Ticket co
   const counters = () => ({ mainCalls: main.calls.length, effects: kit.effects.length });
   const reopened = await assertQuietReopen(worldFrom(pivot, () => reopen(main, kit, messenger, base)), counters, TICKET_ID);
   await reopened.pivot.stop();
+});
+
+test("V3: a start that survived a crash still owns the last session", TEST_OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const { storage, arm } = armedBy(base);
+  const armed = deferred();
+  const starting = deferred();
+  const crash = deferred();
+  const second = holdAt("ticket.before-start-commit", 2);
+  const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const ticketB = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+  const live = new Set<string>();
+  let crashed = false;
+  const executor: ExecutorExtension & { maxSessions: number } = {
+    kind: "executor", name: "external", description: "An external session that survives a crash", maxSessions: 1,
+    async start({ ticketId }) {
+      live.add(ticketId);
+      if (ticketId === ticketA && !crashed) {
+        crashed = true;
+        starting.resolve();
+        await crash.promise;
+        arm();
+        armed.resolve();
+      }
+    },
+    async deliver() {},
+    async stop(ticketId) { live.delete(ticketId); },
+  };
+  const config = { main: mainThatAnswersInText(), executor, messengerless: true };
+  const first = await startPivot({ ...config, storage, testHooks: hooksOf(second) });
+  try {
+    await first.core.receive(consoleTrigger("a", "first"));
+    await withTimeout(starting.promise, "A to start outside the core");
+    await first.core.receive(consoleTrigger("b", "second"));
+    await withTimeout(second.reached, "B to exist before its start commit");
+    crash.resolve();
+    await withTimeout(armed.promise, "the storage crash to arm");
+  } finally {
+    crash.resolve();
+    second.release();
+  }
+  await fellArmed(first, armed.promise);
+
+  const resumed = holdAt("ticket.before-start-commit");
+  const recovered = holdAt("recovery.after-assignments");
+  const telemetry = observedTelemetry();
+  const opening = withPivot({ ...config, storage: shield(base), telemetry, testHooks: hooksOf(resumed, recovered) }, async ({ core }) => {
+    await telemetry.waitFor(async () => live.has(ticketB) || (await core.read({ kind: "ticket", ticketId: ticketB }))?.latestReport?.state === "failed", "B to start or be refused");
+    assert.deepEqual([...live], [ticketA], "Recovery must not uncount the surviving session and let B start");
+  });
+  try {
+    await withTimeout(resumed.reached, "B's resumed start phase");
+    await withTimeout(recovered.reached, "Recovery to handle A while B has no reservation");
+  } finally {
+    resumed.release();
+    recovered.release();
+    await opening;
+  }
+});
+
+test("V4: Recovery does not start a period that ended after its snapshot", TEST_OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("ticket.after-start-commit");
+
+  const ticketId = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const starts: string[] = [];
+  const executor: ExecutorExtension & { maxSessions: number } = {
+    kind: "executor", name: "external", description: "External session", maxSessions: 1,
+    async start(assignment) { starts.push(assignment.ticketId); },
+    async deliver() {},
+    async stop() {},
+  };
+  const config = { main: mainThatAnswersInText(), messengerless: true, executor };
+  const first = await startPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks });
+  await first.core.receive(consoleTrigger("a", "first"));
+  await fell(first, crash);
+
+  const sealed = deferred();
+  let probe: PivotProbe;
+  await withPivot({ ...config, storage: shield(base), testHooks: {
+    onOpen(opened) { probe = opened; },
+    async failpoint(name) {
+      if (name === "settle.after-seal") sealed.resolve();
+      if (name !== "recovery.before-start") return;
+      assert.equal((await probe.report({ ticketId, state: "ready", text: RESULT_TEXT, evidence: "done" })).result, "accepted");
+      await withTimeout(sealed.promise, "the reported period to end");
+    },
+  } }, async (pivot) => {
+    assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.stage, "completed");
+    assert.deepEqual(starts, [], "Recovery must not start an ended period");
+  });
 });
 
 test("EX2: a crash right after extension.deliver's own effect lands: the Ticket converges, one distinct delivery key, Main gets one card and one report, exact posts, quiet reopen", TEST_OPTIONS, async () => {

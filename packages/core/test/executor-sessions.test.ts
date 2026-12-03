@@ -7,10 +7,12 @@ import { createFakeExecutor, createFakePaneDriver, createMemoryClaimStore } from
 import type { ExecutorContext, ExecutorExtension } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
 import type { PivotEvent } from "../src/events.ts";
+import type { PivotTestHooks } from "../src/failpoints.ts";
 import { mayStart } from "../src/executor-sessions.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { recordProgress } from "../src/progress-latch.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, say, scripted, type Started, withPivot, withTimeout, workDirEnv } from "./kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -84,7 +86,8 @@ test("a Ticket past the Executor's maxSessions gets a failed Report instead of s
 async function withOneSessionBusy(
   refused: readonly string[],
   body: (pivot: { readonly core: Started["core"]; readonly started: () => string[]; readonly when: (key: string) => Promise<string> }) => Promise<void>,
-  whileBusy?: (core: Started["core"]) => Promise<void>,
+  whileBusy?: (core: Started["core"], deliveries: readonly unknown[]) => Promise<void>,
+  testHooks?: PivotTestHooks,
 ): Promise<void> {
   const fired = new Set<string>();
   const waiting = new Map<string, () => void>();
@@ -112,19 +115,38 @@ async function withOneSessionBusy(
   const onEvent = (event: PivotEvent): void => {
     if (event.kind === "ticket-finished") fire(`${event.outcome}:${event.ticketId}`);
   };
-  await withPivot({ main: mainThatAnswersInText(), executor, messengerless: true, onEvent }, async ({ core }) => {
+  await withPivot({ main: mainThatAnswersInText(), executor, messengerless: true, onEvent, ...(testHooks ? { testHooks } : {}) }, async ({ core }) => {
     await core.receive(consoleTrigger("a", "first piece of work"));
     await withTimeout(when(`started:${ticketA}`), "A to start");
     for (const triggerId of refused) {
       await core.receive(consoleTrigger(triggerId, `refused piece of work ${triggerId}`));
       await withTimeout(when(`failed:${ticketIdOf(CONSOLE_SOURCE, triggerId, 0)}`), `${triggerId} to be refused`);
     }
-    await whileBusy?.(core);
-    gate.resolve();
+    try {
+      await whileBusy?.(core, fake.delivered);
+    } finally {
+      gate.resolve();
+    }
     await withTimeout(when(`completed:${ticketA}`), "A to end");
     await body({ core, started: () => fake.started.map((assignment) => `${assignment.reason}:${assignment.ticketId}`), when });
   });
 }
+
+test("V2: a capacity-refused Ticket does not hand a delivery to the Executor", OPTIONS, async () => {
+  const handoff = holdAt("deliver.after-handoff");
+  await withOneSessionBusy(["b"], async () => {}, async (core, deliveries) => {
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+    const trigger = consoleTrigger("follow-up", "one more thing");
+    await core.receive(trigger);
+    try {
+      assert.equal((await core.deliver({ ticketId, source: trigger.source, triggerId: trigger.triggerId })).result, "delivered");
+      await withTimeout(handoff.reached, "the delivery drive to return");
+      assert.deepEqual(deliveries, [], "a refused Ticket must not run through deliver");
+    } finally {
+      handoff.release();
+    }
+  }, hooksOf(handoff));
+});
 
 test("a refused Ticket holds no session: after the running one ends, the next Ticket starts", OPTIONS, async () => {
   await withOneSessionBusy(["b"], async ({ core, when }) => {

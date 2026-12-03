@@ -121,6 +121,7 @@ test("RS3: deliver waits for the period to settle after a ready result, then res
       const trigger = await post(pivot, startThread, "more please");
       const result = await pivot.core.deliver(deliverInput(ticketId, trigger));
       assert.deepEqual(result, { result: "resumed", ticketId, attached: false });
+      assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
       assert.equal(waited, true, "deliver waited for the first period to settle");
       assert.deepEqual(await pivot.probe.periods(ticketId), [
         { reason: "start", hasPrev: false, status: "completed" },
@@ -150,6 +151,7 @@ test("RS3b: when the wait is longer than resumeWaitMs the call rejects unavailab
         pivot.core.deliver(deliverInput(ticketId, trigger)),
         (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
       );
+      assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
       assert.equal((await pivot.probe.periods(ticketId)).length, 1, "nothing was written");
       const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
       assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, []);
@@ -160,6 +162,27 @@ test("RS3b: when the wait is longer than resumeWaitMs the call rejects unavailab
       await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");
     } finally {
       seal.release();
+    }
+  });
+});
+
+test("V7: a Resume can settle while the start phase's delivery drive waits for the lock", TEST_OPTIONS, async () => {
+  const start = holdAt("ticket.after-start-commit");
+  const deliver = holdAt("deliver.before-commit");
+  await withFollow({ testHooks: hooksOf(start, deliver), resumeWaitMs: 200 }, async ({ pivot, telemetry }) => {
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => withTimeout(start.reached, "the start commit"));
+      const trigger = await post(pivot, startThread, "resume after ready");
+      const pending = pivot.core.deliver(deliverInput(ticketId, trigger));
+      await withTimeout(deliver.reached, "deliver to take the Ticket lock");
+      assert.equal((await pivot.core.report({ ticketId, state: "ready", text: RESULT1, evidence: "done" })).result, "accepted");
+      start.release();
+      deliver.release();
+      assert.deepEqual(await pending, { result: "resumed", ticketId, attached: false });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end");
+    } finally {
+      start.release();
+      deliver.release();
     }
   });
 });

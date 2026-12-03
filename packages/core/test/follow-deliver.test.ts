@@ -9,6 +9,7 @@ import {
   deliverInput,
   FOLLOW_MARKER,
   newTicket,
+  OTHER_THREAD,
   periodsSettled,
   post,
   postedTexts,
@@ -70,6 +71,7 @@ test("DL2: the same delivery repeated, or made twice at once, hands over once", 
     const second = await post(pivot, startThread, "and another thing");
     const both = await Promise.all([pivot.core.deliver(deliverInput(ticketId, second)), pivot.core.deliver(deliverInput(ticketId, second))]);
     assert.deepEqual(both[0], both[1]);
+    await withTimeout(executor.whenDelivered(2), "both follow-up handoffs");
     assert.deepEqual(
       executor.deliveries.map((delivery) => delivery.key),
       [deliverKeyOf(SOURCE, first.triggerId), deliverKeyOf(SOURCE, second.triggerId)],
@@ -92,6 +94,7 @@ test("DL3: a follow-up reaches the Executor at its next request, in the same per
 
     const follow = await post(pivot, startThread, "joins the run");
     await pivot.core.deliver(deliverInput(ticketId, follow));
+    await withTimeout(executor.whenDelivered(1), "the follow-up handoff");
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");
 
@@ -154,26 +157,66 @@ test("DL5: bad input is rejected and writes nothing", TEST_OPTIONS, async () => 
   });
 });
 
-test("DL6: an extension that throws in deliver is reported, the call is retryable, and the repeat succeeds", TEST_OPTIONS, async () => {
+test("DL6a: deliver confirms the committed Trigger while the Executor handoff is blocked", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const releaseHandoff = deferred();
+  const handing = deferred();
+  await withFollow({
+    gates: { 0: hold.promise },
+    testHooks: {
+      async failpoint(name) {
+        if (name !== "deliver.after-commit") return;
+        handing.resolve();
+        await releaseHandoff.promise;
+      },
+    },
+  }, async ({ pivot, executor, telemetry }) => {
+    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+    const follow = await post(pivot, startThread, `more: ${FOLLOW}`);
+    const delivering = pivot.core.deliver(deliverInput(ticketId, follow));
+    try {
+      await withTimeout(handing.promise, "the committed delivery");
+      assert.deepEqual(await withTimeout(delivering, "the delivery acknowledgement", 500), { result: "delivered", ticketId, attached: false });
+      await telemetry.waitEnded("pivot.deliver.commit");
+      assert.equal(executor.deliveries.length, 0);
+      const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: follow.triggerId });
+      assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, [ticketId]);
+    } finally {
+      releaseHandoff.resolve();
+      await withTimeout(executor.whenDelivered(1), "the Executor handoff");
+      hold.resolve();
+    }
+    await telemetry.waitEnded("pivot.deliver.handoff");
+  });
+});
+
+test("DL6: a rejected handoff posts one failure in the Trigger thread and a repeat can still hand over", TEST_OPTIONS, async () => {
   const hold = deferred();
   const reports: { kind: string; error: unknown }[] = [];
   await withFollow({ gates: { 0: hold.promise }, onReport: (report) => void reports.push(report) }, async ({ pivot, exec, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await withTimeout(exec.whenCalls(1), "the Executor's first model call");
-    const follow = await post(pivot, startThread, `more: ${FOLLOW}`);
+    const follow = await post(pivot, OTHER_THREAD, `more: ${FOLLOW}`);
 
-    executor.failDeliver(new Error("extension is down"));
-    await assert.rejects(
-      pivot.core.deliver(deliverInput(ticketId, follow)),
-      (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
-    );
+    executor.failDeliver(new Error("extension is down"), new Error("still down"));
+    assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, follow)), { result: "delivered", ticketId, attached: false });
+    const failure = "The Executor could not confirm receipt of this follow-up.";
+    await telemetry.waitFor(async () => countIn(postedTexts(pivot, OTHER_THREAD), failure) === 1, "the handoff failure to be posted");
+    assert.equal(countIn(postedTexts(pivot, startThread), failure), 0);
     assert.equal(reports.length, 1);
     assert.equal(reports[0]!.kind, "extension_error");
     assert.match((reports[0]!.error as Error).message, /extension is down/);
     assert.equal(executor.deliveries.length, 0);
 
     assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, follow)), { result: "delivered", ticketId, attached: false });
-    assert.equal(executor.deliveries.length, 1);
+    await telemetry.waitEnded("pivot.deliver.handoff", 2);
+    assert.equal(reports.length, 2);
+    assert.equal(executor.deliveries.length, 0);
+    assert.equal(countIn(postedTexts(pivot, OTHER_THREAD), failure), 1);
+
+    assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, follow)), { result: "delivered", ticketId, attached: false });
+    await withTimeout(executor.whenDelivered(1), "the repeated handoff");
+    assert.equal(countIn(postedTexts(pivot, OTHER_THREAD), failure), 1);
 
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");

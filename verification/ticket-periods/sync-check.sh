@@ -28,7 +28,7 @@ anchor ReportNeedsStartCommit         packages/core/src/report.ts      1 'if (ch
 anchor "ReportCommit needs no result"  packages/core/src/report.ts      1 'if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), latch };'
 anchor DeliverChecksStopping          packages/core/src/deliver.ts     1 'if (state?.stopping === true) throw new CoreError("ticket_stopped"'
 anchor DriveChecksStop                packages/core/src/deliver.ts     1 'if (state?.stopping === true) return;'
-anchor UseLock                        packages/core/src/deliver.ts     1 'await rt.lock(ticketId, async () => {'
+anchor UseLock                        packages/core/src/deliver.ts     1 'const work = rt.lock(ticketId, async () => {'
 anchor UseLock                        packages/core/src/stop.ts        1 'await rt.lock(ticketId, async (): Promise<StopResult> => {'
 anchor UseLock                        packages/core/src/recovery.ts    2 'rt.lock(input.ticketId'
 anchor UseLock                        packages/core/src/runtime.ts     1 'lock(key, body) {'

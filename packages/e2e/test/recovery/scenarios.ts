@@ -146,7 +146,7 @@ const lastTrigger = (messages: readonly Msg[]) => {
 export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
   const last = messages.at(-1)!;
   if (last.role === "toolResult") {
-    const done = /^ticket (\S+) (?:delivered|resumed)/.exec(last.text);
+    const done = /^ticket (\S+) (?:follow-up recorded for delivery|resume recorded)/.exec(last.text);
     const trigger = done ? lastTrigger(messages) : undefined;
     if (trigger && done) return call("reply", { threadKey: trigger.thread, text: followAckFor(ticketIdFrom(done[1]!)) });
   }
@@ -401,7 +401,7 @@ export function compactMainRouter(messages: readonly Msg[]): AssistantMessage {
       const live = listed.filter((m) => m[2] !== "completed" && m[2] !== "dropped" && m[2] !== "stopped").map((m) => ticketIdFrom(m[1]!));
       return call("reply", { threadKey: trigger.thread, text: statusReplyFor(live) });
     }
-    const resumed = /^ticket (\S+) (?:delivered|resumed)/.exec(last.text);
+    const resumed = /^ticket (\S+) (?:follow-up recorded for delivery|resume recorded)/.exec(last.text);
     if (resumed) return call("reply", { threadKey: trigger.thread, text: resumedReplyFor(ticketIdFrom(resumed[1]!)) });
     return say(lines.includes(FILLER_PAD) ? PAD_TEXT : "ok");
   }

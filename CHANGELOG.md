@@ -101,6 +101,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - An Executor's `write` and `edit` now take any path, absolute or `../`, not only paths inside its Ticket's directory,
   so it can edit a worktree, the shared checkout or its own instructions without falling back to `sed` through `bash`.
   `read` was never confined. Main's `write` and `edit` still refuse a path outside its working directory
@@ -288,6 +289,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
   (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
+- Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
+  crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
+- Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
+  a settling Ticket without first timing out when the start phase is also finishing (`external-executor-recovery.test.ts`,
+  `retry-core.test.ts`, `follow-resume.test.ts`).
 - Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
   (`packages/core/test/builtin-executor.test.ts`).
 - The first ready or dropped Report is final for its Ticket period. Later Reports cannot replace it or send a duplicate
