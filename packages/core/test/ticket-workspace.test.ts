@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { PivotCoreOptions } from "../src/index.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
+import { crashAt, fell, shield } from "./recovery-kit.ts";
+
+const OPTIONS = { timeout: 60_000 };
+type Workspaces = NonNullable<PivotCoreOptions["workspaces"]>;
+
+// Main names the repository the person's message points at.
+function mainWithWorkspace(workspace: Record<string, string>): Scripted {
+  return scripted((last) => {
+    if (last.role === "toolResult") return say("started");
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "fix the bug in the repo", slug: "repo fix", workspace });
+    const report = PLAIN_REPORT.exec(last.text);
+    if (report) return say(`The result: ${report[2]}`);
+    return say("ok");
+  });
+}
+
+// The Executor says where its shell starts.
+const execThatReportsPwd = () =>
+  scripted((last, index) => {
+    if (index === 0) return call("bash", { command: "pwd" });
+    if (index === 1) return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+    return say("finished");
+  });
+
+// A host stand-in: resolve names the repository root and fills the defaults; prepare makes `<workDir>/repo` and gives the
+// repository's rules. It counts its calls so a test can see a rerun.
+function fakeWorkspaces(options: { readonly fail?: string } = {}) {
+  const calls = { resolve: [] as unknown[], prepare: [] as unknown[] };
+  const workspaces: Workspaces = {
+    async resolve(input) {
+      calls.resolve.push(input);
+      if (input.path === "/not/a/repo") throw new Error("/not/a/repo is not inside a git repository");
+      return { root: input.path, branch: input.branch ?? input.defaultBranch, base: input.base ?? null };
+    },
+    async prepare(input) {
+      calls.prepare.push(input);
+      if (options.fail !== undefined) throw new Error(options.fail);
+      const cwd = join(input.workDir, "repo");
+      mkdirSync(cwd, { recursive: true });
+      return { cwd, base: input.base ?? "origin/main", context: `## Project rules\n(${input.root}/AGENTS.md)\n\n> repo rules` };
+    },
+  };
+  return { workspaces, calls };
+}
+
+function inTemp() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-workspace-")));
+  return { dir, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("a Ticket with a workspace starts its Executor in the prepared worktree, with the repository's rules in its prompt", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const { workspaces, calls } = fakeWorkspaces();
+    const exec = execThatReportsPwd();
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({ main: mainWithWorkspace({ path: "/src/repo", base: "origin/dev" }), exec, builtin, env: workDirEnv, telemetry, messengerless: true, executorPromptSuffix: "# Instance context", workspaces });
+    try {
+      await pivot.core.receive(consoleTrigger("m1", "fix the bug in /src/repo"));
+      await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      const cwd = join(builtin.workRoot, ticketId, "repo");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, cwd, "the shell starts in the worktree");
+      assert.deepEqual(calls.resolve, [{ path: "/src/repo", base: "origin/dev", defaultBranch: `pivot/repo-fix-${ticketId}` }]);
+      assert.deepEqual(calls.prepare, [{ workDir: join(builtin.workRoot, ticketId), root: "/src/repo", branch: `pivot/repo-fix-${ticketId}`, base: "origin/dev" }]);
+      const prompt = (await pivot.probe.executorPrompt(ticketId)) ?? "";
+      assert.match(prompt, new RegExp(`work directory is ${cwd}\\.`), "the work directory line names the worktree");
+      assert.match(prompt, new RegExp(`git worktree of /src/repo on branch pivot/repo-fix-${ticketId}, made from origin/dev`));
+      assert.ok(prompt.endsWith("# Instance context\n\n## Project rules\n(/src/repo/AGENTS.md)\n\n> repo rules"), "the rules follow the instance context");
+    } finally {
+      await pivot.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+test("create_ticket refuses a workspace that is not a repository, and one this Pivot cannot open", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    for (const workspaces of [fakeWorkspaces().workspaces, undefined]) {
+      const main = mainWithWorkspace({ path: "/not/a/repo" });
+      const pivot = await startPivot({ main, exec: execThatReportsPwd(), builtin, env: workDirEnv, messengerless: true, ...(workspaces === undefined ? {} : { workspaces }) });
+      try {
+        await pivot.core.receive(consoleTrigger("m1", "fix it"));
+        await main.whenCalls(2);
+        const answer = main.calls[1]!.text;
+        assert.match(answer, workspaces === undefined ? /no workspaces/ : /not inside a git repository/, answer);
+        assert.equal(await pivot.core.read({ kind: "ticket", ticketId: ticketIdOf(CONSOLE_SOURCE, "m1", 0) }), undefined, "no Ticket was made");
+      } finally {
+        await pivot.stop();
+      }
+    }
+  } finally {
+    done();
+  }
+});
+
+test("a workspace that cannot be prepared leaves the Executor in its Ticket's directory, told why", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const { workspaces } = fakeWorkspaces({ fail: "branch pivot/x is already checked out elsewhere" });
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({ main: mainWithWorkspace({ path: "/src/repo" }), exec: execThatReportsPwd(), builtin, env: workDirEnv, telemetry, messengerless: true, workspaces });
+    try {
+      await pivot.core.receive(consoleTrigger("m1", "fix it"));
+      await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId));
+      assert.match((await pivot.probe.executorPrompt(ticketId)) ?? "", /could not be made: branch pivot\/x is already checked out elsewhere/);
+    } finally {
+      await pivot.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// The worktree is made before the start commit: a crash between the two makes it again on reopen (the host reuses what is
+// there), and the conversation the reopen creates starts in it.
+test("a crash between preparing the workspace and the start commit prepares it again and starts there", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const { workspaces, calls } = fakeWorkspaces();
+    const storage = new MemoryStorage();
+    const crash = crashAt("ticket.before-start-commit");
+    const main = () => mainWithWorkspace({ path: "/src/repo" });
+    const first = await startPivot({ main: main(), exec: execThatReportsPwd(), builtin, env: workDirEnv, storage: crash.wrap(storage), testHooks: crash.hooks, workspaces });
+    const trigger = await first.messenger.emit({ text: "fix it", addressed: true });
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    await fell(first, crash);
+    assert.equal(calls.prepare.length, 1);
+
+    const telemetry = observedTelemetry();
+    const second = await startPivot({ main: main(), exec: execThatReportsPwd(), builtin, env: workDirEnv, storage: shield(storage), telemetry, workspaces });
+    try {
+      await telemetry.waitFor(async () => (await second.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      assert.equal(calls.prepare.length, 2, "Recovery ran the start phase again");
+      assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"));
+    } finally {
+      await second.stop();
+    }
+  } finally {
+    done();
+  }
+});
