@@ -47,6 +47,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
+  for a pass that found nothing queued. The first
+  pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
+  idle passes were 20,151 of 30,953 spans in a week, all with zero counts (`recovery/recovery-outbox.test.ts`).
 - Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
   the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
   or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'
