@@ -116,9 +116,9 @@ test("off state: a settings file naming no agent entry gets the tools, sections 
   const bundle = await executorBundle(await deployment());
   assert.deepEqual(bundle.tools, BEFORE.tools, "the same tools, in the same order");
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
-  // Main gets the coding tools and the skills entry now (agent-entries 02): the tools behave as they do in an Executor,
-  // and the skills section stays silent there until Main is given one of the tools that can open a skill.
-  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills"]);
+  // Main gets the coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor unless
+  // its settings name another scope, so Main's prompt does not carry one line per skill on every request.
+  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode"]);
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
     bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
@@ -143,6 +143,15 @@ test("scope executor on the codemode entry: Main no longer holds codemode, the E
   assert.ok(bundle.tools.includes("codemode"), "the Executor keeps the tool");
   const mainOnly = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "main" } } }));
   assert.ok(mainOnly.main.includes("pivot.tool.bash") && !mainOnly.tools.includes("bash"), "and main keeps a tool to Main alone");
+});
+
+test("scope both on the skills entry gives Main the skills list again, and the Executor keeps it", async () => {
+  const both = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { scope: "both" } } }));
+  assert.ok(both.main.includes("pivot.skills"), `Main's bundle is ${both.main.join(", ")}`);
+  assert.ok(both.sections.includes("skills"), "the Executor keeps the section");
+  const unset = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { include: ["*"] } } }));
+  assert.ok(!unset.main.includes("pivot.skills"), "a configured entry naming no scope serves the Executor alone");
+  assert.ok(unset.sections.includes("skills"));
 });
 
 test("a coding tool's entry id names its tool, and the scope it differs in is the only setting the default carries", () => {
