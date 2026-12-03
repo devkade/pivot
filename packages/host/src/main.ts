@@ -25,6 +25,7 @@ import { liveOf, reloadLive } from "./reload.ts";
 import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { authorityFromEnv } from "./tailnet.ts";
+import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 // The console page: what `npm run build -w @pivot/console` writes (a checkout builds it; a release carries it).
@@ -94,6 +95,7 @@ try {
 }
 const startedRoot = await readConfigRoot(config.path);
 const telemetry = await openTelemetry();
+const countEvent = eventCounter(telemetry.context.metrics);
 
 // Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when
 // Pivot is open, opens the database when the supervisor says `go`, releases it on `release`, and reloads the
@@ -184,7 +186,10 @@ const prepared = await preparePivotHost({
   timeZone: config.timeZone,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
-  onEvent: (event) => log(lifecycleLine(event)),
+  onEvent: (event) => {
+    log(lifecycleLine(event));
+    countEvent(event);
+  },
   loop: {
     onOpen: (_running, attempt) => {
       log(`pivot: open (attempt ${attempt})`);
