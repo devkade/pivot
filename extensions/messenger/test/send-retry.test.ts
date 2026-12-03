@@ -191,7 +191,8 @@ describe("discord messenger restart-safe send", () => {
             assert.deepEqual(result, sentEvidence(posted));
           } else {
             assert.deepEqual(after, before);
-            assert.deepEqual(result, original === "known" ? sentEvidence(before.at(-1)!) : "sent");
+            // A history match carries the landed post's evidence whether or not the gateway saw it (V5).
+            assert.deepEqual(result, sentEvidence(before.at(-1)!));
           }
         } finally {
           await handle.stop();
