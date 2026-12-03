@@ -50,7 +50,7 @@ Your last run repeated the same tool calls and ended without answering anyone in
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 
 ## work-dir
-Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.
+Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it. This holds for files the Ticket makes for itself; a file the work names elsewhere, such as one in a repository, a worktree or a config, is read and changed where it is.
 
 ## reply-nudge
 Your last message was not delivered: text you write in this conversation reaches no one. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.

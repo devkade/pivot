@@ -122,7 +122,7 @@ const CARD_PINS: Record<string, string> = {
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory.
-  workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+  workDir: "5ce4c17ccbf0f6b4933e946dbac4ae4235e98376c788f758776a95860895526e",
   // #140: the steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts), and the input
   // queued after a run the loop touched ended owing a reply. Reviews: "nothing new" was false in general (now "no new
   // input"), and the steer no longer offers ending with no text, which lost an owed answer.
