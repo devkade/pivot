@@ -242,12 +242,14 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
  * The installed Chrome first (present on a developer's machine and on the CI runners, no download), else the Chromium
  * Playwright manages. A machine with neither fails here, by name, rather than skipping the check.
  */
-export async function launchBrowser(): Promise<Browser> {
+export async function launchBrowser(options: { classicScrollbars?: boolean } = {}): Promise<Browser> {
+  // Headless Chrome hides scrollbars; a desktop with a mouse draws them and they take width.
+  const launch = options.classicScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {};
   try {
-    return await chromium.launch({ channel: "chrome" });
+    return await chromium.launch({ channel: "chrome", ...launch });
   } catch (chrome) {
     try {
-      return await chromium.launch();
+      return await chromium.launch(launch);
     } catch {
       throw new Error(`no browser for the console tests: install Google Chrome, or run \`npx playwright-core install chromium\` (${(chrome as Error).message.split("\n")[0]})`);
     }
