@@ -48,7 +48,7 @@ function end(ctx: Context, view: View, echo: CompactEcho, ended: Pick<CompactEch
   void refreshHealth(ctx);
 }
 
-const following = (echo: CompactEcho | undefined): echo is CompactEcho => echo?.phase === "running" || echo?.phase === "busy";
+const following = (echo: CompactEcho | undefined, loop: number): echo is CompactEcho => (echo?.phase === "running" || echo?.phase === "busy") && echo.loop === loop;
 
 /**
  * How a followed echo ended, by one read of its conversation, or undefined while it goes on. A busy one ends once nothing
@@ -63,23 +63,26 @@ function endedBy(echo: CompactEcho, status: CompactionStatus | null): Pick<Compa
   return { ...endedWords(last), last };
 }
 
-/** Reads the conversation again until the followed echo ended; then says how, and reads the Health board, which it may change. */
-async function poll(ctx: Context, view: View, id: string): Promise<void> {
-  if (!following(compactEcho(ctx, view, id))) return;
+/**
+ * Reads the conversation again until the followed echo ended; then says how, and reads the Health board, which it may
+ * change. `loop` is the follow this read belongs to: once a Stop or an ending took the echo over, its reads are dropped.
+ */
+async function poll(ctx: Context, view: View, id: string, loop: number): Promise<void> {
+  if (!following(compactEcho(ctx, view, id), loop)) return;
   try {
     const status = await ctx.client.request<CompactionStatus | null>(`/api/compaction?conversation=${encodeURIComponent(conversationParam(view))}`);
     const now = compactEcho(ctx, view, id);
-    if (!following(now)) return;
+    if (!following(now, loop)) return;
     const ended = endedBy(now, status);
     if (ended !== undefined) return end(ctx, view, now, ended);
     const last = status?.last?.requestId === now.requestId ? status?.last : undefined;
     putEcho(ctx, view, { ...now, ...(last === undefined ? {} : { last }), error: undefined });
   } catch (error) {
     const now = compactEcho(ctx, view, id);
-    if (!following(now)) return;
+    if (!following(now, loop)) return;
     putEcho(ctx, view, { ...now, error: message(error) });
   }
-  ctx.setTimeout(() => void poll(ctx, view, id), COMPACTION_POLL_MS);
+  ctx.setTimeout(() => void poll(ctx, view, id, loop), COMPACTION_POLL_MS);
 }
 
 /** Asks for a compaction of the conversation `view` shows; `instructions` say what to keep. */
@@ -91,13 +94,13 @@ export async function compact(ctx: Context, view: View, instructions: string, st
   try {
     const answer = await ctx.client.post<CompactAnswer>("/api/compaction", body);
     if (answer.result === "busy") {
-      putEcho(ctx, view, { ...echo, phase: "busy" });
-      return void poll(ctx, view, echo.id);
+      putEcho(ctx, view, { ...echo, phase: "busy", loop: 1 });
+      return void poll(ctx, view, echo.id, 1);
     }
     if (answer.result === "no_model") return putEcho(ctx, view, { ...echo, phase: "done", said: "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다", tone: "error" });
-    putEcho(ctx, view, { ...echo, phase: "running", requestId: answer.compaction.requestId, last: answer.compaction });
+    putEcho(ctx, view, { ...echo, phase: "running", requestId: answer.compaction.requestId, last: answer.compaction, loop: 1 });
     announce(ctx, "압축을 시작했습니다");
-    void poll(ctx, view, echo.id);
+    void poll(ctx, view, echo.id, 1);
   } catch (error) {
     putEcho(ctx, view, { ...echo, phase: "done", said: `압축을 요청하지 못했습니다: ${message(error)}`, tone: "error" });
   }
@@ -110,7 +113,7 @@ export async function compact(ctx: Context, view: View, instructions: string, st
  */
 async function stopCompaction(ctx: Context, view: View, id: string): Promise<void> {
   const echo = compactEcho(ctx, view, id);
-  if (!following(echo)) return;
+  if (echo?.phase !== "running" && echo?.phase !== "busy") return;
   putEcho(ctx, view, { ...echo, phase: "stopping", error: undefined });
   let notice: string | undefined;
   let error: string | undefined;
@@ -124,8 +127,9 @@ async function stopCompaction(ctx: Context, view: View, id: string): Promise<voi
   }
   const now = compactEcho(ctx, view, id);
   if (now === undefined) return;
-  putEcho(ctx, view, { ...now, phase: echo.phase, error, ...(notice === undefined ? {} : { notice }) });
-  void poll(ctx, view, id);
+  const loop = (echo.loop ?? 0) + 1;
+  putEcho(ctx, view, { ...now, phase: echo.phase, loop, error, ...(notice === undefined ? {} : { notice }) });
+  void poll(ctx, view, id, loop);
 }
 
 export function compactionActions(ctx: Context) {

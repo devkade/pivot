@@ -25,7 +25,8 @@ const ECHO = '.conv[data-view="main"] .echo';
 let server: ConsoleServer;
 let browser: Browser;
 before(async () => {
-  server = await startConsole({ tickets: [], entries: { main: [{ id: "u1", at: 1_000_000, kind: "user", text: "how much?" }, answer] } });
+  const ticket = (ticketId: string, title: string) => ({ ticketId, title, status: "working", updatedAt: Date.now() });
+  server = await startConsole({ tickets: [ticket("T1", "Fix the build"), ticket("T2", "Tidy the docs")], entries: { main: [{ id: "u1", at: 1_000_000, kind: "user", text: "how much?" }, answer] } });
   browser = await launchBrowser();
 });
 after(async () => {
@@ -115,6 +116,26 @@ test("a message that starts with text, or with a path, is sent as before and ope
     await page.waitForFunction((selector) => (document.querySelector(selector) as HTMLTextAreaElement).value === "", FIELD);
     assert.deepEqual(server.sent.slice(before).map((each) => (each.body as { text: string }).text), ["hello /compact", "/tmp/notes.md 읽어줘"]);
     assert.equal(await page.locator(ECHO).count(), 0, "no command ran");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a menu left open in one Ticket is closed when its view comes back, with the draft kept", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+  const field = (id: string) => `.composer[data-view="ticket:${id}"] .composer-input`;
+  const menu = (id: string) => `.composer[data-view="ticket:${id}"] .command-menu`;
+  try {
+    await page.click(field("T1"));
+    await page.keyboard.type("/comp");
+    await page.waitForSelector(menu("T1"));
+    await page.evaluate(() => void (location.hash = "#/ticket/T2"));
+    await page.waitForSelector(field("T2"));
+    assert.equal(await page.locator(".command-menu").count(), 0, "T2's composer opens nothing");
+    await page.evaluate(() => void (location.hash = "#/ticket/T1"));
+    await page.waitForSelector(field("T1"));
+    assert.equal(await page.$eval(field("T1"), (node) => (node as HTMLTextAreaElement).value), "/comp", "the draft is kept");
+    assert.equal(await page.locator(menu("T1")).count(), 0, "the menu opens only on the next key");
   } finally {
     await context.close();
   }

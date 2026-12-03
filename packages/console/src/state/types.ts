@@ -163,6 +163,8 @@ export interface CompactEcho extends EchoStart {
   readonly error?: string;
   /** Why a Stop left it running. */
   readonly notice?: string;
+  /** Which follow loop owns it: a Stop that leaves it running starts the next, and an older loop's read is dropped. */
+  readonly loop?: number;
 }
 
 /** What a slash command wrote into its conversation's transcript: on this page only, never sent, gone on a reload. */
