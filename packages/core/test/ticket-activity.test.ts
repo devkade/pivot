@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import fc from "fast-check";
 import type { TicketActivity, TicketView } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { ticketIdFrom } from "../src/slug.ts";
@@ -84,6 +85,34 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
     } finally {
       await pivot.stop();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("59d96c69: built-in Assignments run with the configured turn cap or default to 120", TEST_OPTIONS, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-turn-limit-"));
+  try {
+    const caps = fc.option(fc.oneof(fc.integer({ min: 116, max: 124 }), fc.integer({ min: 1, max: 250 })), { nil: undefined });
+    await fc.assert(fc.asyncProperty(caps, async (cap) => {
+      const finish = deferred();
+      const exec = scripted(async () => {
+        await finish.promise;
+        return call("report", { state: "ready", text: "done" });
+      });
+      const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), ...(cap === undefined ? {} : { maxTurns: cap }) };
+      const pivot = await startPivot({ main: mainForReads(), exec, builtin });
+      try {
+        const trigger = await pivot.messenger.emit({ text: "work", addressed: false });
+        const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+        await withTimeout(exec.whenCalls(1), "the Executor model to start");
+        const view = await pivot.core.read({ kind: "ticket", ticketId, activity: true });
+        assert.equal(view?.activity?.run?.maxTurns, cap ?? 120);
+      } finally {
+        finish.resolve();
+        await pivot.stop();
+      }
+    }), { seed: 599669, numRuns: 16, examples: [[undefined], [1], [119], [120], [121]] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssignment } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
+import fc from "fast-check";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
@@ -223,6 +224,46 @@ test("the continue budget is bounded: after MAX_CONTINUES cut-off runs the Ticke
   assert.deepEqual(reports.map((r) => r.state), ["failed"]);
   assert.match(reports[0]!.text, /turn_limit/);
   assert.match(reports[0]!.text, /cut off/);
+});
+
+test("98d98d1e: unanswered cutoffs continue within their own budget unless the run reported", async () => {
+  const cutoff = fc.constantFrom("turn_limit", "model_error");
+  const priorCutoffs = fc.array(cutoff, { maxLength: 3 });
+  await fc.assert(fc.asyncProperty(priorCutoffs, cutoff, fc.boolean(), fc.boolean(), async (prior, reason, reported, nudgeFirst) => {
+    const reports: Report[] = [];
+    const core = { async report(report: Report) { reports.push(report); }, async progress() { return "relayed" as const; } };
+    const cutoffOutcome = (reason: string, reported: boolean): RunOutcome => ({ status: "unanswered", reason, reported });
+    const outcomes: RunOutcome[] = [
+      ...(nudgeFirst ? [{ status: "answered", reported: false } as const] : []),
+      ...prior.map((reason) => cutoffOutcome(reason, false)),
+      cutoffOutcome(reason, reported),
+      { status: "answered", reported: true },
+    ];
+    const inputs: string[] = [];
+    const conversation: ExecutorConversation = {
+      async submit(input) {
+        const outcome = outcomes[inputs.length] ?? { status: "aborted", reported: false };
+        inputs.push(input);
+        return { outcome: Promise.resolve(outcome) };
+      },
+    };
+    const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
+    await executor.start(makeAssignment({ ticketId: "t1", brief: "work" }), execCtx(core, conversation));
+    await executor.whenIdle();
+
+    const exhausted = !reported && prior.length === 3;
+    const continuations = prior.length + Number(!reported && !exhausted);
+    assert.match(inputs[0]!, /^work(?:\s|$)/);
+    assert.deepEqual(inputs.slice(1), [...(nudgeFirst ? [NUDGE_TEXT] : []), ...Array.from({ length: continuations }, () => CONTINUE_TEXT)]);
+    assert.deepEqual(reports.map(({ ticketId, state }) => [ticketId, state]), exhausted ? [["t1", "failed"]] : []);
+    if (exhausted) assert.ok(reports[0]!.text.includes(reason), "the failure names the last cutoff reason");
+  }), {
+    seed: 98981,
+    examples: [
+      [["turn_limit", "model_error", "turn_limit"], "model_error", false, true],
+      [["model_error", "turn_limit", "model_error"], "turn_limit", true, true],
+    ],
+  });
 });
 
 test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {
