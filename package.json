@@ -34,6 +34,7 @@
     "check:release": "node scripts/check-release.ts",
     "release:notes": "node scripts/release-notes.ts",
     "issues": "node scripts/issues.ts",
+    "dev-flow": "node scripts/dev-flow.ts",
     "issues:frontier": "node scripts/issues.ts --frontier",
     "issues:blockers": "node scripts/issues.ts --blockers",
     "check:changed": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && node scripts/affected.ts"

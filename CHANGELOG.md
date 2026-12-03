@@ -11,6 +11,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
   (`log-rotate.test.ts`, `config.test.ts`).
+- `npm run dev-flow [-- --limit N]` reports the development flow from GitHub, read-only: per pull request how long it
+  was open, how long its CI took, reruns, failed runs and runs that failed within 10 s (for example on a billing stop), and
+  the independent review's findings from the body's `Review findings: high N, medium N, low N` line
+  (`scripts/dev-flow.test.ts`).
 - `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
   list reaches Main and the Executor alike, one prompt line per skill on every request. It leaves out a skill marked
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
