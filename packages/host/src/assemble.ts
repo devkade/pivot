@@ -177,8 +177,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.executors ? { executors: config.executors } : {}),
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
-    // Main holds coding tools now (`@pivot/agent-entries/issues/02`): its conversation runs in the agent home, and a write
-    // there is confined to it. Without a cwd a path tool would refuse every path.
+    // Main holds coding tools now (`@pivot/agent-entries/issues/02`): its conversation runs in the agent home, and its tools
+    // resolve relative paths against it. Without a cwd a path tool would refuse every path.
     ...(config.builtinExecutor === undefined ? {} : { mainWorkDir: config.builtinExecutor.agentHome }),
     messengers: config.messengers,
     ...(config.mainExtensions === undefined || config.mainExtensions.length === 0 ? {} : { mainExtensions: config.mainExtensions }),

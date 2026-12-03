@@ -49,9 +49,8 @@ test("a Ticket's work lands in its own directory, never in the work root", OPTIO
   });
 });
 
-// `bash` has no path argument to confine (brief 07's residual item 3): it cannot be sandboxed by a path check the way
-// write/edit are, so the one guarantee it gets is the cwd its shell starts in, already the Ticket's own directory
-// through `cwd: profile.workDir` (ticket-task.ts), before this issue's prompt-text fix ever runs.
+// No coding tool limits paths; what `bash` is given is the cwd its shell starts in, the Ticket's own directory through
+// `cwd: profile.workDir` (ticket-task.ts), so a relative path lands in the Ticket.
 test("the built-in Executor's bash tool starts in the Ticket's own directory, not the shared work root", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
@@ -72,8 +71,8 @@ test("the built-in Executor's bash tool starts in the Ticket's own directory, no
 });
 
 // The owner, 2026-11-19: Executors edit files outside their Ticket (a worktree, the shared checkout, the agent's own
-// AGENTS.md) as part of the work, and a refused `edit` pushed them onto `sed`/`cat` through an unconfined `bash`. Only
-// Main's file tools stay confined to its cwd; an Executor's write and edit reach any path its shell can.
+// AGENTS.md) as part of the work, and a refused `edit` pushed them onto `sed`/`cat` through an unconfined `bash`. An
+// Executor's write and edit reach any path its shell can.
 test("the built-in Executor's file tools write and edit outside the Ticket's directory", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
@@ -108,14 +107,16 @@ test("Main's file tools write and edit outside its working directory", OPTIONS, 
       if (index > 0) results.push(last.text);
       if (index === 0) return call("write", { path: absolute, content: "hi\n" });
       if (index === 1) return call("edit", { path: outside, edits: [{ oldText: "kept", newText: "edited" }] });
+      if (index === 2) return call("write", { path: "../relative.txt", content: "up\n" });
       return say("done");
     });
     const codingTools = [{ tool: "write", scope: "main" }, { tool: "edit", scope: "main" }] as const;
     await withPivot({ main, exec: scripted(() => say("unused")), builtin, mainWorkDir: builtin.agentHome, codingTools, env: workDirEnv, messengerless: true }, async ({ core }) => {
       await core.receive(consoleTrigger("m1", "write outside"));
-      await until(() => results.length >= 2, "Main's two results");
+      await until(() => results.length >= 3, "Main's three results");
       assert.equal(readFileSync(absolute, "utf8"), "hi\n", `Main's absolute write landed: ${JSON.stringify(results)}`);
       assert.equal(readFileSync(outside, "utf8"), "edited\n", "Main's edit changed the outside file");
+      assert.equal(readFileSync(join(dir, "relative.txt"), "utf8"), "up\n", "Main's ../ write landed one level above the agent home");
     });
   });
 });

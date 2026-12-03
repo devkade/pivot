@@ -101,9 +101,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- An Executor's `write` and `edit` now take any path, absolute or `../`, not only paths inside its Ticket's directory,
-  so it can edit a worktree, the shared checkout or its own instructions without falling back to `sed` through `bash`.
-  `read` was never confined. Main's `write` and `edit` still refuse a path outside its working directory
+- `write` and `edit` now take any path, absolute or `../`, in every role: an Executor is no longer held to its
+  Ticket's directory nor Main to its working directory, so either can edit a worktree, the shared checkout or its own
+  instructions without falling back to `sed` through `bash`. `read` was never confined
   (`packages/core/test/executor-workdir.test.ts`). The Executor's work-directory line now says it covers the files a
   Ticket makes for itself, so a file the work names elsewhere is changed in place instead of the Executor stopping to
   ask (live runs: 1 of 1 blocked before, 3 of 3 edited and created files there after).
@@ -112,13 +112,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
   times each (15 Tickets), `bash` calls that changed a repository file fell from 6 to 0, `edit` calls rose from 9 to
   19 and `write` from 3 to 14, every Ticket still succeeded, and cost per Ticket rose about 8 %. Reading stays in
   `bash` either way.
-- The built-in Executor's prompt now carries pi-coding-agent's default tool sections, with Pivot named in the
-  preamble: "You are a coding assistant running inside Pivot, a coding agent harness…", a `<tools>` list with one line
-  per offered coding tool, and a `<rules>` list with pi's guidelines for `read`, `write` and `edit`. Pi's "Use bash for
-  file operations like ls, rg, find" and its harness-docs section are left out. Main's prompt is unchanged. On the same
-  five tasks run three times again (a live scratch run, 15 Tickets), every Ticket still succeeded with no file changed
-  through `bash`, turns per Ticket fell from 5.9 to 4.9 and cost from $0.064 to $0.055. The wording is pinned by
-  `prompt-files.test.ts` and the offered-tool filtering by `builtin-executor.test.ts`.
+- Main's and the built-in Executor's prompts now carry pi-coding-agent's default tool sections: a preamble naming the
+  role ("You are Pivot Main, a coding assistant running inside Pivot…" or "You are a Pivot Executor, …"), a `<tools>`
+  list with one line per offered coding tool, and a `<rules>` list with pi's guidelines for `read`, `write` and `edit`.
+  Pi's "Use bash for file operations like ls, rg, find" and its harness-docs section are left out. For the Executor,
+  on the same five tasks run three times again (a live scratch run, 15 Tickets, with pi's unnamed preamble), every
+  Ticket still succeeded with no file changed through `bash`, turns per Ticket fell from 5.9 to 4.9 and cost from
+  $0.064 to $0.055. With the role-named preambles (a live scratch run, 15 Tickets), every Ticket succeeded, no
+  repository file changed through `bash`, Main opened all 15 Tickets and used no file tool itself, and an Executor
+  averaged 5.1 turns and $0.065. The wording is pinned by `prompt-files.test.ts` and the offered-tool filtering by
+  `builtin-executor.test.ts`.
 - The Executor's `read` rule also names `cat`, `head`, `tail` and `sed -n`: "call read, not cat, head, tail or sed -n
   through bash; read only the range you need". On five tasks with a 4,800-line file, five modules, a PNG and two small
   edits, run three times (a live scratch run, 15 Tickets per side), `read` calls rose from 4 to 8 (including ranged
