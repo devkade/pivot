@@ -112,6 +112,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   times each (15 Tickets), `bash` calls that changed a repository file fell from 6 to 0, `edit` calls rose from 9 to
   19 and `write` from 3 to 14, every Ticket still succeeded, and cost per Ticket rose about 8 %. Reading stays in
   `bash` either way.
+- The built-in Executor's prompt now carries pi-coding-agent's default tool sections, with Pivot named in the
+  preamble: "You are a coding assistant running inside Pivot, a coding agent harness…", a `<tools>` list with one line
+  per offered coding tool, and a `<rules>` list with pi's guidelines for `read`, `write` and `edit`. Pi's "Use bash for
+  file operations like ls, rg, find" and its harness-docs section are left out. Main's prompt is unchanged. On the same
+  five tasks run three times again (a live scratch run, 15 Tickets), every Ticket still succeeded with no file changed
+  through `bash`, turns per Ticket fell from 5.9 to 4.9 and cost from $0.064 to $0.055. The wording is pinned by
+  `prompt-files.test.ts` and the offered-tool filtering by `builtin-executor.test.ts`.
 - The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
