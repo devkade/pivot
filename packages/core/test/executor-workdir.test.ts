@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -100,20 +100,24 @@ test("Main's file tools still refuse a path that escapes its working directory",
   await inTempDir(async (dir) => {
     const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const absolute = join(dir, "absolute.txt");
-    let refusal = "";
+    const outside = join(dir, "outside.txt");
+    writeFileSync(outside, "kept\n");
+    const results: string[] = [];
     const main = scripted((last, index) => {
+      if (index > 0) results.push(last.text);
       if (index === 0) return call("write", { path: absolute, content: "hi\n" });
-      if (index === 1) {
-        refusal = last.text;
-        return say("done");
-      }
+      if (index === 1) return call("write", { path: "../relative.txt", content: "hi\n" });
+      if (index === 2) return call("edit", { path: outside, edits: [{ oldText: "kept", newText: "edited" }] });
       return say("done");
     });
-    await withPivot({ main, exec: scripted(() => say("unused")), builtin, codingTools: [{ tool: "write", scope: "main" }], env: workDirEnv, messengerless: true }, async ({ core }) => {
-      await core.receive(consoleTrigger("m1", "write absolute.txt"));
-      await until(() => refusal !== "", "Main's write result");
+    const codingTools = [{ tool: "write", scope: "main" }, { tool: "edit", scope: "main" }] as const;
+    await withPivot({ main, exec: scripted(() => say("unused")), builtin, codingTools, env: workDirEnv, messengerless: true }, async ({ core }) => {
+      await core.receive(consoleTrigger("m1", "write outside"));
+      await until(() => results.length >= 3, "Main's three results");
       assert.equal(existsSync(absolute), false, "Main's absolute write did not land");
-      assert.match(refusal, /outside this session's working directory/, `Main was told why: ${JSON.stringify(refusal)}`);
+      assert.equal(existsSync(join(dir, "relative.txt")), false, "Main's ../ write did not land");
+      assert.equal(readFileSync(outside, "utf8"), "kept\n", "Main's edit left the outside file as it was");
+      for (const result of results) assert.match(result, /outside this session's working directory/, `Main was told why: ${JSON.stringify(result)}`);
     });
   });
 });
