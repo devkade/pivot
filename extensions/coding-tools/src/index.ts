@@ -43,7 +43,7 @@ export const codingToolSettings = obj({
   ),
   scope: opt(
     oneOf(["main", "executor", "both"] as const, {
-      description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
+      description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either except that Main's write and edit stay inside its working directory.",
     }),
   ),
   extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. bash only." })),
