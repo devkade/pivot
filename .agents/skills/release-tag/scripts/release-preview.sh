@@ -49,9 +49,9 @@ else
   read -r behind ahead < <(gitq rev-list --left-right --count "$tag...HEAD")
   echo "distance  ${ahead} commit(s) after $tag, ${behind} before it"
   if [[ "$behind" != 0 && "$ahead" != 0 ]]; then
-    fail "HEAD and $tag have diverged (${ahead} after, ${behind} before): merge main before releasing"
+    fail "HEAD and $tag have diverged (${ahead} after, ${behind} before): bring $tag into this tree before releasing"
   elif [[ "$behind" != 0 ]]; then
-    fail "HEAD is ${behind} commit(s) behind $tag: this tree does not hold the last release, merge main first"
+    fail "HEAD is ${behind} commit(s) behind $tag: this tree does not hold the last release, bring $tag in first"
   fi
   echo "commits since $tag:"
   gitq log --oneline --no-decorate "$tag..HEAD" | head -30 | sed 's/^/          /'

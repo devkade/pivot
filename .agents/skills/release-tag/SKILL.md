@@ -9,6 +9,10 @@ A release pairs a git tag with installable artifacts built from its tree. The ve
 The owner chooses and approves the version; [Release and deploy](../../../docs/environments.md#release-and-deploy)
 owns the publishing and installation procedure.
 
+Pull requests merge into `dev`; `main` holds releases. A release gathers what is on `dev` at that moment and brings it to
+`main`. How `dev` moves onto `main` (fast-forward or merge commit), where the release commit is made, and how a fix made
+directly on `main` returns to `dev` are not decided yet: ask the owner before moving `main`.
+
 | Script | Does | Writes |
 |---|---|---|
 | `scripts/release-preview.sh` | Last release tag, what came after it, the unreleased CHANGELOG section, the checkout's state (clean, ahead of or behind the tag), every version and every `@pivot/*` pin on disk, the root version against the tag, and the bump it suggests | nothing |
@@ -86,7 +90,7 @@ and never deploy without that yes: a tag that reached the remote outlives the mi
 instance.
 
 1. **Read.** `scripts/release-preview.sh`. It names the last release tag, how far `HEAD` is from it (a dev worktree that
-   is *behind* the last tag is normal here and must merge first), the unreleased lines, and whether the tree is clean.
+   is *behind* the last tag is normal here and must take that tag in first), the unreleased lines, and whether the tree is clean.
 
 2. **Propose.** Give the number and the reason from the table above, plus what the entry will say. Wait for the yes.
    If the person asks for a different number, that number wins; note why.
@@ -150,7 +154,8 @@ refuses the wording `main` changed afterwards (#108 took run ids out).
 - **A bare repository may need an explicit work tree.** If `git status` says it must run in a work tree, use
   `git --work-tree=. status --porcelain` and `git --work-tree=. describe --tags` from that work tree.
   `scripts/release-preview.sh` does this for you.
-- **A dev worktree can be behind the last tag.** Merge `main` first so the next release includes the last one.
+- **A dev worktree can be behind the last tag.** Bring that tag in first so the next release includes the last one;
+  while the `dev`/`main` route is undecided, ask the owner how.
 - **`git describe --tags` picks up working tags** (`roles-r-…`, `improve125-…`). Match the release shape:
   `git describe --tags --match 'v[0-9]*'` and `git tag -l 'v[0-9]*' --sort=-v:refname | head -1`. The gates read
   `refs/tags` and filter to `v<digits>.<digits>.<digits>`, so a working tag cannot be mistaken for a release.
