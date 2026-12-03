@@ -6,11 +6,15 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import type { Row } from "../src/state/rows.ts";
+import type * as MarkdownModule from "../src/parts/markdown.ts";
+import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
 import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
+const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
+const markdown = await load<typeof MarkdownModule>("parts/markdown.ts");
 after(closeLoader);
 
 interface DrawOptions {
@@ -289,6 +293,13 @@ test("a report with empty text shows nothing of Main's relay lines either", () =
   const row = only(root, "report");
   assert.equal(only(row, "report-text").textContent.includes("status:"), false);
   assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
+});
+
+test("a finished Ticket's result sends a click on a code block's copy button to the same handler as the conversation", () => {
+  const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
+  const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
+  assert.match(outcome.textContent, /<button class="copy" type="button" data-copy>/, "the result draws a copy button");
+  assert.equal(outcome.props.onClick, markdown.copyCode, "the result area handles the button's click");
 });
 
 test("an answer's time and model line are one footer line, not two", () => {
