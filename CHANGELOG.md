@@ -283,8 +283,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
 - A console page publish retried after a failed rollback no longer deletes the old copy that rollback kept aside: the
-  retry puts that copy back first, and a publish removes only the backups it made itself
-  (`packages/host/test/console-page.test.ts`).
+  retry puts that copy back first. A backup an earlier successful publish failed to remove is cleared instead of put
+  back, so a retry that fails still leaves that publish's page; and a backup name still linked to the live file no
+  longer makes every later publish fail (`packages/host/test/console-page.test.ts`).
 - In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
   cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
   `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
