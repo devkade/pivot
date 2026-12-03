@@ -34,6 +34,8 @@ interface HotReloadInput {
   // Settings keys that changed and that only a new process applies, in the order the loader found them.
   readonly restartNeeded: (keys: readonly string[]) => void;
   readonly log: (line: string) => void;
+  // Told after a change was applied, with the prompt layers now running; for the telemetry record of the change.
+  readonly applied?: (what: "prompts" | "settings", now: { readonly prompts: LoadedPrompts; readonly live: string }) => void;
   // The observers' settle and retry waits; main.ts leaves it out and gets real timers.
   readonly delay?: (ms: number) => Promise<void>;
 }
@@ -90,7 +92,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
       const what = describeFiles(prompts, next);
       // Recorded only once the core took it, so a reconfigure that throws leaves the change to the next load.
       await input.reconfigure({ mainPromptSuffix: next.main, executorPromptSuffix: next.executor });
-      prompts = next;
+      prompts = next; input.applied?.("prompts", { prompts, live: applied });
       input.log(`pivot: prompt files changed: ${what}; Main carries them from its next turn, an Executor from its next Assignment`);
     },
     // An unreadable file or one over the cap: this process keeps the text it is running on.
@@ -108,7 +110,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
     apply: (next) => {
       const live = JSON.stringify(next.live);
       if (live !== applied) {
-        applied = live;
+        applied = live; input.applied?.("settings", { prompts, live });
         input.log(liveLine(next.live));
       }
       // The prompt layers name the models and quote each project's AGENTS.md, so a settings change recomposes them and
