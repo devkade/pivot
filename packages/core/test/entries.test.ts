@@ -89,7 +89,7 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       assert.ok(mainReport?.text.includes(LONG), "Main's report entry holds the 9000-character text whole, not cut at 8000");
       assert.deepEqual(mainReport?.report, { state: "ready", text: LONG, evidence: "cat hello.txt printed hi" }, "the Report's own fields, apart from Main's relay lines");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
-      assert.ok(executor.items.some((entry) => entry.kind === "assistant" && entry.text === "finished"));
+      assert.ok(executor.items.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.callId === report.callId));
     });
   });
 });
@@ -225,7 +225,8 @@ test("an assistant entry names the model, the thinking level and the tokens it u
   await inTempDir(async (dir) => {
     const telemetry = observedTelemetry();
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
-    await withPivot({ main, exec: builtinExec(), builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    const exec = scripted(() => fauxAssistantMessage([fauxText("reporting now"), fauxToolCall("report", { state: "ready", text: RESULT })], { stopReason: "toolUse" }));
+    await withPivot({ main, exec, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();
@@ -244,7 +245,7 @@ test("an assistant entry names the model, the thinking level and the tokens it u
       assert.equal(items.find((entry) => entry.kind === "tool_call" && entry.tool === "create_ticket")!.usage, undefined, "a tool call carries no usage either");
 
       const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
-      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "finished")!;
+      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "reporting now")!;
       assert.equal(said.model, "faux-exec/exec-1", "the Executor's own conversation names its model");
       assert.equal(said.thinkingLevel, "medium");
       assert.equal(typeof said.usage?.totalTokens, "number", "and reports its own tokens");

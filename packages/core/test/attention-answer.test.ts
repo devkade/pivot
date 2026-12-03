@@ -91,7 +91,7 @@ test("AW2: a Blocked Ticket whose run finished gets an answer: a new run reports
 
     await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to complete and seal");
-    assert.equal(exec.calls.length - before, 2, "exactly the answer run: its request and the closing request");
+    assert.equal(exec.calls.length - before, 1, "the answer run ends on its ready Report");
     await telemetry.waitFor(async () => countOf(postedTexts(pivot, startThread), resultFor("work")) > 0, "the result to be posted");
     await withTimeout(pivot.probe.mainIdle(), "Main to finish");
     assert.equal(countOf(postedTexts(pivot, startThread), resultFor("work")), 1, "the result was posted once");

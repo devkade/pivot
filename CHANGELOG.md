@@ -288,6 +288,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
   (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
+- Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
+  (`packages/core/test/builtin-executor.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).

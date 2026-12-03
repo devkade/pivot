@@ -84,7 +84,7 @@ test("DL2: the same delivery repeated, or made twice at once, hands over once", 
   });
 });
 
-test("DL3: a follow-up joins the running generation at its next request (steer, A2)", TEST_OPTIONS, async () => {
+test("DL3: a follow-up reaches the Executor at its next request, in the same period (steer, A2)", TEST_OPTIONS, async () => {
   const hold = deferred();
   await withFollow({ gates: { 0: hold.promise } }, async ({ pivot, exec, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
@@ -95,9 +95,9 @@ test("DL3: a follow-up joins the running generation at its next request (steer, 
     hold.resolve();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the period to end and seal");
 
-    assert.equal(exec.calls[1]!.role, "user", "the second request of the same run ends with the follow-up, not a tool result");
+    assert.equal(exec.calls[1]!.role, "user", "the next request ends with the follow-up, not a tool result");
     assert.ok(exec.calls[1]!.text.includes("joins the run"));
-    assert.equal((await pivot.probe.periods(ticketId)).length, 1, "no later run was needed");
+    assert.equal((await pivot.probe.periods(ticketId)).length, 1, "no Resume period was needed");
   });
 });
 
@@ -207,7 +207,6 @@ test("DL7: a late result replaces the first one while the period is open (D9), e
 test("DL8: a delivered run that ends without a Report can be nudged under its own key", TEST_OPTIONS, async () => {
   const main = mainForFollowUps();
   const exec = scripted((last) => {
-    if (last.role === "toolResult") return say("finished");
     if (last.text.includes("please report")) return call("report", { state: "ready", text: RESULT2, evidence: "checked" });
     return say("working on it");
   });
