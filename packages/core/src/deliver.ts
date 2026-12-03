@@ -107,14 +107,14 @@ async function noticeHandoffFailure(rt: Runtime, ticketId: string, entry: { read
 // Hands every ledger entry of the Ticket's open period to the Executor extension, in order, once per open. The caller holds
 // `rt.lock(ticketId)`. A period whose Assignment has not reached `extension.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.
-export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<void> {
+export async function driveDeliveries(rt: Runtime, ticketId: string, period?: TaskId): Promise<void> {
   const open = await rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
     if (!record || isEnded(record)) return undefined;
     const checkpoint = checkpointOf(record);
     return { taskId: record.id as number, input: inputOf(record), lane: checkpoint?.phase === "settle" ? checkpoint.lane : null };
   }, CTX);
-  if (!open || !rt.started.has(open.taskId)) return;
+  if (!open || (period !== undefined && open.taskId !== period) || !rt.started.has(open.taskId)) return;
 
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
   if (state?.stopping === true || state?.holdsSession === false) return;

@@ -270,6 +270,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
+  crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
+- Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
+  a settling Ticket without first timing out when the start phase is also finishing (`external-executor-recovery.test.ts`,
+  `retry-core.test.ts`, `follow-resume.test.ts`).
 - Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
   (`packages/core/test/builtin-executor.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied

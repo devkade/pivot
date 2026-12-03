@@ -114,19 +114,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await runtime.failpoint("ticket.after-start-commit");
         await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
         runtime.started.add(task.id);
-        // A stop holds the Ticket lock and aborts this task, and an abort joins this phase: waiting for the lock past the
-        // abort would be a deadlock. The drive it skips would find the Ticket stopping and do nothing.
-        const driving = runtime.lock(input.ticketId, () => driveDeliveries(runtime, input.ticketId));
-        const aborted = new Promise<void>((resolve) => {
-          if (rt.signal.aborted) resolve();
-          else rt.signal.addEventListener("abort", () => resolve(), { once: true });
+        // Deliver holds the Ticket lock while awaiting settlement. The start phase must return before settle can run.
+        void runtime.lock(input.ticketId, () => driveDeliveries(runtime, input.ticketId, task.id)).catch((error: unknown) => {
+          if (!(error instanceof CoreError)) runtime.reportExtension(error);
         });
-        try {
-          await Promise.race([driving, aborted]);
-        } catch (error) {
-          if (!(error instanceof CoreError)) throw error;
-        }
-        driving.catch(() => undefined);
       },
 
       settle: async (task, rt, context) => {

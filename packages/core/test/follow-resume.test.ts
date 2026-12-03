@@ -166,6 +166,27 @@ test("RS3b: when the wait is longer than resumeWaitMs the call rejects unavailab
   });
 });
 
+test("V7: a Resume can settle while the start phase's delivery drive waits for the lock", TEST_OPTIONS, async () => {
+  const start = holdAt("ticket.after-start-commit");
+  const deliver = holdAt("deliver.before-commit");
+  await withFollow({ testHooks: hooksOf(start, deliver), resumeWaitMs: 200 }, async ({ pivot, telemetry }) => {
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => withTimeout(start.reached, "the start commit"));
+      const trigger = await post(pivot, startThread, "resume after ready");
+      const pending = pivot.core.deliver(deliverInput(ticketId, trigger));
+      await withTimeout(deliver.reached, "deliver to take the Ticket lock");
+      assert.equal((await pivot.core.report({ ticketId, state: "ready", text: RESULT1, evidence: "done" })).result, "accepted");
+      start.release();
+      deliver.release();
+      assert.deepEqual(await pending, { result: "resumed", ticketId, attached: false });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end");
+    } finally {
+      start.release();
+      deliver.release();
+    }
+  });
+});
+
 test("RS4: resuming twice gives three periods in one chain, assignments 3, and a sealed conversation after each end", TEST_OPTIONS, async () => {
   await withFollow({}, async ({ pivot, exec, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
