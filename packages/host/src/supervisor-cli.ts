@@ -3,7 +3,8 @@ import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
-import { CONFIG_PATH, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { logRotationOf, rotateLog } from "./log-rotate.ts";
+import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
 import { createSupervisor } from "./supervisor.ts";
@@ -189,6 +190,28 @@ async function shutdown(signal: string): Promise<void> {
   process.exit(0);
 }
 stopNow = (signal) => void shutdown(signal);
+
+// The log files launchd writes for this supervisor grow for ever without this: at start and hourly (a schedule), each one
+// past `logs.maxBytes` is copied aside and emptied (log-rotate.ts). The settings are read each time, as plain JSON.
+const LOG_ROTATE_EVERY_MS = 60 * 60 * 1000;
+async function rotateLogs(): Promise<void> {
+  let root: unknown;
+  try {
+    root = JSON.parse(readFileSync(CONFIG_FILE, "utf8"));
+  } catch {
+    root = {};
+  }
+  const rotation = logRotationOf(root);
+  for (const name of ["pivot.out.log", "pivot.err.log"]) {
+    try {
+      if (await rotateLog(join(LOG_DIR, name), rotation)) console.log(stamp(`pivot-supervisor: rotated ${name} (over ${rotation.maxBytes} bytes, keeping ${rotation.keep})`));
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: could not rotate ${name}: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  }
+}
+void rotateLogs();
+setInterval(() => void rotateLogs(), LOG_ROTATE_EVERY_MS).unref();
 // The settings reload (models, thinking level, maxTurns) is main.ts's own; pass it on.
 process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 

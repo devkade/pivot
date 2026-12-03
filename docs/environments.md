@@ -102,6 +102,8 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
 | `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | automatic swap |
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
+| `logs.maxBytes` | Size in bytes past which the supervisor copies `pivot.out.log` / `pivot.err.log` to `<name>.1` and empties it (checked at start and hourly) | 10485760 | read at each check |
+| `logs.keep` | Rotated copies kept per log file | 5 | read at each check |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state and the person's JSON stay UTC. Log lines (`pivot.out.log`, `pivot.err.log`) are stamped on the machine's own zone with its offset, whatever this says | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up pass reads per channel or thread; a channel or thread with more is read again in another pass about 5 s later | 500 | automatic swap |
 | `extensions.<watchdog>.settings.silentThreadMs` | How long an open Ticket's thread may stay without a single message before the Watchdog raises `ticket-silent` (the core itself posts one fact-only line after a minute of silence; this is the alarm when even that did not land). It replaces `receiptPendingMs`, which a settings file may no longer name | 900000 | automatic swap |
