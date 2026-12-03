@@ -56,26 +56,32 @@ export async function stagePage(repo: string): Promise<StagedPage> {
   return { ok: true, dir, output: built.output };
 }
 
+function unlessMissing(error: NodeJS.ErrnoException): void {
+  if (error.code !== "ENOENT") throw error;
+}
+
 /**
  * Put the staged page's files into `liveDir`, each by rename, the entry page last, then remove the staging directory.
  * All three are copied beside their targets before the first rename, so the copy that can fail (a full disk, a bad
  * file) fails while nothing live has changed; a rename that still fails puts back the files already replaced, so the
- * live page is one build unless that restore itself fails.
+ * live page is one build unless that restore itself fails. A `.old` file an earlier call in this process could not put
+ * back is that page's last whole copy: it is put back first, and only backups this call made are ever removed.
  */
 export async function publishPage(stagedDir: string, liveDir: string): Promise<void> {
   const live = (name: string): string => join(liveDir, name);
   const beside = (name: string): string => join(liveDir, `.${name}.${process.pid}.tmp`);
   const kept = (name: string): string => join(liveDir, `.${name}.${process.pid}.old`);
   const replaced: string[] = [];
+  const made = new Set<string>();
   const unrestored = new Set<string>();
   try {
     await mkdir(liveDir, { recursive: true });
     for (const name of PAGE_FILES) await copyFile(join(stagedDir, name), beside(name));
+    for (const name of PAGE_FILES) await rename(kept(name), live(name)).catch(unlessMissing);
     for (const name of PAGE_FILES) {
       // A hard link keeps the file about to be replaced under a second name, with no copy; absent on a first publish.
-      await link(live(name), kept(name)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
+      await link(live(name), kept(name)).catch(unlessMissing);
+      made.add(name);
       await rename(beside(name), live(name));
       replaced.push(name);
     }
@@ -93,7 +99,7 @@ export async function publishPage(stagedDir: string, liveDir: string): Promise<v
   } finally {
     // A file that could not be put back keeps its `.old` name, the one copy of the page that was live.
     await Promise.allSettled([
-      ...PAGE_FILES.flatMap((name) => [rm(beside(name), { force: true }), ...(unrestored.has(name) ? [] : [rm(kept(name), { force: true })])]),
+      ...PAGE_FILES.flatMap((name) => [rm(beside(name), { force: true }), ...(made.has(name) && !unrestored.has(name) ? [rm(kept(name), { force: true })] : [])]),
       rm(stagedDir, { recursive: true, force: true }),
     ]);
   }
