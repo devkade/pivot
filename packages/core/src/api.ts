@@ -538,6 +538,8 @@ export interface ConversationEntry {
   readonly model?: string;
   /** `assistant` only: the thinking level the request asked for. */
   readonly thinkingLevel?: ModelThinkingLevel;
+  /** `report` only: what the Executor reported, without the relay lines `text` carries for Main. */
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
     readonly input: number;

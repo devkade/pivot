@@ -231,7 +231,14 @@ function ReportRow({ row, now }: RowProps) {
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      <div className="report-text whitespace-pre-wrap [word-break:break-word] leading-[1.6]">{row.reportBody?.trim() ? row.reportBody : text}</div>
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
+      <div className="report-text prose [word-break:break-word] leading-[1.6]" dangerouslySetInnerHTML={{ __html: renderMarkdown(row.reportBody ?? text) }} />
+      {row.reportEvidence && (
+        <details className="report-evidence">
+          <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+          <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{row.reportEvidence}</pre>
+        </details>
+      )}
     </div>
   );
 }

@@ -25,6 +25,14 @@ function userKind(text: string): EntryKind {
   return "trigger";
 }
 
+// What the Executor reported, from the entry's own fields: Main's input text adds relay lines (status, title, threads)
+// that are meant for Main, not for the person reading the Report.
+function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
+  const { state, text, evidence } = (data ?? {}) as { state?: unknown; text?: unknown; evidence?: unknown };
+  if (typeof state !== "string" || typeof text !== "string") return {};
+  return { report: { state, text, ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}) } };
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
 function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
@@ -37,7 +45,7 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message) }];
+  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message), ...reportOf(entry.data) }];
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);
