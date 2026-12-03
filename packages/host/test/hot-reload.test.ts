@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -12,7 +12,7 @@ import type { PivotProbe } from "@pivot/core";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost, workDirEnv, type PivotHost } from "../src/assemble.ts";
-import { readConfigRoot, systemTimeZone, type PromptSource } from "../src/config.ts";
+import { systemTimeZone, type PromptSource } from "../src/config.ts";
 import { startHotReload, type HotReload } from "../src/hot-reload.ts";
 import { liveOf } from "../src/reload.ts";
 import { loadPromptsFromConfig } from "../src/prompts.ts";
@@ -125,7 +125,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
     configPath,
     botDir,
     agentDir,
-    startedRoot: await readConfigRoot(configPath),
+    startedRoot: JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>,
     models: checked,
     prompts,
     promptSource,

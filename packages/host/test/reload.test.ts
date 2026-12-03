@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
-import { readConfigRoot } from "../src/config.ts";
 import { reloadLive } from "../src/reload.ts";
 
 const KNOWN = new Set(["p/a", "p/b"]);
@@ -22,7 +21,7 @@ async function setup(body: (ctx: { path: string; applied: LiveSettings[]; lines:
   try {
     const path = join(dir, "config.json");
     await writeFile(path, file());
-    const startedRoot = await readConfigRoot(path);
+    const startedRoot = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     const applied: LiveSettings[] = [];
     const lines: string[] = [];
     await body({ path, applied, lines, reload: () => reloadLive({ path, startedRoot, models, apply: async (live) => void applied.push(live), log: (l) => void lines.push(l) }) });

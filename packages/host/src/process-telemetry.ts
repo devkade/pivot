@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SpanAttributes, TelemetryContext } from "@earendil-works/pi-telemetry";
+import type { LiveSettings } from "@pivot/core";
 import type { ProcessStart } from "./supervisor-protocol.ts";
 
 export const PROCESS_OPEN_SPAN = "pivot.process.open";
@@ -48,4 +49,38 @@ export async function recordProcessOpen(telemetry: TelemetryContext, start: Proc
 export async function recordConfigChange(telemetry: TelemetryContext, what: "prompts" | "settings", on: RunsOn): Promise<void> {
   await telemetry.startSpan({ name: CONFIG_CHANGE_SPAN, attributes: { what, ...runsOnAttributes(on) } }, () => {});
   telemetry.metrics?.counter("pivot.config.changes", { description: "Prompt or settings changes applied while running.", unit: "change" }).add(1, { what });
+}
+
+// Key order is not a change: two applies of the same settings in another key order fingerprint the same.
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item,
+  );
+}
+
+/**
+ * Records what runs after each change applied while running. Live settings are recorded where they are applied (the
+ * page's Models view, the file watcher, SIGHUP all pass one apply), and an apply that changes nothing, such as the watcher
+ * seeing the file a Models-view save just wrote, records nothing. Prompt layers are told apart by promptsApplied.
+ */
+export function createChangeRecorder(telemetry: TelemetryContext, started: { readonly live: LiveSettings; readonly prompts: { readonly main: string; readonly executor: string } }) {
+  let settings = canonicalJson(started.live);
+  let prompts = started.prompts;
+  const record = (what: "prompts" | "settings"): Promise<void> =>
+    recordConfigChange(telemetry, what, { settings, mainPrompt: prompts.main, executorPrompt: prompts.executor }).catch(() => {});
+  return {
+    settingsApplied(live: LiveSettings): Promise<void> {
+      // A prompt apply passes the same apply: its text is a prompts change (promptsApplied), never a settings one.
+      const { mainPromptSuffix: _main, executorPromptSuffix: _executor, ...rest } = live;
+      const next = canonicalJson(rest);
+      if (next === settings) return Promise.resolve();
+      settings = next;
+      return record("settings");
+    },
+    promptsApplied(next: { readonly main: string; readonly executor: string }): Promise<void> {
+      if (next.main === prompts.main && next.executor === prompts.executor) return Promise.resolve();
+      prompts = next;
+      return record("prompts");
+    },
+  };
 }

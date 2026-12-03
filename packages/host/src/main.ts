@@ -6,7 +6,7 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
-import { CONFIG_EXIT_CODE, loadPivotConfig, readConfigRoot, type LoadedConfig } from "./config.ts";
+import { CONFIG_EXIT_CODE, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
@@ -24,7 +24,7 @@ import { extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
 import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
-import { recordConfigChange, recordProcessOpen, type RunsOn } from "./process-telemetry.ts";
+import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
@@ -94,7 +94,8 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
-const startedRoot = await readConfigRoot(config.path);
+// The file as the loader read it above, not a second read that could see a later save.
+const startedRoot = config.root;
 const telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
 const countEvent = eventCounter(telemetry.context.metrics);
 
@@ -231,19 +232,24 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
 // watcher (hot-reload.ts) applies the same part by itself; both go through this one chain, so two edits never interleave.
 let reloading: Promise<unknown> = Promise.resolve();
+// Set once this generation opened; an apply before that has nothing running to record against.
+let changes: ReturnType<typeof createChangeRecorder> | undefined;
+// Every live-settings apply goes through here (the page's Models view, the file watcher, SIGHUP), so each one is recorded.
+async function applyLive(live: Live): Promise<void> {
+  if (host === undefined) return;
+  await host.reconfigure(live);
+  // The page reads this back to say whether a saved choice is the one running now.
+  effective = { ...(effective ?? {}), ...live };
+  void changes?.settingsApplied(effective);
+}
 function reconfigure(live: Live): Promise<void> {
-  const applied = reloading.then(async () => {
-    if (host === undefined) return;
-    await host.reconfigure(live);
-    // The page reads this back to say whether a saved choice is the one running now.
-    effective = { ...(effective ?? {}), ...live };
-  });
+  const applied = reloading.then(() => applyLive(live));
   reloading = applied.catch(() => undefined);
   return applied;
 }
 process.on("SIGHUP", () => {
   reloading = reloading.then(() =>
-    reloadLive({ path: config.path, startedRoot, models: models.models, apply: (live) => host?.reconfigure(live) ?? Promise.resolve(), log }),
+    reloadLive({ path: config.path, startedRoot, models: models.models, apply: applyLive, log }),
   );
 });
 // The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
@@ -286,11 +292,13 @@ if (stopping) process.exit(0);
 host = await prepared.go();
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
 // supervisor started it. A record that fails is not a reason to stop serving.
-const runsOn = (loaded: LoadedPrompts, live: string): RunsOn => ({ settings: live, mainPrompt: loaded.main, executorPrompt: loaded.executor });
 recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_ENV]), {
-  ...runsOn(prompts, JSON.stringify(liveOf(config.models, config.builtin?.maxTurns))),
+  settings: canonicalJson(liveOf(config.models, config.builtin?.maxTurns)),
+  mainPrompt: prompts.main,
+  executorPrompt: prompts.executor,
   config: JSON.stringify(startedRoot),
 }).catch(() => {});
+changes = createChangeRecorder(telemetry.context, { live: liveOf(config.models, config.builtin?.maxTurns), prompts });
 effective = liveOf(config.models, config.builtin?.maxTurns);
 // migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
 // and removed only while it still names this process: during a swap the next generation writes its own before the
@@ -319,7 +327,8 @@ hotReload = startHotReload({
     log(`pivot: ${reason}; asking the supervisor for a new process`);
     send({ type: "swap-requested", reason });
   },
-  applied: (what, now) => void recordConfigChange(telemetry.context, what, runsOn(now.prompts, now.live)).catch(() => {}),
+  // Settings changes are recorded where they are applied (applyLive); the watcher tells only the prompts it applied.
+  applied: (what, now) => void (what === "prompts" ? changes?.promptsApplied(now.prompts) : undefined),
   log,
 });
 
