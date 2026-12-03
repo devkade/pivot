@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareVersions, changedLines, headingProblems, notesFor, parseSections, releasedProblems, releasedSections, sectionFor } from "./changelog.ts";
+import { compareVersions, changedLines, headingProblems, parseSections, releasedProblems, releasedSections, sectionFor } from "./changelog.ts";
 
 const RELEASED = releasedProblems;
 
@@ -12,6 +12,7 @@ test("a heading is read only in the released form: version, em dash, ISO date", 
   assert.equal(released.length, 1);
   assert.equal(released[0]?.date, "2026-11-30");
   assert.equal(released[0]?.line, 7);
+  assert.equal(sectionFor(text, "0.2.0")?.version, "0.2.0");
 });
 
 test("a hyphen, a bracket or an en dash is a heading no gate reads, and the message names the form", () => {
@@ -111,11 +112,4 @@ test("a long diff is cut, and says how many lines it did not show", () => {
   const lines = changedLines(before, after, "0.1.0");
   assert.equal(lines.length, 41);
   assert.match(lines.at(-1)!, /and 20 more changed line/);
-});
-
-test("notes for a version drop the heading: an announcement reads the body", () => {
-  const text = "# Changelog\n\n## 0.2.0 — 2026-11-30\n\n### Added\n\n- two\n\n## 0.1.0 — 2026-11-17\n\n- one\n";
-  assert.equal(notesFor(text, "0.2.0"), "### Added\n\n- two");
-  assert.equal(notesFor(text, "0.9.9"), undefined);
-  assert.equal(sectionFor(text, "0.1.0")?.version, "0.1.0");
 });
