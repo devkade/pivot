@@ -159,9 +159,9 @@ export interface CompactEcho extends EchoStart {
   readonly last?: CompactionRequest;
   readonly said?: string;
   readonly tone?: "ok" | "quiet" | "error";
-  /** Why the last read or Stop failed, while the request is still followed. */
+  /** Why the last read failed, while the request is still followed. */
   readonly error?: string;
-  /** Why a Stop left it running. */
+  /** Why a Stop left it running: refused, or failed. */
   readonly notice?: string;
   /** Which follow loop owns it: a Stop that leaves it running starts the next, and an older loop's read is dropped. */
   readonly loop?: number;
