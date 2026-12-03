@@ -178,7 +178,7 @@ test("MX7: a run that ends right after a blocked Report: the Ticket stays blocke
 
     await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to complete and seal");
-    assert.equal(exec.calls.length, 4, "the answer run: the request and the closing request after the ready Report");
+    assert.equal(exec.calls.length, 3, "the answer run ends on its ready Report");
     assert.equal(exec.lastRequest().filter((text) => text.includes(ANSWER_TEXT)).length, 1);
     assert.equal((await viewOf(pivot, ticketId)).outcome?.text, resultFor("work"));
   });

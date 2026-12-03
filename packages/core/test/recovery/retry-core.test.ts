@@ -161,7 +161,7 @@ test("RT6: a faulted period that had a retry numbers its retry after the counter
     assert.ok(number >= 3, `the new Assignment is ${number}`);
     assert.notEqual(number, 2);
     await executor.whenAssignment((assignment) => assignment.reason === "retry" && assignment.number === number);
-    await exec.whenCalls(5);
+    await exec.whenCalls(4);
     assert.ok(executor.submissions.includes(`assign:${number}`), "the extension started a run under a new key");
   } finally {
     hold.resolve();

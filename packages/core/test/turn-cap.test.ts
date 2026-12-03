@@ -131,7 +131,7 @@ test("a restart after a capped run revives the Ticket instead of leaving it in s
         exec.calls.some((seen) => seen.text.includes(CONTINUE_TEXT)),
         `the reopened process continued the capped run; it saw ${JSON.stringify(exec.calls.map((seen) => seen.text.slice(0, 40)))}`,
       );
-      assert.ok(exec.calls.length >= 2, `the reopened process ran the continue and its tools, ${exec.calls.length} call(s)`);
+      assert.equal(exec.calls.length, 1, "the resumed run ends on its terminal Report");
     } finally {
       await second.stop();
     }
