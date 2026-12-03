@@ -22,7 +22,7 @@ export type Headers = Readonly<Record<string, string | undefined>>;
 
 // A request that passed through Tailscale carries its forwarding headers; a loopback request never does.
 const FORWARDED = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded"];
-export const proxied = (headers: Headers): boolean => FORWARDED.some((key) => headers[key] !== undefined);
+const proxied = (headers: Headers): boolean => FORWARDED.some((key) => headers[key] !== undefined);
 
 // A local request must name the loopback authority it was sent to. A page on another domain that resolves to
 // 127.0.0.1 (DNS rebinding) is same-origin to the browser, but its Host is still that domain.

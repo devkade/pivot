@@ -9,7 +9,6 @@ import { quiesce } from "../kit.ts";
 import { assertMainNoDuplicates, assertRecovered, crashAndReopen, crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 import { mainForStops, replyTextFor } from "../stop-main-kit.ts";
 import {
-  ackFor,
   assertExactPosts,
   assertPeriods,
   assertQuietStopReopen,
@@ -50,17 +49,25 @@ const nothingNewStarted = (recovered: StopRecovered) => {
 // `strayOk`: `resumedTicket`'s follow-up (`resume()` posts the message through the ordinary addressed-message path,
 // then calls `core.deliver` directly) also reaches Main, whose script answers a message matching no
 // FOLLOW:/LINK:/ASK/NEW:/QUICK: prefix with reply "ok". That reply races the crash's own arm time, so whether it lands
-// depends on how many cooperative turns run before the injected crash arms the storage at each point. Measured on
-// 8caa427 (Main answers through reply only), ten runs per point, the same every time: present at
-// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort, absent at stop.before-commit.
-const STOP_POSTS = (ticketId: string, resumed: boolean, strayOk = false) => (resumed ? [ackFor(ticketId), "result one", ...(strayOk ? ["ok"] : [])] : [ackFor(ticketId)]);
+// depends on how many cooperative turns run before the injected crash arms the storage at each point: it was present at
+// stop.after-intent-commit, stop.after-conversation-abort and stop.after-task-abort and absent at stop.before-commit on
+// 8caa427, and adding a Durable hook to Main's runs (the loop stop's settle hook) moved it at stop.after-intent-commit.
+// So with `strayOk` the start thread holds the result, and "ok" after it only if it landed, once, at the first read; nothing
+// else. Once recovered Main is idle and nothing is pending it must hold "ok" exactly once, whichever side of the race it fell.
+const STOP_POSTS = (resumed: boolean, strayLanded: boolean) => (resumed ? ["result one", ...(strayLanded ? ["ok"] : [])] : []);
 const STOP_PERIODS = (resumed: boolean): readonly (readonly [string, boolean, string])[] =>
   resumed ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
 
 async function checkStopStory(recovered: StopRecovered, resumed: boolean, strayOk = false): Promise<void> {
-  assertExactPosts(recovered, recovered.startThread, STOP_POSTS(recovered.ticketId, resumed, strayOk));
+  const strayLanded = strayOk && postedTexts(recovered.pivot, recovered.startThread).includes("ok");
+  assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, strayLanded));
   await assertPeriods(recovered, recovered.ticketId, STOP_PERIODS(resumed));
   assertMainNoDuplicates(recovered.main);
+  if (strayOk && resumed) {
+    await withTimeout(recovered.pivot.probe.mainIdle(), "recovered Main to answer the follow-up");
+    await quiesce(recovered.pivot, recovered.messenger);
+    assertExactPosts(recovered, recovered.startThread, STOP_POSTS(resumed, true));
+  }
 }
 
 for (const variant of ["open", "resume"] as const) {
@@ -201,7 +208,7 @@ for (const point of ["retry.before-commit", "retry.after-commit", "retry.after-h
       // the retry text twice (a replayed handoff re-submitting under the same key would not grow this).
       assert.equal(new Set(exec.requests.at(-1)).size, 2, "the conversation holds the brief and the retry once");
 
-      assertExactPosts(recovered, startThread, [ackFor(ticketId), FAILURE_TEXT, RETRY_RESULT]);
+      assertExactPosts(recovered, startThread, [FAILURE_TEXT, RETRY_RESULT]);
       await assertPeriods(recovered, ticketId, [["start", false, "completed"]]);
       assertMainNoDuplicates(recovered.main);
       recovered = await assertQuietStopReopen(recovered);
@@ -230,7 +237,7 @@ test("QX8: crash after the commit of a retry of a faulted period: the new period
     // ("NEW: write hello.txt"), unlike `openTicket`'s fixed brief "work". Its Report commits (and Main relays the
     // ready result) before the seal that `settle.before-seal` crashes at, so the first RESULT posts once per kill
     // cycle before the restart limit gives up and the apology follows; the retried Assignment's own result is last.
-    assertExactPosts(recovered, recovered.startThread, [ackFor(ticketId, "NEW: write hello.txt"), "result one", FAULT_APOLOGY, "result one"]);
+    assertExactPosts(recovered, recovered.startThread, ["result one", FAULT_APOLOGY, "result one"]);
     assertMainNoDuplicates(recovered.main);
     recovered = await assertQuietStopReopen(recovered);
   } finally {
@@ -315,7 +322,7 @@ for (const variant of ["open", "resume"] as const) {
 
       // `resumedTicket`'s follow-up reaches mainForStops too, whose `decide()` only recognizes `STOP:`: the
       // same stray "ok" reply `checkStopStory` documents for mainForFollowUps.
-      const posts = variant === "resume" ? [ackFor(ticketId), RESULT1, "ok", replyTextFor("stop_ticket", ticketId)] : [ackFor(ticketId), replyTextFor("stop_ticket", ticketId)];
+      const posts = variant === "resume" ? [RESULT1, "ok", replyTextFor("stop_ticket", ticketId)] : [replyTextFor("stop_ticket", ticketId)];
       const periods: readonly (readonly [string, boolean, string])[] =
         variant === "resume" ? [["start", false, "completed"], ["resume", true, "stopped"]] : [["start", false, "stopped"]];
       assertExactPosts({ pivot, messenger: next }, startThread, posts);

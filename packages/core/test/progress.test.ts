@@ -5,7 +5,7 @@ import { ticketIdOf } from "../src/ids.ts";
 import { NOTE_CAP, NOTE_MAX } from "../src/progress.ts";
 import { readPrompt } from "../src/prompt-files.ts";
 import { createCoreExtensions } from "../src/tools.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, relayNames, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, observedTelemetry, openedIn, parseReport, parseTrigger, relayNames, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 // S10 and S11: an Executor Session's one mid-work call. As a heartbeat (S10), a step reaches the Main Session as a
 // `progress` Report, the throttle drops a step that repeats or arrives too soon, and it never counts as the run having
@@ -64,14 +64,26 @@ function selfCheckExecutor() {
 }
 
 // Main answers a trigger with a Ticket and every Report (a heartbeat included) in the Thread the report names.
+const MAIN_START = "started on it";
+
+// Main's own path: create the Ticket, say one line in the thread create_ticket named, relay each report there. The start
+// line is Main's and races the Executor's first heartbeat, so the tests read the thread without it (`afterStart`).
 function mainThatRelays() {
   return scripted((last) => {
+    const opened = openedIn(last);
+    if (opened) return call("reply", { threadKey: opened.thread, text: MAIN_START });
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
     const report = parseReport(last.text);
     if (report) return call("reply", { threadKey: report.thread, text: report.body });
     return say("ok");
   });
+}
+
+// A thread's posts with Main's own start line taken out: it is exactly one, and what follows keeps its order.
+function afterStart(posts: readonly { readonly text: string; readonly messageId?: string }[]) {
+  assert.equal(posts.filter((post) => post.text === MAIN_START).length, 1, "Main's start line is in the thread once");
+  return [{ text: MAIN_START, messageId: "start" }, ...posts.filter((post) => post.text !== MAIN_START)];
 }
 
 test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, and the ticket still ends on its report", OPTIONS, async () => {
@@ -107,8 +119,8 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, first, second, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
+    const [ack, first, second, result] = afterStart(messenger.posts(thread));
+    assert.equal(ack?.text, MAIN_START, "Main's start line, not a core notice");
     assert.equal(first?.text, "reading the brief", "the first heartbeat is relayed at once");
     assert.equal(second?.text, "running the checks — npm test (for 16m)", "the next relayed step carries the Assignment's elapsed time");
     assert.equal(result?.text, "checks pass", "the result still arrives, exactly once");
@@ -146,8 +158,10 @@ test("S10-nudge: a run that heartbeats and then ends without a report is still n
   await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ messenger }) => {
     await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
-
     const thread = messenger.openedThreads[0]!.threadKey;
+    // Main's turn also says its start line, so its relay of the result can land after the Ticket's span ends.
+    await telemetry.waitFor(async () => messenger.posts(thread).some((post) => post.text === "done after the nudge"), "the relayed result");
+
     const texts = messenger.posts(thread).map((post) => post.text);
     assert.ok(texts.includes("starting"), "the heartbeat reached the thread");
     assert.equal(texts.at(-1), "done after the nudge", "the nudge brought the result a heartbeat alone would have hidden");
@@ -193,8 +207,8 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
 
     const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, first, second, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"), "the ack opens the new thread");
+    const [ack, first, second, result] = afterStart(messenger.posts(thread));
+    assert.equal(ack?.text, MAIN_START, "Main's start line, not a core notice");
     assert.equal(first?.text, "Note from the Executor, not a result: the brief's premise is wrong: there is no config file to edit");
     assert.equal(second?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists and reads hi");
     assert.equal(result?.text, "wrote hello.txt", "the result still arrives last");
@@ -245,8 +259,8 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     await telemetry.waitEnded("pivot.outbox.send", 4);
 
     const thread = messenger.openedThreads[0]!.threadKey;
-    const [ack, note, heartbeat, result] = messenger.posts(thread);
-    assert.ok(ack?.messageId?.startsWith("ack:"));
+    const [ack, note, heartbeat, result] = afterStart(messenger.posts(thread));
+    assert.equal(ack?.text, MAIN_START);
     assert.equal(note?.text, "Note from the Executor, not a result: a partial result is ready: hello.txt exists");
     assert.equal(heartbeat?.text, "verifying hello.txt (for 15m)", "the heartbeat waits for the window the note started, then goes out");
     assert.equal(result?.text, "wrote hello.txt");
@@ -339,8 +353,6 @@ test("S11-limit: an over-long note is stopped at the boundary, before the tool r
     assert.ok(refusal.text.includes(`expected at most ${NOTE_MAX} characters`), "and the refusal names the declared limit");
 
     const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text);
-    assert.equal(posts.length, 2, "the ack and the result, and no note line at all");
-    assert.ok(posts[0]!.startsWith("On it: "));
-    assert.equal(posts[1], "reported without the note");
+    assert.deepEqual([...posts].sort(), [MAIN_START, "reported without the note"].sort(), "Main's start line and the result, and no note line at all");
   });
 });

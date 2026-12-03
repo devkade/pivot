@@ -20,10 +20,16 @@ export function lifecycleLine(event: PivotEvent): string {
     }
     case "ticket-opened":
       return `pivot: ticket opened ticket=${event.ticketId} thread=${event.startThread}`;
+    case "ticket-unanswered":
+      return `pivot: ticket unanswered ticket=${event.ticketId} thread=${event.threadKey}`;
     case "receipt":
       return `pivot: receipt ${event.result} message=${event.messageId} thread=${event.threadKey} attempts=${event.attempts}${event.error !== undefined ? ` error=${errorOf(event.error)}` : ""}${event.final === true ? " final" : ""}`;
     case "ticket-finished":
       return `pivot: ticket finished ticket=${event.ticketId} outcome=${event.outcome}`;
+    case "main-loop-steered":
+      return `pivot: main loop steered tools=${idsOf(event.tools)} rounds=${event.rounds}`;
+    case "main-loop-stopped":
+      return `pivot: main loop stopped tools=${idsOf(event.tools)} rounds=${event.rounds}`;
     case "reply-nudged":
       return `pivot: reply nudged threads=${idsOf(event.threadKeys)}`;
     case "answer-not-sent":

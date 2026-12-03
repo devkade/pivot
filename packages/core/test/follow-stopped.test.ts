@@ -15,7 +15,7 @@ import {
   RESULT2,
   withFollow,
 } from "./follow-kit.ts";
-import { deferred, observedTelemetry, SOURCE, startPivot, withTimeout, type Started } from "./kit.ts";
+import { deferred, observedTelemetry, SOURCE, startPivot, withTimeout, type Started, subscriptionsOf } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const stopped = (promise: Promise<unknown>) =>
@@ -49,7 +49,7 @@ test("SP1: a stopped ticket refuses messages, writes nothing, and still refuses 
 
     const nothingWritten = async (pivot: Started) => {
       assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "stopped" }]);
-      assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: startThread as never }), { threadKey: startThread, tickets: [ticketId] });
+      assert.deepEqual(subscriptionsOf(await pivot.core.read({ kind: "thread", threadKey: startThread as never })), { threadKey: startThread, tickets: [ticketId] });
       const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
       assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, []);
       assert.equal(executor.deliveries.length, 0);
@@ -99,7 +99,7 @@ test("SP3: attaching a thread to a stopped ticket is refused before anything is 
     const other = "fake:thread:other";
     const trigger = await post(pivot, other, `see {thread:${startThread}}`);
     await stopped(pivot.core.deliver(deliverInput(ticketId, trigger, true)));
-    assert.deepEqual(await pivot.core.read({ kind: "thread", threadKey: other as never }), { threadKey: other, tickets: [] });
+    assert.deepEqual(subscriptionsOf(await pivot.core.read({ kind: "thread", threadKey: other as never })), { threadKey: other, tickets: [] });
     assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.threads, [startThread]);
     hold.resolve();
   });

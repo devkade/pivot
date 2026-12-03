@@ -11,10 +11,10 @@ test("the notices are exactly the pinned wording", () => {
   const now = 10_000_000;
   const stalled = { kind: "stalled-ticket", ticketId: "abc", base: 1_000_000, messageId: "m", fields: { lastReportState: "progress", lastReportText: "still going" } };
   const connection = { kind: "connection", base: 2_000_000, fields: { entry: "discord", status: "down", detail: "closed" } };
-  const receipt = { kind: "receipt-pending", base: 3_000_000, messageId: "r_1", fields: {} };
+  const silent = { kind: "ticket-silent", ticketId: "abc", base: 3_000_000, fields: { thread: "discord:t-abc", silent: "since open" } };
   assert.equal(sha(noticeText(stalled as never, now)), "56f65752a305d57393cbc919bb4077927cc2e7b5de9a0c942874a91b67de7cb1");
   assert.equal(sha(noticeText(connection as never, now)), "39ddcb977cab697f8fd08e44ccc7f8c36e9188a556a34f533210410c7c3dc04c");
-  assert.equal(sha(noticeText(receipt as never, now)), "c4369c813fd64e895875daa6ad167ae591f4782bf2f19aeef77102deff3a7eed");
+  assert.equal(sha(noticeText(silent as never, now)), "3fe0f724f469cad9dff49b1a3561b6c5a07f512dc5b2a7684a5dca1e24134b5c");
 });
 
 test("with a zone configured, only the `since:` line moves to that wall clock; the epoch instant and the sentence stay", () => {

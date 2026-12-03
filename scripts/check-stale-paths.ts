@@ -67,6 +67,7 @@ export const ALLOWED: readonly { readonly prefix: string; readonly reason: strin
 
 const TEXT_FILE = /\.(?:md|ts|sh|json)$/;
 // Historical reasoning, harness state, the private untracked .scratch/ and dependencies: not this repo's documents.
+// The bench branch keeps its research notes under .re0/ (main moved that tree to the re0-archive tag).
 const SKIP_DIRS = new Set(["node_modules", ".git", ".re0", ".pi", ".omo", ".senpi", ".scratch"]);
 
 export interface Offender {

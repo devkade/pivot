@@ -1,24 +1,31 @@
-// An allowlist, never a path join of whatever was asked for: the page is these files and nothing else. Moved as is
-// from the console's server (`/server.ts` and `/../package.json` are 404, not reads).
+import { createHash } from "node:crypto";
+
+// An allowlist, never a path join of whatever was asked for: the page is these files and nothing else (`/server.ts` and
+// `/../package.json` are 404, not reads). They are what `npm run build -w @pivot/console` writes into
+// `packages/console/dist/`, under the fixed names its Vite config gives them.
 const STATIC_FILES: Readonly<Record<string, string>> = {
   "index.html": "text/html; charset=utf-8",
-  "style.css": "text/css; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
-  "extensions.js": "text/javascript; charset=utf-8",
-  "jobs.js": "text/javascript; charset=utf-8",
-  "markdown.js": "text/javascript; charset=utf-8",
-  "model.js": "text/javascript; charset=utf-8",
-  "models.js": "text/javascript; charset=utf-8",
-  "shortcuts.js": "text/javascript; charset=utf-8",
-  "tools.js": "text/javascript; charset=utf-8",
-  "transcript.js": "text/javascript; charset=utf-8",
+  "app.css": "text/css; charset=utf-8",
 };
 
-export interface Asset {
+interface Asset {
   readonly name: string;
   readonly contentType: string;
 }
 
 export function assetOf(name: string): Asset | undefined {
   return Object.hasOwn(STATIC_FILES, name) ? { name, contentType: STATIC_FILES[name]! } : undefined;
+}
+
+/**
+ * The reply for a page file. `no-cache` is "revalidate every time", not "do not store": a fixed name must not be served
+ * from a browser's memory after a build replaced it, and the ETag (a hash of the content) makes the revalidation a 304
+ * while nothing changed.
+ */
+export function assetReply(asset: Asset, body: Buffer, ifNoneMatch: string | undefined): { status: 200 | 304; headers: Record<string, string | number>; body?: Buffer } {
+  const etag = `"${createHash("sha256").update(body).digest("base64url")}"`;
+  const headers = { "cache-control": "no-cache", etag };
+  if (ifNoneMatch?.split(",").some((tag) => tag.trim() === etag)) return { status: 304, headers };
+  return { status: 200, headers: { ...headers, "content-type": asset.contentType, "content-length": body.length }, body };
 }

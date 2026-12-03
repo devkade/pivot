@@ -8,7 +8,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import { entryId, threadKey } from "@pivot/extension-api";
 import { CoreError } from "../src/index.ts";
-import { ticketIdOf } from "../src/ids.ts";
+import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import { createCoreExtensions } from "../src/tools.ts";
 import { startBriefText } from "../src/messages.ts";
 import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
@@ -26,9 +26,9 @@ function mainThatStartsWork() {
 test("createTicket repeated through the tool, the host and a replayed Trigger yields one Ticket", OPTIONS, async () => {
   const main = mainThatStartsWork();
   const telemetry = observedTelemetry();
-  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger, probe }) => {
     const trigger = await messenger.emit({ text: "do the thing" });
-    await telemetry.waitEnded("pivot.outbox.send");
+    await probe.mainIdle();
     const [ticket] = await core.read({ kind: "open-tickets" });
     assert.ok(ticket);
     assert.equal(ticket.ticketId, ticketIdOf(SOURCE, trigger.triggerId, 0));
@@ -44,7 +44,7 @@ test("createTicket repeated through the tool, the host and a replayed Trigger yi
 
     assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
     assert.equal(messenger.openedThreads.length, 1);
-    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+    assert.deepEqual(messenger.sent, [], "no repeat posts anything: the core writes no start notice");
     assert.deepEqual(await core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId }), {
       kind: "main-session",
       candidates: [],
@@ -64,9 +64,8 @@ test("concurrent createTicket calls yield one Ticket and one thread", OPTIONS, a
     assert.equal(results.filter((result) => result.created).length, 1);
     assert.equal(new Set(results.map((result) => result.ticketId)).size, 1);
     assert.equal(new Set(results.map((result) => result.startThread)).size, 1);
-    await telemetry.waitEnded("pivot.outbox.send");
     assert.equal(messenger.openedThreads.length, 1);
-    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+    assert.deepEqual(messenger.sent, [], "six calls, one Ticket, nothing posted");
     assert.equal((await core.read({ kind: "open-tickets" })).length, 1);
   });
 });
@@ -89,9 +88,9 @@ test("a triggerRef with a literal entry: prefix is refused with the shape to cop
     return say("ok");
   });
   const telemetry = observedTelemetry();
-  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async ({ core, messenger, probe }) => {
     await messenger.emit({ text: "do the thing" });
-    await telemetry.waitEnded("pivot.outbox.send");
+    await probe.mainIdle();
     const [refused] = results;
     assert.ok(refused?.startsWith("unknown_trigger: no message \"entry:fake-messenger:"), refused);
     assert.match(refused!, /use the triggerRef shown on the trigger card, entry:triggerId as the trigger card shows it \(e\.g\. chat:1234567890\)$/);
@@ -181,9 +180,8 @@ async function rollbackScenario(file: string): Promise<void> {
 
     const retried = await reopened.core.createTicket(input);
     assert.equal(retried.created, true);
-    await telemetry.waitEnded("pivot.outbox.send");
     assert.equal(messenger.openedThreads.length, 1, "openThread is idempotent per start Trigger");
-    assert.equal(messenger.sent.filter((message) => message.messageId.startsWith("ack:")).length, 1);
+    assert.deepEqual(messenger.sent, [], "the retried creation posts nothing");
 
     const creating = second.commits.find((types) => types.includes("task"));
     assert.ok(creating, "the Ticket task was created by a commit");
@@ -197,8 +195,7 @@ async function rollbackScenario(file: string): Promise<void> {
 // The title is the person's language and names the thread; the id's readable half is English, from the English name Main
 // passes. Before `slug`, a Korean title left no slug at all and the Ticket showed as a bare hex id.
 test("C15: a Korean title names the thread while the English slug names the Ticket", OPTIONS, async () => {
-  const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({
       source: SOURCE,
@@ -207,45 +204,44 @@ test("C15: a Korean title names the thread while the English slug names the Tick
       title: "스레드 제목 정리",
       slug: "thread title tidy",
     });
-    await telemetry.waitEnded("pivot.outbox.send");
 
     assert.equal(messenger.openedThreads.length, 1);
     assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리", "the messenger names the thread with the title as written");
 
     const shown = `thread-title-${result.ticketId}`;
-    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
-    assert.equal(ack?.text, `On it: 스레드 제목 정리 (ticket ${shown})`, "the start notice carries the Korean title and the English slug");
-
     const view = await core.read({ kind: "ticket", ticketId: result.ticketId });
     assert.equal(view?.displayId, shown, "the listing and every card name it by the English slug");
     assert.equal(view?.title, "스레드 제목을 사람의 언어로 정리", "the brief's first line is the title a listing shows, in the person's language");
     const page = await core.read({ kind: "tickets" });
     assert.equal(page.items[0]?.displayId, shown);
+    // The held fallback line names the Ticket the same way; it is held, never sent at creation.
+    const held = await core.read({ kind: "receipt", messageId: openingMessageId(result.ticketId) });
+    assert.equal(held?.status, "pending");
+    assert.ok(held?.text.includes(shown), "the held line carries the slugged id");
+    assert.deepEqual(messenger.sent, [], "creation posted nothing");
   });
 });
 
-test("C16: a Korean title with no slug keeps the bare id, in the notice and in the listing", OPTIONS, async () => {
-  const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+test("C16: a Korean title with no slug keeps the bare id, in the held line and in the listing", OPTIONS, async () => {
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "스레드 제목 정리", title: "스레드 제목 정리" });
-    await telemetry.waitEnded("pivot.outbox.send");
-
-    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
-    assert.equal(ack?.text, `On it: 스레드 제목 정리 (ticket ${result.ticketId})`, "no English name, no slug: the bare id");
+    const held = await core.read({ kind: "receipt", messageId: openingMessageId(result.ticketId) });
+    assert.ok(held?.text.includes(result.ticketId), "no English name, no slug: the bare id");
     assert.equal((await core.read({ kind: "ticket", ticketId: result.ticketId }))?.displayId, result.ticketId);
     assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리");
   });
 });
 
-test("C17: the start notice is the English line, byte for byte, whatever language the title is in", OPTIONS, async () => {
-  const telemetry = observedTelemetry();
-  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor(), telemetry }, async ({ core, messenger }) => {
+test("C17: creating a Ticket posts nothing, and its one held line is never the removed `On it:` notice", OPTIONS, async () => {
+  await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "tidy up", title: "Tidy up" });
-    await telemetry.waitEnded("pivot.outbox.send");
-    const ack = messenger.sent.find((message) => message.messageId.startsWith("ack:"));
-    assert.equal(ack?.text, `On it: Tidy up (ticket tidy-up-${result.ticketId})`, "the one start notice this build has");
+    assert.deepEqual(messenger.sent, []);
+    const held = await core.read({ kind: "receipt", messageId: openingMessageId(result.ticketId) });
+    assert.ok(held, "one held line exists");
+    assert.doesNotMatch(held.text, /^On it:/);
+    assert.equal(await core.read({ kind: "receipt", messageId: `ack:${result.ticketId}` }), undefined, "no ack Receipt exists");
   });
 });
 

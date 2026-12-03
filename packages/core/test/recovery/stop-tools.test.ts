@@ -59,7 +59,7 @@ test("TS3: stop_ticket on a completed Ticket says it already ended; Main replies
     const { pivot, executor, main } = world;
     const { ticketId, startThread } = await openTicket(world);
     await periodIs(world, ticketId, "completed");
-    await world.telemetry.waitEnded("pivot.outbox.send", 2);
+    await world.telemetry.waitEnded("pivot.outbox.send", 1);
     await withTimeout(pivot.probe.mainIdle(), "Main to relay the result");
     const before = await viewOf(pivot, ticketId);
 

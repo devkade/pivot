@@ -2,10 +2,11 @@ import { existsSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cycleOffenders, type ImportGraph, lowerCycleBaseline } from "./import-cycles.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B15" | "B16" | "B17";
+export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B16" | "B17" | "B18";
 export interface Offender {
   readonly file: string;
   readonly line: number;
@@ -18,7 +19,7 @@ export interface CheckResult {
   readonly scanned: number;
 }
 
-const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@pivot\/agent-kit(\/|$)/, /^@earendil-works\//, /^node:/];
+const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@earendil-works\//, /^node:/];
 
 // agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
 const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
@@ -42,12 +43,7 @@ const CREDENTIAL_KEY_LITERAL_RE =
   /(?:\b\w*(?:cred|store|auth)\w*\s*\.\s*(?:read|modify|delete)|\.\s*(?:getAuth|getProvider|getModel|checkAuth|getAvailable))\s*\(\s*["'`]/i;
 const PROVIDER_ID_LITERAL_RE = /(?:\bprovider(?:Id)?\s*:|\bcreateProvider\s*(?:<[^>]*>)?\s*\(\s*\{\s*id\s*:)\s*["'`](?!["'`])/;
 
-// B15: a tool package's name promises its tool's name (issue 13's answer): `@pivot/tool-<name>` defines the tool `<name>`
-// and nothing else. The name the kit reads is the first `name:` of the `defineTool({...})` call in its entry file.
-// `@pivot/coding-tools` is the one package that serves several tools, one entry each; its promise is that an entry's id
-// names its tool, which a host test checks (`agent-entries.test.ts`, "a coding tool's entry id names its tool").
-const TOOL_PACKAGE_RE = /^@pivot\/tool-(.+)$/;
-const DEFINE_TOOL_NAME_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/;
+// B13 reads the first `name:` of each `defineTool({...})` call in an extension's source.
 const DEFINE_TOOL_NAME_ALL_RE = /defineTool\s*(?:<[^>]*>)?\s*\(\s*\{[\s\S]*?name:\s*"([^"]+)"/g;
 
 // B3': the files naming node:sqlite or Durable's sqlite storage, the only ways to open pivot.sqlite. One file wraps
@@ -60,7 +56,7 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
@@ -72,6 +68,16 @@ const WEBHOOK_PREFIX_ALLOWED = join("packages", "host", "src", "server", "webhoo
 // B9: outside packages/core/src, Pivot state is reached only through the core API: no document family, no transaction doc, no Harness commit, no import of the core's document module.
 const PIVOT_STATE_WRITE_RE = /\bdefineDoc(?:Family)?\b|\btx\s*\.\s*doc\s*\(|\bharness\s*\.\s*commit\s*\(/g;
 const CORE_DOCS_MODULE_RE = /(?:^|\/)docs(?:\.[cm]?[jt]s)?$/;
+
+// B18: the console page's layers (packages/console/src): state/ holds the store, the client and the actions with no
+// DOM; lib/ holds what components share (the context, the store hooks, the class-name helper) and imports only state/;
+// parts/ render into a box they are given; shells/ place the parts, one per device. A part never knows which shell it is
+// in, so nothing below the shells imports one; the state imports only the state; parts, shells and lib never import the
+// files beside src/ (main.tsx, app.tsx, boot.ts), which sit on top; and a shell reaches the server only through the
+// actions, so it names no network primitive of its own.
+const CONSOLE_SRC = join("packages", "console", "src");
+const CONSOLE_LAYERS: ReadonlySet<string> = new Set(["state", "lib", "parts", "shells"]);
+const CONSOLE_NETWORK_RE = /\bfetch\s*\(|\bEventSource\b|\bXMLHttpRequest\b|\bWebSocket\b|\bsendBeacon\b/g;
 
 // B17: one owner per shared name. Each module below owns every name it exports: no other src file declares a top-level
 // binding or type of that name, so a copy cannot drift from its owner. A directory entry means each of its top-level
@@ -336,23 +342,19 @@ async function canonicalCopies(root: string): Promise<Offender[]> {
   return offenders;
 }
 
-// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding;
-// a type-only cycle vanishes at runtime, so it is allowed. Modules are joined across packages, through the relative
-// specifier a source file writes and the @pivot/<pkg> entry its package.json names.
-interface ImportGraph {
-  readonly edges: Map<string, Set<string>>;
-  readonly sites: Map<string, { file: string; line: number }>;
-}
-
-async function importGraph(root: string): Promise<ImportGraph> {
+// B16: no runtime import cycle. A cycle of value imports makes load order decide which module sees an unset binding.
+// A cycle that needs a type-only import vanishes at runtime but still ties its files into one unit to read and to
+// change, so the ones that predate the rule are counted in scripts/check-deps.baseline.json and may only shrink
+// (import-cycles.ts). Modules are joined across packages, through the relative specifier a source file writes and the
+// @pivot/<pkg> entry its package.json names.
+// Every entry a package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
+// through a subpath import is a cycle too.
+async function packageEntries(packages: readonly string[]): Promise<Map<string, string>> {
   const entries = new Map<string, string>();
-  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
   for (const pkgDir of packages) {
     try {
       const manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string; exports?: unknown };
       if (manifest.name === undefined) continue;
-      // Every entry the package exports: "@pivot/x" and each "@pivot/x/<subpath>" resolve to their own file, so a cycle
-      // through a subpath import is a cycle too.
       const exported = typeof manifest.exports === "object" && manifest.exports !== null ? Object.entries(manifest.exports) : [];
       for (const [key, target] of exported) {
         if (typeof target !== "string") continue;
@@ -361,7 +363,14 @@ async function importGraph(root: string): Promise<ImportGraph> {
       if (!entries.has(manifest.name)) entries.set(manifest.name, join(pkgDir, "src", "index.ts"));
     } catch {}
   }
+  return entries;
+}
+
+async function importGraph(root: string): Promise<ImportGraph> {
+  const packages = [...(await subdirs(join(root, "packages"))), ...(await subdirs(join(root, "extensions")))];
+  const entries = await packageEntries(packages);
   const edges = new Map<string, Set<string>>();
+  const all = new Map<string, Set<string>>();
   const sites = new Map<string, { file: string; line: number }>();
   const TYPE_ONLY = /^import\s+type\b/;
   const resolveSpec = (file: string, spec: string): string | undefined => {
@@ -380,55 +389,76 @@ async function importGraph(root: string): Promise<ImportGraph> {
       const { code } = lex(source);
       const targets = edges.get(file) ?? new Set<string>();
       edges.set(file, targets);
+      const everything = all.get(file) ?? new Set<string>();
+      all.set(file, everything);
       for (const m of code.matchAll(SPEC_RE)) {
         const start = m.index ?? 0;
         const lineStart = code.lastIndexOf("\n", start) + 1;
         const lineEnd = code.indexOf("\n", start);
         const statement = code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd);
-        if (TYPE_ONLY.test(statement.trim())) continue;
         const target = resolveSpec(file, m[1] ?? "");
         if (target === undefined || target === file) continue;
-        targets.add(target);
+        everything.add(target);
         const key = `${file}\u0000${target}`;
         if (!sites.has(key)) sites.set(key, { file, line: lineOf(code, start) });
+        if (!TYPE_ONLY.test(statement.trim())) targets.add(target);
       }
     }
   }
-  return { edges, sites };
+  return { edges, all, sites };
 }
 
-// Tarjan's strongly connected components: every component of two or more modules is one cycle.
-function cyclesIn({ edges }: ImportGraph): string[][] {
-  const index = new Map<string, number>();
-  const low = new Map<string, number>();
-  const stack: string[] = [];
-  const onStack = new Set<string>();
-  const found: string[][] = [];
-  let counter = 0;
-  const visit = (v: string): void => {
-    index.set(v, counter);
-    low.set(v, counter);
-    counter += 1;
-    stack.push(v);
-    onStack.add(v);
-    for (const w of edges.get(v) ?? []) {
-      if (!index.has(w)) {
-        visit(w);
-        low.set(v, Math.min(low.get(v)!, low.get(w)!));
-      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+// B18: every import across the page's layers that goes the wrong way, and every network primitive a shell names. A
+// module's layer is the first directory below src/, or "boot" for the files beside them (main.tsx, app.tsx, ...).
+async function consoleLayers(root: string, seen: Set<string>): Promise<Offender[]> {
+  const base = join(root, CONSOLE_SRC);
+  const offenders: Offender[] = [];
+  for (const entry of existsSync(base) ? await readdir(base, { recursive: true, withFileTypes: true }) : []) {
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
+    const file = join(entry.parentPath, entry.name);
+    const path = relative(base, file).split(sep);
+    const layer = path.length > 1 ? path[0]! : "boot";
+    seen.add(file);
+    const { code } = lex(await readFile(file, "utf8"));
+    const at = (index: number, reason: string, spec?: string): void =>
+      void offenders.push({ file: relative(root, file), line: lineOf(code, index), rule: "B18", reason, ...(spec !== undefined ? { spec } : {}) });
+    for (const m of code.matchAll(SPEC_RE)) {
+      const spec = m[1] ?? "";
+      const target = spec.startsWith(".") ? relative(base, resolve(dirname(file), spec)).split(sep)[0] : "package";
+      if (target === "shells" && layer !== "shells" && layer !== "boot") at(m.index ?? 0, `a ${layer === "parts" ? "part" : `${layer} module`} imports a shell; a part never knows which shell it is in`, spec);
+      if (layer === "state" && target !== "state") at(m.index ?? 0, "the state layer imports only the state layer: it has no DOM", spec);
+      if (layer === "lib" && target !== "lib" && target !== "state" && target !== "package") at(m.index ?? 0, "lib/ imports only state/ and itself: parts and shells sit over it", spec);
+      if ((layer === "parts" || layer === "shells") && !CONSOLE_LAYERS.has(target ?? "") && target !== "package") at(m.index ?? 0, `a ${layer === "parts" ? "part" : "shell"} imports a file beside src/; those boot the page and sit over the layers`, spec);
     }
-    if (low.get(v) !== index.get(v)) return;
-    const component: string[] = [];
-    let w: string;
-    do {
-      w = stack.pop()!;
-      onStack.delete(w);
-      component.push(w);
-    } while (w !== v);
-    if (component.length > 1) found.push(component.sort());
-  };
-  for (const v of edges.keys()) if (!index.has(v)) visit(v);
-  return found;
+    if (layer === "shells") for (const m of code.matchAll(CONSOLE_NETWORK_RE)) at(m.index ?? 0, `a shell reaches the server itself ("${m[0].trim()}"); it goes through the actions`);
+  }
+  return offenders;
+}
+
+// B10, beyond the host: code outside the packages' own sources (the e2e package, verification/, scripts/, .agents/)
+// reaches a package only through its public entries (@pivot/core, @pivot/core/testing, @pivot/host, ...), never by a
+// path into another package's src/ or test/. Only a literal specifier right after from/import/require counts, so a
+// fixture's text that spells an import does not.
+const OUTSIDE_DIRS = [join("packages", "e2e"), "verification", "scripts", ".agents"];
+const IMPORT_BEFORE_RE = /\b(?:from|import|require)\s*\(?\s*$/;
+const PACKAGE_INTERNAL_RE = /^(?:packages|extensions)\/[^/]+\/(?:src|test)\//;
+
+async function outsideImports(root: string, seen: Set<string>): Promise<Offender[]> {
+  const offenders: Offender[] = [];
+  for (const dir of OUTSIDE_DIRS) {
+    for (const file of await listTsFiles(join(root, dir))) {
+      seen.add(file);
+      const { code, strings } = lex(await readFile(file, "utf8"));
+      const own = relative(root, file).split(sep).slice(0, 2).join("/");
+      for (const s of strings) {
+        if (!IMPORT_BEFORE_RE.test(code.slice(Math.max(0, s.index - 40), s.index))) continue;
+        const target = s.value.startsWith(".") ? relative(root, resolve(dirname(file), s.value)).split(sep).join("/") : s.value;
+        const reached = s.value.startsWith(".") ? PACKAGE_INTERNAL_RE.test(target) && !target.startsWith(`${own}/`) : /^@pivot\/[^/]+\/(?:src|test)\//.test(s.value);
+        if (reached) offenders.push({ file: relative(root, file), line: lineOf(code, s.index), rule: "B10", reason: "imports another package's src/ or test/; use its public entry (@pivot/core, @pivot/core/testing, @pivot/host)", spec: s.value });
+      }
+    }
+  }
+  return offenders;
 }
 
 export async function checkTree(root: string): Promise<CheckResult> {
@@ -466,36 +496,6 @@ export async function checkTree(root: string): Promise<CheckResult> {
         if ((spec.startsWith(".") || spec.startsWith("/")) && SUPERVISOR_FILES.has(spec.split("/").pop() ?? "")) continue;
         add(file, code, m.index ?? 0, "B12", "the supervisor imports only node:* and its own files", spec);
       }
-    }
-  }
-
-  // B15: every @pivot/tool-* package defines the tool its name promises.
-  for (const pkgDir of await subdirs(join(root, "extensions"))) {
-    let manifest: { name?: string };
-    try {
-      manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { name?: string };
-    } catch {
-      continue;
-    }
-    const promised = TOOL_PACKAGE_RE.exec(manifest.name ?? "")?.[1];
-    if (promised === undefined) continue;
-    const entry = join(pkgDir, "src", "index.ts");
-    let source: string;
-    try {
-      source = (await readFile(entry, "utf8")).toString();
-    } catch {
-      offenders.push({ file: relative(root, entry), line: 1, rule: "B15", reason: `${manifest.name} has no src/index.ts to define the tool "${promised}"` });
-      continue;
-    }
-    const { code } = lex(source);
-    const defined = DEFINE_TOOL_NAME_RE.exec(code)?.[1];
-    if (defined !== promised) {
-      offenders.push({
-        file: relative(root, entry),
-        line: 1,
-        rule: "B15",
-        reason: `${manifest.name} must defineTool the tool "${promised}", not ${defined === undefined ? "none" : `"${defined}"`}`,
-      });
     }
   }
 
@@ -575,27 +575,16 @@ export async function checkTree(root: string): Promise<CheckResult> {
       }
     }
   }
-  offenders.push(...(await canonicalCopies(root)));
-  // B16: a runtime import cycle, reported on every module of the cycle at the line that closes it.
-  const graph = await importGraph(root);
-  for (const component of cyclesIn(graph)) {
-    const members = new Set(component);
-    const shown = component.map((module) => relative(root, module)).join(" <-> ");
-    for (const module of component) {
-      const back = [...(graph.edges.get(module) ?? [])].find((target) => members.has(target));
-      const site = graph.sites.get(`${module}\u0000${back ?? ""}`);
-      offenders.push({
-        file: relative(root, module),
-        line: site?.line ?? 1,
-        rule: "B16",
-        reason: `a runtime import cycle; the load order decides which module sees an unset binding: ${shown}`,
-      });
-    }
-  }
+  offenders.push(...(await canonicalCopies(root)), ...(await consoleLayers(root, seen)), ...(await outsideImports(root, seen)));
+  // B16: an import cycle, runtime or past the baseline.
+  offenders.push(...(await cycleOffenders(root, await importGraph(root))).map((o) => ({ ...o, rule: "B16" as const })));
   return { offenders, scanned: seen.size };
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv.includes("--update")) {
+    await lowerCycleBaseline(repoRoot, await importGraph(repoRoot));
+  }
   const { offenders, scanned } = await checkTree(repoRoot);
   if (offenders.length > 0) {
     for (const o of offenders) console.error(`${o.file}:${o.line}: [${o.rule}] ${o.reason}${o.spec !== undefined ? `: "${o.spec}"` : ""}`);

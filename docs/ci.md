@@ -9,7 +9,7 @@ low-frequency full-repeat safety net.
 Triggers: `push` to `main` only, plus `pull_request` (any branch). A push to a PR branch used to
 fire both events and run the full suite twice; now a PR branch only fires `pull_request`.
 
-`paths-ignore` skips the workflow entirely when a change touches only `.re0/**`, `docs/**`,
+`paths-ignore` skips the workflow entirely when a change touches only `docs/**`,
 `**/*.md`, or `.github/ISSUE_TEMPLATE/**`. `concurrency` with `cancel-in-progress: true`, keyed by
 ref, cancels a stale run when a new commit lands before the old one finishes.
 

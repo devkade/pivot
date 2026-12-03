@@ -22,7 +22,7 @@ const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
 const NOTE = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
 
-export interface SummaryInput {
+interface SummaryInput {
   readonly asOf: number;
   readonly open: readonly TicketSummary[];
   readonly openTotal: number;
@@ -172,7 +172,7 @@ export function createCompactionHook(runtimeOf: () => Runtime): HookRegistration
           digest: digestOf(compaction.messages),
         });
         await rt.failpoint("compaction.after-summary");
-        return { summary };
+        return { kind: "summary", summary };
       } catch (error) {
         rt.reportExtension(error);
         return undefined;

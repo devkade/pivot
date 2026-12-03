@@ -1,18 +1,18 @@
 import {
+  postIsAfter,
   systemClock,
   type Clock,
   type HealthEntry,
   type ExtensionHandle,
   type Receive,
-  type ReceiptSnapshot,
   type SourceContext,
+  type TicketSnapshot,
   type WatchdogExtension,
   type WatchdogReader,
 } from "@pivot/extension-api";
 import { resolveConfig, type WatchdogConfig } from "./config.ts";
-import { detectConnection, detectPendingReceipts, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
+import { detectConnection, detectSilentTickets, detectStalled, firstSeenKey, type Finding } from "./detect.ts";
 import { triggerOf } from "./notice.ts";
-import { ACK_MESSAGE_PREFIX } from "./reader.ts";
 
 export type WatchdogEvent =
   | { readonly type: "tick-done"; readonly findings: number; readonly raised: number; readonly deferred: number }
@@ -48,7 +48,18 @@ export interface Watchdog extends WatchdogExtension {
   health(): readonly HealthEntry[];
 }
 
-const KIND_ORDER = { connection: 0, "stalled-ticket": 1, "receipt-pending": 2 } as const;
+const KIND_ORDER = { connection: 0, "stalled-ticket": 1, "ticket-silent": 2 } as const;
+
+// A shared Thread can already have posts from older work. A missing Thread is not evidence of silence.
+async function heardTickets(reader: WatchdogReader, open: readonly TicketSnapshot[]): Promise<Set<string>> {
+  const heard = new Set<string>();
+  for (const ticket of open) {
+    if (ticket.openingAt === undefined) continue;
+    const thread = await reader.thread(ticket.startThread);
+    if (ticket.openingFallbackSent === true || thread === undefined || postIsAfter(thread.lastMessageOrder, ticket.openingAfter)) heard.add(ticket.ticketId);
+  }
+  return heard;
+}
 
 export function createWatchdog(options: WatchdogOptions): Watchdog {
   const config = resolveConfig(options.config);
@@ -72,11 +83,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
     try {
       const board = await reader.health();
       const open = (await reader.openTickets()).filter((t) => config.watchStages.includes(t.stage));
-      const receipts: ReceiptSnapshot[] = [];
-      for (const ticket of open) {
-        const receipt = await reader.receipt(`${ACK_MESSAGE_PREFIX}${ticket.ticketId}`);
-        if (receipt !== undefined) receipts.push(receipt);
-      }
+      const heard = await heardTickets(reader, open);
       const live = new Set<string>();
       for (const ticket of open) {
         if (ticket.latestReport !== undefined) continue;
@@ -89,7 +96,7 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       findings = [
         ...detectConnection(board, { ...timing, ...config }),
         ...detectStalled(open, { ...timing, ...config, firstSeen }),
-        ...detectPendingReceipts(receipts, { ...timing, ...config, ackPrefix: ACK_MESSAGE_PREFIX }),
+        ...detectSilentTickets(open, { ...timing, ...config, threadHeard: (ticket) => heard.has(ticket.ticketId) }),
       ];
     } catch (error) {
       emit({ type: "read-failed", error });

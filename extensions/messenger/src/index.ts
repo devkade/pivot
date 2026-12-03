@@ -4,11 +4,14 @@ import {
   definePivotExtensionDefinition,
   entryId,
   type ChannelAPI,
+  type ChannelPost,
+  type ChannelSendResult,
   type CheckResult,
   type HealthEntry,
   type HostServices,
   type SendAttempt,
   type TextLimit,
+  type ThreadKey,
   type Trigger,
   type TriggerAPI,
 } from "@pivot/extension-api";
@@ -21,9 +24,10 @@ import { findOwnChunks } from "./own-chunks.ts";
 import { referencesIn } from "./references.ts";
 import { isPivotMessage, replyTargetOf } from "./reply.ts";
 import { createReceiver } from "./receiver.ts";
+import { DISCORD_EPOCH_MS } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
 import { threadNameOf } from "./thread-name.ts";
-import { DiscordGoneError, type DiscordMessageEvent, type DiscordTransport } from "./transport.ts";
+import { DiscordGoneError, type DiscordMessageEvent, type DiscordPostedMessage, type DiscordTransport } from "./transport.ts";
 
 export const EXTENSION_NAME = "@pivot/extension-messenger";
 export const DISCORD_EXTENSION_NAME = "discord";
@@ -41,6 +45,7 @@ export type {
   DiscordAuthor,
   DiscordChannelInfo,
   DiscordMessageEvent,
+  DiscordPostedMessage,
   DiscordReference,
   DiscordTransport,
   TransportConnection,
@@ -85,6 +90,7 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
   // Narrowed from TriggerAPI/ChannelAPI's optional `name?`/`health?`: this messenger always has both.
   readonly name: string;
   readonly health: () => readonly HealthEntry[];
+  latestPost(key: ThreadKey): Promise<ChannelPost | null | undefined>;
   // Resolves when every live event, catch-up and scheduled retry so far has been processed. For tests.
   whenIdle(): Promise<void>;
 }
@@ -139,7 +145,7 @@ export function createDiscordMessenger(
   // The nonce of each of Pivot's own messages this process posted or saw come in live, by message id. Memory only, like
   // botMessageIds: it tells the in-doubt lookup which Receipt a message with a common text belongs to.
   const postedNonces = new Map<string, string>();
-  const sentIds = new Set<string>();
+  const sent = new Map<string, Exclude<ChannelSendResult, "gone">>();
   // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
   // restart the first post is a plain message until the next one arrives.
   const replyTarget = new Map<string, string>();
@@ -229,37 +235,54 @@ export function createDiscordMessenger(
     start: (receive, context) => receiver.start(receive, context),
 
     async send(key, text, messageId, attempt?: SendAttempt) {
-      if (sentIds.has(messageId)) return "sent";
+      const known = sent.get(messageId);
+      if (known !== undefined) return known;
       const channelId = channelOf(key);
       const chunks = splitText(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
       try {
+        let newest: DiscordPostedMessage | undefined;
         const earlier = attempt?.earlierAttemptAt;
         // Inside the window each chunk's nonce dedupes a landed chunk; after it, look for our own messages in the thread,
         // chunk by chunk. A failed lookup throws: never post blind.
         const landed =
           earlier !== undefined && now() - earlier > nonceWindowMs
             ? await findOwnChunks({ transport, botUserId, postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS)
-            : new Map<number, string>();
+            : undefined;
         const replyTo = replyTarget.get(channelId);
         for (const [index, chunk] of chunks.entries()) {
-          const already = landed.get(index);
-          if (already !== undefined) {
-            botMessageIds.add(already);
-            continue;
-          }
-          // Only the answer's first chunk is a reply to the person's message; the rest are plain messages after it.
-          const posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
+          const match = landed?.get(index);
+          let posted: DiscordPostedMessage;
+          if (match === undefined) {
+            // Only the first chunk replies to the person; the rest are plain messages.
+            posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
+            postedNonces.set(posted.id, chunk.nonce);
+          } else posted = match.message;
           botMessageIds.add(posted.id);
-          postedNonces.set(posted.id, chunk.nonce);
+          // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
+          if (match?.nonceVerified !== false && (newest === undefined || BigInt(posted.id) > BigInt(newest.id))) newest = posted;
         }
+        if (chunks.length === 0) throw new Error("discord messenger: no message pieces to send");
         // One reply per call: later posts for the same request (progress, notices) are plain messages.
         replyTarget.delete(channelId);
+        const result: Exclude<ChannelSendResult, "gone"> = newest?.timestamp === undefined
+          ? "sent"
+          : { status: "sent", post: { order: newest.id, postedAt: newest.timestamp } };
+        sent.set(messageId, result);
+        return result;
       } catch (error) {
         if (error instanceof DiscordGoneError) return "gone";
         throw error;
       }
-      sentIds.add(messageId);
-      return "sent";
+    },
+
+    async latestPost(key) {
+      const channelId = channelOf(key);
+      const [newest] = await transport.getMessages(channelId, 1);
+      if (newest !== undefined) return { order: newest.id, postedAt: newest.timestamp };
+      // Empty history may mean missing READ_MESSAGE_HISTORY. Check fresh channel metadata before calling it empty.
+      const id = await transport.lastMessageId?.(channelId);
+      if (id === undefined || id === null) return id;
+      return { order: id, postedAt: Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS };
     },
 
     async openThread(trigger, title) {

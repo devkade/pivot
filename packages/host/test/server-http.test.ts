@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Models } from "@earendil-works/pi-ai";
-import type { ConsoleCore } from "@pivot/core";
+import { CoreError, type ConsoleCore } from "@pivot/core";
 import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
@@ -35,6 +35,12 @@ function fakeCore(): ConsoleCore {
     jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
     killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
     abortMain: async () => void jobCalls.push("abortMain"),
+    // The core's own answer for a Ticket it does not know; any other id stops.
+    stop: async (input: { ticketId: string }) => {
+      jobCalls.push(`stop ${input.ticketId}`);
+      if (input.ticketId !== "T1") throw new CoreError("unknown_ticket", `stop: no Ticket ${input.ticketId}`);
+      return { result: "stopped", ticketId: input.ticketId };
+    },
     setAgent: unexpected("setAgent"),
   } as unknown as ConsoleCore;
 }
@@ -107,6 +113,25 @@ test("the job routes read the jobs, kill one and stop Main, each as a person's w
   });
 });
 
+test("a Ticket's stop route reaches the core's stop once, answers 404 for an unknown Ticket, and is refused on a foreign Origin", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const post = (path: string, origin: string) => send(server.port, path, { method: "POST", headers: loopback(server, { "content-type": "application/json", origin }), body: "{}" });
+    const own = `http://127.0.0.1:${server.port}`;
+    assert.equal((await post("/api/tickets/T1/stop", "http://evil.example")).status, 403, "a foreign Origin");
+    assert.deepEqual(jobCalls, [], "refused before the core");
+
+    const stopped = await post("/api/tickets/T1/stop", own);
+    assert.equal(stopped.status, 200);
+    assert.deepEqual(stopped.json(), { result: "stopped", ticketId: "T1" });
+    assert.deepEqual(jobCalls, ["stop T1"], "one stop");
+
+    const unknown = await post("/api/tickets/T404/stop", own);
+    assert.equal(unknown.status, 404);
+    assert.equal((unknown.json() as { error: string }).error, "unknown_ticket");
+  });
+});
+
 test("the page is the allowlist and nothing else", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
   await writeFile(join(dir, "index.html"), "<!doctype html><title>pivot</title>");
@@ -118,7 +143,27 @@ test("the page is the allowlist and nothing else", async () => {
       assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
       assert.match(page.text, /pivot/);
       assert.equal((await send(server.port, "/secret.txt", { headers: loopback(server) })).status, 404);
-      assert.equal((await send(server.port, "/style.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
+      assert.equal((await send(server.port, "/app.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the page revalidates on every load and answers 304 to an unchanged file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  await writeFile(join(dir, "app.js"), "console.log(1)");
+  try {
+    await withServer({ staticDir: dir }, async (server) => {
+      const first = await send(server.port, "/app.js", { headers: loopback(server) });
+      assert.equal(first.status, 200);
+      assert.equal(first.headers["cache-control"], "no-cache");
+      const etag = String(first.headers.etag);
+      assert.equal((await send(server.port, "/app.js", { headers: { ...loopback(server), "if-none-match": etag } })).status, 304);
+      await writeFile(join(dir, "app.js"), "console.log(2)");
+      const changed = await send(server.port, "/app.js", { headers: { ...loopback(server), "if-none-match": etag } });
+      assert.equal(changed.status, 200, "a rebuilt file is sent again");
+      assert.notEqual(changed.headers.etag, etag);
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -255,16 +300,22 @@ test("a follow stream opens as SSE and is bounded by maxStreams", async () => {
   });
 });
 
-test("say and deliver refuse a Ticket that is missing or was not started by the user", async () => {
+test("say refuses a missing Ticket; about another source's Ticket it reaches Main in the console's home Thread, naming it", async () => {
   const tickets: Record<string, { start: { source: { entry: string } }; startThread: string }> = {
     forge1: { start: { source: { entry: "forge" } }, startThread: "forge:t-forge1" },
+    mine1: { start: { source: { entry: "user" } }, startThread: "user:t-mine1" },
   };
+  const received: { threadKeys: string[]; text: string }[] = [];
   const core = {
     ...fakeCore(),
     read: async (query: { kind: string; ticketId?: string }) => {
       if (query.kind === "ticket") return tickets[query.ticketId!];
       if (query.kind === "health") return [];
       return undefined;
+    },
+    receive: async (trigger: { threadKeys: string[]; text: string }) => {
+      received.push({ threadKeys: [...trigger.threadKeys], text: trigger.text });
+      return { result: "accepted" };
     },
   } as unknown as ConsoleCore;
   await withServer({ core: () => core }, async (server) => {
@@ -275,9 +326,15 @@ test("say and deliver refuse a Ticket that is missing or was not started by the 
     assert.equal(sayMissing.status, 404);
     assert.equal((sayMissing.json() as { error: string }).error, "unknown_ticket");
 
-    const sayOther = await post("/api/say", { text: "hi", clientMessageId: "m2", ticketId: "forge1" });
-    assert.equal(sayOther.status, 400);
-    assert.equal((sayOther.json() as { error: string }).error, "invalid_input", "Main would answer in a thread it does not own");
+    // A Stopped Ticket's composer can only send to Main (#147), whichever source started the Ticket.
+    const sayOther = await post("/api/say", { text: "why did it stop?", clientMessageId: "m2", ticketId: "forge1" });
+    assert.equal(sayOther.status, 200);
+    const sayMine = await post("/api/say", { text: "and this one?", clientMessageId: "m5", ticketId: "mine1" });
+    assert.equal(sayMine.status, 200);
+    assert.deepEqual(received, [
+      { threadKeys: ["user:home"], text: "About Ticket forge1:\nwhy did it stop?" },
+      { threadKeys: ["user:t-mine1"], text: "and this one?" },
+    ], "Main never answers in a Thread another source owns; the console's own Ticket keeps its Thread");
 
     const deliverMissing = await post("/api/deliver", { text: "hi", clientMessageId: "m3", ticketId: "nope" });
     assert.equal(deliverMissing.status, 404);

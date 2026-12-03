@@ -1,17 +1,17 @@
 {
   "name": "@pivot/agent-subagent",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pivot/extension-api": "0.3.0"
+    "@pivot/extension-api": "0.3.1"
   },
   "peerDependencies": {
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0"
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0"
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'"

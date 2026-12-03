@@ -5,9 +5,11 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "packages/*/live/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
+    "includes": ["packages/*/src/**", "packages/*/test/**", "packages/*/eval/**", "extensions/*/src/**", "extensions/*/test/**", "scripts/**"]
   },
   "formatter": { "enabled": false },
+  // The console's stylesheet is Tailwind's: `@theme` and `@custom-variant` are directives of it.
+  "css": { "parser": { "tailwindDirectives": true } },
   "assist": { "enabled": false },
   "linter": {
     "enabled": true,
@@ -31,7 +33,7 @@
   "overrides": [
     {
       // Tests, evals and scripts assert on values they just built, so `!` and assignment in a parser loop are fine there.
-      "includes": ["**/test/**", "**/eval/**", "**/live/**", "scripts/**", "packages/extension-api/src/testing/**"],
+      "includes": ["**/test/**", "**/eval/**", "scripts/**", "packages/extension-api/src/testing/**"],
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" }, "suspicious": { "noAssignInExpressions": "off" } } }
     },
     {
@@ -40,9 +42,9 @@
       "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
     },
     {
-      // The page's stylesheet relies on source order for its overrides; reordering selectors to satisfy these rules
-      // changes what the page draws, which needs a visual check of its own.
-      "includes": ["packages/host/src/server/static/*.css"],
+      // The page's stylesheet keeps `[hidden] { display: none !important }` (several elements set a display, which would
+      // otherwise beat the attribute) and a reduced-motion reset, which must beat every animation: both need !important.
+      "includes": ["packages/console/src/*.css"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" }, "complexity": { "noImportantStyles": "off" } } }
     },
     {
@@ -73,12 +75,9 @@
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     },
     {
-      // Baseline: `any` that predates the gate (38 sites). The two evals read raw model output and are run by hand
-      // against a live model; the two host tests mutate parsed settings JSON at arbitrary depth. Remove a file when
-      // its sites are typed; never add one.
+      // Baseline: `any` that predates the gate. The two host tests mutate parsed settings JSON at arbitrary depth.
+      // Remove a file when its sites are typed; never add one.
       "includes": [
-        "packages/e2e/eval/instructions-update/repro.ts",
-        "packages/e2e/eval/reply-channel/repro.ts",
         "packages/host/test/config-schema.test.ts",
         "packages/host/test/settings-file.test.ts"
       ],

@@ -26,12 +26,13 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 
 ## Changes apply while it runs
 
-`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor watches the code and gates a saved change with the type and config checks; a failure leaves the running process as it is. Installed releases do not watch code and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone.
+`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone; in a checkout it builds the page first, and where `pivot-release.json` is present (an installed release, which has no build tools) it starts at once on the page the release carries.
 
 | What changed | How it goes live |
 |---|---|
 | `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
 | `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
+| `packages/console/` (not `dist/`, not `test/`) | The gate builds the page into a directory of its own beside `dist/` and, only after the type checks and the config check have passed, replaces the three files in `dist/` one by one (a write beside each, then a rename). The process is then swapped like a core change. The host reads the built files on each request and sends them with `no-cache` and an ETag, so a reload of the tab shows the new page. A change that fails any step keeps both the old process and the old page. |
 | `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md`, a `prompts.projects` dir's `AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
 | `config.json`, a live key (table below, `automatic`) | Applied like SIGHUP: the live keys load into the running process, no restart needed. |
@@ -42,7 +43,9 @@ Skills apply per request; nothing hot-reloads them separately.
 
 The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log.
 
-A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. Keep a worktree on a separate instance with `PIVOT_HOME`; plain `npm start` otherwise uses the default instance.
+A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. The supervisor does not restart itself: it holds the public port and the Tailscale mapping for every generation, nothing but launchd (or a person running `npm run start:dev`) can bring it back, and a self-exit would drop the port for exactly the connections it exists to keep. It logs `its own code changed; restart the supervisor` instead.
+
+The console page makes this matter once. A checkout whose supervisor started before the page was built (before the merge that added `packages/console/`) has a gate with no page build, so its first swap across that merge opens a host whose `packages/console/dist/` is empty or stale. For that crossing, install the dependencies first (`npm ci`; the page build needs Vite), then restart the supervisor once (`launchctl kickstart -k gui/$UID/<label>`, or stop and rerun `npm run start:dev`); the new supervisor builds the page before it starts the host. Every later change builds the page in its gate. Keep two things apart when reading a failed gate: the old process keeps running (nothing is swapped), and the old page keeps being served (`dist/` is only touched after every check has passed). Keep a worktree on a separate instance with `PIVOT_HOME`; plain `npm start` otherwise uses the default instance.
 
 ## Set up dev or lab once
 
@@ -56,17 +59,27 @@ npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab 
 
 Use separate messenger accounts for different instances (`botId`). Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute.
 
+### Work on the page alone
+
+The console page is `packages/console/` (React, TypeScript, Tailwind, built by Vite). Against a running host, serve it with hot reload from a second port and open that port:
+
+```
+PIVOT_URL=http://127.0.0.1:<host port> npm run dev -w @pivot/console
+```
+
+The dev server listens on 127.0.0.1 only. It proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write, only for a request whose own Origin is the dev page's (`http://127.0.0.1:<dev port>` or `http://localhost:<dev port>`); a write with a missing, `null` or foreign Origin is refused with 403 before it reaches the host (`packages/console/dev-proxy.ts`). `npm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
+
 ## Prompts per environment
 
 Each environment tells Main and the Executor who it is through one file per role, read once at start:
 
 - `$PIVOT_HOME/bot/AGENTS.md`: Main's rules. The host reads it for Main.
 - `$PIVOT_HOME/agent/AGENTS.md`: the Executors' rules. A Ticket's cwd is `agent/tickets/<id>`, so searching upward from there reaches this file and never `bot/`.
-- `prompts.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text. A settings file written before the rename says `instructions.projects` instead; it is still read, and the host warns that the key is deprecated rather than failing.
+- `prompts.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text. A settings file written before the rename says `instructions.projects` instead; `pivot migrate --settings-only` (`pivot update` runs it) renames the key, and until then the host stops with exit 78 naming the migration.
 
 Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
 
-Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `npm run prompts -w @pivot/host` to see the text each role would get, and `check-config` to list the files found. (`npm run instructions` runs the same command: the script's old name is a deprecated alias.)
+Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `npm run prompts -w @pivot/host` to see the text each role would get, and `check-config` to list the files found.
 
 ## Tuning
 
@@ -84,6 +97,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | automatic swap |
 | `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | automatic swap |
 | `main.codemode.inlineBudget` | Tokens the Main codemode section may spend listing tools; 0 lists none | 0 | automatic swap |
+| `main.loopRounds` | Opt-in loop stop: rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, what queued behind it reaches Main, and a person the run still owed an answer is asked for once more. 0 turns it off | 0 | automatic swap |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | automatic swap |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | automatic swap |
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
@@ -91,6 +105,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state and the person's JSON stay UTC. Log lines (`pivot.out.log`, `pivot.err.log`) are stamped on the machine's own zone with its offset, whatever this says | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up pass reads per channel or thread; a channel or thread with more is read again in another pass about 5 s later | 500 | automatic swap |
+| `extensions.<watchdog>.settings.silentThreadMs` | How long an open Ticket's thread may stay without a single message before the Watchdog raises `ticket-silent` (the core itself posts one fact-only line after a minute of silence; this is the alarm when even that did not land). It replaces `receiptPendingMs`, which a settings file may no longer name | 900000 | automatic swap |
 | `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main; one still running then keeps running as a background shell job and moves to a ticket of its own (a longer explicit timeout is refused); Executors are not limited; 0 leaves Main on the plain tool | 30 | automatic swap |
 | `extensions.tool-bash.settings.executorCommandSeconds` | Seconds one shell command an Executor runs may take when the call names no `timeout`; a call may ask for more, up to 3600 (60 min), never past it. One still running then stops, keeping its output, and the result says it timed out and to pass a larger `timeout`; 0 turns both the default and the cap off | 600 | automatic swap |
 | `extensions.tool-bash.settings.mainAccess` (`settings` of `tool-write`, `tool-edit` too) | `read-only`: Main may run only allowlisted read-only shell commands (ls, cat, grep, rg, find, sed line prints and the like; no git, no shell expansion) and `write`/`edit` refuse, telling Main to call `create_ticket`; `full` leaves Main's tools as they were | `"read-only"` | automatic swap |
@@ -103,10 +118,13 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
 
+`runtime.compaction` applies only to Main. Omit it or any of its fields to use Durable's defaults.
+Executor conversations use Durable's defaults regardless of Main's settings.
+
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
-the files `packages/host/src/server/static/` moved from the deleted `@pivot/console`), the person's API (`/api/...`)
+the three files `npm run build:console` writes to `packages/console/dist/`, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
 and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
 `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
 login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the
@@ -173,11 +191,13 @@ git tag -a "$tag" "$verified_commit" -m "$tag" &&
 
 `notes` is the output file for the new version's changelog entries. Tags without both published assets are not installable. Check the tag workflow's result before activating the release.
 
+The builder also builds the page from the tagged tree, in a scratch copy with its own `npm ci`, and adds `packages/console/dist/{index.html,app.js,app.css}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
+
 `pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 
 `pivot update` applies the latest stable release; `pivot update vX.Y.Z` selects a named release. `pivot update --from <folder>` reads `pivot-runtime.tar.gz` and `pivot-release.json` from that folder instead of downloading the archive; it still fetches the published manifest for comparison. Both paths match the manifest's tag object and commit to the published tag, then check the archive's SHA-256 and embedded commit before extraction. This trusts the repository's release publishers and is not independent signing.
 
-Staging uses `npm ci --omit=dev --ignore-scripts`. Activation stops the previous service, backs up config and SQLite, migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. After a successful switch it records the old release as `previous`. On failure it restores the old link and settings and, if the candidate may have written to SQLite, restores its backup before restarting the original service. `pivot rollback [--expect vX.Y.Z]` activates `previous` through the same transaction. A successful rollback makes the release it replaced the new `previous`; it does not revert successful writes made after the earlier update.
+Staging uses `npm ci --omit=dev --ignore-scripts`. Activation stops the previous service, backs up config and the two SQLite files (`pivot.sqlite` and `telemetry.sqlite`), migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. After a successful switch it records the old release as `previous`. On failure it restores the old link and settings and, if the candidate may have written to SQLite, restores both backups before restarting the original service (a release can migrate `telemetry.sqlite` in place, which the old release then cannot open). `pivot rollback [--expect vX.Y.Z]` activates `previous` through the same transaction. A successful rollback makes the release it replaced the new `previous`; it does not revert successful writes made after the earlier update, so after an upgrade that migrated a SQLite file, restore the pre-update backup (or delete `telemetry.sqlite`) before running it.
 
 There is no `--no-restart`: launchd follows `current` and can relaunch on its own. Switching the link while the old host is running would let a new release start without the stopped-state backup, migration, or readiness check.
 
@@ -214,7 +234,7 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | `pivot uninstall --yes [--stop]` | Remove the release directory, its LaunchAgent definition and the launcher at the documented path. Refuse a loaded service without `--stop`. Keep config, SQLite and backups. |
 | `pivot setup <entryId>` | Write extension settings through setup prompts. |
 | `pivot check-config` | Validate settings, model access and extensions offline. |
-| `pivot prompts` / `pivot instructions` | Print the composed prompts. |
+| `pivot prompts` | Print the composed prompts. |
 | `pivot start` | Run the supervisor in the foreground; refuses the default instance while its service is loaded. |
 | `pivot launchd [print\|status\|uninstall --yes]` | Inspect or remove the service definition without removing instance state. |
 | `pivot migrate [--settings-only]` | Migrate the instance layout or rewrite only config keys. |

@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ToolExecutionApi, ToolRegistration, Wrap } from "@earendil-works/pi-durable";
 import { workDigest } from "./digest.ts";
 import { budgetStart, reviewHistory, reviewsWord, UNJUDGED_LIMIT, type ReviewHistory } from "./review.ts";
@@ -48,6 +48,7 @@ function isStateArgs(args: unknown): args is { state: string } {
 
 export function gateWrap(rounds: number, bundle1 = false): Wrap<ToolRegistration> {
   return {
+    kind: "tool",
     tool: GATED_TOOL,
     wrap: (inner: ToolRegistration): ToolRegistration => ({
       ...inner,

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Cursor, EntryRecord, ToolExecutionApi, ToolExecutionResult, ToolRegistration, Wrap } from "@earendil-works/pi-durable";
 import { defineTool } from "@earendil-works/pi-durable";
 import { obj, opt, str, type Static } from "@earendil-works/pi-schema";
@@ -171,6 +171,7 @@ function isReady(args: unknown): args is { state: string; evidence?: string } {
 
 export function checkGateWrap(effects: CheckEffects = nodeEffects): Wrap<ToolRegistration> {
   return {
+    kind: "tool",
     tool: GATED_TOOL,
     wrap: (inner: ToolRegistration): ToolRegistration => ({
       ...inner,

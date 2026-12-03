@@ -27,12 +27,14 @@ export type Request =
   | {
       readonly kind: "model";
       readonly role: Role;
-      readonly model: ModelChoice;
+      readonly model?: ModelChoice;
       readonly thinkingLevel?: ThinkingLevel | null;
     }
   | { readonly kind: "jobs" }
   | { readonly kind: "kill-job"; readonly jobId: string }
   | { readonly kind: "abort"; readonly target: "main" }
+  // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
+  | { readonly kind: "stop-ticket"; readonly ticketId: string }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   | {
@@ -74,6 +76,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   jobs: false,
   "kill-job": true,
   abort: true,
+  "stop-ticket": true,
   say: true,
   deliver: true,
   configure: true,
@@ -100,6 +103,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   jobs: "person",
   "kill-job": "person",
   abort: "person",
+  "stop-ticket": "person",
   say: "person",
   deliver: "person",
   configure: "person",
@@ -115,7 +119,7 @@ const TICKETS_LIMIT_DEFAULT = 20;
 // The Tickets `tasks` reports: everything that has not ended.
 export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
 
-export type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
+type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
 
 export interface ApiError {
   readonly code: ApiErrorCode;
@@ -145,13 +149,13 @@ export function statusOf(code: ApiErrorCode): number {
 
 type Args = Readonly<Record<string, unknown>>;
 
-export function argsOf(value: unknown): Args {
+function argsOf(value: unknown): Args {
   if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "args must be an object");
   return value as Args;
 }
 
-export function textField(args: Args, name: string, max: number): string {
+function textField(args: Args, name: string, max: number): string {
   const value = args[name];
   if (typeof value !== "string" || value.length === 0 || value.length > max) {
     throw new RequestError("invalid_input", `${name} must be a non-empty string of at most ${max} characters`);
@@ -159,12 +163,12 @@ export function textField(args: Args, name: string, max: number): string {
   return value;
 }
 
-export function optionalTextField(args: Args, name: string, max: number): string | undefined {
+function optionalTextField(args: Args, name: string, max: number): string | undefined {
   return args[name] === undefined ? undefined : textField(args, name, max);
 }
 
 // The query string's shape: "main" or a Ticket id.
-export function conversationOfString(raw: string | null | undefined): ConversationRef {
+function conversationOfString(raw: string | null | undefined): ConversationRef {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {
     throw new RequestError("invalid_input", "conversation must be main or a Ticket id");
   }
@@ -172,7 +176,7 @@ export function conversationOfString(raw: string | null | undefined): Conversati
 }
 
 // Absent changes nothing, null clears it, an object names a model of Pi's registry.
-export function modelField(args: Args): ModelChoice | null | undefined {
+function modelField(args: Args): ModelChoice | null | undefined {
   const value = args.model;
   if (value === undefined || value === null) return value;
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "model must be {provider, model} or null");
@@ -180,12 +184,24 @@ export function modelField(args: Args): ModelChoice | null | undefined {
   return { provider: textField(chosen, "provider", BOUNDS.id), model: textField(chosen, "model", BOUNDS.id) };
 }
 
-export function levelField(args: Args): ThinkingLevel | null | undefined {
+function levelField(args: Args): ThinkingLevel | null | undefined {
   const value = args.thinkingLevel;
   if (value === undefined || value === null) return value;
   const level = THINKING_LEVELS.find((known) => known === value);
   if (level === undefined) throw new RequestError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
   return level;
+}
+
+// Only Main's level may travel without a model: the host then keeps the model it holds, under its own lock.
+function modelChange(body: Args): Request {
+  const role = body.role;
+  if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
+  const model = modelField(body);
+  const thinkingLevel = levelField(body);
+  if (model === null || (model === undefined && (role !== "main" || thinkingLevel === undefined))) {
+    throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
+  }
+  return { kind: "model", role: role as Role, ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
 }
 
 function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
@@ -195,7 +211,7 @@ function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
   return list as TicketStatus[];
 }
 
-export type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
+type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
 
 function parsed(build: () => Request): Parsed {
   try {
@@ -206,7 +222,7 @@ function parsed(build: () => Request): Parsed {
   }
 }
 
-export interface RawRequest {
+interface RawRequest {
   readonly method: string;
   readonly path: string;
   readonly query: URLSearchParams;
@@ -229,7 +245,14 @@ export function webhookRequest(
   return { kind: "webhook", entry: match.entry, route: match.route, path: match.path, ...input };
 }
 
-const asset = (pathname: string): string | undefined => (pathname === "/" || pathname === "/index.html" ? "index.html" : pathname.startsWith("/api/") ? undefined : pathname.slice(1));
+// The asset a GET outside /api/ names, or `undefined`. One directory deep at most and never `.` or `..`: the page's
+// layers live in state/, parts/ and shells/. The allowlist (assets.ts), not this check, decides whether the file exists.
+const ASSET_NAME_RE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.-]*$/;
+function asset(pathname: string): string | undefined {
+  if (pathname === "/" || pathname === "/index.html") return "index.html";
+  const name = pathname.slice(1);
+  return pathname.startsWith("/api/") || !ASSET_NAME_RE.test(name) ? undefined : name;
+}
 
 // A path id is percent-encoded by the client; an escape that does not decode is the caller's input, not a fault.
 function pathId(segment: string, what: string): string {
@@ -241,6 +264,24 @@ function pathId(segment: string, what: string): string {
   }
 }
 
+// A path id that names something the request acts on: decoded, and within the id bound.
+function boundedPathId(segment: string, what: string): string {
+  const id = pathId(segment, what);
+  if (id.length === 0 || id.length > BOUNDS.id) throw new RequestError("invalid_input", `the ${what} id must be at most ${BOUNDS.id} characters`);
+  return id;
+}
+
+// The routes that carry a Ticket's or a job's id in the path; `undefined` for any other path.
+function idRoute(method: string, path: string): Request | undefined {
+  const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
+  if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
+  const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
+  if (method === "POST" && killJob) return { kind: "kill-job", jobId: boundedPathId(killJob[1]!, "job") };
+  const stopTicket = /^\/api\/tickets\/([^/]+)\/stop$/.exec(path);
+  if (method === "POST" && stopTicket) return { kind: "stop-ticket", ticketId: boundedPathId(stopTicket[1]!, "Ticket") };
+  return undefined;
+}
+
 /** The only parser of a person's HTTP request. Unknown route or method: `not_found`. */
 export function parseRequest(raw: RawRequest): Parsed {
   const { method, path, query } = raw;
@@ -248,7 +289,7 @@ export function parseRequest(raw: RawRequest): Parsed {
   return parsed((): Request => {
     if (method === "GET" && !path.startsWith("/api/")) {
       const name = asset(path);
-      if (name === undefined || name.includes("/")) throw new RequestError("not_found", "no such route");
+      if (name === undefined) throw new RequestError("not_found", "no such route");
       return { kind: "asset", name };
     }
     const limit = (name: string, max: number): number | undefined => {
@@ -275,14 +316,8 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
-    const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
-    if (method === "GET" && ticket) return { kind: "ticket", ticketId: pathId(ticket[1]!, "Ticket") };
-    const killJob = /^\/api\/jobs\/([^/]+)\/kill$/.exec(path);
-    if (method === "POST" && killJob) {
-      const jobId = pathId(killJob[1]!, "job");
-      if (jobId.length === 0 || jobId.length > BOUNDS.id) throw new RequestError("invalid_input", `the job id must be at most ${BOUNDS.id} characters`);
-      return { kind: "kill-job", jobId };
-    }
+    const routed = idRoute(method, path);
+    if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
       if (path === "/api/entries") return { kind: "entries" };
@@ -350,14 +385,7 @@ export function parseRequest(raw: RawRequest): Parsed {
         };
       }
       // A role's model is the settings file's `models.main` / `models.executor`: the choice a restart reads back.
-      if (path === "/api/models") {
-        const role = body.role;
-        if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
-        const model = modelField(body);
-        if (model === undefined || model === null) throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
-        const thinkingLevel = levelField(body);
-        return { kind: "model", role: role as Role, model, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
-      }
+      if (path === "/api/models") return modelChange(body);
     }
     throw new RequestError("not_found", "no such route");
   });

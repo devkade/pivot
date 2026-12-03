@@ -1,0 +1,143 @@
+// What a person does in a conversation: send, load older entries, stop Main or a Ticket, pick where the composer sends,
+// fold a row, and the little the page remembers about a part that went away (its reading position, its caret).
+
+import { defaultLevel, toggleFold } from "../model.ts";
+import { conversationParam, MAIN, viewKey } from "../store.ts";
+import { stateLabel } from "../tools.ts";
+import type { Caret, Entry, Page, ScrollPosition, View } from "../types.ts";
+import { addEntries } from "./follow.ts";
+import { announce } from "./connection.ts";
+import { message, type Context } from "./context.ts";
+import { refreshTickets } from "./lists.ts";
+import { draftKey } from "./saved.ts";
+import { conversationIn, destinationOf, targetOf } from "./selectors.ts";
+
+// At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
+const OVERRIDE_MAX = 200;
+
+function remember<T>(map: Map<string, T>, key: string, value: T | undefined): void {
+  map.delete(key);
+  if (value !== undefined) map.set(key, value);
+  while (map.size > OVERRIDE_MAX) map.delete(map.keys().next().value as string);
+}
+
+export function setError({ state, store }: Context, view: View, text: string | undefined): void {
+  if (text === undefined) state.errors.delete(viewKey(view));
+  else state.errors.set(viewKey(view), text);
+  store.emit("composer", viewKey(view));
+}
+
+/** Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). */
+async function post(ctx: Context, view: View, body: string, toExecutor: boolean): Promise<boolean> {
+  if (!toExecutor) {
+    await ctx.client.post("/api/say", { text: body, clientMessageId: ctx.randomId(), ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
+    return false;
+  }
+  const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId: ctx.randomId() });
+  return delivered?.delivery === "resumed";
+}
+
+/**
+ * Sends `text` from the composer of `view`: to the Ticket's Executor or to Main, as `targetOf` says. Once sent, the
+ * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
+ * that sent it), so the sent text leaves it, and only if nothing was typed since.
+ */
+async function send(ctx: Context, view: View, text: string): Promise<boolean> {
+  const { state, store, storage } = ctx;
+  const key = viewKey(view);
+  const body = text.trim();
+  if (body === "" || state.sending.has(key)) return false;
+  state.sending.add(key);
+  state.errors.delete(key);
+  store.emit("composer", key);
+  // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
+  const toExecutor = destinationOf(state, view).to === "ticket";
+  try {
+    const resumed = await post(ctx, view, body, toExecutor);
+    if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
+    // The conversation that was written to shows its newest entry, where the answer will land.
+    store.emit("sent", key);
+    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
+    if (resumed) void refreshTickets(ctx);
+    return true;
+  } catch (error) {
+    state.errors.set(key, message(error));
+    return false;
+  } finally {
+    state.sending.delete(key);
+    store.emit("composer", key);
+  }
+}
+
+async function loadOlder(ctx: Context, view: View): Promise<void> {
+  if (view.kind === "all") return;
+  const conversation = conversationIn(ctx.state, view);
+  if (conversation.exhausted) return;
+  const before = conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : "";
+  const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before}`);
+  conversation.oldest = page.next;
+  if (page.next === undefined) conversation.exhausted = true;
+  addEntries(ctx, view, page.items);
+}
+
+/** Stops Main's own run; Main answers its waiting messages next. */
+async function stopMain(ctx: Context): Promise<void> {
+  try {
+    await ctx.client.post("/api/abort", { target: "main" });
+    announce(ctx, "Main의 실행을 멈췄습니다");
+  } catch (error) {
+    setError(ctx, MAIN, message(error));
+  }
+}
+
+/**
+ * Stops a Ticket for good (#152): the core's `stop`, as Main's stop_ticket calls it. The status line says what the
+ * core answered, and the list is read again, so the view and the sidebar show the Ticket as it now is.
+ */
+async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promise<void> {
+  try {
+    const result = await ctx.client.post<{ result: string; status: string }>(`/api/tickets/${encodeURIComponent(view.id)}/stop`, {});
+    if (result.result === "stopped") announce(ctx, "Ticket을 중지했습니다");
+    else if (result.result === "already_stopped") announce(ctx, "이미 중지된 Ticket입니다");
+    else announce(ctx, `이미 끝난 Ticket이라 중지하지 않았습니다: ${stateLabel(result.status)}`);
+  } catch (error) {
+    setError(ctx, view, message(error));
+  }
+  await refreshTickets(ctx);
+}
+
+export function conversationActions(ctx: Context) {
+  const { state, storage, store } = ctx;
+  return {
+    send: (view: View, text: string) => send(ctx, view, text),
+    loadOlder: (view: View) => loadOlder(ctx, view),
+    stopMain: () => stopMain(ctx),
+    stopTicket: (view: View & { kind: "ticket" }) => stopTicket(ctx, view),
+    toggleTarget(view: View) {
+      if (!destinationOf(state, view).switchable) return;
+      state.targets.set(viewKey(view), targetOf(state, view) === "ticket" ? "main" : "ticket");
+      store.emit("composer", viewKey(view));
+    },
+    draftOf: (view: View): string => storage.getItem(draftKey(view)) ?? "",
+    setDraft(view: View, text: string) {
+      if (text === "") storage.removeItem(draftKey(view));
+      else storage.setItem(draftKey(view), text);
+    },
+  };
+}
+
+export function memoryActions({ state, store }: Context) {
+  return {
+    /** One row's own line opens it or shuts it. Landing on the default drops the override, so the policy governs it again. */
+    toggleRow(view: View, rowKey: string, role: string | undefined, kind: string) {
+      const key = `${viewKey(view)}:${rowKey}`;
+      const base = defaultLevel(kind === "thought" ? "thought" : "steps", role);
+      const next = toggleFold(state.rowOverrides.get(key) ?? base);
+      remember(state.rowOverrides, key, next === base ? undefined : next);
+      store.emit("rows", viewKey(view));
+    },
+    rememberCard: (view: View, itemId: string, open: boolean) => remember(state.cardOpen, `${viewKey(view)}:${itemId}`, open),
+    rememberScroll: (view: View, position: ScrollPosition) => void state.scroll.set(viewKey(view), position),
+    rememberCaret: (view: View, caret: Caret) => void state.caret.set(viewKey(view), caret),
+  };
+}

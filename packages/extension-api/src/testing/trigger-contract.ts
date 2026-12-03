@@ -74,7 +74,8 @@ export function triggerContractCases(makeAdapter: MakeSurfaceAdapter): readonly 
         inSession(makeAdapter, async ({ adapter, triggers }) => {
           const thread = adapter.driver.channelThread();
           await adapter.driver.botPosts({ text: "from another client", inThread: thread });
-          assert.equal(await adapter.extension.send(thread, "my reply", "own-1"), "sent");
+          const sent = await adapter.extension.send(thread, "my reply", "own-1");
+          assert.equal(typeof sent === "string" ? sent : sent.status, "sent");
           await adapter.driver.settle();
           assert.deepEqual(triggers, []);
         }),

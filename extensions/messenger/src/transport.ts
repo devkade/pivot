@@ -66,11 +66,18 @@ export class DiscordGoneError extends Error {
   }
 }
 
+export interface DiscordPostedMessage {
+  readonly id: string;
+  readonly timestamp?: number;
+}
+
 export interface DiscordTransport {
   connect(handlers: TransportHandlers): Promise<TransportConnection>;
+  // The returned id is the decimal Snowflake of the original post, including on nonce deduplication.
+  // A transport without the original platform timestamp may omit it.
   // `nonce` lets Discord drop a duplicate post; throws DiscordGoneError when the channel is gone.
   // `replyToMessageId` (a message in the same channel) makes the post a Discord reply to it; a vanished target is ignored.
-  sendMessage(channelId: string, text: string, nonce: string, replyToMessageId?: string): Promise<{ readonly id: string }>;
+  sendMessage(channelId: string, text: string, nonce: string, replyToMessageId?: string): Promise<DiscordPostedMessage>;
   // Adds the bot's own reaction (a unicode emoji) to a message. Idempotent.
   addReaction(channelId: string, messageId: string, emoji: string): Promise<void>;
   // Idempotent: a message already carrying a thread answers that thread's id.
@@ -80,6 +87,8 @@ export interface DiscordTransport {
   // The messages after `afterId` (exclusive), oldest first, at most `limit` (1..100).
   getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
   getChannel(channelId: string): Promise<DiscordChannelInfo>;
+  // Fresh channel metadata, not the cached parent lookup. Undefined means Discord omitted the field.
+  lastMessageId?(channelId: string): Promise<string | null | undefined>;
   // One message by id; throws DiscordGoneError when it or its channel is gone.
   getMessage(channelId: string, messageId: string): Promise<DiscordMessageEvent>;
 }

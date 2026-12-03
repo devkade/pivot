@@ -4,34 +4,15 @@
 import { execFile } from "node:child_process";
 import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
-import { JobDoc, JobIndexDoc, type JobRecordValue } from "./docs.ts";
+import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, inputOf, laneIn } from "./ticket-lookup.ts";
-
-/** Who the job's result goes to. A Main job becomes a Ticket job at the handover; a Ticket job never changes owner. */
-export type JobOwner = { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: string };
-
-/** What the owning run was answering when the command started: what a handover builds its Ticket from. */
-export type JobOrigin =
-  | { readonly kind: "trigger"; readonly triggerRef: string; readonly threadKey: string; readonly text: string }
-  | { readonly kind: "report"; readonly ticketId: string }
-  | { readonly kind: "none" };
-
-/** The process group and its two files. `startedAt` is `ps -o lstart=` text, which rules out a reused pid. */
-export type JobProcess = { readonly pid: number; readonly startedAt: string; readonly out: string; readonly exit: string };
-
-export type JobState =
-  | { readonly kind: "running" }
-  | { readonly kind: "finished"; readonly exitCode: number }
-  | { readonly kind: "killed"; readonly reason: string }
-  /** The group is gone and wrote no exit code: a reboot, an OOM kill, or a pid the record can no longer prove. */
-  | { readonly kind: "lost" };
+import { findTicketIn, laneIn } from "./ticket-lookup.ts";
 
 /** One job as a reader sees it. */
-export interface JobView {
+interface JobView {
   readonly id: string;
   readonly command: string;
   readonly owner: JobOwner;
@@ -107,6 +88,20 @@ export async function readExitCode(path: string): Promise<number | undefined> {
   }
 }
 
+/** The two facts a job's end is decided from. Injected only by tests that force the order they are read in. */
+export type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+
+/** The end of a job that is no longer running, or undefined while it runs. */
+export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {
+  const first = await probe.readExit();
+  if (first !== undefined) return { kind: "finished", exitCode: first };
+  if (await probe.alive()) return undefined;
+  // The collector writes the exit file before it exits, so a process seen gone ends the job with the file's content if
+  // it exists at a read taken after that sighting; only a file still absent then makes the job lost.
+  const last = await probe.readExit();
+  return last !== undefined ? { kind: "finished", exitCode: last } : { kind: "lost" };
+}
+
 /** The last `JOB_TAIL_BYTES` bytes of the output file, decoded as UTF-8; "" when the file is gone. */
 export async function readTail(path: string): Promise<string> {
   try {
@@ -128,12 +123,7 @@ export async function readTail(path: string): Promise<string> {
   }
 }
 
-export async function removeJobFiles(process: JobProcess): Promise<void> {
-  await rm(process.out, { force: true });
-  await rm(process.exit, { force: true });
-}
-
-export interface OpenJobInput {
+interface OpenJobInput {
   readonly command: string;
   readonly process: JobProcess;
   readonly owner: JobOwner;
@@ -256,10 +246,3 @@ export async function laneOfTicket(rt: Runtime, ticketId: string): Promise<Conve
     return (await laneIn(tx, record)) as ConversationId | null;
   }, CTX);
 }
-
-/** The ticketId a Ticket task carries, for a reader that holds only the task id. */
-export const ticketIdOfTask = async (rt: Runtime, taskId: TaskId): Promise<string | undefined> =>
-  rt.harness.commit(async (tx) => {
-    const record = await tx.task(taskId);
-    return record?.kind === "pivot.ticket" ? inputOf(record).ticketId : undefined;
-  }, CTX);

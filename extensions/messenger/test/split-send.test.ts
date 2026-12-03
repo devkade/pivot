@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { splitText, textLength, type ExtensionHandle } from "@pivot/extension-api";
 import { createMemoryCursors } from "@pivot/extension-api/testing";
 import { chunkNonce, createDiscordMessenger, DISCORD_CHUNK_LIMIT, DISCORD_TEXT_LIMIT, discordThreadKey } from "../src/index.ts";
-import { BOT_ID, CHANNEL_ID, createFakeTransport, testConfig, type FakeTransport } from "./fake-transport.ts";
+import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, testConfig, type FakeTransport } from "./fake-transport.ts";
 
 // Discord refuses a message over 2000 characters ("Invalid Form Body", 8 rejected answers in the dev state of
 // 2026-11-13). The limit is the messenger's, so `send` speaks it: one text in, several messages out, in order, and
@@ -33,7 +33,8 @@ describe("discord messenger splits a text over the platform limit", () => {
     const text = longAnswer();
     assert.ok(text.length >= 5000, `${text.length} characters is the answer that was lost`);
 
-    assert.equal(await extension.send(thread, text, "r_long"), "sent");
+    const posted = await extension.send(thread, text, "r_long");
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[2]!));
     assert.equal(transport.sends.length, 3, "5000 characters do not fit in two messages of 1900");
     assert.equal(botTexts(transport).join("\n"), text, "the messages put the answer back together, in order");
     for (const sent of transport.sends) {
@@ -52,7 +53,8 @@ describe("discord messenger splits a text over the platform limit", () => {
   it("S2: a short text is one message with the whole message's nonce, as before", async () => {
     const transport = createFakeTransport();
     const { extension, handle } = await startOn(transport);
-    assert.equal(await extension.send(thread, "ok", "r_short"), "sent");
+    const posted = await extension.send(thread, "ok", "r_short");
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[0]!));
     assert.deepEqual(transport.sends.map((sent) => [sent.text, sent.nonce]), [["ok", chunkNonce("r_short", 0)]]);
     assert.deepEqual(botTexts(transport), ["ok"]);
     await handle.stop();
@@ -77,7 +79,8 @@ describe("discord messenger splits a text over the platform limit", () => {
     // The retry is inside the nonce window: chunk 1's nonce dedupes it, so the thread gets chunks 2 and 3.
     const at = transport.now() - 1_000;
     transport.sendMessage = post;
-    assert.equal(await extension.send(thread, text, "r_partial", { earlierAttemptAt: at }), "sent");
+    const posted = await extension.send(thread, text, "r_partial", { earlierAttemptAt: at });
+    assert.deepEqual(posted, sentEvidence(transport.messagesIn(CHANNEL_ID)[2]!));
     assert.deepEqual(botTexts(transport), splitText(text, DISCORD_CHUNK_LIMIT), "every chunk once, in order, nothing duplicated");
     await handle.stop();
   });
@@ -93,8 +96,14 @@ describe("discord messenger splits a text over the platform limit", () => {
     await transport.sendMessage(CHANNEL_ID, chunks[2]!, chunkNonce("r_gap", 2));
     transport.expireNonces();
     const before = transport.sends.length;
+    // The missing middle piece will land in the same millisecond as the existing final piece.
+    transport.advance(-1);
 
-    assert.equal(await extension.send(thread, text, "r_gap", { earlierAttemptAt: at }), "sent");
+    const posted = await extension.send(thread, text, "r_gap", { earlierAttemptAt: at });
+    const [, final, middle] = transport.messagesIn(CHANNEL_ID);
+    assert.equal(middle!.timestamp, final!.timestamp);
+    assert.ok(BigInt(middle!.id) > BigInt(final!.id));
+    assert.deepEqual(posted, sentEvidence(middle!));
     assert.deepEqual(transport.sends.slice(before).map((sent) => sent.text), [chunks[1]], "only the chunk that was missing");
     assert.deepEqual(botTexts(transport), [chunks[0], chunks[2], chunks[1]]);
     await handle.stop();

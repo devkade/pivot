@@ -17,10 +17,3 @@ test("CP1: filler Triggers cross the threshold and a summary is placed; nothing 
     assert.equal((await world.pivot.probe.mainContext()).summary, undefined);
   });
 });
-
-test("CP1b: restartLimit and compaction reach the Harness together", TEST_OPTIONS, async () => {
-  await withCompaction({ ...COMPACTING, restartLimit: 1 }, async (world) => {
-    await world.driveUntilCompactions(1);
-    assert.equal(await world.pivot.probe.mainCompactions(), 1);
-  });
-});

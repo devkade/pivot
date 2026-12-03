@@ -5,3 +5,10 @@ node_modules/
 .omo/
 .scratch/
 __pycache__/
+# The console's build output. The directory itself is kept (a release archive needs its entry), so a user-level `dist/`
+# rule cannot hide the placeholder.
+!packages/console/dist/
+packages/console/dist/*
+!packages/console/dist/.gitkeep
+# The gate builds the page into a directory like this one beside dist/ and removes it once it is published or refused.
+packages/console/.dist-next-*

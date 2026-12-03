@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Cursor, EntryId, EntryRecord, ToolExecutionApi } from "@earendil-works/pi-durable";
 
 const PAGE = 200;

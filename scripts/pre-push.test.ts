@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { isolatedGitEnv } from "./release-fixture.ts";
+
+const publicEmail = "contributor@example.com";
+
+function repository(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "pivot-pre-push-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const remote = join(root, "remote.git");
+  const work = join(root, "work");
+  const run = (args: string[], author = publicEmail, committer = publicEmail) => {
+    const result = spawnSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: isolatedGitEnv({
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GIT_AUTHOR_NAME: "Contributor",
+        GIT_COMMITTER_NAME: "Contributor",
+        GIT_AUTHOR_EMAIL: author,
+        GIT_COMMITTER_EMAIL: committer,
+      }),
+    });
+    if (result.error) throw result.error;
+    return result;
+  };
+  const push = (...refs: string[]) => run(["-C", work, "push", "origin", ...refs]);
+  const git = (args: string[], author?: string, committer?: string) => {
+    const result = run(["-C", work, ...args], author, committer);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const bareInit = run(["init", "--bare", "--template=", remote]);
+  assert.equal(bareInit.status, 0, bareInit.stderr);
+  const workInit = run(["init", "--template=", "--initial-branch=main", work]);
+  assert.equal(workInit.status, 0, workInit.stderr);
+  const commit = (author?: string, committer?: string) => {
+    git(["commit", "--allow-empty", "-m", "Example commit"], author, committer);
+    return git(["rev-parse", "HEAD"]);
+  };
+  // Establish shared history before installing the hook.
+  const base = commit("contributor@example");
+  git(["remote", "add", "origin", remote]);
+  git(["push", "origin", "main"]);
+  mkdirSync(join(work, ".githooks"));
+  copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(work, ".githooks", "pre-push"));
+  git(["config", "core.hooksPath", ".githooks"]);
+  return { base, commit, git, push };
+}
+
+test("pre-push allows clean updates, new branches and deletions without rechecking remote history", (t) => {
+  const repo = repository(t);
+  const clean = repo.commit("contributor@local.example.com");
+  const update = repo.push("main", "HEAD:refs/heads/topic");
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), `${clean}\trefs/heads/topic`);
+  const deletion = repo.push(":refs/heads/topic");
+  assert.equal(deletion.status, 0, deletion.stderr);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-push lets an existing ref advance to history another destination ref already has", (t) => {
+  const repo = repository(t);
+  const legacy = repo.commit("contributor@example");
+  // A branch shared before the hook existed carries the machine-local commit.
+  repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "HEAD:refs/heads/legacy"]);
+  const result = repo.push("main");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/main"]), `${legacy}\trefs/heads/main`);
+});
+
+for (const [role, suffix, ref] of [
+  ["author", ".local", "main"],
+  ["committer", ".LAN", "HEAD:refs/heads/topic"],
+  ["author", ".localdomain", "HEAD:refs/heads/topic"],
+  ["committer", ".home", "main"],
+  ["author", "", "main"],
+] as const) {
+  test(`pre-push rejects a machine-local ${role} email at example${suffix}, even below a clean tip`, (t) => {
+    const repo = repository(t);
+    const email = `contributor@example${suffix}`;
+    const bad = role === "author" ? repo.commit(email) : repo.commit(publicEmail, email);
+    repo.commit();
+    const result = repo.push(ref);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, new RegExp(`${bad}.*${role}`));
+    assert.match(result.stderr, /git config user\.email you@example\.com/);
+    assert.match(result.stderr, /git rebase --exec 'git commit --amend --no-edit --reset-author' <base>/);
+    assert.ok(!result.stderr.includes(email), "do not echo a machine-local email");
+    const remoteMain = repo.git(["ls-remote", "origin", "refs/heads/main"]);
+    assert.equal(remoteMain, `${repo.base}\trefs/heads/main`);
+    assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+  });
+}

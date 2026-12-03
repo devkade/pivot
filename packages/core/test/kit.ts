@@ -1,4 +1,4 @@
-import { createHost } from "@earendil-works/chord/next";
+import { createHost } from "@earendil-works/chord";
 import { mkdir } from "node:fs/promises";
 import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -59,6 +59,28 @@ export const call = (name: string, args: Parameters<typeof fauxToolCall>[1]): As
 export function parseTrigger(text: string): { ref: string; thread: string } | undefined {
   const match = /^\[trigger (\S+)\] .* in thread (\S+)/.exec(text);
   return match ? { ref: match[1]!, thread: match[2]! } : undefined;
+}
+
+// What create_ticket's result says: the Ticket and the Thread that has nothing in it yet. A Main written by a test reads
+// it the way the real one does, taking the thread to answer in from here rather than from the trigger it came from.
+export function parseCreateResult(text: string): { displayId: string; thread: string } | undefined {
+  const match = /^ticket (\S+) (?:created|already existed); its thread is (\S+);/.exec(text);
+  return match ? { displayId: match[1]!, thread: match[2]! } : undefined;
+}
+
+// The `[ticket … created …]` entry the core writes right after create_ticket returns: Main's own record of that call,
+// which lands in the same request just after the tool result. A scripted Main that routes on the last message reads it
+// as the step that follows the tool result.
+export function parseCreatedEntry(text: string): { displayId: string; thread: string } | undefined {
+  const match = /^\[ticket (\S+) created from \S+; its thread is (\S+)\]/.exec(text);
+  return match ? { displayId: match[1]!, thread: match[2]! } : undefined;
+}
+
+// The Ticket a Main call was just told it opened, from either form: the tool result itself or the creation entry after it.
+export function openedIn(last: Last): { displayId: string; thread: string } | undefined {
+  if (last.role === "toolResult") return parseCreateResult(last.text);
+  if (last.role === "user") return parseCreatedEntry(last.text);
+  return undefined;
 }
 
 // The id a tool shows for a Ticket created with `brief`: `<slug>-<ticketId>`, from the title's slug (src/slug.ts).
@@ -273,6 +295,8 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 export interface StartConfig {
   readonly main: Scripted;
   readonly exec?: Scripted;
+  // The `api` both faux providers report, "faux-main" and "faux-exec" when absent: a hook that keys on the provider's API sees it.
+  readonly providerApi?: string;
   // Absent: no Executor extension is loaded and the core runs Tickets on its built-in Executor (needs `builtin`).
   readonly executor?: ExecutorExtension;
   // More Executor entries by id, loaded next to `executor` (entry id TEST_EXECUTOR_ID). `defaultExecutor` picks the default entry id.
@@ -309,11 +333,15 @@ export interface StartConfig {
   readonly mainContextWindow?: number;
   readonly compaction?: CompactionSettings;
   readonly outboxSweepMs?: number;
+  // How long a new Ticket's thread may stay silent before the core's held opening line goes out (outbox.ts).
+  readonly openNoticeDelayMs?: number;
   readonly resumeWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
   readonly onEvent?: (event: PivotEvent) => void;
   // The reply nudge (reply-nudge.ts), off unless a test asks for it, as in the core.
   readonly replyNudge?: boolean;
+  // The loop stop (loop-stop.ts): passed to the core as given, so absent stays absent; off unless a test asks for it.
+  readonly mainLoopRounds?: number;
   readonly now?: () => number;
   // codemode in the Main Session (`.scratch/codemode/issues/02`). Absent: off.
   readonly mainCodemode?: boolean;
@@ -359,8 +387,8 @@ export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
-  const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
+  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(repeat(config.main.factory));
@@ -414,10 +442,12 @@ export async function startPivot(config: StartConfig) {
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
     ...(config.now ? { now: config.now } : {}),
     outboxSweepMs: config.outboxSweepMs ?? 0,
+    ...(config.openNoticeDelayMs === undefined ? {} : { openNoticeDelayMs: config.openNoticeDelayMs }),
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.replyNudge === true ? { replyNudge: true } : {}),
+    ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
@@ -482,3 +512,14 @@ export async function withPivot<T>(config: StartConfig, body: (pivot: Started) =
     await pivot.stop();
   }
 }
+
+// A Ticket's first Assignment has started. Creating a Ticket posts nothing, so a story that used to wait for the start
+// notice's send waits for this instead: a Report before it is ignored.
+export function whenAssigned(pivot: Started, telemetry: ObservedTelemetry, ticketId: string): Promise<void> {
+  return telemetry.waitFor(async () => ((await pivot.core.read({ kind: "ticket", ticketId }))?.assignments ?? 0) >= 1, `the Assignment of ${ticketId} to start`);
+}
+
+// A ThreadView reduced to what it subscribes: the tests that compare subscriptions are not about when the thread last
+// heard a message (`lastMessageAt`).
+export const subscriptionsOf = (view: { readonly threadKey: string; readonly tickets: readonly string[] } | undefined) =>
+  view === undefined ? undefined : { threadKey: view.threadKey, tickets: view.tickets };

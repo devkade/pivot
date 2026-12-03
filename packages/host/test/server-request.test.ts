@@ -29,11 +29,21 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
+  assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
+  assert.deepEqual(post("/api/tickets/t%2D1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } }, "the id decodes");
+  const longStop = post(`/api/tickets/${"t".repeat(BOUNDS.id + 1)}/stop`, {});
+  assert.equal(longStop.ok === false && longStop.error.code, "invalid_input", "a Ticket id past its bound");
+  const emptyStop = post("/api/tickets//stop", {});
+  assert.equal(emptyStop.ok === false && emptyStop.error.code, "not_found", "no Ticket id: no such route");
+  assert.equal(get("/api/tickets/t-1/stop").ok, false, "a stop is a POST");
 
   // A GET outside /api/ is an asset request; the allowlist, not the parser, decides whether that file exists.
   assert.deepEqual(get("/app.js"), { ok: true, request: { kind: "asset", name: "app.js" } });
-  const nested = get("/static/../secret");
-  assert.equal(nested.ok === false && nested.error.code, "not_found", "an asset name never holds a path");
+  assert.deepEqual(get("/parts/composer.js"), { ok: true, request: { kind: "asset", name: "parts/composer.js" } }, "one of the page's layers");
+  for (const path of ["/static/../secret", "/parts/../secret", "/a/b/c.js", "/.hidden", "/parts/.hidden", "//x.js"]) {
+    const refused = get(path);
+    assert.equal(refused.ok === false && refused.error.code, "not_found", `${path}: an asset name is one directory deep at most and never climbs`);
+  }
   assert.equal(post("/api/health", {}).ok, false, "a read route does not take a POST");
 });
 
@@ -133,6 +143,9 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ model: { provider: "p", model: "m2" } }), "invalid_input", "no role");
   assert.equal(refused({ role: "executorx", model: { provider: "p", model: "m2" } }), "invalid_input", "an unknown role");
   assert.equal(refused({ role: "main" }), "invalid_input", "the settings file requires a model for each role");
+  assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: "high" }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: "high" } }, "Main's level alone: the host keeps the model it holds");
+  assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: null }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: null } }, "an explicit clear is a level too");
+  assert.equal(refused({ role: "executor", thinkingLevel: "high" }), "invalid_input", "the Executor's level is not this route's");
   assert.equal(refused({ role: "main", model: null }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "", model: "m2" } }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");

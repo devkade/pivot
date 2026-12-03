@@ -1,0 +1,35 @@
+// The page is served from an allowlist (server/assets.ts), so a file the build starts to write (a split chunk, an image)
+// and leave off the list would 404 in the browser and nowhere else. Every file the build writes is on the list.
+
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { assetOf } from "../src/server/assets.ts";
+
+const VITE = fileURLToPath(new URL("../../../node_modules/vite/bin/vite.js", import.meta.url));
+const CONSOLE = fileURLToPath(new URL("../../console/", import.meta.url));
+
+test("every file the console build writes is served, at its path below the output", async () => {
+  const out = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  try {
+    await promisify(execFile)(process.execPath, [VITE, "build", CONSOLE, "--outDir", out, "--emptyOutDir", "--bypass-lock"]);
+    const files = (await readdir(out, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(out, join(entry.parentPath, entry.name)).split(sep).join("/"));
+    assert.ok(files.includes("index.html") && files.includes("app.js") && files.includes("app.css"), `the build wrote the page: ${files.join(", ")}`);
+    assert.deepEqual(
+      files.filter((name) => assetOf(name) === undefined),
+      [],
+      "add these to STATIC_FILES in server/assets.ts, or make the build stop writing them",
+    );
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("only the three built files are served: a source path, a parent path and a manifest are not", () => {
+  for (const name of ["server.ts", "../package.json", "src/main.tsx", "app.js.map", ".gitkeep", "state/store.js"]) assert.equal(assetOf(name), undefined, name);
+});

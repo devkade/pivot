@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Which unit tests a change reaches (`.scratch/ci/issues/02`). The e2e side already exists in `e2e-affected.ts`; this
+// Which unit tests a change reaches. The e2e side already exists in `e2e-affected.ts`; this
 // reads the workspace graph and answers the same question one layer up, so a change runs the unit and contract tests of
 // the packages it can break instead of all 1000 of them.
 //
@@ -83,7 +83,7 @@ export function explain(paths: readonly string[], all = workspaces()): readonly 
     // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
     if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
     // Other docs, records and skills change nothing a test can notice.
-    if (/^(docs\/|\.scratch\/|\.re0\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
+    if (/^(docs\/|\.scratch\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
       return { path, packages: new Set<string>() };
     }
     return { path, packages: reach([path], all) };
@@ -103,7 +103,7 @@ export const PERIOD_FILES: readonly string[] = [
   "packages/core/src/runtime.ts",
 ];
 
-// The crash and Recovery tests live in their own directory (`.scratch/ci/issues/04`). They take most of core's time, so
+// The crash and Recovery tests live in their own directory. They take most of core's time, so
 // they run only when the period can have changed: one of PERIOD_FILES, the extension API they build on, the kits they
 // share, or the directory itself.
 export const RECOVERY_AREA = "packages/core/test/recovery/";

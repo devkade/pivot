@@ -106,15 +106,25 @@
     },
     {
       "paths": [
+        "packages/console/**"
+      ],
+      "suites": [
+        "console"
+      ],
+      "reason": "the page's own files reach only the suite that drives the page in a browser"
+    },
+    {
+      "paths": [
         "packages/host/src/server/**",
         "packages/host/src/storage.ts"
       ],
       "suites": [
+        "console",
         "user",
         "swap",
         "webhook"
       ],
-      "reason": "the suites that drive the host's HTTP server, its webhook routes and a person's say/history over it"
+      "reason": "the suites that drive the host's HTTP server, its webhook routes, a person's say/history over it, and the page it serves"
     },
     {
       "paths": [
@@ -133,12 +143,10 @@
         "docs/**",
         "verification/**",
         ".scratch/**",
-        ".re0/**",
         ".agents/**",
         ".github/**",
         ".githooks/**",
         "scripts/**",
-        "packages/e2e/live/**",
         "*.md",
         "packages/e2e/eval/**"
       ],

@@ -14,6 +14,7 @@ import {
   deferred,
   observedTelemetry,
   parseReport,
+  openedIn,
   parseTrigger,
   say,
   scripted,
@@ -38,8 +39,19 @@ export interface MainOptions {
 }
 
 // A Trigger "quick ..." or "hold ..." gets a direct reply; any other text becomes a ticket whose brief is that text.
+// What Main says in each new Ticket's thread: the core posts nothing there at creation (create-ticket.ts).
+export const MAIN_START = "started on it";
+
 export function mainForAsks(options: MainOptions = {}): Scripted {
+  const answered = new Set<string>();
   return scripted(async (last) => {
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      if (answered.has(opened.thread)) return say("");
+      answered.add(opened.thread);
+      return call("reply", { threadKey: opened.thread, text: MAIN_START });
+    }
+    if (last.role === "toolResult") return say("");
     const trigger = parseTrigger(last.text);
     if (trigger) {
       const ask = askOf(last.text);
@@ -300,7 +312,7 @@ export function settled(pivot: Started, telemetry: ObservedTelemetry, asks: read
       const view = await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId });
       if (view?.stage !== "completed") return false;
       const posts = textsIn(pivot.messenger, view.startThread);
-      if (!posts.includes(resultOf(ask.name)) || !posts.some((text) => text.startsWith("On it:"))) return false;
+      if (!posts.includes(resultOf(ask.name)) || !posts.includes(MAIN_START)) return false;
     }
     return (await pivot.probe.pendingReceipts()).length === 0;
   });
@@ -315,7 +327,7 @@ export async function assertAllCompleted(pivot: Started, asks: readonly Ask[]): 
     const thread = await threadOf(pivot.core, ask.ticketId);
     threads.add(thread);
     const posts = messenger.posts(thread);
-    assert.equal(posts.filter((post) => post.text.startsWith("On it:")).length, 1, `${ask.name}: one acknowledgement (I2)`);
+    assert.equal(posts.filter((post) => post.text === MAIN_START).length, 1, `${ask.name}: one start line, from Main (I2)`);
     assert.equal(posts.filter((post) => post.text === resultOf(ask.name)).length, 1, `${ask.name}: one result (I3)`);
     assert.equal(posts.length, 2, `${ask.name}: no other bot message`);
     const view = await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId });

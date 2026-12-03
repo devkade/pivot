@@ -19,12 +19,12 @@ import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { bashEntry } from "../bash-tool.ts";
 import type { Clock, Trigger } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
-import { call, fauxModels, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
+import { call, fauxModels, openedIn, parseReport, parseTrigger, say, scripted, type Msg } from "../kit.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "../recovery/discord-persistent.ts";
 import { appendEvent, callsPath, discordPath, resultPath, type ChildResult, type EventInput, type TicketResult } from "../recovery/events.ts";
-import { askFor, GUILD_ID, HELLO, SOURCE, WRITE_ASK } from "../recovery/scenarios.ts";
+import { askFor, GUILD_ID, HELLO, SOURCE, START_LINE, WRITE_ASK } from "../recovery/scenarios.ts";
 import {
   appendWatchdogEvent,
   markerFor,
@@ -126,6 +126,9 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   record({ t: "main.call", n, triggers, reports, toolResult: last.role === "toolResult" ? last.text : null });
   poke();
   if (kill?.kind === "model" && kill.model === "main" && kill.n === n) await killSelf(`main.call:${n}`);
+  // Main's start line in the new Ticket's thread; the core posts nothing there at creation.
+  const opened = openedIn(last);
+  if (opened) return call("reply", { threadKey: opened.thread, text: START_LINE });
   if (last.role === "toolResult") return say("ok");
   if (parseReport(last.text)) return say("noted");
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
@@ -284,7 +287,7 @@ async function theTicket() {
 async function readyToStall(): Promise<boolean> {
   const ticket = await theTicket();
   if (ticket?.view.stage !== "open") return false;
-  if ((await core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${ticket.ticketId}` }))?.status !== "sent") return false;
+  if (!threadBotTexts(ticket.ask.id).includes(START_LINE)) return false;
   return scenario === "stalled" || ticket.view.latestReport !== undefined;
 }
 
@@ -322,7 +325,7 @@ async function play(): Promise<void> {
 
 async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogResult }> {
   const ticket = (await theTicket()) ?? fail("no Ticket at quiescence");
-  const ack = await core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${ticket.ticketId}` });
+  const ack = threadBotTexts(ticket.ask.id).includes(START_LINE) ? "sent" : null;
   const dispositions: Record<string, string> = {};
   const ids = new Set<string>();
   for (const event of readWatchdogEvents(dir)) if (event.t === "tick") for (const id of event.raised) ids.add(id);
@@ -336,7 +339,7 @@ async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogRes
     stage: ticket.view.stage,
     assignments: ticket.view.assignments,
     outcome: null,
-    ack: ack?.status ?? null,
+    ack,
     seal: null,
   };
   return {
@@ -348,7 +351,7 @@ async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogRes
       ticketId: ticket.ticketId,
       startThread: ticket.view.startThread,
       stage: ticket.view.stage,
-      ack: ack?.status ?? null,
+      ack,
       latestReport: ticket.view.latestReport?.text ?? null,
       raisedTick: { status: raisedTick.status, raised: raisedTick.raised },
       lastTick: { status: lastTick.status, raised: lastTick.raised },

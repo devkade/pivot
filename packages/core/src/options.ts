@@ -2,7 +2,7 @@ import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import type { Facet, Principal } from "@earendil-works/chord/next";
+import type { Facet, Principal } from "@earendil-works/chord";
 import type { AssignmentNote, WatchdogFactory } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
@@ -99,10 +99,17 @@ export interface PivotCoreOptions {
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the
   // host turns it on.
   replyNudge?: boolean;
+  // The loop stop (loop-stop.ts): after this many rounds in a row of the same tool calls in one Main run, Main is told it
+  // is repeating itself; after as many more, the run ends. Absent or 0: off, and Main's runs are what they were; the
+  // host sets it from `main.loopRounds`.
+  mainLoopRounds?: number;
   restartLimit?: number;
-  // Durable's compaction policy for the Main Session (`settings.compaction`). Absent: Durable's defaults. @slice S8
+  // Main's per-conversation compaction policy. Omitted fields and Executor conversations use Durable's defaults. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
+  // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts
+  // OPEN_NOTICE_DELAY_MS, default 60000). Main's own reply is what a person should see; this only bounds the silence.
+  openNoticeDelayMs?: number;
   // How long `deliver` waits for the previous period to settle before it rejects `unavailable` (default RESUME_WAIT_MS).
   resumeWaitMs?: number;
   // How long `stop` waits for the Ticket task to end before it rejects `unavailable` (default STOP_WAIT_MS).

@@ -334,6 +334,12 @@ export interface TicketView {
   readonly questions: readonly QuestionView[];
   readonly start: { readonly source: SourceInstance; readonly triggerId: string; readonly index: number };
   readonly startThread: ThreadKey;
+  /** When the Ticket opened with an answer channel. Absent when no opening announcement was tracked. */
+  readonly openingAt?: number;
+  /** Last observed platform post at opening: null for known empty, absent when unknown. */
+  readonly openingAfter?: string | null;
+  /** This Ticket's own fallback reached its channel, even without platform ordering evidence. */
+  readonly openingFallbackSent?: boolean;
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
@@ -411,6 +417,9 @@ export interface ThreadView {
   readonly threadKey: ThreadKey;
   /** Tickets subscribed to this Thread, oldest Subscription first; kept after a Ticket ends. */
   readonly tickets: readonly TicketId[];
+  /** When Pivot last posted in this Thread (ms since the epoch); 0 when it never did. @slice S1a */
+  readonly lastMessageAt: number;
+  readonly lastMessageOrder?: string;
 }
 
 /** One Health board entry; `key` is namespaced by the extension name (`<extension>/<entry key>`). */
@@ -754,22 +763,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** The entry points S6 implements: S4's plus `stop` and `retry`. */
-export type S6EntryPoint = S4EntryPoint | "stop" | "retry";
-
-export type S6Core = Pick<Core, S6EntryPoint>;
-
-/** The entry points S9 implements: S6's plus `entries` and `watchEntries`. */
-export type S9EntryPoint = S6EntryPoint | "entries" | "watchEntries";
-
-export type S9Core = Pick<Core, S9EntryPoint>;
-
-/** The entry points S10 implements: S9's plus `progress`, an Executor Session's heartbeat. */
-export type S10EntryPoint = S9EntryPoint | "progress";
-
-export type S10Core = Pick<Core, S10EntryPoint>;
-
-/** What the host's HTTP server uses: S10's entry points plus `setAgent`, and the job and Main controls the page drives. */
-export type ConsoleEntryPoint = S10EntryPoint | "setAgent" | "abortMain" | "jobs" | "killJob";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, and the job and Main controls the page drives. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

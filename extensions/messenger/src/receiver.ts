@@ -25,7 +25,7 @@ function historyReader(transport: DiscordTransport, channelId: string, retry: ()
 
 // What the receiving half needs from the messenger: the sending half owns the bot's identity, the reply targets and the
 // address rules, because a post and an ingest both read them.
-export interface ReceiverDeps {
+interface ReceiverDeps {
   readonly source: Trigger["source"];
   readonly transport: DiscordTransport;
   readonly topChannels: readonly string[];
@@ -45,7 +45,7 @@ export interface ReceiverDeps {
   readonly posted: (event: DiscordMessageEvent) => void;
 }
 
-export interface Receiver {
+interface Receiver {
   start(receive: Receive, context: SourceContext): Promise<ExtensionHandle>;
   health(): readonly HealthEntry[];
   // Resolves when every live event, catch-up and scheduled retry so far has been processed.

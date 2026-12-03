@@ -26,7 +26,7 @@ const samples = [
 ] as const;
 
 test("reports categories and lines without echoing the values", () => {
-  const path = ".re0/notes.md";
+  const path = "docs/notes.md";
   const text = ["heading", ...samples.map(([, value]) => value)].join("\n");
   assert.deepEqual(scan(path, text), samples.map(([kind], i) => ({ path, line: i + 2, kind })));
 });

@@ -29,7 +29,7 @@ const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "drop
 // report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
 // says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
 // Report.
-export type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
+type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
@@ -90,7 +90,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
-    const latestMessage = state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey;
+    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey);
+    const replyThreads = [startThread, ...attached, ...(latestMessage === undefined ? [] : [latestMessage])];
     const threadsLine = [
       `threads: start ${startThread}`,
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
@@ -105,7 +106,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
         : [];
-    await rt.root.submit(tx, {
+    await rt.root.admit(tx, {
       type: "input",
       content: [
         `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
@@ -117,10 +118,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,
-      whenBusy: "followUp",
+      whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread },
+        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
       },
     });
     const firstEnding = ending !== undefined && recorded === null;
@@ -137,4 +138,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
   return { result: committed.kind, stage: committed.stage };
+}
+
+// A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent
+// heartbeats to that thread, which can be the channel the request came from. Only a Report that answers names it.
+function latestMessageOf(state: string, thread: string | undefined): string | undefined {
+  return state === "progress" ? undefined : thread;
 }

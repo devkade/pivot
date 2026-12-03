@@ -5,7 +5,7 @@
 //
 // Configured after the subagent and dag entries:
 //   "dag-required": {"package": "@pivot-bench/dag-required", "settings": {}}
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, section, type EntryRecord, type PromptInput, type ToolExecutionApi, type ToolRegistration, type Wrap } from "@earendil-works/pi-durable";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { int, obj, opt, type Static } from "@earendil-works/pi-schema";

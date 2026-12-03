@@ -73,11 +73,7 @@ const PUBLIC_NAMES: Readonly<Record<string, readonly string[]>> = {
   ".re0/research/benchmarks/situations-stall-scope-attention.md": ["/home/user"],
   "doc/ulw-research/benchmark-conversion/wave-1-shell-worlds.md": ["/root/scan_data.stl", "/root/mass_report.json"],
 };
-const ARTICLE_PATHS = new Set([
-  ".re0/iteration/v2-pi-native-gateway/re0-memo.md",
-  "scripts/check-internal-config.ts",
-  ...["article-assessment", "cases", "reading-notes", "structure-analysis"].map((name) => `.re0/research/agent-systems/deepseek-super-agent/${name}.md`),
-]);
+const ARTICLE_PATHS = new Set(["scripts/check-internal-config.ts"]);
 // This public source uses a snowflake just like Discord, including in its translation mirror.
 const PUBLIC_ARTICLES = ["https://x.com/DeepSeekHarness/status/2116857257245987236", "api.fxtwitter.com/DeepSeekHarness/status/2116857257245987236"];
 

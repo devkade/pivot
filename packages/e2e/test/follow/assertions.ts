@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACK_PREFIX, askMessage, loadContext, type Loaded } from "../recovery/assertions.ts";
+import { isStartLine, askMessage, loadContext, type Loaded } from "../recovery/assertions.ts";
 import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
 import { followAckFor, HELLO, isFollowMessage, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
@@ -89,7 +89,7 @@ export function assertFollow(ctx: FollowContext, _kind: Kind): void {
   const ticket = result.tickets[0]!;
 
   const startTexts = botTexts(ctx, askId);
-  assert.equal(count(startTexts, (t) => t.startsWith(ACK_PREFIX)), 1, `one acknowledgement; thread holds ${JSON.stringify(startTexts)}`);
+  assert.equal(count(startTexts, isStartLine), 1, `one start line; thread holds ${JSON.stringify(startTexts)}`);
   assert.equal(ticket.ack, "sent");
 
   const followThread = followMessage!.channelId;

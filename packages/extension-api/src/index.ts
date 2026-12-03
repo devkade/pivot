@@ -22,7 +22,8 @@ export type { EntryId } from "./entry.ts";
 export { ATTACH_POINTS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
-export type { ChannelAPI, SendAttempt } from "./channel-api.ts";
+export type { ChannelAPI, ChannelPost, ChannelSendResult, SendAttempt } from "./channel-api.ts";
+export { postIsAfter } from "./channel-api.ts";
 export { splitText, textLength } from "./text.ts";
 export type { TextLimit, TextUnit } from "./text.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
@@ -78,4 +79,4 @@ export type { Assignment, AssignmentReason, Report, ReportState } from "./report
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";
-export type { ReceiptSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";
+export type { ThreadSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";

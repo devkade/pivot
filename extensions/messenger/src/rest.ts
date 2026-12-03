@@ -83,14 +83,21 @@ function referenceFromRaw(raw: RawMessage): DiscordReference | undefined {
   };
 }
 
+function messageStampFromRaw(raw: Pick<RawMessage, "id" | "timestamp">): { id: string; timestamp: number } {
+  const timestamp = Date.parse(raw.timestamp);
+  if (typeof raw.id !== "string" || !/^\d+$/.test(raw.id) || !Number.isFinite(timestamp)) {
+    throw new Error("discord: invalid message id or timestamp");
+  }
+  return { id: raw.id, timestamp };
+}
+
 export function messageEventFromRaw(raw: RawMessage): DiscordMessageEvent {
   const reference = referenceFromRaw(raw);
   return {
-    id: raw.id,
+    ...messageStampFromRaw(raw),
     channelId: raw.channel_id,
     author: authorFromRaw(raw.author),
     content: raw.content,
-    timestamp: Date.parse(raw.timestamp),
     mentions: (raw.mentions ?? []).map((m) => m.id),
     ...(reference !== undefined ? { reference } : {}),
     ...(raw.nonce !== undefined && raw.nonce !== null ? { nonce: String(raw.nonce) } : {}),
@@ -129,15 +136,15 @@ export function createDiscordRest(options: DiscordRestOptions) {
   }
 
   return {
-    async sendMessage(channelId: string, content: string, nonce: string, replyToMessageId?: string): Promise<{ id: string }> {
-      const posted = await call<{ id: string }>("POST", `/channels/${channelId}/messages`, {
+    async sendMessage(channelId: string, content: string, nonce: string, replyToMessageId?: string): Promise<{ id: string; timestamp: number }> {
+      const posted = await call<Pick<RawMessage, "id" | "timestamp">>("POST", `/channels/${channelId}/messages`, {
         content,
         nonce,
         enforce_nonce: true,
         allowed_mentions: { parse: [] },
         ...(replyToMessageId !== undefined ? { message_reference: { message_id: replyToMessageId, fail_if_not_exists: false } } : {}),
       });
-      return { id: posted.id };
+      return messageStampFromRaw(posted);
     },
 
     async addReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
@@ -174,6 +181,11 @@ export function createDiscordRest(options: DiscordRestOptions) {
     },
 
     getMessage: async (channelId: string, messageId: string): Promise<DiscordMessageEvent> => messageEventFromRaw(await call<RawMessage>("GET", `/channels/${channelId}/messages/${messageId}`)),
+
+    async lastMessageId(channelId: string): Promise<string | null | undefined> {
+      const raw = await call<{ last_message_id?: string | null }>("GET", `/channels/${channelId}`);
+      return raw.last_message_id;
+    },
 
     async getChannel(channelId: string): Promise<DiscordChannelInfo> {
       const cached = parents.get(channelId);

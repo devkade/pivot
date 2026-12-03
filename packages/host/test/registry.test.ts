@@ -45,7 +45,7 @@ test("the Chord host wires the extensions: one Trigger becomes a Ticket, then sh
   const open = await running.core.read({ kind: "open-tickets" });
   assert.equal(open.length, 1, "one open Ticket");
   assert.equal(messenger.openedThreads.length, 1, "one thread opened");
-  assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, 1, "one ack");
+  assert.deepEqual(messenger.posts(messenger.openedThreads[0]!.threadKey), [], "creating the Ticket posted nothing: the core writes no start notice");
   // The start follows create_ticket asynchronously, so wait for it instead of asserting the moment the tool returns.
   await withTimeout(
     (async () => {

@@ -7,7 +7,7 @@
 import type { AgentAPI, AssignmentNote } from "@pivot/extension-api";
 import { ConfigError } from "./config-error.ts";
 
-export interface DefaultAgentEntry {
+interface DefaultAgentEntry {
   readonly package: string;
   readonly settings: unknown;
 }

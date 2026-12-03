@@ -33,12 +33,6 @@ export type {
   S1aEntryPoint,
   S4Core,
   S4EntryPoint,
-  S6Core,
-  S6EntryPoint,
-  S9Core,
-  S9EntryPoint,
-  S10Core,
-  S10EntryPoint,
   StopInput,
   StopResult,
   TicketId,
@@ -67,5 +61,3 @@ export { readStatus } from "./status.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
-
-export const CORE_PACKAGE_NAME = "@pivot/core";

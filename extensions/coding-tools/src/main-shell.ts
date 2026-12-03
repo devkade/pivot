@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { InboxDoc, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { agentRole } from "@pivot/extension-api";
 
@@ -65,7 +65,7 @@ const COLLECT_OUTPUT = `
 /** Queued input that frees Main at once: a person's message or an Executor's Report (both `followUp`), or a steer. */
 const FREEING_MODES = new Set(["followUp", "steer"]);
 
-export interface MainShellOptions {
+interface MainShellOptions {
   /** Seconds a command may hold Main. A job still running then becomes a Ticket of its own. */
   readonly limitSeconds: number;
   /** Where the output and exit files live: one directory per deployment, since prod and dev share `$TMPDIR`. */
@@ -261,7 +261,7 @@ async function handOver(
   const next = "Do not look for it or wait on it: end your turn now, and answer the next message.";
   const text =
     result.ticket !== undefined
-      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}; Pivot posts the start notice there and the ticket reports the result. ${next}`
+      ? `Job ${jobId} was still running after ${limit} s and moved to ticket ${result.ticket}, which reports the result in its own thread; there is nothing to post yourself. ${next}`
       : how.arrival
         ? `Job ${jobId} keeps running in the background. If it ends within ${limit} s of its start its result arrives as a message; otherwise it moves to a ticket of its own. ${next}`
         : `Job ${jobId} keeps running in the background; its result arrives as a message. ${next}`;

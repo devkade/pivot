@@ -5,7 +5,7 @@ A person asks Pivot about the state of the work. The Main Session answers: `read
 ## Sub-features
 
 - `status-list` answers about live Tickets from an unfiltered `read_tickets` and names finished work through a `read_tickets` search (a count is not a name).
-- `status-no-ticket` creates no Ticket, ack or thread for a question.
+- `status-no-ticket` creates no Ticket or thread for a question.
 
 ## How to get to it (user POV)
 
@@ -19,9 +19,9 @@ Preconditions:
 - Baseline from `README.md`. At least one Ticket exists in this run: run `new-ticket.md` first, so the answer has something to name.
 
 - **Ask.** Run `Q=$($S/say.sh "What are you working on right now, and what did you finish?")`.
-- **Answer.** Run `$S/wait-for.sh "$PIVOT_VERIFY_CHANNEL" . --after "$Q" --timeout 180`. Pivot should reply to `$Q` in the channel and name the earlier Ticket by the title from its ack. Use that title rather than expecting the words of the request verbatim.
-- **No Ticket.** In the channel there is no `On it:` post for `$Q`, and `messages.ts "$Q"` finds no thread.
-- **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" status` and `$S/spans.sh`, then `$S/stop.sh`. Look for `pivot.receive`/`pivot.route` for the question and one `pivot.outbox.send` for Main's `reply` (`messageId` `r_...`). There should be no `pivot.main-answer`, new `ack:` send, or new `pivot.ticket` span. Use the transcript for a long reply split across posts.
+- **Answer.** Run `$S/wait-for.sh "$PIVOT_VERIFY_CHANNEL" . --after "$Q" --timeout 180`. Pivot should reply to `$Q` in the channel and name the earlier Ticket by its title (the thread's name). Use that title rather than expecting the words of the request verbatim.
+- **No Ticket.** `messages.ts "$Q"` finds no thread, and `ticket-id.sh "$Q" --timeout 30` finds no Ticket.
+- **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" status` and `$S/spans.sh`, then `$S/stop.sh`. Look for `pivot.receive`/`pivot.route` for the question and one `pivot.outbox.send` for Main's `reply` (`messageId` `r_...`). There should be no `pivot.main-answer`, `open:` send, or new `pivot.ticket` span. Use the transcript for a long reply split across posts.
 
 ## Gotchas
 

@@ -12,8 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { AssistantMessage, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
-import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, say, scripted, withPivot, workDirEnv, type Scripted } from "../../../core/test/kit.ts";
-import { ticketIdOf } from "../../../core/src/ids.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, say, scripted, ticketIdOf, withPivot, workDirEnv, type Scripted } from "@pivot/core/testing";
 
 const usd = (x: number): string => (x === 0 ? "$0" : `$${x.toFixed(3)}`);
 // Same accounting as the Executor A/B: a request's prompt is uncached + cache-read + cache-write. Kept as functions so

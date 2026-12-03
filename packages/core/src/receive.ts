@@ -77,7 +77,7 @@ export function toDisposition(state: DispositionState): Disposition {
   };
 }
 
-export function executorsCard(rt: Runtime): string | undefined {
+function executorsCard(rt: Runtime): string | undefined {
   const available = rt.executors.available();
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
@@ -213,16 +213,17 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
           const candidateIds = candidates.map((candidate) => candidate.ticketId);
           doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          await rt.root.submit(tx, {
+          await rt.root.admit(tx, {
             type: "input",
             content: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)),
             requestId: `relay:${key}`,
-            whenBusy: "followUp",
+            whenBusy: "followUp", onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
               data: {
                 triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
                 threadKey: trigger.threadKeys[0],
+                replyOwed: trigger.addressed && channel !== undefined,
                 text: trigger.text,
               },
             },

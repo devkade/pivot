@@ -1,5 +1,5 @@
-import type { Context } from "@earendil-works/chord";
-import type { ConversationId, JsonObject, ToolExecutionApi, ToolExecutionResult, ToolRegistration, Wrap } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import type { ConversationId, JsonObject, ToolExecutionApi, ToolRegistration, Wrap } from "@earendil-works/pi-durable";
 import { snapshotTree } from "./change.ts";
 import { REVIEW_TOOL } from "./ledger.ts";
 import { entriesOf, toolResults, type ToolResultText } from "./transcript.ts";
@@ -8,6 +8,16 @@ const BASE_KEY = "base";
 
 // allow-comment: a pi-durable beforeTool hook has no cwd and cannot commit; only a wrapped tool sees the directory and persists through its result
 // Read-only tools are left out: nothing they do changes the tree.
+type ToolOutcome = Awaited<ReturnType<ToolRegistration["execute"]>>;
+
+// The result carrying the base, or undefined when it cannot carry it: a parked call (pi-durable 1.7's ToolPark) has no
+// details, and details that are not a plain object cannot take a key. The caller then takes the base again next call.
+function withBase(result: ToolOutcome, tree: string): ToolOutcome | undefined {
+  if (result.kind !== undefined) return undefined;
+  if (result.details !== undefined && !isPlainObject(result.details)) return undefined;
+  return { ...result, details: { ...(result.details ?? {}), [BASE_KEY]: tree } };
+}
+
 export const BASE_WRAPPED_TOOLS = ["bash", "write", "edit", "codemode", "delegate", REVIEW_TOOL] as const;
 
 export function baseOf(results: readonly ToolResultText[]): string | undefined {
@@ -41,6 +51,7 @@ export function baseWraps(): Wrap<ToolRegistration>[] {
   };
 
   return BASE_WRAPPED_TOOLS.map((tool) => ({
+    kind: "tool" as const,
     tool,
     wrap: (inner: ToolRegistration): ToolRegistration => ({
       ...inner,
@@ -53,7 +64,7 @@ export function baseWraps(): Wrap<ToolRegistration>[] {
         const mine = settle(api, context);
         taken.set(api.conversationId, mine);
         const found = await mine;
-        let result: ToolExecutionResult;
+        let result: ToolOutcome;
         try {
           result = await inner.execute(args, api, context);
         } catch (error) {
@@ -61,11 +72,9 @@ export function baseWraps(): Wrap<ToolRegistration>[] {
           throw error;
         }
         if (found === null || !found.record) return result;
-        if (result.details !== undefined && !isPlainObject(result.details)) {
-          taken.delete(api.conversationId);
-          return result;
-        }
-        return { ...result, details: { ...(result.details ?? {}), [BASE_KEY]: found.tree } };
+        const recorded = withBase(result, found.tree);
+        if (recorded === undefined) taken.delete(api.conversationId);
+        return recorded ?? result;
       },
     }),
   }));

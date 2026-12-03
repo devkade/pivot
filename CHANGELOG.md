@@ -5,6 +5,241 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- A Ticket's view in the console shows the Ticket's state over its conversation and, while the Ticket is in flight,
+  a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
+  the same core `stop` that Main's `stop_ticket` calls (`POST /api/tickets/<id>/stop`, a person's write that a
+  foreign Origin cannot make). The status line says what the core answered, and the view and the list then read
+  Stopped. A Ticket older than the list's first page, opened by a link or a kept tab, is read on its own, so its
+  state and Stop show too (`server-request.test.ts`, `server-http.test.ts`, `packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/ticket-stop.e2e.test.ts` at 1280 and 390 wide).
+- An ended Ticket's view in the console opens on its outcome: over the conversation, the outcome in a word, when it
+  ended, how long it ran, its Assignments, what its answers cost (marked as a lower bound while older entries are not
+  loaded), and the outcome text with its evidence folded under it. A Stopped Ticket, which has no outcome and no end
+  time, uses its last activity and says it never reopens. A Completed or Dropped Ticket's composer stays live and its
+  label says that sending reopens it; when the core resumes it, the status line says so and the view reads it as in
+  flight again (`packages/console/test/outcome.test.ts`, `packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/ended-ticket.e2e.test.ts` at 1280 and 390 wide).
+
+### Changed
+
+- Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
+  the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
+  or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'
+  spend). Executors are unchanged, and a model whose `compat.supportsLongCacheRetention` is `false` in Pi's `models.json`
+  keeps the short cache for Main too. The one-hour cache writes cost 1.6 times the five-minute writes
+  (`packages/core/test/main-cache.test.ts`).
+- The console is now a React 19, TypeScript and Tailwind app built with Vite (`packages/console`), replacing the
+  hand-written ES modules under `packages/host/src/server/static/`. What a person sees and does is meant to be
+  unchanged: the same layout at desktop and phone widths, the same URLs, keys and Korean wording. What changes is how
+  the page reaches the host: it is built, to `packages/console/dist/` (`npm run build:console`), and the host serves
+  those three files. A checkout builds it before the supervisor starts and in the gate of every change (so
+  `npm start`, `npm run start:dev` and the dev loop keep working), and a release carries the page built from its
+  tag (`scripts/build-release.mjs`), so an installed Pivot needs no toolchain. `npm run start:direct` builds the
+  page first in a checkout and starts at once where `pivot-release.json` is present. The gate builds into a
+  directory of its own and replaces the files in `dist/` only after the type checks and the config check have passed,
+  each by a rename, so a change that fails the gate keeps the old process and the old page, and the host never
+  reads half of a file. The host sends the page with `Cache-Control: no-cache` and an ETag. **One restart of the
+  supervisor is needed once:** a checkout whose supervisor started before this change has no page build in its gate,
+  so install the dependencies (`npm ci`) and restart the supervisor when you pull it (docs/environments.md). For work on the page alone,
+  `PIVOT_URL=http://127.0.0.1:<port> npm run dev -w @pivot/console` serves it with hot reload against a running host
+  on 127.0.0.1 only; its `/api` proxy lends the host's Origin to the dev page alone and refuses a write with a
+  missing, `null` or foreign Origin with 403 (`packages/console/test/dev-proxy.test.ts`,
+  `packages/host/test/console-page.test.ts`, `packages/e2e/test/console/`).
+
+- `runtime.compaction` tunes Main only, including when an existing Main Session reopens. Executors use Durable's defaults
+  (`packages/core/test/136-compaction-policy.test.ts`).
+
+- The console's status line, its one live region, now announces finished answers in one update per stream event,
+  with the first line of each answer, and announces each change in connection state. It does not announce answers
+  loaded from history or repeated failures in the same connection state. Browser tests also check that glyph-only
+  buttons have accessible names in both layouts.
+
+- The console's sidebar lists every Ticket in flight, however many newer ones there are: it reads them by status and
+  follows the list's cursor to its end, where it used to read one page of 20 and lose a quiet Ticket past it. Blocked
+  Tickets come first, then Attention, each longest-waiting question first, then the rest by newest activity. Each row
+  says its state in a word beside its glyph (진행 중, 대기 중, 질문 있음, 답 필요, 오류, 완료, 중단, 중지됨), and a reader hears
+  the title, the word and the age. The finished section counts every finished Ticket and shows them 20 at a time
+  behind "더 보기" (`packages/console/test/ticket-list.test.ts`, `packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/sidebar.e2e.test.ts` at 1280 wide).
+
+- The console says its connection and the Health board in words. The connection is live, reconnecting, or, after
+  three failed attempts in a row, "Pivot에 연결할 수 없습니다" with a Retry; both down states give the time Pivot was
+  last heard from, and the raw error sits apart from the label. The Health board is one line ("점검 N개 모두 정상" or
+  "점검 N개 중 k개 주의 필요") whose entries open above the status bar, those not ok first; a failed read keeps the
+  last state and says when it was read. A failed read of the Ticket list keeps the list, marks it stale with the time
+  it was read, and no longer marks the connection down (`packages/console/test/connection.test.ts`, `packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/status.e2e.test.ts` at 1280 wide).
+
+- The console's composer names one destination. The chip says where the text goes now ("받는 곳: Executor" or
+  "받는 곳: Main") and a click switches it; the label, the hint and the placeholder name the same place. A Stopped
+  Ticket's composer sends to Main, cannot switch, and says that the Ticket does not resume, instead of a delivery the
+  core refuses. `POST /api/say` about a Ticket that another source started no longer answers 400: Main gets it in the
+  console's home Thread, its first line naming the Ticket, so Main never answers in a Thread another source owns
+  (`packages/console/test/destination.test.ts`, `packages/console/test/state.test.ts`, `server-http.test.ts`,
+  `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide).
+
+- The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
+  <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
+  host is down keeps a Ticket's address, and the next reload opens it (`packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/view-url.e2e.test.ts`, which also checks reload, Back and Forward, a pasted address, and
+  one read for an unknown Ticket).
+
+- The console picks its layout from the window's width: at 720 px and under it shows the phone layout, one screen at a
+  time with a way back to the list of conversations; wider, the desktop layout. Rotating a phone or resizing the
+  window swaps the layout in place and keeps what is open, the draft, the caret and the reading position. The open
+  view is in the address (`#/main`, `#/all`, `#/ticket/<id>`), so a reload, Back and a copied link open the same
+  thing in either layout; a link to a Ticket the host does not know opens Main (`packages/console/test/state.test.ts`,
+  `packages/e2e/test/console/shells.e2e.test.ts`).
+- The console's desktop layout is an editor-like frame: a title bar with the search entry and the toggles, an activity
+  bar, the Ticket list in a sidebar that collapses and can sit on either side, a body of tabs, Main in its own sidebar
+  on the other side, the Jobs, Models and Extensions panel under the body, and a status bar. Main stays in sight
+  while a Ticket is read, and its conversation is never opened as a tab; Alt+M or the title bar's Main toggle hides
+  and shows it with its draft and reading position kept. A Ticket or All opens as a tab (opening it again focuses
+  that tab), the tab strip answers ArrowLeft, ArrowRight and Delete, closing the open tab opens its neighbour, and a
+  reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. In a
+  window under 1100 px the Ticket list lies over the body while opened and closes on a pick, and Main's sidebar
+  narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
+  its placeholder is an example (`packages/console/test/tabs.test.ts`, `packages/console/test/state.test.ts`, `packages/console/test/shortcuts.test.ts`,
+  `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
+- An opt-in loop stop for Main (`main.loopRounds`, off by default): with a count N set, a Main run that sends the same
+  tool calls with the same arguments N rounds in a row, with no new input, is told it is repeating itself, and if it
+  sends those same calls N more times its run ends. What queued behind the run (a Report, a job's result, a person's
+  message) is then delivered instead of waiting for the loop (#44: a Ticket's result never reached its thread while
+  Main called `find_tickets` 285 times), nothing queued is withdrawn and no Ticket is touched. A person such a run still
+  owed an answer, whether it was ended or stopped with no text after the warning, is asked for once more, as the reply
+  nudge does, also after a restart that changed the setting. Same arguments in another key order are the same call.
+  Results are not compared, so a call whose answer changes can still count as a repeat; that is why it is off unless
+  set. The log lines `pivot: main loop steered` and
+  `pivot: main loop stopped` are best-effort notices, not proof of either effect. Executors are not covered: the
+  built-in Executor keeps its `maxTurns` policy (`packages/core/test/140-loop-stop.test.ts`).
+- The console reads in Korean, with Pivot's own nouns (Ticket, Executor, Main, Report and the rest of the glossary)
+  kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, after the
+  system's appearance: a five-step type scale (nothing under 12 px, 13 px on a phone, 16 px phone inputs), spacing
+  in steps of 4 px, text at 4.5:1 contrast or more, targets of 24 px (44 px on a phone), a 2 px focus ring inside
+  every control, and no animation under reduced motion; red marks only errors. A skip link is the first stop, one
+  status line says what a send, a stop, a model change or a job kill did, icon buttons are named, the model and
+  thinking toggles name the picker they open, and Escape closes a picker or the panel from any focus and returns
+  focus to what opened it (`packages/e2e/test/console/look.e2e.test.ts` at 1440, 1280 and 390 wide in light and
+  dark, `packages/console/test/state.test.ts`, `packages/console/test/time.test.ts`).
+- On the desktop, Main's header has an Enlarge button ("크게 보기", pressed while enlarged) that spreads Main over the
+  body and back; the tabs, the open tab, Main's draft and the line being read stay as they were. Opening a tab while
+  Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. The Jobs, Models and Extensions
+  panel and an enlarged Main exclude each other: opening the panel (its toggle or Cmd/Ctrl+.) shrinks Main, and
+  enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
+  a view opens that view (`packages/console/test/state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
+  wide).
+- On the phone, the console's top bar holds the navigation: the list of conversations at its left, then the open
+  view's name, Main, the connection and the panel toggle. Under it one thing shows at a time at the full width, with
+  no column beside it: the open Ticket, All or Main, or the list over it with the search entry. Opening anything
+  takes the list away, the list button brings it back at the same scroll position, the list and Main buttons close
+  the panel when it is open, and whatever lies under the list or the panel cannot be reached until it closes. The
+  composer stays above the on-screen keyboard, long words and the line under an answer (model, thinking level,
+  tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
+  address opens Main first (decision D10) (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
+  390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
+- Stop now cancels Main's run through Durable's conversation abort instead of aborting tasks one by one. It still
+  leaves background work running and keeps queued Triggers, Reports, job results and reply nudges for the next run,
+  now using `onAbort: "keep"` (#137; `packages/core/test/jobs.test.ts` JB6).
+- Pivot now runs on the pi packages at 1.7.0 (it was 1.5.0: Durable, Chord, pi-ai, Codemode and the coding agent move
+  together). Back up `pivot.sqlite` and `telemetry.sqlite` before the first start on it, because the upgrade is one way
+  for stored state. The first start migrates `telemetry.sqlite` in place, and a 1.5.0 build then refuses to open it, so
+  an older release does not start until the file is restored from the backup or deleted (at most 7 days of spans are
+  lost). A generation or tool task still running in `pivot.sqlite` is saved at a newer version when it next commits,
+  and a 1.5.0 build blocks it. `pivot update` now backs up `telemetry.sqlite` with `pivot.sqlite` and puts both back
+  when the update fails, while an explicit `pivot rollback` switches releases and restores no data. The update's
+  offline config check, run before anything switches, fails on a configured model that Pi's 1.7.0 catalog no longer
+  lists (for example `openai/gpt-5-chat-latest`). Model requests keep their `pi.ai.request` span, which the 1.7.0
+  runtime still does not open (`scripts/pivot.test.ts`, `packages/host/test/model-telemetry.test.ts`).
+
+### Fixed
+
+- A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
+  beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
+  keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
+- In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
+  cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
+  `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
+  `packages/e2e/test/console/composer-ime.e2e.test.ts` in Chrome; not tried with a real input method).
+- In the console, a model saved for Main in the Models view now shows in Main's composer at once, and a thinking-level
+  change made from the composer keeps that model: the level-only write names no model, and the host keeps the one its
+  settings file holds when it takes the write, under the settings lock (`POST /api/models` accepts Main's level without
+  a model; #220; `packages/console/test/state.test.ts`, `packages/host/test/models-panel.test.ts`).
+
+- A background job that finishes while Pivot is checking on it is reported as finished with its exit code, not as
+  lost. The check read the exit file, then looked for the process, and a job that ended in between was recorded `lost`
+  even though its exit file said 0; it now reads the exit file again after seeing the process gone. This was the
+  intermittent #105 timeout on Ubuntu CI (#142; `jobs.test.ts` JB12).
+
+### Removed
+
+- `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
+  of the rename to `prompts`. Use `pivot prompts` and `prompts.projects`. A standalone launcher saved before this release
+  still answers `pivot instructions` (as `prompts`) until it is refreshed; the launcher in this tree has no such alias.
+  `migrate --settings-only`, which `pivot update` runs, renames the key in a settings file in place and refuses a file that has both; a checkout that is not migrated
+  stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
+  `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
+
+## 0.3.1 — 2026-12-03
+
+### Added
+
+- GitHub's web issue flow offers bug and task forms, and a new pull request has a template (#252).
+
+### Changed
+
+- A new Ticket's thread no longer gets the core's `On it: <title> (ticket <id>)` line. `create_ticket` tells Main the
+  Ticket's id, title and thread, and Main says in that thread, in the person's language, that the work started: the
+  core no longer writes into a person's thread on Main's behalf; calling it again for the same Ticket does not ask for
+  a second announcement. If Pivot cannot establish that it posted in the thread within a minute, the core attempts one
+  fact-only line, `ticket <id> opened: <title>`, and the host logs `pivot: ticket unanswered`
+  (`ticket-start.test.ts` TS1-TS4, `create-ticket.test.ts` C15-C17, `s1a.e2e.test.ts`). This replaces 0.3.0's
+  instruction that Pivot sends the start notice (#94).
+  An earlier Discord post confirmed during a retry does not cancel the fallback. A channel that cannot prove a post
+  came after the opening may get the fallback as well as Main's reply (`ticket-start.test.ts`, shared-thread cases).
+- The Watchdog's `receipt-pending` finding is now `ticket-silent`: an open Ticket with a tracked messenger opening for
+  which Pivot has no evidence of its own post in the thread `silentThreadMs` (default 900000) after it opened. The
+  `receiptPendingMs` setting is replaced by `silentThreadMs`; a settings file that still names `receiptPendingMs` fails
+  validation, and the Watchdog reads Ticket and Thread snapshots rather than Receipts. A confirmed fallback settles
+  its own Ticket even when the channel cannot establish post order (`connection-silent.test.ts`,
+  `watchdog.e2e.test.ts` E-SILENT).
+- A thread read (`read({ kind: "thread" })`) returns `lastMessageAt` (`0` when no post time is recorded) and, when the
+  channel can prove it, `lastMessageOrder` (`watchdogs.test.ts` W3).
+- While Main answers a Report or a fault note, its `reply` uses a destination from the current input, not an earlier
+  turn. A reply elsewhere is refused with `wrong_thread` and nothing is posted (`reply-thread.test.ts`).
+- A `progress` Report (heartbeat or note) no longer adds the `latest message from` thread as a reply destination; its
+  own and attached threads stay available. A Report that ends or asks can still name it
+  (`reply-thread.test.ts` RT4, RT6).
+- Main's two ticket-reading tools, `find_tickets` and `read_ticket`, are one tool, `read_tickets`: without a ticket id
+  it lists and searches as `find_tickets` did; with one (slug-id or bare id) it reads that ticket as `read_ticket` did.
+  Both modes now say what an open ticket's Executor is doing, so Main can tell a ticket that is silent but working from
+  one with nothing running: the tool or model call in flight and for how long (`bash "npm test" for 18m`, the turn count
+  against the cap), or that no run is in flight and how the last one ended (answered, `turn_limit`, `model_error`,
+  `aborted`). An Executor the core cannot observe, such as an external one without an agent profile, reads
+  `activity unavailable` instead of "no run yet". The list stays within 6000 characters and an activity value within
+  300. A `read({ kind: "ticket" | "tickets" })` caller asks for the same activity with `activity: true`; a read that
+  omits it is unchanged (`ticket-activity.test.ts` TA1-TA5 and its external-Executor case, `read-tools.test.ts`
+  TL1-TL9).
+
+### Fixed
+
+- Main's answer to a Report or a new Ticket's opening keeps the reply destinations that are still owed through the
+  "answer not sent" nudge. A Report and an opening that share a thread are tracked separately, a Report's already
+  settled destinations are not carried into a new Ticket's nudge, and replies queued before an update keep a usable
+  destination. A send whose outcome is uncertain is rechecked under the thread's send lock before any fallback is
+  posted, and only a channel's confirmation counts as a post (#216; `reply-nudge.test.ts`, `reply-thread.test.ts`,
+  `ticket-start.test.ts`).
+
+### Tests and verification
+
+- The pre-push hook rejects outgoing commits whose author or committer email is machine-local, without printing the
+  address, and skips commits a destination ref already has when an existing ref moves (`scripts/pre-push.test.ts`).
+- `verify-pivot` reads the Ticket id from the run's status and checks the thread from the person's opening message,
+  instead of extracting an id from an `On it:` line (`.agents/skills/verify-pivot/scripts/ticket-of.test.ts`). The
+  live Discord journey counts distinct confirmed replies in the Ticket thread, excluding the fallback; the operator
+  checks their content and order (#216; `packages/e2e/live/discord-live.ts`, not run here).
+
 ## 0.3.0 — 2026-12-01
 
 ### Added
@@ -13,7 +248,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   what the person wants) and an optional `pointsAt` (an earlier message whose text is quoted from its own record, at
   most 2,000 characters). The Executor reads the person's words first, then Main's reading labelled as Main's, with
   the rule that the person's words win and that it asks when the two disagree; live and resumed deliveries alike.
-  Nothing is refused without them, and a delivery without them is unchanged. `read_tickets` shows the context Main
+  Nothing is refused without them, and a delivery without them is unchanged. `read_ticket` shows the context Main
   gave (`deliver-context.test.ts` DC1-DC3, `prompt-files.test.ts`).
 - When a person answers a Discord message with Discord's reply, Main's trigger card gains an `in reply to:` line
   naming the replied-to message, its author, whether it is Pivot's own, and its text (cut to 300 characters); a
@@ -27,13 +262,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- Main's two ticket-reading tools, `find_tickets` and `read_ticket`, are one tool, `read_tickets`: without a ticket id
-  it lists and searches as `find_tickets` did; with one (slug-id or bare id) it reads that ticket as `read_ticket` did.
-  Both modes now say what an open ticket's Executor is doing, so Main can tell a ticket that is silent but working from
-  one with nothing running: the tool or model call in flight and for how long (`bash "npm test" for 18m`, the turn count
-  against the cap), or that no run is in flight and how the last one ended (answered, `turn_limit`, `model_error`,
-  `aborted`). The list stays within 6000 characters and an activity value within 300 (`ticket-activity.test.ts`
-  TA1-TA5, `read-tools.test.ts` TL1-TL9).
 - Release verification and deployment examples use operator-supplied settings instead of a specific installation.
 
 ### Fixed

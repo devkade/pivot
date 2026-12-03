@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import type { PivotEvent } from "../src/index.ts";
-import { call, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const ASK = "event-test request text that must never reach an event";
@@ -13,6 +13,9 @@ const kinds = <K extends PivotEvent["kind"]>(events: readonly PivotEvent[], kind
 
 test("events: a Ticket from Trigger to relayed result reports each step once, with ids and no text", OPTIONS, async () => {
   const main = scripted((last) => {
+    // Main's own start line in the new thread: the core posts nothing at creation.
+    const started = openedIn(last);
+    if (started) return call("reply", { threadKey: started.thread, text: "started on it" });
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: ASK });
     const report = parseReport(last.text);
@@ -42,12 +45,14 @@ test("events: a Ticket from Trigger to relayed result reports each step once, wi
     );
     assert.equal(opened.startThread, messenger.openedThreads[0]!.threadKey);
     assert.deepEqual(
-      kinds(events, "receipt").map((event) => [event.result, event.attempts, event.messageId.startsWith("ack:")]),
+      kinds(events, "receipt").map((event) => [event.result, event.attempts, event.messageId.startsWith("r_")]),
       [
         ["sent", 1, true],
-        ["sent", 1, false],
+        ["sent", 1, true],
       ],
+      "two sends, both Main's own replies: its start line and the result; none of them the core's",
     );
+    assert.deepEqual(kinds(events, "ticket-unanswered"), [], "Main answered, so the held line never went out");
     assert.deepEqual(kinds(events, "ticket-finished"), [{ kind: "ticket-finished", ticketId: opened.ticketId, outcome: "completed" }]);
     assert.ok(!JSON.stringify(events).includes("must never reach an event"), "no message text in any event");
   });
@@ -78,7 +83,6 @@ test("events: delivered, stopped and failed are each reported", OPTIONS, async (
     const third = await messenger.emit({ text: "third", addressed: false });
     const { ticketId: delivering } = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: "work one" });
     const { ticketId: failing } = await core.createTicket({ source: SOURCE, triggerId: second.triggerId, brief: "work two" });
-    await telemetry.waitEnded("pivot.outbox.send", 2);
 
     await core.deliver({ ticketId: delivering, source: SOURCE, triggerId: third.triggerId });
     await core.report({ ticketId: failing, state: "failed", text: "could not" });

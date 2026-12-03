@@ -11,7 +11,7 @@ const dir = await mkdtemp(join(tmpdir(), "pivot-lifecycle-"));
 after(() => rm(dir, { recursive: true, force: true }));
 
 test("lifecycle lines: a real host run logs each step with ids only", { timeout: 60_000 }, async () => {
-  const { log, completed, open, chatter } = await populate(join(dir, "pivot.sqlite"));
+  const { log, completed, chatter, startSent, startPending } = await populate(join(dir, "pivot.sqlite"));
   const lines = log.lines;
 
   const inOrder = [
@@ -19,7 +19,7 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
     /^pivot: disposition source=\S+ trigger=\S+ main-session candidates=none$/,
     new RegExp(`^pivot: disposition source=\\S+ trigger=\\S+ started tickets=${completed}$`),
     new RegExp(`^pivot: ticket opened ticket=${completed} thread=\\S+$`),
-    new RegExp(`^pivot: receipt sent message=ack:${completed} thread=\\S+ attempts=1$`),
+    new RegExp(`^pivot: receipt sent message=${startSent} thread=\\S+ attempts=1$`),
     new RegExp(`^pivot: ticket finished ticket=${completed} outcome=completed$`),
   ];
   let from = 0;
@@ -30,8 +30,8 @@ test("lifecycle lines: a real host run logs each step with ids only", { timeout:
   }
 
   assert.ok(
-    lines.some((line) => new RegExp(`^pivot: receipt failed message=ack:${open} thread=\\S+ attempts=1 error=.+$`).test(line)),
-    "the failed acknowledgement is logged with the messenger's reason",
+    lines.some((line) => new RegExp(`^pivot: receipt failed message=${startPending} thread=\\S+ attempts=1 error=.+$`).test(line)),
+    "the failed start line is logged with the messenger's reason",
   );
   assert.ok(lines.some((line) => new RegExp(`^pivot: disposition source=\\S+ trigger=${chatter} filtered$`).test(line)), "the unaddressed message is logged as filtered");
   assert.ok(lines.every((line) => line.startsWith("pivot: ")));
@@ -48,8 +48,11 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 2, error: "Invalid Form Body:\nMust be 2000 or fewer in length" }),
     lifecycleLine({ kind: "receipt", messageId: "m2", threadKey: "chat:1" as never, result: "failed", attempts: 8, error: "Invalid Form Body", final: true }),
     lifecycleLine({ kind: "ticket-finished", ticketId: "k1", outcome: "stopped" }),
+    lifecycleLine({ kind: "main-loop-steered", tools: ["read_tickets"], rounds: 3 }),
+    lifecycleLine({ kind: "main-loop-stopped", tools: ["read_tickets", "read_health"], rounds: 3 }),
     lifecycleLine({ kind: "reply-nudged", threadKeys: ["chat:1"] }),
     lifecycleLine({ kind: "answer-not-sent", threadKeys: ["chat:1", "chat:2"] }),
+    lifecycleLine({ kind: "ticket-unanswered", ticketId: "k1", threadKey: "chat:1" as never }),
   ];
   assert.deepEqual(lines, [
     "pivot: trigger received source=chat trigger=t1 addressed=no duplicate",
@@ -59,7 +62,10 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     "pivot: receipt failed message=m2 thread=chat:1 attempts=2 error=Invalid Form Body: Must be 2000 or fewer in length",
     "pivot: receipt failed message=m2 thread=chat:1 attempts=8 error=Invalid Form Body final",
     "pivot: ticket finished ticket=k1 outcome=stopped",
+    "pivot: main loop steered tools=read_tickets rounds=3",
+    "pivot: main loop stopped tools=read_tickets,read_health rounds=3",
     "pivot: reply nudged threads=chat:1",
     "pivot: answer not sent threads=chat:1,chat:2",
+    "pivot: ticket unanswered ticket=k1 thread=chat:1",
   ]);
 });

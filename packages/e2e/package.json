@@ -1,10 +1,9 @@
 {
   "name": "@pivot/e2e",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "live:discord": "node live/discord-live.ts",
     "test:kill": "node --test 'test/recovery/*.kill.test.ts'",
     "test:concurrent": "node --test 'test/concurrent/*.kill.test.ts'",
     "test:follow": "node --test 'test/follow/*.kill.test.ts'",
@@ -19,14 +18,17 @@
     "test:swap": "node --test 'test/swap/*.e2e.test.ts'"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-telemetry": "1.5.0",
-    "@pivot/coding-tools": "0.3.0",
-    "@pivot/core": "0.3.0",
-    "@pivot/extension-api": "0.3.0",
-    "@pivot/extension-messenger": "0.3.0",
-    "@pivot/extension-watchdog": "0.3.0",
-    "@pivot/host": "0.3.0"
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-telemetry": "1.7.0",
+    "@pivot/coding-tools": "0.3.1",
+    "@pivot/core": "0.3.1",
+    "@pivot/extension-api": "0.3.1",
+    "@pivot/extension-messenger": "0.3.1",
+    "@pivot/extension-watchdog": "0.3.1",
+    "@pivot/host": "0.3.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
   }
 }

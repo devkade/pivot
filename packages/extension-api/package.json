@@ -1,6 +1,6 @@
 {
   "name": "@pivot/extension-api",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,9 +9,9 @@
     "./testing": "./src/testing/index.ts"
   },
   "peerDependencies": {
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0"
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0"
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'"

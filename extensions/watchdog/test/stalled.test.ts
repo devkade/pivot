@@ -51,17 +51,17 @@ describe("stalled-ticket", () => {
 
   it("T3 a new Report or a new Assignment is a new episode", async () => {
     const r = rig();
-    addTicket(r, ticket("A"));
+    const a = addTicket(r, ticket("A"));
     const { wd } = await r.start();
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();
     const t1 = r.clock.now();
-    r.reader.tickets[0] = ticket("A", { latestReport: { state: "progress", text: "working", receivedAt: t1 } });
+    r.reader.tickets[0] = { ...a, latestReport: { state: "progress", text: "working", receivedAt: t1 } };
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();
-    r.reader.tickets[0] = ticket("A", { assignments: 2 });
+    r.reader.tickets[0] = { ...a, assignments: 2 };
     await wd.tick();
     r.clock.advance(STALL);
     await wd.tick();
@@ -87,12 +87,12 @@ describe("stalled-ticket", () => {
 
     for (const state of ["idle", "progress"]) {
       const s = rig();
-      addTicket(s, ticket("X"));
+      const x = addTicket(s, ticket("X"));
       const run = await s.start();
       await run.wd.tick();
       s.clock.advance(STALL - 10 * MIN);
       const at = s.clock.now();
-      s.reader.tickets[0] = ticket("X", { latestReport: { state, text: state, receivedAt: at } });
+      s.reader.tickets[0] = { ...x, latestReport: { state, text: state, receivedAt: at } };
       s.clock.advance(10 * MIN);
       await run.wd.tick();
       assert.equal(s.rx.accepted.length, 0, state);

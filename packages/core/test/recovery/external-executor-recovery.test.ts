@@ -10,14 +10,13 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { ExecutorExtension } from "@pivot/extension-api";
-import { call, deferred, observedTelemetry, parseReport, parseTrigger, quiesce, say, scripted, shownAs, startPivot, type Scripted, type Started } from "../kit.ts";
-import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
-import { ackText } from "../../src/messages.ts";
+import { call, deferred, observedTelemetry, openedIn, parseReport, parseTrigger, quiesce, say, scripted, startPivot, type Scripted, type Started } from "../kit.ts";
+import { armedBy, assertExactPosts, assertQuietReopen, fellArmed, MAIN_START, RESULT_TEXT, shield, TEST_OPTIONS, TICKET_ID } from "../recovery-kit.ts";
 
-// The brief `mainThatRelays` gives `create_ticket`, and the ack it makes the core post at creation: shared by EX1-EX3
+// The brief `mainThatRelays` gives `create_ticket`, and the line Main itself says in the new thread: shared by EX1-EX3
 // so each can assert the exact per-thread post list, the same shape X2/X3/X6 expect of a real SIGKILL at the same points.
 const BRIEF = "write hello.txt containing hi";
-const ACK = ackText(shownAs(TICKET_ID, BRIEF), BRIEF);
+const ACK = MAIN_START;
 
 // `recovery-kit.ts`'s `mainThatRelays` calls `create_ticket` for every Trigger card it sees, which is wrong for EX2's
 // second (follow-up) Trigger: it would open a second Ticket instead of letting the explicit `core.deliver` below reach
@@ -25,7 +24,16 @@ const ACK = ackText(shownAs(TICKET_ID, BRIEF), BRIEF);
 // (`packages/e2e/test/executors/child.ts`, which only calls `create_ticket` on a Trigger whose text requests the work).
 function mainThatCreatesOnce(): Scripted {
   let created = false;
+  let answered = false;
   return scripted((last) => {
+    // Main answers in the Ticket's new thread itself, once: the core posts nothing there at creation.
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      if (answered) return say("ok");
+      answered = true;
+      return call("reply", { threadKey: opened.thread, text: MAIN_START });
+    }
+    if (last.role === "toolResult") return say("ok");
     const trigger = parseTrigger(last.text);
     if (trigger) {
       if (created) return say("ok");

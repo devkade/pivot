@@ -9,7 +9,8 @@ export const STALL = 1_800_000;
 export const NO_TIMER = 1_000 * HOUR;
 
 export function ticket(id: string, extra: Partial<TicketSnapshot> = {}): TicketSnapshot {
-  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, ...extra };
+  const startedAt = extra.startedAt ?? Date.now();
+  return { ticketId: id, stage: "open", startThread: `discord:t-${id}`, brief: `brief ${id}`, assignments: 1, startedAt, openingAt: startedAt, openingAfter: null, ...extra };
 }
 
 export function readOnlyContext(onCall: (what: string) => void = () => {}): SourceContext {
@@ -66,9 +67,14 @@ export function rig(): Rig {
   };
 }
 
-export function addTicket(r: Rig, t: TicketSnapshot): TicketSnapshot {
+// A Ticket the Watchdog watches. Its Start Thread counts as heard from by default, which is the ordinary Ticket: Main
+// answers in it the moment it is created, so a fixture that cares about other findings does not also raise the silent
+// one. `silent: true` is the case this build added: nothing was ever posted in the new Ticket's Thread.
+export function addTicket(r: Rig, t: TicketSnapshot, options: { readonly silent?: boolean } = {}): TicketSnapshot {
   r.reader.tickets.push(t);
   r.reader.threads.add(t.startThread);
+  if (options.silent === true) r.reader.lastPost.delete(t.startThread);
+  else r.reader.lastPost.set(t.startThread, { order: "1", postedAt: r.clock.now() });
   return t;
 }
 

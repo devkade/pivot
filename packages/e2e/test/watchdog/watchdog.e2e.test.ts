@@ -15,10 +15,10 @@ import { startPivotHost, type PivotProbe } from "@pivot/host";
 import { entryId, threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
-import { ACK_MESSAGE_PREFIX, createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
+import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { withTimeout } from "../kit.ts";
-import { call, deferred, fauxModels, observedTelemetry, parseReport, parseTrigger, say, scripted } from "../kit.ts";
+import { call, deferred, fauxModels, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted } from "../kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 const MESSENGER_SOURCE = { entry: entryId("fake-messenger") };
@@ -60,6 +60,7 @@ function noticeFields(body: string): Record<string, string> {
   }
   return fields;
 }
+const START_LINE = "started on it";
 const markerFor = (fields: Record<string, string>): string => `${MARKER} ${fields.kind} ${fields.ticket ?? fields.message ?? ""}`.trimEnd();
 
 interface Options {
@@ -67,6 +68,9 @@ interface Options {
   readonly openStorage?: () => Promise<Storage>;
   readonly afterStart?: (ticketId: string, context: ExecutorContext) => Promise<void>;
   readonly loop?: { onFailure?: () => void; onOpen?: (attempt: number) => void };
+  // Main stays silent after create_ticket instead of answering in the new thread: the run the silent-Ticket finding
+  // exists to catch.
+  readonly silentStart?: boolean;
 }
 
 async function startStack(options: Options = {}) {
@@ -91,15 +95,15 @@ async function startStack(options: Options = {}) {
   let pending: Counter | undefined;
   const main = scripted((messages) => {
     const last = messages.at(-1)!;
+    const opened = openedIn(last);
+    if (last.role === "user" && opened) created.bump();
     if (last.role === "toolResult") {
       pending?.bump();
       pending = undefined;
-      return say("ok");
     }
-    if (last.role === "user" && last.text.startsWith("[ticket ")) {
-      created.bump();
-      return say("ok");
-    }
+    // Main says its one start line in the new Ticket's thread; the core posts nothing there.
+    if (opened && options.silentStart !== true) return call("reply", { threadKey: opened.thread, text: START_LINE });
+    if (last.role === "toolResult" || opened) return say("ok");
     if (parseReport(last.text)) return say("noted");
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
     if (!trigger) return say("ok");
@@ -192,6 +196,15 @@ async function startStack(options: Options = {}) {
     const ticketId = await ticketOf(trigger.triggerId);
     const view = await core().read({ kind: "ticket", ticketId });
     assert.ok(view, "the Ticket is readable");
+    // Main's start line lands before any stall clock moves, so a story that is not about silence never raises it.
+    if (options.silentStart !== true) {
+      await withTimeout(
+        (async () => {
+          while (((await core().read({ kind: "thread", threadKey: threadKey(view.startThread) }))?.lastMessageAt ?? 0) === 0) await new Promise((r) => setTimeout(r, 10));
+        })(),
+        "Main's start line to land",
+      );
+    }
     return { ticketId, thread: view.startThread };
   };
   const markers = (thread: string) => messenger.posts(threadKey(thread)).filter((p) => p.text.startsWith(MARKER));
@@ -336,27 +349,42 @@ test("E-UNKNOWN: a notify thread nobody posted in is skipped and stays unbound",
   }
 });
 
-test("E-ACK: the acknowledgement Receipt is readable by its prefix and a stuck one is noticed", OPTIONS, async () => {
-  const s = await startStack();
+test("E-SILENT: a Ticket whose thread nobody ever wrote in is noticed once, in that thread", OPTIONS, async () => {
+  // Main creates the Ticket and then says nothing: no start line, and the core posts none on its behalf.
+  const s = await startStack({ silentStart: true });
   try {
-    const first = await s.ask();
-    const receipt = await s.core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${first.ticketId}` });
-    assert.ok(receipt, "the ack Receipt exists under the Watchdog's prefix");
-
-    s.messenger.failNextSends(1);
-    const held = await s.ask("Write b.txt containing bb and tell me when done.");
-    const ack = await s.core().read({ kind: "receipt", messageId: `${ACK_MESSAGE_PREFIX}${held.ticketId}` });
-    assert.equal(ack?.status, "pending", "the held send leaves the ack pending");
+    const { ticketId, thread } = await s.ask();
+    assert.equal((await s.core().read({ kind: "thread", threadKey: threadKey(thread) }))?.lastMessageAt, 0, "nothing reached the new thread");
 
     assert.equal((await s.current().tick()).raised.length, 0);
-    s.manual.advance(DEFAULT_WATCHDOG_CONFIG.receiptPendingMs + SLACK_MS);
+    s.manual.advance(DEFAULT_WATCHDOG_CONFIG.silentThreadMs + SLACK_MS);
     const summary = await s.current().tick();
-    const id = summary.raised.find((r) => r.startsWith(`receipt:${ACK_MESSAGE_PREFIX}${held.ticketId}:`));
-    assert.ok(id, `the receipt detector fired; raised ${summary.raised}`);
-    await s.noticeReplies.reached(1, "Main to answer the receipt notice");
-    assert.equal(s.notices[0]!.fields.kind, "receipt-pending");
-    assert.equal(s.notices[0]!.fields.message, `${ACK_MESSAGE_PREFIX}${held.ticketId}`);
-    assert.equal(s.markers(held.thread).length, 1, "the notice was answered in the Ticket's thread");
+    const id = summary.raised.find((r) => r.startsWith(`silent:${ticketId}:`));
+    assert.ok(id, `the silent-thread detector fired; raised ${summary.raised}`);
+    await s.noticeReplies.reached(1, "Main to answer the silent-thread notice");
+    assert.equal(s.notices[0]!.fields.kind, "ticket-silent");
+    assert.equal(ticketIdFrom(s.notices[0]!.fields.ticket!), ticketId);
+    assert.equal(s.markers(thread).length, 1, "the notice was answered in the Ticket's thread");
+    for (let i = 0; i < 2; i++) assert.ok(!(await s.current().tick()).raised.includes(id), "the same silence is not raised again");
+  } finally {
+    await s.close();
+  }
+});
+
+test("E-SILENT-OK: a Ticket Main announced in its own thread raises no silent-thread notice", OPTIONS, async () => {
+  const s = await startStack();
+  try {
+    const { thread } = await s.ask();
+    await withTimeout(
+      (async () => {
+        while (((await s.core().read({ kind: "thread", threadKey: threadKey(thread) }))?.lastMessageAt ?? 0) === 0) await new Promise((r) => setTimeout(r, 10));
+      })(),
+      "Main's start line to land",
+    );
+    assert.deepEqual(s.messenger.posts(threadKey(thread)).map((p) => p.text), [START_LINE], "the thread's first post is Main's own line");
+    assert.equal((await s.current().tick()).raised.length, 0);
+    s.manual.advance(DEFAULT_WATCHDOG_CONFIG.silentThreadMs + SLACK_MS);
+    assert.ok(!(await s.current().tick()).raised.some((r) => r.startsWith("silent:")), "no silent-thread finding");
   } finally {
     await s.close();
   }

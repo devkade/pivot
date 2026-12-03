@@ -14,7 +14,7 @@ import { SettingsRefused, type SettingsFile } from "./settings-file.ts";
 export const SCOPES = ["both", "main", "executor"] as const;
 export type Scope = (typeof SCOPES)[number];
 
-export interface EntryRow {
+interface EntryRow {
   readonly id: string;
   readonly package: string;
   readonly enabled: boolean;
@@ -49,7 +49,7 @@ export class EntryChangeError extends Error {
   }
 }
 
-export interface EntriesPanelDeps {
+interface EntriesPanelDeps {
   // The settings file and its one writer, shared with the Models view so their edits never overwrite each other.
   readonly settings: SettingsFile;
   // The boot's own check of a settings file at `path` (load, compose, the agent bundles). Throws on a file a boot refuses.

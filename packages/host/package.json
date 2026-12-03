@@ -1,6 +1,6 @@
 {
   "name": "@pivot/host",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,28 +8,27 @@
   },
   "scripts": {
     "start": "node src/supervisor-cli.ts",
-    "start:direct": "node src/main.ts",
+    "start:direct": "[ -e ../../pivot-release.json ] || npm run build -w @pivot/console && node src/main.ts",
     "setup": "node src/setup-cli.ts",
     "launchd": "node src/launchd-cli.ts",
     "status": "node src/status-cli.ts",
     "check-config": "node src/check-config-cli.ts",
     "prompts": "node src/prompts-cli.ts",
-    "instructions": "node src/prompts-cli.ts",
     "migrate": "node src/migrate-cli.ts",
     "test": "node --test 'test/**/*.test.ts'"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0",
-    "@earendil-works/pi-telemetry": "1.5.0",
-    "@pivot/agent-skills": "0.3.0",
-    "@pivot/coding-tools": "0.3.0",
-    "@pivot/core": "0.3.0",
-    "@pivot/extension-api": "0.3.0",
-    "@pivot/extension-messenger": "0.3.0",
-    "@pivot/extension-watchdog": "0.3.0"
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0",
+    "@earendil-works/pi-telemetry": "1.7.0",
+    "@pivot/agent-skills": "0.3.1",
+    "@pivot/coding-tools": "0.3.1",
+    "@pivot/core": "0.3.1",
+    "@pivot/extension-api": "0.3.1",
+    "@pivot/extension-messenger": "0.3.1",
+    "@pivot/extension-watchdog": "0.3.1"
   }
 }

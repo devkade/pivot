@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -107,7 +107,7 @@ describe("check:deps rules, each with a violating fixture", () => {
     const extension = (name: string) => ({
       ...CLEAN,
       "extensions/other/package.json": JSON.stringify({ name: "@pivot/extension-other" }),
-      "extensions/other/src/index.ts": `import { defineTool } from "@pivot/agent-kit";\nexport const pivotExtension = defineTool({ name: "${name}", scope: "executor", create: () => undefined });\n`,
+      "extensions/other/src/index.ts": `import { defineTool } from "@earendil-works/pi-durable";\nexport const tool = defineTool({ name: "${name}" });\n`,
     });
     assert.deepEqual(await rulesOf(extension("create_ticket")), ["B13"]);
     assert.deepEqual(await rulesOf(extension("report")), ["B13"]);
@@ -186,18 +186,71 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'import { x } from "../../core/src/runtime.ts";\nexport { x };\n' }), []);
   });
 
-  it("B15: @pivot/tool-<name> defines the tool <name>, and nothing else is checked for it", async () => {
-    const toolPackage = (manifestName: string, body: string) => ({
-      ...CLEAN,
-      "extensions/tool-bash/package.json": JSON.stringify({ name: manifestName }),
-      "extensions/tool-bash/src/index.ts": body,
-    });
-    const defines = (name: string) => `import { defineTool } from "@pivot/agent-kit";\nexport const pivotExtension = defineTool({ name: "${name}", scope: "executor", create: () => undefined });\n`;
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", defines("bash"))), []);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", defines("shell"))), ["B15"]);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", 'export const pivotExtension = undefined;\n')), ["B15"]);
-    assert.deepEqual(await rulesOf(toolPackage("@pivot/tool-bash", `// defineTool({ name: "shell" })\n${defines("bash")}`)), [], "a comment is not a definition");
-    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/other/package.json": JSON.stringify({ name: "@pivot/extension-other" }) }), [], "only tool packages carry the promise");
+  it("B10: the e2e package, verification, scripts and .agents reach a package only by its public entries", async () => {
+    const at = (path: string, body: string) => rulesOf({ ...CLEAN, [path]: body });
+    assert.deepEqual(await at("packages/e2e/eval/a.ts", 'import { x } from "../../core/src/ids.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../../core/test/kit.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'export const x = await import("../../host/src/config.ts");\n'), ["B10"]);
+    assert.deepEqual(await at("verification/m/a.ts", 'export { x } from "../../packages/core/src/compaction.ts";\n'), ["B10"]);
+    assert.deepEqual(await at("scripts/a.ts", 'import { x } from "../extensions/messenger/src/index.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at(".agents/skills/s/scripts/a.test.ts", 'import { x } from "../../../../packages/host/src/config.ts";\nexport { x };\n'), ["B10"]);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/src/ids.ts";\nexport { x };\n'), ["B10"]);
+    // The public entries, the package's own files, a data file, a path in a string and a comment are free.
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/testing";\nimport { y } from "@pivot/host";\nimport { z } from "./b.ts";\nexport { x, y, z };\n'), []);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../src/kit.ts";\nexport { x };\n'), []);
+    assert.deepEqual(await at("scripts/a.ts", 'import pkg from "../packages/core/package.json" with { type: "json" };\nexport { pkg };\n'), []);
+    assert.deepEqual(await at("scripts/a.ts", 'export const fixture = \'import { x } from "../../core/src/runtime.ts";\';\n// import { y } from "../packages/core/src/ids.ts";\n'), []);
+  });
+});
+
+// The console page's layers: a shell over a part over the state (packages/console/src).
+const PAGE = "packages/console/src";
+const PAGE_CLEAN = {
+  ...CLEAN,
+  [`${PAGE}/main.tsx`]: 'import { Desktop } from "./shells/desktop.tsx";\nimport { createClient } from "./state/client.ts";\nvoid Desktop; void createClient({ fetch });\n',
+  [`${PAGE}/state/client.ts`]: 'import { x } from "./store.ts";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
+  [`${PAGE}/state/store.ts`]: "export const x = 1;\n",
+  [`${PAGE}/lib/hooks.ts`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { Console } from "./console.tsx";\nexport const useX = () => [react, x, Console];\n',
+  [`${PAGE}/lib/console.tsx`]: "export const Console = 1;\n",
+  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { useX } from "../lib/hooks.ts";\nimport { x } from "../state/store.ts";\nimport { el } from "./transcript.tsx";\nexport const Composer = () => [react, useX, x, el];\n',
+  [`${PAGE}/parts/transcript.tsx`]: "export const el = 1;\n",
+  [`${PAGE}/shells/desktop.tsx`]: '// a shell never calls fetch( itself\nimport { Composer } from "../parts/composer.tsx";\nexport const Desktop = () => Composer;\n',
+};
+
+describe("B18: the console page's layers", () => {
+  it("a page whose shells sit over parts over the state passes, comments naming fetch included", async () => {
+    assert.deepEqual(await rulesOf(PAGE_CLEAN), []);
+  });
+
+  it("a part that imports a shell fails, by a relative path or a climbing one", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/composer.tsx`]: 'import { Desktop } from "../parts/../shells/desktop.tsx";\nexport const Composer = () => Desktop;\n' }), ["B18"]);
+  });
+
+  it("a shell that calls fetch, opens an EventSource or any other network primitive itself fails", async () => {
+    for (const call of ["fetch(\"/api/say\")", "new EventSource(\"/api/follow\")", "new XMLHttpRequest()", "new WebSocket(\"ws://x\")", "navigator.sendBeacon(\"/x\")", "window.fetch (\"/api/tickets\")"]) {
+      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/shells/phone.tsx`]: `export const Phone = () => ${call};\n` }), ["B18"], call);
+    }
+  });
+
+  it("the state layer imports nothing but the state layer", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { el } from "../parts/transcript.tsx";\nexport const x = el;\n' }), ["B18"]);
+  });
+
+  it("lib imports only the state and itself", async () => {
+    for (const spec of ["../parts/transcript.tsx", "../main.tsx"]) {
+      assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/lib/hooks.ts`]: `import { y } from "${spec}";\nexport const useX = () => y;\n` }), ["B18"], spec);
+    }
+  });
+
+  it("the state layer imports no lib, by a relative path or a climbing one", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { Console } from "../lib/console.tsx";\nexport const x = Console;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/state/store.ts`]: 'import { Console } from "../state/../lib/console.tsx";\nexport const x = Console;\n' }), ["B18"]);
+  });
+
+  it("a part or a shell that imports a file beside src/ fails: lib is where what they share lives", async () => {
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/parts/transcript.tsx`]: 'import { cx } from "../cx.ts";\nexport const el = cx;\n' }), ["B18"]);
+    assert.deepEqual(await rulesOf({ ...PAGE_CLEAN, [`${PAGE}/shells/desktop.tsx`]: 'import { cx } from "../cx.ts";\nexport const Desktop = cx;\n' }), ["B18"]);
   });
 });
 
@@ -214,10 +267,11 @@ describe("check:deps lexer", () => {
 
 const CYCLE_CLEAN = {
   "packages/core/src/a.ts": 'import { b } from "./b.ts";\nexport const a = (): string => b;\n',
-  "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n',
+  "packages/core/src/b.ts": 'export const b = "b";\nexport type T = string;\n',
 };
+const TYPE_CYCLE = { ...CYCLE_CLEAN, "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n' };
 
-describe("B16: no runtime import cycle over value imports", () => {
+describe("B16: no import cycle, runtime or type-only, past the baseline", () => {
   it("a two-module value cycle fails, on both files", async () => {
     const rules = await rulesOf({
       ...CYCLE_CLEAN,
@@ -226,8 +280,23 @@ describe("B16: no runtime import cycle over value imports", () => {
     assert.deepEqual(rules, ["B16", "B16"]);
   });
 
-  it("a type-only cycle passes, since it vanishes at runtime", async () => {
-    assert.deepEqual(await rulesOf(CYCLE_CLEAN), []);
+  it("a type-only cycle fails too, since it still ties its files together", async () => {
+    assert.deepEqual(await rulesOf(TYPE_CYCLE), ["B16", "B16"]);
+  });
+
+  it("a type-only cycle the baseline counts passes; one more file in it fails", async () => {
+    const baseline = (counts: Record<string, number>): string => JSON.stringify({ "import-cycles": counts });
+    const counted = { ...TYPE_CYCLE, "scripts/check-deps.baseline.json": baseline({ "packages/core/src/a.ts": 1, "packages/core/src/b.ts": 1 }) };
+    assert.deepEqual(await rulesOf(counted), []);
+    assert.deepEqual(
+      await rulesOf({ ...counted, "packages/core/src/c.ts": 'import type { T } from "./a.ts";\nexport type U = T;\n', "packages/core/src/a.ts": 'import { b } from "./b.ts";\nimport type { U } from "./c.ts";\nexport const a = (): string => b;\nexport type V = U;\n' }),
+      ["B16", "B16"],
+    );
+  });
+
+  it("a baseline entry the tree no longer needs fails, so the slack cannot be spent again", async () => {
+    const stale = { "packages/core/src/a.ts": 'export const a = 1;\n', "scripts/check-deps.baseline.json": JSON.stringify({ "import-cycles": { "packages/core/src/a.ts": 1 } }) };
+    assert.deepEqual(await rulesOf(stale), ["B16"]);
   });
 
   it("a three-module cycle fails, and a cross-package cycle fails", async () => {
@@ -260,9 +329,11 @@ describe("B16: no runtime import cycle over value imports", () => {
     assert.deepEqual(await rulesOf({ ...CYCLE_CLEAN, "packages/core/src/c.ts": 'import "./c.ts";\nexport const c = 1;\n' }), []);
   });
 
-  it("the real tree has no runtime cycle", async () => {
+  it("the real tree has no runtime cycle, and no core file is in a type-only one", async () => {
     const { offenders } = await checkTree(repoRoot);
     assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
+    const baseline = JSON.parse(await readFile(join(repoRoot, "scripts", "check-deps.baseline.json"), "utf8")) as { "import-cycles": Record<string, number> };
+    assert.deepEqual(Object.keys(baseline["import-cycles"]).filter((file) => file.startsWith("packages/core/")), []);
   });
 });
 

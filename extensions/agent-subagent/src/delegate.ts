@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { configure, defineTool, type ConversationId, type SettledSubmissionRecord, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { readGraph, updateProgress, type CriterionNode } from "@pivot/extension-api";

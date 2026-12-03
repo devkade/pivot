@@ -2,18 +2,17 @@ import {
   threadKey,
   type ExtensionHandle,
   type Receive,
-  type ReceiptSnapshot,
   type SourceContext,
   type TicketSnapshot,
   type WatchdogFactory,
   type WatchdogExtension,
   type WatchdogReader,
 } from "@pivot/extension-api";
-import type { Receipt, S4Core, TicketView } from "./api.ts";
+import type { S4Core, TicketView } from "./api.ts";
 import { CoreError } from "./errors.ts";
 import type { RunningPivot } from "./options.ts";
 
-// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the extension-api names. It holds no
+// A Watchdog's scoped read of the core API: three reads, narrowed to the snapshots the extension-api names. It holds no
 // write path and no full TicketView.
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
@@ -24,11 +23,11 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
     },
     async thread(key) {
       const view = await core.read({ kind: "thread", threadKey: threadKey(key) });
-      return view === undefined ? undefined : { tickets: view.tickets };
-    },
-    async receipt(messageId) {
-      const receipt = await core.read({ kind: "receipt", messageId });
-      return receipt === undefined ? undefined : receiptSnapshot(receipt);
+      return view === undefined ? undefined : {
+        tickets: view.tickets,
+        lastMessageAt: view.lastMessageAt,
+        ...(view.lastMessageOrder === undefined ? {} : { lastMessageOrder: view.lastMessageOrder }),
+      };
     },
   };
 }
@@ -42,17 +41,11 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     startThread: ticket.startThread,
     brief: ticket.brief,
     assignments: ticket.assignments,
+    startedAt: ticket.startedAt,
+    ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
+    ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),
+    ...(ticket.openingFallbackSent === true ? { openingFallbackSent: true } : {}),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
-  };
-}
-
-function receiptSnapshot(receipt: Receipt): ReceiptSnapshot {
-  return {
-    messageId: receipt.messageId,
-    threadKey: receipt.threadKey,
-    status: receipt.status,
-    attempts: receipt.attempts,
-    updatedAt: receipt.updatedAt,
   };
 }
 
@@ -71,7 +64,7 @@ export function readOnlySourceContext(): SourceContext {
   };
 }
 
-export interface WatchdogHost {
+interface WatchdogHost {
   readonly core: Pick<S4Core, "read" | "receive">;
   // Settles when the session ends, either way; the Watchdogs stop then.
   readonly closed: Promise<unknown>;
@@ -79,7 +72,7 @@ export interface WatchdogHost {
   readonly onError: (error: unknown) => void;
 }
 
-export interface RunningWatchdogs {
+interface RunningWatchdogs {
   // Stops this generation once. Rejects if any cleanup failed or did not finish by its deadline.
   stop(): Promise<void>;
 }

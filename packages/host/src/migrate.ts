@@ -16,7 +16,7 @@ import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts
 // `operator.sock` named below is the old flat layout's path, from a pre-split install; the host does not open a
 // socket at all any more (structure 11), so a live host's own liveness check reads its PID file instead (isHostRunning).
 
-export interface MigrateDeps {
+interface MigrateDeps {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly home?: string;
   // A host on this home would write while we move its database, so a live host refuses the migration.
@@ -124,8 +124,12 @@ async function probePidFile(pidPath: string): Promise<boolean> {
   }
 }
 
-// The five settings-key moves config.json may need, collapsed to one pure rewrite: a maxTurns move, a skills move, the
-// plugins-to-extensions rename with its package renames, a replyGuard delete, and the socket/console drop. No I/O here;
+// Settings keys renamed with their value unchanged, as [old, new]. The key is renamed in place, so the entries keep the
+// order the person wrote them in; a file that has both is refused (migrateSettings) rather than merged.
+const RENAMED_KEYS = [["plugins", "extensions"], ["instructions", "prompts"]] as const;
+
+// The six settings-key moves config.json may need, collapsed to one pure rewrite: a maxTurns move, a skills move, the
+// plugins-to-extensions and instructions-to-prompts renames (with the package renames), a replyGuard delete, and the socket/console drop. No I/O here;
 // the caller decides whether to write the result and what to log.
 function migrateConfig(root: Record<string, unknown> | undefined): { readonly config: Record<string, unknown> | undefined; readonly moved: readonly string[] } {
   let next = root;
@@ -137,10 +141,10 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     delete (next.executors as Record<string, unknown>).maxTurns;
     moved.push("moved executors.maxTurns to executors.builtin.maxTurns");
   }
-  if (next?.plugins !== undefined) {
-    // Renamed in place, so the entries keep the order the person wrote them in.
-    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === "plugins" ? ["extensions", value] : [key, value])));
-    moved.push('renamed "plugins" to "extensions"');
+  for (const [from, to] of RENAMED_KEYS) {
+    if (next?.[from] === undefined) continue;
+    next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === from ? [to, value] : [key, value])));
+    moved.push(`renamed "${from}" to "${to}"`);
   }
   // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
   // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
@@ -216,7 +220,7 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
 type SettingsOutcome = { readonly kind: "refused"; readonly message: string } | { readonly kind: "done" } | { readonly kind: "continue" };
 
 // The settings phase: rewrite the keys that moved or were removed (`executors.maxTurns` under `executors.builtin`
-// (builtin-executor issue 04), `plugins` to `extensions`, and `main.replyGuard`, which is gone), then stop when the
+// (builtin-executor issue 04), `plugins` to `extensions`, `instructions` to `prompts`, and `main.replyGuard`, which is gone), then stop when the
 // layout has nothing to do. Every rewrite is independent of the layout, so it runs even on an already-migrated home: a
 // home that only has an old key still needs this command. One write keeps the file's shape when several apply.
 async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDeps): Promise<SettingsOutcome> {
@@ -230,8 +234,10 @@ async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDep
     } catch {
       deps.error(`${configPath} is not valid JSON; the settings keys were left as they are`);
     }
-    if (root?.plugins !== undefined && root.extensions !== undefined) {
-      return { kind: "refused", message: `refusing: ${configPath} has both "plugins" and "extensions"; merge them into "extensions" by hand, then run the migration again` };
+    for (const [from, to] of RENAMED_KEYS) {
+      if (root?.[from] !== undefined && root[to] !== undefined) {
+        return { kind: "refused", message: `refusing: ${configPath} has both "${from}" and "${to}"; merge them into "${to}" by hand, then run the migration again` };
+      }
     }
     const { config: next, moved } = migrateConfig(root);
     if (next !== undefined && moved.length > 0) {

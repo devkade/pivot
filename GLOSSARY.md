@@ -79,6 +79,10 @@ A Sidecar agent session, beside Pivot's process and started by its supervisor, t
 The observation surface built by each part of Pivot writing its status into its own entry only.
 _Avoid_: 관측면, health surface
 
+## Console
+
+For names of on-screen locations and their UI Pattern Atlas counterparts, see [Console UI names](docs/architecture/console-ui-names.md).
+
 ## Messages and conversations
 
 **Source**:
@@ -123,7 +127,8 @@ The link between a Ticket and a Thread. One Ticket can link to many Threads and 
 _Avoid_: 구독 테이블
 
 **Start Thread**:
-The Thread a Ticket started in. It is linked together with the Ticket and cannot be unlinked.
+The Thread a Ticket started in. It is linked together with the Ticket and cannot be unlinked. Creating a Ticket posts nothing in it: `create_ticket`'s result tells the Main Session the Ticket's id, title and Thread, and Main's own reply there is the first message a person reads. Only when nothing at all reaches the Thread within a minute does the core post one fact-only line, `ticket <id> opened: <title>` (the opening line), so a person is never left with an empty Thread; that line going out means Main's run failed to answer, and the host logs `pivot: ticket unanswered`. Pinned by `packages/core/test/ticket-start.test.ts`.
+_Avoid_: ack, start notice (the core-posted `On it:` line they named is gone)
 
 **Attached Thread**:
 A Thread linked to a Ticket later because a message pointed at that Ticket explicitly. Similar topics alone never create one.

@@ -13,7 +13,7 @@ export class WebhookMountError extends Error {
 
 // `undefined`: not a webhook path at all, so the person routes answer it. `unmounted`: under the prefix with nothing
 // mounted, which is a 404 no person route may claim.
-export type WebhookLookup = { readonly kind: "route"; readonly matched: WebhookMatch } | { readonly kind: "unmounted" };
+type WebhookLookup = { readonly kind: "route"; readonly matched: WebhookMatch } | { readonly kind: "unmounted" };
 
 export interface MountedWebhooks {
   match(pathname: string): WebhookLookup | undefined;

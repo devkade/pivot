@@ -6,8 +6,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { DEFAULT_AGENT_ENTRIES } from "../../../../packages/host/src/agent-entries.ts";
-import { loadPivotConfig } from "../../../../packages/host/src/config.ts";
+import { DEFAULT_AGENT_ENTRIES, loadPivotConfig } from "@pivot/host";
 
 const dir = await mkdtemp(join(tmpdir(), "verify-env-config-"));
 after(() => rm(dir, { recursive: true, force: true }));

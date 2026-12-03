@@ -1,6 +1,6 @@
 {
   "name": "pivot",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,16 +11,17 @@
     "extensions/*"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p packages/console/tsconfig.json",
     "lint": "biome lint --error-on-warnings",
     "test": "node scripts/test-unit.ts && npm run test:e2e",
     "test:unit": "node scripts/test-unit.ts",
     "test:e2e": "NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test 'packages/e2e/test/**/*.test.ts'",
     "test:e2e:affected": "node scripts/e2e-affected.ts",
     "check:deps": "node scripts/check-deps.ts",
+    "build:console": "npm run build -w @pivot/console",
     "start": "node packages/host/src/supervisor-cli.ts",
     "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/supervisor-cli.ts",
-    "start:direct": "node packages/host/src/main.ts",
+    "start:direct": "[ -e pivot-release.json ] || npm run build:console && node packages/host/src/main.ts",
     "check": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && PIVOT_KILL_REPEATS=${PIVOT_KILL_REPEATS:-1} PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test",
     "check:soak": "PIVOT_KILL_REPEATS=5 PIVOT_KILL_SET=all npm run check",
     "check:fast": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests && npm run check:size && npm run test:unit",
