@@ -40,6 +40,8 @@ const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({
   kind: i % 2 === 0 ? "user" : "assistant",
   text: i % 2 === 0 ? `질문 ${i + 1}: 지금 무엇이 돌고 있나요?` : `T1 is working on the build; ${i + 1} steps so far.`,
 }));
+// A code line wider than any column, which scrolls inside its block rather than widening the transcript.
+mainEntries.push({ id: "m.9", at: at(18), kind: "assistant", text: `\`\`\`sh\necho ${"long ".repeat(80)}\n\`\`\`` });
 
 let server: ConsoleServer;
 let browser: Browser;
@@ -155,6 +157,64 @@ for (const [viewport, rules] of SIZES) {
     } finally {
       await context.close();
     }
+  });
+}
+
+/** The left and right edges of the visible transcript column and composer frame of one view, in CSS pixels. */
+async function columnEdges(page: Page, view: string) {
+  return page.evaluate((key) => {
+    const edges = (selector: string) => {
+      const node = [...document.querySelectorAll<HTMLElement>(selector)].find((item) => item.offsetParent !== null);
+      const box = node?.getBoundingClientRect();
+      return box ? { left: box.left, right: box.right } : undefined;
+    };
+    const scroller = [...document.querySelectorAll<HTMLElement>(`.conv[data-view="${key}"] .conv-scroller`)].find((item) => item.offsetParent !== null);
+    return {
+      transcript: edges(`.conv[data-view="${key}"] .conv-rows`),
+      composer: edges(`.composer[data-view="${key}"] .composer-frame`),
+      sideways: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+      gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
+    };
+  }, view);
+}
+
+for (const [viewport] of SIZES.slice(0, 3)) {
+  test(`${viewport.width} wide: the transcript column has the composer's width and edges, in Main and in a Ticket, with or without scrollbars`, async () => {
+    const found: string[] = [];
+    const compare = async (page: Page, view: string, state: string) => {
+      const { transcript, composer, sideways, gutter } = await columnEdges(page, view);
+      assert.ok(transcript && composer, `${state}: both drawn`);
+      if (Math.abs(transcript.left - composer.left) > 0.5 || Math.abs(transcript.right - composer.right) > 0.5) {
+        found.push(`${state}: transcript ${transcript.left}..${transcript.right}, composer ${composer.left}..${composer.right}`);
+      }
+      if (sideways > 0) found.push(`${state}: the transcript scrolls ${sideways} px sideways`);
+      if (state.startsWith("scrollbars") && gutter === 0) found.push(`${state}: no scrollbar took width, so nothing was measured with one`);
+    };
+    const scrollbars = await launchBrowser({ classicScrollbars: true });
+    try {
+      for (const [shown, colorScheme] of [[browser, "light"], [browser, "dark"], [scrollbars, "light"], [scrollbars, "dark"]] as const) {
+        const state = `${shown === scrollbars ? "scrollbars " : ""}${colorScheme}`;
+        for (const [hash, view] of [["#/main", "main"], ["#/ticket/T1", "ticket:T1"]] as const) {
+          // Short enough that every transcript overflows, so the drawn scrollbar takes width.
+          const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
+          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
+          try {
+            await page.waitForSelector(`.conv[data-view="${view}"] .conv-rows .row`);
+            await compare(page, view, `${state} ${view}`);
+            // Main enlarged over the body is wider than the column's cap, so the cap is measured too.
+            if (view === "main" && viewport.width > 720) {
+              await page.click(".mainbar-wide");
+              await compare(page, view, `${state} Main enlarged`);
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    } finally {
+      await scrollbars.close();
+    }
+    assert.deepEqual(found, []);
   });
 }
 
