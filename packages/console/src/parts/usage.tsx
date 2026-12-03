@@ -4,14 +4,14 @@ import { useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { sortedEntries } from "../state/actions/index.ts";
-import { cacheHitRate, contextTone, contextUsePercent, formatContext, formatCost, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
+import { contextTone, contextUsePercent, formatContext, formatCost, formatHitRate, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import { viewKey } from "../state/store.ts";
 import type { Entry, View } from "../state/types.ts";
 
 function detailsOf(entry: Entry | undefined, contextWindow: number | undefined) {
   const usage = entry?.usage;
   if (!usage) return undefined;
-  const hit = `${cacheHitRate(usage).toFixed(1)}%`;
+  const hit = formatHitRate(usage);
   const ctx = contextUsePercent(usage, contextWindow);
   const context = ctx !== undefined && contextWindow !== undefined ? { percent: ctx, window: contextWindow } : undefined;
   return {

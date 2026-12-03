@@ -152,6 +152,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   offline config check, run before anything switches, fails on a configured model that Pi's 1.7.0 catalog no longer
   lists (for example `openai/gpt-5-chat-latest`). Model requests keep their `pi.ai.request` span, which the 1.7.0
   runtime still does not open (`scripts/pivot.test.ts`, `packages/host/test/model-telemetry.test.ts`).
+- The console's status line and its tooltip show the cache hit rate with two decimals (`적중률 99.85%`, was `99.9%`),
+  so responses over a context near a million tokens, which one decimal all read as 99.9%, can be told apart. The
+  context-use share keeps one decimal (`packages/console/test/status.test.ts`).
 
 ### Fixed
 
