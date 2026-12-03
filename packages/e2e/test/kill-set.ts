@@ -4,10 +4,10 @@
 // process shows (the real messenger's in-doubt send, an external Executor killed inside its own call, a kill inside a
 // model call or a codemode script, a message posted while the host is down) and one or two points per area so the real
 // assembly is still exercised. Catch-up after downtime runs twice here (CP-D1 after a kill at a commit, KS7 after a kill
-// inside a model call); its other copies are soak only. The audits behind each choice are in .scratch/ci-rules/.
+// inside a model call); its other copies are release only.
 //
-//   PIVOT_KILL_SET=merge   only the merge set; every other kill test is skipped, with the reason "soak only"
-//   PIVOT_KILL_SET=all     every kill test (the default, and what the nightly soak runs)
+//   PIVOT_KILL_SET=merge   only the merge set; every other kill test is skipped as release only
+//   PIVOT_KILL_SET=all     every kill test (the default, and what a release candidate and `release.yml` run)
 
 export type KillSet = "merge" | "all";
 
@@ -40,6 +40,6 @@ export function killSetOf(value: string | undefined): KillSet {
 export const KILL_SET: KillSet = killSetOf(process.env.PIVOT_KILL_SET);
 
 // The `skip` option for a kill test's describe: false runs it, a string skips it with that reason.
-export function soakOnly(id: string, set: KillSet = KILL_SET): false | string {
-  return set === "all" || MERGE_SET.has(id) ? false : "soak only (PIVOT_KILL_SET=merge)";
+export function releaseOnly(id: string, set: KillSet = KILL_SET): false | string {
+  return set === "all" || MERGE_SET.has(id) ? false : "release only (PIVOT_KILL_SET=merge)";
 }

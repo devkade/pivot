@@ -253,10 +253,10 @@ const branches: Branch[] = [
   ),
   {
     id: "e2e",
-    command: "PIVOT_KILL_REPEATS=1 npm run test:e2e",
+    command: "npm run test:e2e",
     touches: "real child processes, real SIGKILL and SQLite; fake Discord, scripted models",
-    inCi: "every PR at 1 repeat, in 4 shards; nightly soak at 5",
-    run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { PIVOT_KILL_REPEATS: "1", NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
+    inCi: "PR: the suites its change reaches (scripts/e2e-affected.ts); push: all; 1 repeat, merge kill set, 4 shards",
+    run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
   },
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
   { id: "evals", command: "node packages/e2e/eval/<name>/run.ts", touches: "real model calls on designer-written scenes; routing also adapts CLINC150 and MultiWOZ", inCi: "no", notRun: "spends model budget; run by hand" },

@@ -121,8 +121,8 @@ export function mainForFollowUps(): Scripted {
     if (report) {
       // e2e's followMainRouter (scenarios.ts) answers where the person wrote last, not always the Report's own start
       // thread: report.ts carries that as a "latest message from <thread>" line whenever a delivery or a Resume has
-      // a threadKey. KF13's gap (phase4-check.md) was this kit always replying in the start thread; an attaching
-      // follow-up's second result now lands in the attached thread, matching e2e.
+      // a threadKey. Replying only in the start thread missed an attaching follow-up's second result (KF13);
+      // replying in the latest thread matches e2e.
       const latest = /latest message from (\S+)/.exec(last.text);
       return call("reply", { threadKey: latest?.[1] ?? report.thread, text: report.body });
     }

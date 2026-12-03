@@ -9,7 +9,9 @@ import { initDiscordState, type InitDiscordOptions } from "./discord-persistent.
 
 const CHILD = fileURLToPath(new URL("./child.ts", import.meta.url));
 
-export const REPEATS = Math.max(1, Number(process.env.PIVOT_KILL_REPEATS ?? 5));
+// One run per kill point: a kill fires at an exact program point, never at a time, so a repeat meets the same point.
+// Raise PIVOT_KILL_REPEATS by hand when a race outside the kill point is suspected.
+export const REPEATS = Math.max(1, Number(process.env.PIVOT_KILL_REPEATS ?? 1));
 // Child processes alive at once in this test file: half the cores.
 const MAX_PROCESSES = Math.max(2, Math.floor(availableParallelism() / 2));
 const CHILD_TIMEOUT_MS = 120_000;

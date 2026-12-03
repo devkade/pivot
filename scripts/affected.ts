@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitTestArgs } from "./split-test-args.ts";
 import { unitAreas } from "./test-unit.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -114,13 +115,34 @@ export function recoveryReached(path: string): boolean {
   return path.startsWith("packages/extension-api/") || path.startsWith(RECOVERY_AREA);
 }
 
+// The release launcher's test builds and installs real release archives and takes 30 to 47 s on CI, so it runs only
+// when a file it runs or copies into its fixture can have changed. Those include host files outside `scripts/`, which
+// reach it here even though the scripts area does not depend on the host package.
+export const LAUNCHER_TEST = "scripts/pivot.test.ts";
+export const LAUNCHER_FILES: readonly string[] = [
+  LAUNCHER_TEST,
+  "scripts/pivot.mjs",
+  "scripts/build-release.mjs",
+  "scripts/deploy.sh",
+  "packages/host/src/launchd-cli.ts",
+  "packages/host/src/launchd.ts",
+  "packages/host/src/paths.ts",
+  "packages/host/launchd/",
+];
+
+export function launcherReached(path: string): boolean {
+  return LAUNCHER_FILES.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
+}
+
 // The unit files to run for a set of changed paths: the reached packages' tests, minus the crash and Recovery layer
-// unless the period can have changed.
+// unless the period can have changed, and minus the launcher test unless a launcher file changed.
 export function unitFilesFor(paths: readonly string[], all = workspaces(), areas = unitAreas()): readonly string[] {
   const selected = paths.length === 0 ? ALL : union(explain(paths, all));
   const crash = paths.some((path) => recoveryReached(path));
+  const launcher = paths.some((path) => launcherReached(path));
   const files = selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files);
-  return files.filter((file) => crash || !file.startsWith(RECOVERY_AREA));
+  const kept = files.filter((file) => (crash || !file.startsWith(RECOVERY_AREA)) && file !== LAUNCHER_TEST);
+  return launcher ? [...kept, LAUNCHER_TEST] : kept;
 }
 
 // The packages every entry reaches, or ALL when any entry reaches everything.
@@ -136,6 +158,9 @@ function union(entries: readonly { readonly packages: ReadonlySet<string> | type
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
   const args = base === undefined ? ["diff", "--name-only", "HEAD"] : ["diff", "--name-only", `${base}...HEAD`];
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  // A base the checkout does not have (a depth-1 clone) must fail here: read as "nothing changed", it selected every
+  // package on every pull request.
+  if (result.status !== 0) throw new Error(`affected: git ${args.join(" ")} failed: ${result.stderr.trim()}`);
   const tracked = result.stdout.split("\n").filter((line) => line.trim() !== "");
   // Untracked files are part of the change too (a new package's tests, a new script).
   const untracked = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).stdout.split("\n").filter((line) => line.trim() !== "");
@@ -143,7 +168,7 @@ export function changedPaths(root: string, base: string | undefined): readonly s
 }
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+  const { args, passthrough } = splitTestArgs(process.argv.slice(2));
   const baseAt = args.indexOf("--base");
   const base = baseAt >= 0 ? args[baseAt + 1] : undefined;
   const paths = changedPaths(ROOT, base);
@@ -155,12 +180,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
   if (paths.length === 0) console.error("affected: no changed path against the base; selecting every package");
   const selected = paths.length === 0 ? ALL : union(perPath);
 
-  // The crash and Recovery tests are their own layer: they run when the Ticket period can have changed, not on every
-  // core edit (ci/04).
-  const crashChanged = paths.some((path) => recoveryReached(path));
-  const files = (selected === ALL ? areas.flatMap((area) => area.files) : areas.filter((area) => selected.has(area.dir)).flatMap((area) => area.files)).filter(
-    (file) => crashChanged || !file.startsWith(RECOVERY_AREA),
-  );
+  const files = unitFilesFor(paths, all, areas);
 
   if (args.includes("--list")) {
     for (const entry of perPath) {
@@ -168,11 +188,12 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
       console.log(`${entry.path}: ${what}`);
     }
     console.log(`\n${selected === ALL ? "all" : [...selected].sort().join(" ")}: ${files.length} unit file(s)`);
-    if (!crashChanged) console.log(`crash and Recovery tests skipped: no change to ${PERIOD_FILES.length} period files, the extension API or their kits`);
+    if (!paths.some((path) => recoveryReached(path))) console.log(`crash and Recovery tests skipped: no change to ${PERIOD_FILES.length} period files, the extension API or their kits`);
+    if (!files.includes(LAUNCHER_TEST)) console.log(`launcher test skipped: no change to ${LAUNCHER_TEST} or a file it runs or copies`);
     process.exit(0);
   }
   if (files.length > 0) {
-    const result = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit", cwd: ROOT });
+    const result = spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT });
     if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
   }
   // --dev runs the e2e selection after the unit one, against the same base.

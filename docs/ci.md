@@ -1,8 +1,7 @@
 # CI
 
-Four workflows. `check.yml` is the per-commit gate, `changelog.yml` is the released-CHANGELOG gate
-(`check.yml` skips a markdown-only change), `release.yml` verifies a release tag, and `soak.yml` is a
-low-frequency full-repeat safety net.
+Three workflows. `check.yml` is the per-commit gate, `changelog.yml` is the released-CHANGELOG gate
+(`check.yml` skips a markdown-only change), and `release.yml` verifies a release tag. There is no scheduled run.
 
 Pull requests merge into `dev`; a release merges `dev` into `main`, makes the release commit there, and merges the tag
 back into `dev`. `main` takes nothing else.
@@ -18,27 +17,23 @@ ref, cancels a stale run when a new commit lands before the old one finishes.
 
 Two jobs, run in parallel (no `needs:` dependency between them):
 
-- `unit`: `typecheck`, `lint` (Biome, failing on errors and warnings), `check:deps`, `check:stale-paths`, `check:tests`, `check:size`, then the unit
-  tests. A pull request runs the ones its change reaches (`node scripts/affected.ts --base origin/<base>`, after printing
-  the selection with `--list`); a push to `dev` or `main` runs `npm run test:unit` (every `*.test.ts` under
-  `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except `packages/e2e`). The job
-  has a `shard: [1, 2]` matrix that no step reads, so both entries run the same steps.
-- `e2e`: the `packages/e2e` suite, `PIVOT_KILL_REPEATS=1` and `PIVOT_KILL_SET=merge`, sharded 4 ways with Node's
+- `unit`, sharded 2 ways (`shard: [1, 2]`): shard 1 first runs `npm run check:static` for the whole tree. Then each shard
+  runs its half (`--test-shard=N/2`) of the unit tests. A pull request runs the ones its change reaches
+  (`node scripts/affected.ts --base origin/<base>`, after shard 1 prints the selection with `--list`); its checkout
+  has the full history (`fetch-depth: 0`) so the merge base exists, and a missing base fails the step instead of
+  selecting everything. A push to `dev` or `main` runs `node scripts/test-unit.ts` (every `*.test.ts` under
+  `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except `packages/e2e`).
+- `e2e`: the `packages/e2e` suite at `PIVOT_KILL_SET=merge`, sharded 4 ways with Node's
   `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide
-  the others).
+  the others). A pull request runs the suites its change reaches
+  (`node scripts/e2e-affected.ts --base origin/<base>`, rules in `scripts/e2e-affected.json`), with the same
+  full-history checkout as `unit`; a push to `dev` or `main` runs every suite.
 
 Both jobs use `actions/setup-node@v7` with `cache: npm`, and install with `npm ci --ignore-scripts` (CODING_STANDARD, Dependencies).
 
 ### Required-status-check caveat
 
-`paths-ignore` skips the whole workflow for a docs-only change, so neither `unit` nor `e2e` ever
-reports a status for that commit. If either job name is configured as a required status check in
-branch protection, GitHub leaves it "Pending" forever for that PR and blocks the merge button;
-GitHub's own docs state this is expected, not a bug. This repo has no required status checks
-configured in-repo today, so nothing is broken by this change. If branch protection is added
-later with `unit` or `e2e` as required, either keep those names out of the required list, or stop
-using trigger-level `paths-ignore` and instead skip the expensive step inside the job with an
-`if:` so the job still runs (fast) and still reports.
+On docs-only changes, `paths-ignore` skips the workflow, so requiring `unit` or `e2e` would leave those checks pending and block merges. If these jobs become required, move the skip condition into the jobs so they still report a status.
 
 ## changelog.yml: the released sections of CHANGELOG.md
 
@@ -78,49 +73,20 @@ the tag's tree and the tag before it, which a shallow clone does not have:
 A red `verify` means the tag on `origin` names a tree that is not a release: cut a new patch tag. Deleting and re-tagging
 is what the release policy forbids (a tag on `origin` always names what was attempted).
 
-## soak.yml: the full-repeat run
-
-`schedule` (daily, 02:00 KST) and `workflow_dispatch` only, not `push`. A schedule runs on the default branch, `dev`. One job,
-`e2e-soak`, same 4-way shard, `PIVOT_KILL_REPEATS` unset (defaults to 5, the harness's own
-default) and `PIVOT_KILL_SET=all`, so every SIGKILL test runs. A failure here and not in the PR tier means the extra repeats caught something the
-single run did not: see the report for what class of bug that targets, and the honest caveat that
-no instance of this was found in git history.
-
-Run it locally with `npm run check:soak` (the whole `check` at `PIVOT_KILL_REPEATS=5`), or only the e2e suite the way the workflow does:
-
-```
-PIVOT_KILL_REPEATS=5 npm run test:e2e
-```
-
 ## Coverage split
 
-The SIGKILL tests are 245 of the e2e suite's 253 s of test time. Most of their kill points crash at a failpoint that
-`packages/core/test` already crashes in-process over the same story, so they run in two sets
-(`packages/e2e/test/kill-set.ts`; the audit behind each choice is `.scratch/ci-rules/killpoints.md`):
+Most SIGKILL test scenarios are also covered by in-process crashes in `packages/core/test`, so the kill tests run in
+two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill-set.ts)):
 
-- `PIVOT_KILL_SET=merge`: 17 kill tests that only a real process shows (the real messenger's in-doubt send, an external
-  Executor killed inside its own call, a kill inside a model call or a codemode script, a message posted while the host
-  is down) plus one or two per area so the real assembly is still exercised. The other kill tests are skipped and
-  reported as `soak only`. `npm run check`, `scripts/e2e-affected.ts` and the PR tier use it.
-- `PIVOT_KILL_SET=all` (also the default when unset): every kill test. The nightly soak and the release candidate's `npm run check:soak` use it.
+- `PIVOT_KILL_SET=merge`: 17 kill tests covering behavior that needs a real process (an in-doubt send, an external
+  Executor killed inside its own call, a kill inside a model call or codemode script, or a message posted while the
+  host is down) and representative points that exercise the real assembly. The remaining kill tests report
+  `release only (PIVOT_KILL_SET=merge)`. `npm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
+- `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all npm run check`) and `release.yml` use it.
 
-When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill test nightly and before tagging a release.
+When to run what: `npm run check:changed` before each commit (the hook); `npm run check` once before a merge; every kill test before tagging a release.
 
-Measured locally on 10 cores, e2e at `PIVOT_KILL_REPEATS=1` with the compile cache, other sessions running: before
-the sets and the deletions (2026-11-16), 34.2 s wall, about 303 s of CPU, 137 tests. After core crash kits took over
-what most kill points checked (.scratch/ci-rules/core-kit-design.md, delete-check.md, durable-check.md,
-phase4-check.md; 2026-11-17): `PIVOT_KILL_SET=all` 13.4 s wall, about 95 s of CPU, 51 tests (24 kill tests left, each
-with a named reason in phase4-check.md); `PIVOT_KILL_SET=merge` 8.1 s wall, about 55 s of CPU, 44 tests. Earlier, before the sets: 124.7 s at 5 repeats with
-no cache, 92.6 s at 5 with the cache, 25.4 s at 1 with no cache and 19.5 s at 1 with the cache.
-
-## Rollback
-
-Revert `.github/workflows/check.yml`, `.github/workflows/soak.yml`, and the `test:unit` /
-`test:e2e` additions to `package.json`; the single `check` job and `npm run check` keep working
-exactly as before this change. For the release gates, revert `.github/workflows/release.yml`,
-`.github/workflows/changelog.yml`, the `check:changelog` / `check:release` / `release:notes` scripts in
-`package.json`, and `scripts/{changelog,release-git,check-changelog,check-release,release-notes}.ts` with their tests;
-nothing else reads them.
+Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
 ## Compile cache
 

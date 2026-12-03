@@ -2,10 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { ALL, explain, packageOf, PERIOD_FILES, reach, unitFilesFor, workspaces } from "./affected.ts";
+import { ALL, explain, LAUNCHER_FILES, LAUNCHER_TEST, packageOf, PERIOD_FILES, reach, unitFilesFor, workspaces } from "./affected.ts";
+import { splitTestArgs } from "./split-test-args.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const all = workspaces();
+
+test("only flags after the first -- are passed to node --test", () => {
+  assert.deepEqual(splitTestArgs(["--list"]), { args: ["--list"], passthrough: [] });
+  assert.deepEqual(splitTestArgs(["--base", "origin/dev", "--", "--test-shard=1/2", "--", "--list"]), {
+    args: ["--base", "origin/dev"],
+    passthrough: ["--test-shard=1/2", "--", "--list"],
+  });
+});
 
 test("a path belongs to the workspace whose directory it sits in, longest prefix first", () => {
   assert.equal(packageOf("packages/core/src/slug.ts", all), "packages/core");
@@ -63,6 +72,15 @@ test("the crash and Recovery layer runs only when the Ticket period can have cha
   }
 });
 
-test("every file the period list names exists", () => {
-  for (const path of PERIOD_FILES) assert.ok(existsSync(join(root, path)), path);
+test("the launcher test runs only when a file it runs or copies changed, host files included", () => {
+  const other = unitFilesFor(["scripts/check-size.ts"]);
+  assert.ok(other.includes("scripts/check-size.test.ts"), "the scripts area still runs");
+  assert.ok(!other.includes(LAUNCHER_TEST), "an unrelated script skips the launcher test");
+  for (const path of ["scripts/pivot.mjs", "scripts/deploy.sh", "packages/host/src/launchd.ts", "packages/host/launchd/template.plist.in"]) {
+    assert.ok(unitFilesFor([path]).includes(LAUNCHER_TEST), `${path} must run the launcher test`);
+  }
+});
+
+test("every path in the period and launcher lists exists", () => {
+  for (const path of [...PERIOD_FILES, ...LAUNCHER_FILES]) assert.ok(existsSync(join(root, path)), path);
 });
