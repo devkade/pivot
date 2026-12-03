@@ -263,6 +263,26 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
 });
 
+test("a report draws the Executor's text as Markdown and its evidence apart, with none of Main's relay lines", () => {
+  const relay = [
+    "[report ticket t1] state: ready; reply in thread discord:1",
+    "**Done**\n- one\n- two",
+    "evidence: npm test: 3 pass",
+    "question q1 (blocking): which one?",
+    "status: working",
+    "title: Fix the thing",
+    "threads: start discord:1; attached discord:2",
+  ].join("\n");
+  const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "npm test: 3 pass" } });
+  const { root } = draw([report]);
+  const row = only(root, "report");
+  assert.equal(only(row, "chip").textContent, "Ready");
+  const body = only(row, "report-text").textContent;
+  assert.equal(body, "<p><strong>Done</strong></p><ul><li>one</li><li>two</li></ul>");
+  assert.equal(only(row, "report-evidence").textContent, "근거npm test: 3 pass");
+  for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
+});
+
 test("an answer's time and model line are one footer line, not two", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
   const foot = only(root, "row-foot");
