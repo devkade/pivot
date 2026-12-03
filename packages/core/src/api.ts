@@ -191,6 +191,8 @@ export interface Receipt {
   readonly dismissedAt?: number;
   /** Who closed it, as the caller of `dismissReceipt` named them. */
   readonly dismissedBy?: string;
+  /** The Trigger this answers (`<entry>:<triggerId>`, the Thread's newest at `reply`); absent on an opening line. */
+  readonly triggerRef?: string;
 }
 
 /** @slice S1a */

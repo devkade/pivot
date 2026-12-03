@@ -52,7 +52,8 @@ function replyStateOf(reply: NonNullable<Trigger["replyTo"]>): ReplyState {
 }
 
 // The Trigger as its record keeps it; the Disposition and deliveries are written by the caller.
-function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]): void {
+function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[], trace: Record<string, string> | undefined): void {
+  if (trace !== undefined) doc.trace = { ...trace };
   doc.received = true;
   doc.source = { entry: trigger.source.entry };
   doc.triggerId = trigger.triggerId;
@@ -142,7 +143,7 @@ export type InternalReceiveOptions = ReceiveOptions & { readonly [FROM_WATCHDOG]
 // Source with a messenger is answered by `reply`, one without by text in Main's conversation.
 function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean) {
   return {
-    triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
+    triggerRef: triggerRefOf(trigger.source, trigger.triggerId), receivedAt: trigger.receivedAt,
     from: fromWatchdog ? "watchdog" : "source",
     answerBy: hasChannel ? "reply" : "text",
     threadKey: trigger.threadKeys[0],
@@ -155,7 +156,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
   validate(trigger);
   const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { entry: trigger.source.entry } },
+    { name: "pivot.receive", attributes: { entry: trigger.source.entry, triggerId: trigger.triggerId } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
@@ -177,7 +178,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
         }
 
-        return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
+        return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed, triggerId: trigger.triggerId } }, async (route) => {
           // Read phase: every table read comes before the first write.
           const threads = [];
           for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
@@ -212,7 +213,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
-          recordTrigger(doc, trigger, references);
+          recordTrigger(doc, trigger, references, span.propagation?.inject(span));
 
           if (filtered) {
             doc.disposition = { kind: "filtered" };

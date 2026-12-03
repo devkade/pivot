@@ -25,6 +25,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Ticket opened and finished, Receipt sent or failed, Main loop steered or stopped, reply nudged, answer not sent,
   compaction) also adds one to the `pivot.events` counter by kind and outcome, so how often each happens can be read
   over time (#272) (`packages/host/test/event-metrics.test.ts`).
+- A person's message, Main's answer and the send that carried it are linked (issue #1). An answer's Receipt names the
+  Trigger it answers (`triggerRef`, also on `Core.read`'s Receipt) and the reply that made it (for Main's `reply` tool,
+  its tool call); the `pivot.receive` and `pivot.route` spans carry `triggerId`, the `pivot.outbox.send` span carries
+  `triggerRef` and links to the receive span; and Main's copy of the message carries `receivedAt`. Older records lack
+  the fields and read as before (`trigger-links.test.ts`).
 - An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and

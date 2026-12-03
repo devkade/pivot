@@ -37,6 +37,8 @@ export type TriggerState = {
   // `at`: when the hand-over was committed; the Ticket's own delivery ledger goes with its period, this one is kept.
   // Absent on records written before the field existed.
   delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
+  // The receive span's propagation carrier, for the answer's send-span link (#1). Absent without propagation, on old rows.
+  trace?: Record<string, string>;
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -119,6 +121,11 @@ export type ReceiptState = {
   openingDispatched?: boolean;
   // Last platform post observed at opening. Null means known empty; absent means unknown.
   openingAfter?: string | null;
+  // What this answers (#1): the Thread's newest Trigger at `reply` (`<entry>:<triggerId>`), its receive span carrier, and
+  // the reply's idempotency key (Main's `reply` tool: `tool:<taskId>:<callId>`, its tool call). Absent on openings, old rows.
+  triggerRef?: string;
+  trace?: Record<string, string>;
+  key?: string;
   // A person closed this `failed` Receipt (`dismissReceipt`): when and who. Absent on every other Receipt.
   dismissedAt?: number;
   dismissedBy?: string;
