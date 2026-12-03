@@ -41,7 +41,7 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 
 | Outcome | Choose it when | Lands as |
 |---|---|---|
-| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a file that grew, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, `scripts/check-size.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
+| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
 | A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test named and commented with the record's id (`CODING_STANDARD.md`, Tests), in the package whose behaviour broke; a contract suite under `packages/extension-api/src/testing/` when every adapter must hold it. |
 | A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One line under "Rules no check enforces" in `AGENTS.md`. Keep that list short: a new line needs a reason no check can hold it. |
 | No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |

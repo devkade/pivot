@@ -73,8 +73,8 @@ test("the crash and Recovery layer runs only when the Ticket period can have cha
 });
 
 test("the launcher test runs only when a file it runs or copies changed, host files included", () => {
-  const other = unitFilesFor(["scripts/check-size.ts"]);
-  assert.ok(other.includes("scripts/check-size.test.ts"), "the scripts area still runs");
+  const other = unitFilesFor(["scripts/check-tests.ts"]);
+  assert.ok(other.includes("scripts/check-tests.test.ts"), "the scripts area still runs");
   assert.ok(!other.includes(LAUNCHER_TEST), "an unrelated script skips the launcher test");
   for (const path of ["scripts/pivot.mjs", "scripts/deploy.sh", "packages/host/src/launchd.ts", "packages/host/launchd/template.plist.in"]) {
     assert.ok(unitFilesFor([path]).includes(LAUNCHER_TEST), `${path} must run the launcher test`);
