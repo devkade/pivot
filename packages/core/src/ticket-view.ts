@@ -8,7 +8,7 @@ import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { endedOf, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 // Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
 function toldOf(entry: { readonly context?: string; readonly pointsAt?: string }, at: number): TicketView["deliveryContext"] {
@@ -46,8 +46,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     startedAt,
   };
 
-  const state = record.state;
-  if (state.status === "terminal" || state.status === "completing") {
+  if (isEnded(record)) {
     const result = resultOf(record);
     const status = statusOf(endedOf(record), null);
     if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: input.base };

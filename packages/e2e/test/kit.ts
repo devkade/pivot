@@ -14,18 +14,6 @@ export function withTimeout<T>(promise: Promise<T>, what: string, ms = 20_000): 
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// Polls a synchronous predicate (a fake's in-memory state, no change event to await) until it holds or the timeout fires.
-export function pollUntil(predicate: () => boolean, what: string, ms = 20_000): Promise<void> {
-  if (predicate()) return Promise.resolve();
-  let timer: ReturnType<typeof setInterval>;
-  const poll = new Promise<void>((resolve) => {
-    timer = setInterval(() => {
-      if (predicate()) resolve();
-    }, 10);
-  }).finally(() => clearInterval(timer));
-  return withTimeout(poll, what, ms);
-}
-
 function textOf(message: Message): string {
   const content = message.content as string | { type: string; text?: string }[];
   return typeof content === "string" ? content : content.flatMap((p) => (p.type === "text" ? [p.text ?? ""] : [])).join("");

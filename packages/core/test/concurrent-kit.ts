@@ -200,8 +200,6 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   };
 }
 
-export type PerTicketExecutor = ReturnType<typeof profileExecutorPerTicket>;
-
 function guard(base: Storage, failing: () => boolean): Storage {
   return new Proxy(base, {
     get(target, property) {
