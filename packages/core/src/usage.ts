@@ -69,7 +69,7 @@ export interface UsageAnswer {
   readonly enteredAt: number;
   /** End of Main's first response after it. */
   readonly firstResponseAt?: number;
-  /** End of Main's first response with text, `reply` or `create_ticket`. */
+  /** End of Main's first response with text or `create_ticket`, or when its `reply` was sent (its Receipt's time). */
   readonly answeredAt?: number;
 }
 
@@ -81,7 +81,7 @@ export interface UsageFacts {
 }
 
 type Json = Record<string, unknown>;
-type Message = { readonly role?: string; readonly timestamp?: number; readonly durationMs?: number; readonly usage?: Json; readonly content?: unknown; readonly toolName?: string; readonly isError?: boolean; readonly provider?: string; readonly model?: string; readonly stopReason?: string; readonly responseId?: string };
+type Message = { readonly role?: string; readonly timestamp?: number; readonly durationMs?: number; readonly usage?: Json; readonly content?: unknown; readonly toolName?: string; readonly toolCallId?: string; readonly isError?: boolean; readonly provider?: string; readonly model?: string; readonly stopReason?: string; readonly responseId?: string };
 
 const PAGE = 200;
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -118,17 +118,32 @@ function skillsIn(message: Message): string[] {
   return found;
 }
 
-// Main answered this message when the answer reaches its writer: text in Main's conversation only for a Source with no
-// messenger (that is where its writer reads), a `reply` into the message's own Thread otherwise, or a Ticket created for
-// this very message (`create_ticket`'s triggerRef). A reply into another Thread, or a Ticket for another message, does not.
-function answers(message: Message, answer: OpenAnswer): boolean {
-  return contentParts(message).some((part) => {
+// What in this response answers the message. Text in Main's conversation answers only for a Source with no messenger
+// (that is where its writer reads), and a Ticket created for this very message (`create_ticket`'s triggerRef) answers,
+// both at the response's end. A `reply` into the message's own Thread answers only once its Receipt is sent, which its
+// tool result names: the call ids returned here wait for it. A reply into another Thread, or a Ticket for another
+// message, does not answer.
+function answersIn(message: Message, answer: OpenAnswer): { readonly now: boolean; readonly replies: string[] } {
+  let now = false;
+  const replies: string[] = [];
+  for (const part of contentParts(message)) {
     const args = part.arguments as Json | undefined;
-    if (part.type === "text") return answer.answerBy === "text" && typeof part.text === "string" && part.text.trim() !== "";
-    if (part.type !== "toolCall") return false;
-    if (part.name === "create_ticket") return args?.triggerRef === answer.ref;
-    return part.name === "reply" && (answer.threadKey === undefined || args?.threadKey === answer.threadKey);
-  });
+    if (part.type === "text" && answer.answerBy === "text" && typeof part.text === "string" && part.text.trim() !== "") now = true;
+    if (part.type !== "toolCall") continue;
+    if (part.name === "create_ticket" && args?.triggerRef === answer.ref) now = true;
+    if (part.name === "reply" && typeof part.id === "string" && (answer.threadKey === undefined || args?.threadKey === answer.threadKey)) replies.push(part.id);
+  }
+  return { now, replies };
+}
+
+// When each sent Receipt was sent (the outbox sets updatedAt as it settles the send), by its message id.
+async function readSent(storage: Storage): Promise<Map<string, number>> {
+  const sent = new Map<string, number>();
+  for await (const doc of pages((cursor) => storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.receipt" }, PAGE, cursor, CTX))) {
+    const value = (await storage.document(doc.id, "current", CTX))?.value as Json | undefined;
+    if (doc.key !== undefined && value?.status === "sent") sent.set(doc.key, num(value.updatedAt));
+  }
+  return sent;
 }
 
 type Periods = Map<string, Json[]>;
@@ -198,25 +213,34 @@ class Collector {
 
   private readonly since: number;
   private readonly received: ReadonlyMap<string, number>;
+  private readonly sent: ReadonlyMap<string, number>;
+  // Reply calls whose tool result is still to come, with the answers each one would answer.
+  private replies = new Map<string, OpenAnswer[]>();
 
-  constructor(since: number, received: ReadonlyMap<string, number>) {
+  constructor(since: number, received: ReadonlyMap<string, number>, sent: ReadonlyMap<string, number>) {
     this.since = since;
     this.received = received;
+    this.sent = sent;
   }
 
   start(): void {
     this.lastEnd = undefined;
     this.open = [];
+    this.replies = new Map();
   }
 
   assistant(role: UsageRole, conversationId: number, ticketId: string | undefined, message: Message): void {
     const at = num(message.timestamp);
     const end = at + num(message.durationMs);
+    // Whatever this response answers, it answers at its end or later, so an answer already at or before it is final. One
+    // that rests on a reply sent later stays open: a later reply can be sent before it.
+    this.open = this.open.filter((answer) => answer.answeredAt === undefined || answer.answeredAt > end);
     for (const answer of this.open) {
       answer.firstResponseAt ??= end;
-      if (answers(message, answer)) answer.answeredAt = end;
+      const { now, replies } = answersIn(message, answer);
+      if (now) answer.answeredAt = Math.min(answer.answeredAt ?? end, end);
+      for (const callId of replies) this.replies.set(callId, [...(this.replies.get(callId) ?? []), answer]);
     }
-    this.open = this.open.filter((answer) => answer.answeredAt === undefined);
     if (at >= this.since) this.calls.push(callOf(role, conversationId, ticketId, message, this.lastEnd));
     this.lastEnd = end;
     if (ticketId === undefined) return;
@@ -226,9 +250,21 @@ class Collector {
   }
 
   tool(role: UsageRole, ticketId: string | undefined, message: Message): void {
+    this.replied(message);
     const at = num(message.timestamp);
     if (at < this.since) return;
     this.tools.push({ role, ...(ticketId === undefined ? {} : { ticketId }), tool: message.toolName ?? "?", at, ...(typeof message.durationMs === "number" ? { durationMs: message.durationMs } : {}), isError: message.isError === true });
+  }
+
+  // The reply tool's result names its Receipt (`message <id> is <status>`, tools.ts); a call that failed names none.
+  private replied(message: Message): void {
+    const waiting = message.toolCallId === undefined ? undefined : this.replies.get(message.toolCallId);
+    if (waiting === undefined || message.isError === true) return;
+    const part = contentParts(message).find((item) => item.type === "text");
+    const messageId = /^message (\S+) is /.exec(typeof part?.text === "string" ? part.text : "")?.[1];
+    const sentAt = messageId === undefined ? undefined : this.sent.get(messageId);
+    if (sentAt === undefined) return;
+    for (const answer of waiting) answer.answeredAt = Math.min(answer.answeredAt ?? sentAt, sentAt);
   }
 
   report(data: Json, at: number): void {
@@ -315,7 +351,7 @@ export async function readUsage(storage: Storage, options: { readonly since?: nu
   }
   const triggers = await readTriggers(storage);
   const { received } = triggers;
-  const collected = new Collector(since, received);
+  const collected = new Collector(since, received, await readSent(storage));
   for await (const conversation of pages((cursor) => storage.scanConversations({}, PAGE, cursor, CTX))) {
     const conversationId = conversation.id as number;
     const ticketId = ticketOfConversation.get(conversationId);

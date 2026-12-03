@@ -94,3 +94,33 @@ test("readUsage counts a reply as an answer only once its Receipt is sent, at th
     assert.deepEqual(facts.answers.map((answer) => answer.answeredAt), [undefined, sent[0]]);
   });
 });
+
+// A reply that is sent only on a later retry does not hide a second reply that reached the person first.
+test("readUsage takes the first reply that was sent, not the first reply Main made", TEST_OPTIONS, async () => {
+  const messenger = createFakeMessenger();
+  let thread: string | undefined;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) thread = trigger.thread;
+    if (trigger) return call("reply", { threadKey: trigger.thread, text: "first try" });
+    if (thread !== undefined && last.text.includes("is pending")) return call("reply", { threadKey: thread, text: "second try" });
+    return say("ok");
+  });
+  let skew = 0;
+  await withPivot({ main, executor: createFakeExecutor(), messenger, now: () => Date.now() + skew }, async ({ probe, storage }) => {
+    messenger.failNextSends(1);
+    await messenger.emit({ text: "answer me" });
+    await probe.mainIdle();
+    skew = 60 * 60_000; // past the retry backoff
+    await probe.sweepOutbox();
+    const sent = new Map<string, number>();
+    for (const doc of (await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.receipt" }, 50, undefined, CTX)).items) {
+      const value = (await storage.document(doc.id, "current", CTX))?.value as { status?: string; text?: string; updatedAt?: number } | undefined;
+      if (value?.status === "sent" && value.text !== undefined && value.updatedAt !== undefined) sent.set(value.text, value.updatedAt);
+    }
+    assert.deepEqual([...sent.keys()].sort(), ["first try", "second try"], "the first reply went out on a retry");
+    assert.ok(sent.get("second try")! < sent.get("first try")!, "after the second");
+    const facts = await readUsage(storage);
+    assert.deepEqual(facts.answers.map((answer) => answer.answeredAt), [sent.get("second try")]);
+  });
+});
