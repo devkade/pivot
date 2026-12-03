@@ -74,7 +74,7 @@ test("the CLI checks tracked and unignored files, respects Git ignores, and neve
 test("a path naming one skill in a person's own tool folder is flagged; the folder itself is a product default", () => {
   // Split so this file does not hold the shape it tests.
   const skills = "skills";
-  const leaks = [`~/.agents/${skills}/fixture-mode/playbooks/a.md`, `$HOME/.claude/${skills}/fixture/SKILL.md`, `\${HOME}/.codex/${skills}/fixture`, `~\\.cursor\\${skills}\\fixture`];
+  const leaks = [`~/.agents/${skills}/fixture-mode/playbooks/a.md`, `$HOME/.claude/${skills}/fixture/SKILL.md`, `\${HOME}/.codex/${skills}/fixture`, `~\\.cursor\\${skills}\\fixture`, `~/.agents/${skills}/픽스처/SKILL.md`];
   for (const leak of leaks) assert.deepEqual(scan("docs/plan.md", `Read ${leak} first.`), [{ path: "docs/plan.md", line: 1, kind: "personal skill path" }], leak);
   assert.deepEqual(scan("docs/example.md", "Skills load from ~/.agents/skills and .agents/skills/release-tag/SKILL.md; `~/.agents/skills/` too."), []);
 });
