@@ -1025,6 +1025,83 @@ test("a Stop that reaches a later request (this one had ended between reads) say
   assert.deepEqual(line?.kind === "compact" && [line.phase, line.said], ["done", "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다"]);
 });
 
+test("/compact whose request fails says why on its line; a failed read keeps following and clears once a read succeeds; a failed Stop keeps the line", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  type Answer = { status: number; body: unknown };
+  const down: Answer = { status: 503, body: { message: "Pivot is not open" } };
+  let post = down;
+  let read = down;
+  let abort = down;
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return post;
+    if (call.path === "/api/compaction?conversation=main") return read;
+    if (call.path === "/api/compaction/abort") return abort;
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  const line = (index: number) => {
+    const echo = echoes(store, "main")[index];
+    return echo?.kind === "compact" ? { phase: echo.phase, said: echo.said, tone: echo.tone, error: echo.error } : undefined;
+  };
+  await actions.send(MAIN, "/compact");
+  await settle();
+  assert.deepEqual(line(0), { phase: "done", said: "압축을 요청하지 못했습니다: Pivot is not open", tone: "error", error: undefined });
+  assert.equal(timers.length, 0, "a request that never started is not followed");
+
+  post = { status: 200, body: { result: "started", compaction: request } };
+  await actions.send(MAIN, "/compact");
+  await settle();
+  assert.deepEqual(line(1), { phase: "running", said: undefined, tone: undefined, error: "Pivot is not open" }, "a failed read says so and the line keeps running");
+  assert.equal(timers.length, 1, "and reads again");
+
+  read = { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+  abort = { status: 503, body: { message: "abort refused" } };
+  await actions.stopCompaction(MAIN, echoes(store, "main")[1]?.id ?? "");
+  await settle();
+  const stopped = echoes(store, "main")[1];
+  assert.deepEqual(stopped?.kind === "compact" && [stopped.phase, stopped.error, stopped.notice], ["running", undefined, "중단하지 못했습니다: abort refused"], "a failed Stop leaves it running, and the read after it does not wipe why");
+
+  read = { status: 200, body: { tokens: 30_000, running: [], last: { ...request, state: "compacted", endedAt: 3_000, tokensAfter: 30_000 } } };
+  abort = { status: 200, body: { aborted: 0, blocking: 0 } };
+  while (timers.length > 0) {
+    timers.shift()?.();
+    await settle();
+  }
+  assert.deepEqual(line(1), { phase: "done", said: "압축했습니다: 300,000 토큰 → 30,000 토큰, 2.0초", tone: "ok", error: undefined });
+});
+
+test("/compact in Main and in a Ticket at once: each line follows its own conversation and stays in its own transcript", async () => {
+  const mainRequest = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 800_000 };
+  const ticketRequest = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 200_000 };
+  let ticketDone = false;
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: (call.body as { conversation: string }).conversation === "main" ? mainRequest : ticketRequest } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 800_000, running: [{}], last: mainRequest } };
+    if (call.path === "/api/compaction?conversation=T1") {
+      const last = ticketDone ? { ...ticketRequest, state: "compacted", endedAt: 2_000, tokensAfter: 20_000 } : ticketRequest;
+      return { status: 200, body: { tokens: 20_000, running: ticketDone ? [] : [{}], last } };
+    }
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact keep the invoice");
+  await actions.send(ticket("T1"), "/compact");
+  await settle();
+  assert.deepEqual(
+    calls.filter((call) => call.path === "/api/compaction").map((call) => call.body),
+    [{ conversation: "main", requestId: "m-1", instructions: "keep the invoice" }, { conversation: "T1", requestId: "m-1" }],
+  );
+  assert.deepEqual([echoes(store, "main").length, echoes(store, "ticket:T1").length], [1, 1], "one line in each transcript");
+  ticketDone = true;
+  for (const fire of timers.splice(0)) fire();
+  await settle();
+  const [mainLine] = echoes(store, "main");
+  const [ticketLine] = echoes(store, "ticket:T1");
+  assert.deepEqual(ticketLine?.kind === "compact" && [ticketLine.phase, ticketLine.said], ["done", "압축했습니다: 200,000 토큰 → 20,000 토큰, 1.0초"]);
+  assert.deepEqual(mainLine?.kind === "compact" && mainLine.phase, "running", "Main's line is not ended by the Ticket's result");
+  assert.equal(timers.length, 1, "only Main is still read");
+});
+
 test("a running /compact keeps its line however many commands follow it; ended lines go first", async () => {
   const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
   const { actions, store } = harness((call) => {
