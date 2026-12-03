@@ -52,12 +52,16 @@ const following = (echo: CompactEcho | undefined, loop: number): echo is Compact
 
 /**
  * How a followed echo ended, by one read of its conversation, or undefined while it goes on. A busy one ends once nothing
- * compacts there. A running one ends with its request. A newer request can be the latest only once this one ended, and
+ * compacts there and no requested one is still running (its summary may wait to be placed after its task ended). A running one ends with its request. A newer request can be the latest only once this one ended, and
  * its tokens are not this one's, so the line says only that this one ended.
  */
 function endedBy(echo: CompactEcho, status: CompactionStatus | null): Pick<CompactEcho, "said" | "tone" | "last"> | undefined {
-  if (echo.phase === "busy") return (status?.running.length ?? 0) > 0 ? undefined : { said: "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요", tone: "quiet" };
   const last = status?.last;
+  if (echo.phase === "busy") {
+    // The core is busy while a task runs or a requested one waits for its summary to be placed (its request still running).
+    const busy = (status?.running.length ?? 0) > 0 || last?.state === "running";
+    return busy ? undefined : { said: "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요", tone: "quiet" };
+  }
   if (last === undefined || (last.state === "running" && last.requestId === echo.requestId)) return undefined;
   if (last.requestId !== echo.requestId) return { said: "압축이 끝났고, 그 뒤 다른 곳에서 새 압축이 시작됐습니다", tone: "quiet" };
   return { ...endedWords(last), last };
