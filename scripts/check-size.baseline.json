@@ -5,7 +5,7 @@
     "packages/core/src/runtime.ts": 416,
     "packages/core/src/tools.ts": 418,
     "packages/extension-api/src/testing/fake-messenger.ts": 520,
-    "packages/host/src/config.ts": 537,
+    "packages/host/src/config.ts": 542,
     "packages/host/src/migrate.ts": 412,
     "scripts/check-deps.ts": 596
   },

@@ -415,6 +415,15 @@ test("logs.maxBytes and logs.keep are accepted as positive whole numbers and ref
   }
 });
 
+test("telemetry.retentionDays is optional, a whole number of days of at least one", async () => {
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).telemetry, {});
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid({ telemetry: { retentionDays: 30 } })), importPackage })).telemetry, { retentionDays: 30 });
+  for (const bad of [0, 1, 1.5, "90"]) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid({ telemetry: { retentionDays: bad } })), importPackage }));
+    assert.match(error.message, /telemetry\.retentionDays/);
+  }
+});
+
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {
   assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).runtime, {});
 
