@@ -18,8 +18,6 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
-// The Experiment's sandbox: QuickJS in a worker thread, with a 256 MB memory ceiling (Pots' choice, `.scratch/codemode`).
-export const CODEMODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";

@@ -2,7 +2,7 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { resultOf } from "./concurrent-kit.ts";
 import { mainForFollowUps } from "./follow-kit.ts";
-import { call, conversationOf, deferred, lastOf, observedTelemetry, parseReport, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
+import { call, conversationOf, deferred, lastOf, observedTelemetry, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { gatedExec, hooksOf, startStopPivot, stopExecutor, type GatedExec, type StopExecutor, type WorldOptions } from "./stop-kit.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 
@@ -184,8 +184,6 @@ const textOf = (message: Message): string => {
   const content = message.content as string | { type: string; text?: string }[];
   return typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("");
 };
-
-export const isFailedRelay = (last: Last): boolean => parseReport(last.text) !== undefined && /^\[report ticket \S+\] state: failed/.test(last.text);
 
 export interface MainStopWorld {
   readonly pivot: Started;
