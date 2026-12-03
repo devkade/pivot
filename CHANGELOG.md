@@ -22,7 +22,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   PR GitHub links it to, or the one PR whose head repository, branch and open window it fits; any other is reported as
   unattributed (`scripts/dev-flow.test.ts`).
 - `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
-  list reaches Main and the Executor alike, one prompt line per skill on every request. It leaves out a skill marked
+  list costs one prompt line per skill on every request of each role that gets it. It leaves out a skill marked
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
   without `"*"` behaves as before. The skills loader also follows a skill folder that is a symbolic link and reads a
   YAML block description (`>`, `>-`, `|`) instead of showing the marker (`extensions/agent-skills/test/skills.test.ts`).
@@ -124,6 +124,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   edits, run three times (a live scratch run, 15 Tickets per side), `read` calls rose from 4 to 8 (including ranged
   reads of the large file) and shell reads of a file fell from 20 to 16, every Ticket still succeeded, and cost per
   Ticket went from $0.064 to $0.062.
+- Main no longer gets the skills list by default: the skills entry takes `extensions.skills.settings.scope`
+  (`executor`, `main` or `both`, also switchable on the Entries panel) and serves the Executor alone when the setting is
+  absent. A settings file that names no scope, as every one written before this does, stops giving Main the list at its
+  next start; set `"scope": "both"` to keep it. On the dev instance the list was about 19.5k characters of Main's
+  prompt on every request. `npm run prompts -w @pivot/host` now prints each role's skills
+  (`extensions/agent-skills/test/contract.test.ts`, `packages/host/test/agent-entries.test.ts`,
+  `packages/core/test/main-agent-entry.test.ts`).
 - The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
   for a pass that found nothing queued. The first
   pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the

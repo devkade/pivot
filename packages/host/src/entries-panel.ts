@@ -18,7 +18,7 @@ interface EntryRow {
   readonly id: string;
   readonly package: string;
   readonly enabled: boolean;
-  // The scope the entry's settings name. Absent: the settings name none, and the package's own default applies.
+  // The scope the entry's settings name, or else the default the package's schema gives it. Absent: neither names one.
   readonly scope?: Scope;
   // The scopes the package's settings schema accepts for this entry; empty when it has no `scope` setting.
   readonly scopes: readonly Scope[];
@@ -64,6 +64,10 @@ type RawRoot = { extensions?: Record<string, RawEntry> } & Record<string, unknow
 
 const isScope = (value: unknown): value is Scope => typeof value === "string" && (SCOPES as readonly string[]).includes(value);
 
+// A scope the settings leave out is the one the package's schema names as its default, when it names one.
+const scopeOf = (named: unknown, schemaDefault: unknown): { scope?: Scope } =>
+  isScope(named) ? { scope: named } : isScope(schemaDefault) ? { scope: schemaDefault } : {};
+
 export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
   const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
   const file = deps.settings;
@@ -74,7 +78,7 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     const merged = withDefaultAgentEntries(configured as Record<string, { package: string; settings: unknown }>) as Record<string, RawEntry>;
     const loaded = await loadExtensionEntries(merged as never, file.path, importPackage);
     return loaded.map((entry) => {
-      const schema = entry.definition.settingsSchema as { properties?: Record<string, unknown> };
+      const schema = entry.definition.settingsSchema as { properties?: Record<string, { default?: unknown } | undefined> };
       const settings = (entry.settings ?? {}) as Record<string, unknown>;
       const validate = compile(entry.definition.settingsSchema);
       const scopes = schema.properties?.scope === undefined ? [] : SCOPES.filter((scope) => validate.check({ ...settings, scope }));
@@ -82,7 +86,7 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         id: entry.entryId,
         package: entry.packageName,
         enabled: entry.enabled !== false,
-        ...(isScope(settings.scope) ? { scope: settings.scope } : {}),
+        ...scopeOf(settings.scope, schema.properties?.scope?.default),
         scopes,
         builtin: configured[entry.entryId] === undefined && DEFAULT_AGENT_ENTRIES[entry.entryId] !== undefined,
       };
