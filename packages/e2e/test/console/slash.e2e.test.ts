@@ -149,13 +149,13 @@ for (const [viewport, rules, colorScheme] of [
   [PHONE, PHONE_RULES, "light"],
   [PHONE, PHONE_RULES, "dark"],
 ] as const) {
-  test(`${viewport.width} wide, ${colorScheme}: / lists every command, a click on /help runs it, and the menu and the lines keep the look rules`, async () => {
+  test(`${viewport.width} wide, ${colorScheme}: / lists every command, a click on /help runs it, and the menu, /help's and /session's lines keep the look rules`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, { colorScheme });
     try {
       await page.click(FIELD);
       await page.keyboard.type("/");
       await page.waitForSelector(MENU);
-      assert.deepEqual(await options(page), ["/compact", "/help"]);
+      assert.deepEqual(await options(page), ["/compact", "/model", "/thinking", "/copy", "/session", "/help"]);
       const box = await page.locator(MENU).boundingBox();
       assert.ok(box !== null && box.x >= 0 && box.x + box.width <= viewport.width, "the menu fits the width");
       const broken = await lookBroken(page, rules);
@@ -163,6 +163,9 @@ for (const [viewport, rules, colorScheme] of [
       await page.waitForSelector(`${ECHO}.echo-help >> text=/compact [남길 내용]`);
       assert.equal(await page.locator(MENU).count(), 0);
       assert.equal(await fieldValue(page), "");
+      await page.fill(FIELD, "/session");
+      await page.press(FIELD, "Enter");
+      await page.waitForSelector(`${ECHO}.echo-session >> text=대화 크기`);
       broken.push(...(await lookBroken(page, rules)));
       assert.deepEqual(broken, []);
     } finally {

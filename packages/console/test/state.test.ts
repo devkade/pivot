@@ -83,7 +83,7 @@ function harness(route: Route = () => undefined) {
   const topics: string[] = [];
   for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
   const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId: () => "m-1" });
-  return { store, actions, calls, timers, stored, topics, streams: FakeEventSource.streams };
+  return { store, actions, calls, timers, stored, topics, client, streams: FakeEventSource.streams };
 }
 
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
@@ -1132,5 +1132,107 @@ test("/help writes the list after the newest row; an unknown name stays in the d
 
   assert.equal(await actions.send(MAIN, "/tmp/notes.md 읽어줘"), true);
   assert.deepEqual(calls.find((call) => call.path === "/api/say")?.body, { text: "/tmp/notes.md 읽어줘", clientMessageId: "m-1" });
+  release();
+});
+
+const CATALOGUE = [
+  { provider: "anthropic", model: "claude-opus-5-5", contextWindow: 1_000_000, thinkingLevels: ["off", "low", "high"], cost: { input: 5, output: 25 } },
+  { provider: "openai", model: "gpt-6", contextWindow: 400_000, thinkingLevels: ["off"], cost: { input: 1, output: 8 } },
+];
+
+function agentHarness() {
+  return harness((call) => {
+    if (call.path.startsWith("/api/agents")) return { status: 200, body: { settings: { model: { provider: "anthropic", model: "claude-opus-5-5" }, thinkingLevel: "low" }, catalogue: { items: CATALOGUE } } };
+    if (call.path === "/api/agent") return { status: 200, body: { model: { provider: "openai", model: "gpt-6" }, thinkingLevel: "off" } };
+    return undefined;
+  });
+}
+
+test("/model and /thinking with no words open their pickers; with a name or a level they change it; a wrong one says what there is", async () => {
+  const { actions, store, calls } = agentHarness();
+  await actions.loadAgent(MAIN);
+  await actions.send(MAIN, "/model");
+  assert.deepEqual(store.state.openPicker, { key: "main", which: "model" });
+  await actions.send(MAIN, "/thinking");
+  assert.deepEqual(store.state.openPicker, { key: "main", which: "thinking" });
+
+  await actions.send(MAIN, "/thinking high");
+  await settle();
+  await actions.send(MAIN, "/model gpt-6");
+  await settle();
+  assert.deepEqual(calls.filter((call) => call.path === "/api/models").map((call) => call.body), [
+    { role: "main", thinkingLevel: "high" },
+    { role: "main", model: { provider: "openai", model: "gpt-6" } },
+  ]);
+  assert.equal(store.state.openPicker, undefined, "a change closes the picker");
+
+  await actions.send(MAIN, "/thinking 매우 높음");
+  assert.equal(store.state.errors.get("main"), "이 모델의 사고 수준: off, low, high");
+  await actions.send(MAIN, "/model gemini");
+  assert.equal(store.state.errors.get("main"), "모델을 찾지 못했습니다: gemini");
+  assert.ok(!calls.some((call) => call.path === "/api/say"), "no command was sent to Main");
+});
+
+test("/model before the conversation's models were read says so, and opens nothing", async () => {
+  const { actions, store } = agentHarness();
+  await actions.send(ticket("T1"), "/model");
+  assert.equal(store.state.errors.get("ticket:T1"), "이 대화의 모델 목록을 아직 읽지 못했습니다");
+  assert.equal(store.state.openPicker, undefined);
+});
+
+test("/copy puts the newest answer on the clipboard, never sending it; with no answer, or no clipboard, it says why", async () => {
+  const copied: string[] = [];
+  let refuse = false;
+  const { store, client } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "first" }, { id: "2", at: 2, kind: "user", text: "q" }, { id: "3", at: 3, kind: "assistant", text: "**the answer**" }], next: undefined } } : undefined));
+  const actions = createActions({ store, client, storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout: () => undefined, randomId: () => "m-1", copy: async (text) => {
+    if (refuse) throw new Error("denied");
+    copied.push(text);
+  } });
+  await actions.send(MAIN, "/copy");
+  assert.equal(store.state.errors.get("main"), "복사할 답이 아직 없습니다");
+  const release = actions.watch(MAIN);
+  await settle();
+  await actions.send(MAIN, "/copy");
+  await settle();
+  assert.deepEqual(copied, ["**the answer**"], "the newest answer, as written");
+  assert.equal(store.state.status, "마지막 답을 복사했습니다");
+  refuse = true;
+  await actions.send(MAIN, "/copy");
+  await settle();
+  assert.equal(store.state.errors.get("main"), "복사하지 못했습니다: denied");
+  release();
+});
+
+test("/session writes what the page read of the conversation, then its size as the host counts it", async () => {
+  const usage = (input: number, output: number, cost: number) => ({ input, output, cacheRead: 1_000, cacheWrite: 10, totalTokens: 0, cost });
+  const { actions, store, calls } = harness((call) => {
+    if (call.path.startsWith("/api/history")) {
+      const items = [
+        { id: "1", at: 1, kind: "trigger", text: "hi" },
+        { id: "2", at: 2, kind: "tool_call", tool: "read", callId: "c" },
+        { id: "3", at: 3, kind: "assistant", text: "a", usage: usage(100, 20, 0.5) },
+        { id: "4", at: 4, kind: "user", text: "more" },
+        { id: "5", at: 5, kind: "assistant", text: "b", usage: usage(200, 30, 0.25) },
+      ];
+      return { status: 200, body: { items, next: "0" } };
+    }
+    if (call.path.startsWith("/api/agents")) return { status: 200, body: { settings: { model: { provider: "anthropic", model: "claude-opus-5-5" }, thinkingLevel: "high" }, catalogue: { items: CATALOGUE } } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 250_000, running: [] } };
+    return undefined;
+  });
+  await actions.loadAgent(MAIN);
+  const release = actions.watch(MAIN);
+  await settle();
+  await actions.send(MAIN, "/session");
+  const [first] = echoes(store, "main");
+  assert.equal(first?.kind === "session" && first.tokens, undefined, "the size is read after the line is written");
+  await settle();
+  const [line] = echoes(store, "main");
+  assert.ok(line?.kind === "session");
+  assert.deepEqual(
+    { who: line.who, model: line.model, thinking: line.thinkingLevel, messages: line.messages, usage: line.usage, partial: line.partial, tokens: line.tokens, window: line.contextWindow },
+    { who: "Main", model: "anthropic/claude-opus-5-5", thinking: "high", messages: { user: 2, assistant: 2, tools: 1 }, usage: { input: 300, output: 50, cacheRead: 2_000, cacheWrite: 20, cost: 0.75 }, partial: true, tokens: 250_000, window: 1_000_000 },
+  );
+  assert.deepEqual(posted(calls), [], "nothing was sent");
   release();
 });

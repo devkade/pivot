@@ -44,6 +44,7 @@ test("the sheet lists only keys the page answers: each one appears in the handle
     "보내기": [composer, /isSendKey\(event\)/],
     "줄바꿈": [composer, /isSendKey\(event\)/],
     "명령 목록 (입력란 맨 앞에서)": [composer, /const options = menuOptions\(menu\)/],
+    "Main 실행 중지 (Main 입력란에서, 실행 중일 때)": [composer, /event\.key === "Escape" && !modified && escStop\.stops/],
     "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
     "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
     "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
@@ -59,7 +60,7 @@ test("the sheet lists only keys the page answers: each one appears in the handle
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
   assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
-  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [3]);
+  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [4]);
   const empty = list("zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
   assert.match(empty.textContent, /일치하는 단축키가 없습니다/);

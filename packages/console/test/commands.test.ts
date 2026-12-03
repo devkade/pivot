@@ -16,7 +16,7 @@ test("every command has a lower-case name of its own, a one-line summary, and a 
     assert.ok(command.summary.length > 0 && !command.summary.includes("\n"), `${command.name}: one line`);
     assert.equal(typeof command.run, "function");
   }
-  assert.deepEqual([...seen].sort(), ["compact", "help"]);
+  assert.deepEqual([...seen].sort(), ["compact", "copy", "help", "model", "session", "thinking"]);
 });
 
 test("a draft that starts with a known command's name parses to it, with what follows as its words", () => {
@@ -37,16 +37,18 @@ test("an unknown name is refused by name, and anything else stays a message", ()
 });
 
 test("the menu lists name matches before description matches, in registry order within each", () => {
-  assert.deepEqual(names(matchCommands("")), ["compact", "help"]);
+  assert.deepEqual(names(matchCommands("")), ["compact", "model", "thinking", "copy", "session", "help"]);
   assert.deepEqual(names(matchCommands("comp")), ["compact"]);
+  assert.deepEqual(names(matchCommands("co")), ["compact", "copy"]);
   assert.deepEqual(names(matchCommands("HE")), ["help"]);
-  assert.deepEqual(names(matchCommands("명령")), ["help"], "a word of the summary finds it");
+  assert.deepEqual(names(matchCommands("in")), ["thinking"], "a name that holds it");
+  assert.deepEqual(names(matchCommands("클립보드")), ["copy"], "a word of the summary finds it");
   assert.deepEqual(names(matchCommands("zzz")), []);
 });
 
 test("the menu opens only while the draft is a slash and a name, and closes once a space or a line follows", () => {
   const at = (text: string) => names(menuOptions(typedMenu(closedMenu, text)));
-  assert.deepEqual(at("/"), ["compact", "help"]);
+  assert.deepEqual(at("/"), ["compact", "model", "thinking", "copy", "session", "help"]);
   assert.deepEqual(at("/comp"), ["compact"]);
   assert.deepEqual(at("/zzz"), [], "open, saying nothing matches");
   assert.equal(at(""), undefined);
@@ -57,15 +59,15 @@ test("the menu opens only while the draft is a slash and a name, and closes once
 });
 
 test("arrows move the highlight round the list; typing starts it over at the top", () => {
-  let menu = typedMenu(closedMenu, "/");
+  let menu = typedMenu(closedMenu, "/co");
   menu = menuKey(menu, "ArrowDown")!.menu;
   assert.equal(menu.active, 1);
   menu = menuKey(menu, "ArrowDown")!.menu;
   assert.equal(menu.active, 0, "past the last, back to the first");
   menu = menuKey(menu, "ArrowUp")!.menu;
   assert.equal(menu.active, 1, "above the first, the last");
-  assert.equal(typedMenu(menu, "/").active, 1, "the same text keeps the highlight");
-  assert.equal(typedMenu(menu, "/h").active, 0);
+  assert.equal(typedMenu(menu, "/co").active, 1, "the same text keeps the highlight");
+  assert.equal(typedMenu(menu, "/c").active, 0);
 });
 
 test("Tab and Enter choose the highlighted command: one that takes words is inserted, one that takes none runs on Enter", () => {
@@ -95,4 +97,19 @@ test("Escape closes the menu until the draft changes; with nothing matching, Ent
   assert.equal(menuKey(none, "ArrowDown"), undefined);
   assert.equal(menuOptions(menuKey(none, "Escape")!.menu), undefined);
   assert.equal(menuKey(typedMenu(closedMenu, "/"), "a"), undefined, "other keys type as usual");
+});
+
+test("a model name finds one model by provider/model or by its model alone, and says which when several match", async () => {
+  const { findModel } = await import("../src/state/actions/agent.ts");
+  const items = [
+    { provider: "anthropic", model: "claude-opus-5-5", contextWindow: 1, cost: { input: 1, output: 1 } },
+    { provider: "anthropic", model: "claude-sonnet-5", contextWindow: 1, cost: { input: 1, output: 1 } },
+    { provider: "openai", model: "gpt-6", contextWindow: 1, cost: { input: 1, output: 1 } },
+  ];
+  assert.equal(findModel(items, "anthropic/claude-opus-5-5").found?.model, "claude-opus-5-5");
+  assert.equal(findModel(items, "GPT-6").found?.provider, "openai", "the model alone, any case");
+  assert.equal(findModel(items, "sonnet").found?.model, "claude-sonnet-5", "a part that only one holds");
+  assert.deepEqual(findModel(items, "claude").matches.map((item) => item.model), ["claude-opus-5-5", "claude-sonnet-5"]);
+  assert.equal(findModel(items, "claude").found, undefined);
+  assert.deepEqual(findModel(items, "gemini").matches, []);
 });
