@@ -267,6 +267,8 @@ test("TS9: Recovery confirms a landed Main reply before considering the opening"
   const trigger = await messenger.emit({ text: "Write the example" });
   await fell(first, crash);
   const threadKey = messenger.openedThreads[0]!.threadKey;
+  const reply = await messenger.latestPost?.(threadKey);
+  assert.ok(reply);
   assert.deepEqual(messenger.posts(threadKey).map((post) => post.text), [START]);
 
   clock += 600_000;
@@ -275,6 +277,9 @@ test("TS9: Recovery confirms a landed Main reply before considering the opening"
   await withPivot({ ...config, messenger: platform, telemetry, storage: shield(base) }, async ({ core, probe }) => {
     await telemetry.waitEnded("pivot.recovery.outbox");
     await probe.mainIdle();
+    const thread = await core.read({ kind: "thread", threadKey });
+    assert.equal(thread?.lastMessageOrder, reply.order);
+    assert.equal(thread?.lastMessageAt, reply.postedAt);
     const messageId = openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0));
     const opening = await core.read({ kind: "receipt", messageId });
     assert.equal(opening?.status, "gone");

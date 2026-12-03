@@ -256,10 +256,10 @@ export function createDiscordMessenger(
             // Only the first chunk replies to the person; the rest are plain messages.
             posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
             postedNonces.set(posted.id, chunk.nonce);
-          } else posted = match.message;
+          } else posted = match;
           botMessageIds.add(posted.id);
           // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
-          if (match?.nonceVerified !== false && (newest === undefined || BigInt(posted.id) > BigInt(newest.id))) newest = posted;
+          if (newest === undefined || BigInt(posted.id) > BigInt(newest.id)) newest = posted;
         }
         if (chunks.length === 0) throw new Error("discord messenger: no message pieces to send");
         // One reply per call: later posts for the same request (progress, notices) are plain messages.

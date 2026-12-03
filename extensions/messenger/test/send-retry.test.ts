@@ -41,25 +41,26 @@ describe("discord messenger restart-safe send", () => {
     await b.handle.stop();
   });
 
-  it("after restart, a text-only history match confirms delivery without ordering evidence", async () => {
+  it("after restart, a text-only history match returns the landed post's order", async (t) => {
     const transport = createFakeTransport();
     const a = await startOn(transport);
     const at = transport.now();
     await a.extension.send(thread, "result", "reply:1");
+    const original = transport.messagesIn(CHANNEL_ID)[0]!;
     await a.handle.stop();
     transport.expireNonces();
     transport.advance(10 * 60_000);
     await transport.post(CHANNEL_ID, { content: "newer message" });
     const b = await startOn(transport);
+    t.after(() => b.handle.stop());
     const sendsBefore = transport.sends.length;
-    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
     assert.equal(transport.sends.length, sendsBefore);
     assert.deepEqual(botTexts(transport), ["result"]);
     // Repeated: answered from memory, no second lookup.
     const reads = transport.historyReads.length;
-    assert.equal(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:1", { earlierAttemptAt: at }), sentEvidence(original));
     assert.equal(transport.historyReads.length, reads);
-    await b.handle.stop();
   });
 
   it("after the window finds a landed reply beyond the recovery history cap (#100)", async (t) => {
@@ -76,7 +77,7 @@ describe("discord messenger restart-safe send", () => {
     transport.advance(10 * 60_000);
     const b = await startOn(transport);
     t.after(() => b.handle.stop());
-    assert.equal(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), "sent");
+    assert.deepEqual(await b.extension.send(thread, "result", "reply:past-cap", { earlierAttemptAt: at }), sentEvidence(transport.messagesIn(CHANNEL_ID)[500]!));
     assert.deepEqual(botTexts(transport), ["result"]);
   });
 
