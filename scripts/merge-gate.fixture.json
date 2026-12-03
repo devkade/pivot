@@ -1,0 +1,276 @@
+[
+ {
+  "baseRefName": "main",
+  "headRefName": "feat/dismiss-failed-receipt",
+  "headRefOid": "6c3a737b6a651ffb1f878145c0009a45044ebabd",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T06:22:20Z",
+  "number": 274,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T06:19:51Z",
+    "commit": {
+     "oid": "6c3a737b6a651ffb1f878145c0009a45044ebabd"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed `6c3a737b6a651ffb1f878145c0009a45044ebabd` against `main` (static review).\n\n**Change.** `dismissReceipt` closes an undelivered answer while retaining its body and first closure information. The change also updates the failed-receipt list and health/status representation.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the 12 changed files.\n\n**Verified**\n\n- First closure information is recorded and the failed-list entry is removed in the same transaction.\n- Operations on the same Receipt are serialized by its lock; resend eligibility remains limited to pending state.\n- Repeated calls retain the first closure information instead of replacing it.\n- Health/status reflect the closure while the answer body is preserved.\n\n**Risks and gaps**\n\nTests and CI were not executed. The empty-`by` test starts from sent state and is rejected on that state, so it does not independently establish the `by` validation. Testing that condition independently, persistence after restart and simultaneous closure of different Receipts would strengthen coverage. These are test notes, not confirmed product findings.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(core): close an undelivered answer with dismissReceipt"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "feat/manual-compaction",
+  "headRefOid": "a279624d57a8b3dbfff40e7fc4780c2edc745e80",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T06:52:01Z",
+  "number": 275,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T06:19:53Z",
+    "commit": {
+     "oid": "dfcf48af93bcd8d7cd773a4e5950a48117c01209"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 1)\n\nReviewed #275 against `main` (static review).\n\n**Change.** People can request or abort compaction for Main or a Ticket conversation. The change records requests and adds recovery, status endpoints and Console controls.\n\n**Findings**\n\n1. **low** `packages/console/src/state/actions/compaction.ts:65`: End polling when a newer request replaces the tracked request.\n\n   A Console view polls request A. If A ends and another client starts request B before that view's next poll, the latest status identifies B. The completion condition still requires A's request ID, so it never ends A's polling or clears its running display, even after B ends.\n\n   ```text\n   poll A -> latest becomes B -> ID differs -> keep running and poll A again\n   ```\n\n   Suggested fix: handle the tracked request's completion separately from the latest request, including a superseded state. Cover replacement of a request ID in the Console state tests. Confidence high; TRACED, not executed.\n\n**Verified**\n\n- The independent static review covered the 36 changed files.\n- The polling completion branch requires both the original request ID and a terminal state; a different latest ID falls through to another poll.\n- Durability, duplicate-request handling, recovery and module boundaries were reviewed without another reported defect.\n- Related Console state tests cover the same request ID, leaving the replacement case uncovered.\n\n**Risks and gaps**\n\nProduct execution, tests and CI were not run or verified. The polling scenario is a static finding, not an observed runtime failure. Detailed coverage beyond the supplied independent review summary was not reconstructed during local report preparation.\n\nApproved with 1 low finding(s): fix them, then merge without another review.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat: compact a conversation on a person's request"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "ci/dev-default-branch",
+  "headRefOid": "30f53138d46ef1f52061e0dccedd0604533c14ba",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T07:04:02Z",
+  "number": 276,
+  "reviews": [],
+  "state": "MERGED",
+  "title": "ci: run CI on dev and point contributors at it as the default branch"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "docs/release-gathers-dev",
+  "headRefOid": "be1fd0e8d128eddefec4ce4375cad45f5efc4848",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T07:15:34Z",
+  "number": 279,
+  "reviews": [],
+  "state": "MERGED",
+  "title": "docs(release): record that a release gathers dev into main"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "feat/skills-include-all",
+  "headRefOid": "161a72ead0d6f03ccc1e165e66225f2185a3626b",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T08:05:25Z",
+  "number": 281,
+  "reviews": [],
+  "state": "MERGED",
+  "title": "feat(agent-skills): offer a whole shared skills folder with include \"*\""
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/recovery-outbox-quiet",
+  "headRefOid": "678032738efcd8c79d3788395af76eadda613b30",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T13:16:13Z",
+  "number": 283,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T10:03:23Z",
+    "commit": {
+     "oid": "678032738efcd8c79d3788395af76eadda613b30"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed `448d2b6d3d602966a49d6c1ec5188a58b68a2224` against `dev` (static review).\n\n**Change.** Idle outbox recovery passes omit telemetry when no pending or opening work exists, while meaningful recovery work remains observable.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the supplied change.\n\n**Verified**\n\n- The supplied diff matches the change against its parent.\n- The first sweep and the pending/opening work paths are preserved.\n- The timer and shutdown wait remain in place.\n\n**Risks and gaps**\n\nTests and CI were not executed or independently revalidated. The idle test uses a fixed wait, and opening-only work lacks dedicated coverage; these are verification gaps, not confirmed product defects.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "perf(core): record pivot.recovery.outbox only when a pass has something queued"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/report-question-entry",
+  "headRefOid": "13ae0cf8c7c8f590bd0ed79864e906f18ecbbc75",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T13:25:04Z",
+  "number": 286,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T10:03:25Z",
+    "commit": {
+     "oid": "0ba8716789b600e2748e767bf0aedb5276cb4c3b"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed `0ba8716789b600e2748e767bf0aedb5276cb4c3b` against `dev` (static review).\n\n**Change.** Report question and blocking state, together with handover timestamps, remain available after a Ticket ends.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the supplied change.\n\n**Verified**\n\n- The supplied diff matches the change against its parent.\n- Report question/open state is preserved in the same commit, with valid blocked values.\n- Live and resume ledger paths preserve handover timestamps and duplicate invariance while retaining existing recovery.\n\n**Risks and gaps**\n\nTests and CI were not executed. Resume, duplicate-timestamp and disposal integration coverage is incomplete. A recorded handover time is not the time a person actually read the message.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(core): keep a Report's question and blocking state, and each hand-over's time, after the Ticket ends"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/event-counters",
+  "headRefOid": "db4e995866b5d19295cec269b8fab7ac636df789",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T13:42:46Z",
+  "number": 287,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T10:03:27Z",
+    "commit": {
+     "oid": "069b2322a5deb4ccf4e3a4f20451d3aa2d239046"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed `069b2322a5deb4ccf4e3a4f20451d3aa2d239046` against `dev` (static review).\n\n**Change.** The host records lifecycle events in the pivot.events counter with bounded labels, alongside the existing event handling.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the supplied change.\n\n**Verified**\n\n- The supplied diff matches the change against its parent.\n- All 11 lifecycle event categories were checked in the static review.\n- Labels remain bounded and telemetry exceptions are isolated from the event path.\n\n**Risks and gaps**\n\nThe counter is best effort. Persistence, flush behavior and execution were not verified, and tests and CI were not run. The event count is not a durable completion record.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(host): count lifecycle events in the pivot.events telemetry counter"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/trigger-answer-links",
+  "headRefOid": "75963cb27bfe5dbba330dd76767fb963bda233a2",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T14:03:29Z",
+  "number": 288,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T10:03:29Z",
+    "commit": {
+     "oid": "dbfc543a334405ce519bc4b228d4b97e08ac798e"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 1)\n\nReviewed `dbfc543a334405ce519bc4b228d4b97e08ac798e` against `dev` (static review).\n\n**Change.** Trigger and Receipt metadata links an incoming message to Main's answer and its telemetry trace. Cross-source follow-ups leave one linkage gap.\n\n**Findings**\n\n1. **low** `packages/core/src/reply.ts:55`: Keep the latest Trigger source when linking a reply\n   A reply to a Thread with a follow-up from another source can omit the Receipt's triggerRef and trace link because the lookup still uses the Thread's original entry. Static scenario, not executed: a Thread starts under source A; a follow-up arrives under source B and receive stores the latest Trigger there; a reply looks up answeredIn through the original Thread entry. The reply is delivered, but its Receipt can lack triggerRef and the receive-trace linkage, leaving telemetry unable to follow that answer.\n   Suggested fix: Preserve the newest Trigger's source together with its identifier or reference, and use that pair consistently for the reply lookup. Confidence high; TRACED.\n\n\n**Verified**\n\n- The supplied diff matches the change against its parent.\n- The latest Trigger storage in receive.ts:188-198 was traced against the reply lookup.\n- The reported defect affects Receipt triggerRef and trace linkage; actual message delivery remains intact.\n\n**Risks and gaps**\n\nTests and CI were not executed. This is a static trace, not an observed delivery failure. The independent clarity pass was skipped under the user-only review scope.\n\nApproved with 1 low finding(s): fix them, then merge without another review.\n"
+   },
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T12:46:38Z",
+    "commit": {
+     "oid": "f0779f59d2622b7640550c1a00a1a665633ac46f"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 1)\n\nReviewed `f0779f59d2622b7640550c1a00a1a665633ac46f` against `dev` (static review).\n\n**Change.** The Thread records the newest Trigger's source and reply uses it for Source/ID linkage. Trigger lookup is read as a snapshot before the Receipt commit; a concurrent change can still leave the telemetry link absent.\n\n**Earlier head** `dbfc543a334405ce519bc4b228d4b97e08ac798e`: the Source/ID mismatch is fixed by `packages/core/src/receive.ts:194` and `packages/core/src/reply.ts:57-60`.\n\n**Findings**\n\n1. **low** `packages/core/src/reply.ts:68`: Preserve the Trigger link across concurrent receive.\n   If receive changes the newest Trigger after the snapshot read but before the Receipt commit, the mismatch guard omits the linkage. The message is delivered, but the Receipt can lack `triggerRef` and its receive-trace link. This is a limited telemetry consistency gap.\n   Suggested fix: make lookup and finalization consistent with the newest-Trigger rule, or explicitly document the omission policy. Confidence high; TRACED, not executed.\n\n**Verified**\n\n- All eight changed files match the supplied diff; the delta from the earlier reviewed head changes four files.\n- The earlier Source/ID issue is fixed by recording and using the newest Trigger's source.\n- The added test source covers cross-source follow-up linkage (`packages/core/test/trigger-links.test.ts:44-55`).\n- The concurrent snapshot/commit guard was statically traced; omission affects telemetry, not message delivery.\n\n**Risks and gaps**\n\nProduct tests and CI were not executed. Author-reported totals and failure attribution were not independently verified. The concurrent-receive behavior is a static trace rather than an executed race reproduction.\n\nApproved with 1 low finding(s): fix them, then merge without another review.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(core): link a person's message to Main's answer and its Receipt (#1)"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/log-rotation",
+  "headRefOid": "419530df8cda31a2c6de3ae74d8ae891027174e5",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T14:04:25Z",
+  "number": 289,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T09:53:23Z",
+    "commit": {
+     "oid": "419530df8cda31a2c6de3ae74d8ae891027174e5"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed #289 against `dev` (static review).\n\n**Change.** The supervisor rotates its log files by size, using the configured size and retention controls.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the reviewed change.\n\n**Verified**\n\n- The supplied diff matches the change against its parent.\n- Rotation thresholds and backup ordering were statically checked.\n- Configuration handling and the supervisor integration were traced.\n\n**Risks and gaps**\n\nThe documented copy/truncate window can lose concurrent log writes, and the single-supervisor assumption remains. These declared design constraints are recorded as risks rather than new findings. Actual rotation, failure behavior and tests were not executed; CI results were not independently revalidated.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(host): rotate the supervisor's log files by size (logs.maxBytes, logs.keep)"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/compaction-event",
+  "headRefOid": "5e536d220de1bd3bb2fdea0d73f3368a6497154d",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T13:43:28Z",
+  "number": 292,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "APPROVED",
+    "submittedAt": "2026-12-03T10:03:34Z",
+    "commit": {
+     "oid": "ec4a2c1e96d843d1569f8ed704df56775de790bf"
+    },
+    "body": "**Verdict: approve** (high 0, medium 0, low 0)\n\nReviewed `ec4a2c1e96d843d1569f8ed704df56775de790bf` against `telemetry/event-counters` (static review).\n\n**Change.** A notification hook reports compaction starts, including Durable's automatic compactions, and the host aggregates the event with bounded labels.\n\n**Findings**\n\nNone. No newly introduced, actionable general product or reliability defect was confirmed in the supplied change.\n\n**Verified**\n\n- The supplied input has the same stable patch identity against its own base on the event-counter change.\n- The notification hook preserves the existing summary decision.\n- Main and Executor bundle hooks, dependency contracts and host aggregation were statically checked.\n\n**Risks and gaps**\n\nTests and CI were not executed. Overflow, real Executor automatic compaction and recovery re-notification were not exercised. The event is best effort and guarantees neither completion nor exactly-once delivery.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(core): report every compaction as it starts, including Durable's automatic ones"
+ },
+ {
+  "baseRefName": "dev",
+  "headRefName": "telemetry/usage-command",
+  "headRefOid": "3bef4bcf8fd6eb2e9cbf9e32d981839f2552fa13",
+  "isCrossRepository": false,
+  "isDraft": false,
+  "mergedAt": "2026-12-03T13:33:53Z",
+  "number": 293,
+  "reviews": [
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-03T10:03:35Z",
+    "commit": {
+     "oid": "72c550eed1bfbf9e9b400ac26301c2da8d0c4f5a"
+    },
+    "body": "**Verdict: request changes** (high 0, medium 3, low 0)\n\nReviewed `72c550eed1bfbf9e9b400ac26301c2da8d0c4f5a` against `telemetry/report-question-entry` (static review).\n\n**Change.** The usage command aggregates stored activity into Ticket, model and human-wait statistics. Three attribution paths can produce misleading answer and input statistics.\n\n**Findings**\n\n1. **medium** `packages/host/src/usage.ts:120`: Count first answers only when they reach the recipient\n   The usage command can count Main's plain text as a first answer even when that text was not delivered through the messenger. Static scenario, not executed: a human message is awaiting an answer; Main produces plain text that does not take an actual messenger delivery path; usage pairs that text as the first answer. The report records an answer and its latency although the person has not received that text.\n   Suggested fix: Distinguish Main plain text from the actual answer-delivery path and base delivered-answer metrics on the latter. Confidence medium; TRACED.\n\n2. **medium** `packages/host/src/usage.ts:122`: Attribute Ticket creation to its own Trigger\n   A Ticket created for one Trigger can close all outstanding unanswered inputs in usage statistics, including unrelated messages. Static scenario, not executed: multiple Triggers are awaiting answers; Main creates a Ticket for one of them; the usage calculation marks all pending inputs answered. Unrelated inputs disappear from the unanswered set and their reported answer latency becomes misleading.\n   Suggested fix: Track pending inputs and Ticket creation by TriggerRef, leaving unrelated inputs pending. Confidence medium; TRACED.\n\n3. **medium** `packages/host/src/usage.ts:92`: Classify human input from structured source information\n   The usage report infers human input from source naming conventions, allowing automatic Watchdog notifications into human message counts and waiting-time statistics. Static scenario, not executed: an automatic Watchdog notification uses a source name accepted by the human-input naming heuristic; the usage report classifies it as a person's input. Human input counts and wait-time distributions include automatic notifications.\n   Suggested fix: Use a structured source classification and add separate human-message and automatic-notification regression cases. Confidence medium; TRACED.\n\n\n**Verified**\n\n- The supplied diff matches the stacked base on the Report-question change.\n- The static review traced answer attribution at usage.ts:120 and usage.ts:122.\n- Human-input classification at usage.ts:92 was checked for its reliance on source naming.\n\n**Risks and gaps**\n\nNo fixes, tests or CI were executed. Dedicated regression tests for these three attribution cases are missing. Findings are based on static traces rather than measured production data.\n"
+   },
+   {
+    "author": {
+     "login": "ragna-dots"
+    },
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-03T13:17:27Z",
+    "commit": {
+     "oid": "c64e69f16336fe306458fa031896ab0956df305f"
+    },
+    "body": "**Verdict: request changes** (high 0, medium 1, low 0)\n\nReviewed `c64e69f16336fe306458fa031896ab0956df305f` against `telemetry/report-question-entry` (static review).\n\n**Change.** Answer statistics now distinguish plain-text and messenger answer paths, associate Ticket creation with an exact TriggerRef, and mark new Watchdog inputs with structured metadata. Messenger completion is still counted before actual delivery is established.\n\n**Earlier head** `72c550eed1bfbf9e9b400ac26301c2da8d0c4f5a`: the plain-text path, exact TriggerRef attribution and new Watchdog metadata issues are fixed. Historical entries retain the heuristic fallback.\n\n**Findings**\n\n1. **medium** `packages/core/src/usage.ts:130`: Use confirmed delivery time for messenger answer statistics.\n   `answeredAt` is finalized at the reply tool-call time, while its Receipt can still be pending or gone. A delayed retry or failed delivery can therefore appear as a completed answer, or report a shorter wait than the person experienced.\n   Suggested fix: link completion to the Receipt's confirmed sent state and actual delivery timestamp, and cover failed-delivery and retry outcomes. Confidence high; TRACED, not executed.\n\n**Verified**\n\n- The supplied diff matches the designated change.\n- The three earlier attribution areas were statically rechecked: plain-text answer selection, exact TriggerRef matching and structured metadata for new Watchdog entries.\n- The reply-call-to-answeredAt path was traced against the still-pending or gone Receipt outcomes.\n- New test source checks attribution, but does not establish delivery-failure or retry outcomes.\n\n**Risks and gaps**\n\nProduct tests and CI were not executed. Author-reported test totals and failure causes were not independently revalidated. Historical entries still use heuristic classification. This finding concerns general usage-statistics accuracy, not a confirmed message-delivery failure in an executed test.\n"
+   }
+  ],
+  "state": "MERGED",
+  "title": "feat(host): npm run usage — per-Ticket turns, tools, time and cost, spend by role, model speed, cold cache, answer and person waits"
+ }
+]
