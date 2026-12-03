@@ -283,6 +283,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   with or without scrollbars, and a long code line scrolls inside its block instead of widening the transcript. Both
   caps come from the same 736 px theme width, so they also line up at a larger root font size
   (`packages/e2e/test/console/look.e2e.test.ts`; the font-size case is checked on the built CSS only).
+- A Report in the console shows only what the Executor wrote: Main's relay lines (`evidence:`, questions, `status:`,
+  `title:`, `threads:`) no longer appear under it. Its text and an ended Ticket's outcome are drawn as Markdown, and its
+  evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
+  (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
+  `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).

@@ -283,6 +283,14 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
 });
 
+test("a report with empty text shows nothing of Main's relay lines either", () => {
+  const relay = "[report ticket t1] state: progress; reply in thread discord:1\n\nstatus: working\ntitle: Fix the thing\nthreads: start discord:1";
+  const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "" } })]);
+  const row = only(root, "report");
+  assert.equal(only(row, "report-text").textContent.includes("status:"), false);
+  assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
+});
+
 test("an answer's time and model line are one footer line, not two", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
   const foot = only(root, "row-foot");

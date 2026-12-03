@@ -29,6 +29,8 @@ export interface Entry {
   readonly model?: string;
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
+  /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
   readonly tag?: string;
   readonly role?: string;
 }
