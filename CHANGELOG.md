@@ -77,6 +77,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   open after it, and a Trigger's delivery record keeps when each answer was handed to the Ticket. Both outlive the
   Ticket, whose own state document goes when it ends, so the time a Ticket waited on a person can be measured
   afterwards (`attention-answer.test.ts`, "AW-keep").
+- Raw telemetry (`telemetry.sqlite` spans and metric rows) is kept 90 days instead of 7, set by the new
+  `telemetry.retentionDays` (a whole number of days, at least 2; a new process applies it). Telemetry recorded from
+  now on is kept 90 days by default; what an older release already pruned cannot come back (`telemetry.test.ts`, `config.test.ts`).
 - Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
   the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
   or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'

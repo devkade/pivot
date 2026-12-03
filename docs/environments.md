@@ -83,7 +83,7 @@ Pivot adds a generated environment section (instance name, state and work direct
 
 ## Tuning
 
-Optional keys in `config.json`. Leave one out and the default stays. Every key below applies on its own: `automatic` loads it into the running process with no restart, `automatic swap` swaps the process for it the same as any other core change, and `supervisor restart` needs the supervisor itself restarted by hand (see Changes apply while it runs). Counts and token sizes only; Pivot has no timing keys.
+Optional keys in `config.json`. Leave one out and the default stays. Every key below applies on its own: `automatic` loads it into the running process with no restart, `automatic swap` swaps the process for it the same as any other core change, and `supervisor restart` needs the supervisor itself restarted by hand (see Changes apply while it runs). Counts and sizes, plus a few wall-clock thresholds a person thinks of in time, each with its unit in its name (`…Ms`, `…Seconds`, `…Days`).
 
 | Key | Meaning | Default | Applies |
 |---|---|---|---|
@@ -104,6 +104,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
 | `logs.maxBytes` | Size in bytes past which the supervisor copies `pivot.out.log` / `pivot.err.log` to `<name>.1` and empties it (checked at start and hourly) | 10485760 | read at each check |
 | `logs.keep` | Rotated copies kept per log file | 5 | read at each check |
+| `telemetry.retentionDays` | Days raw telemetry (spans and 10 s metric rows in `telemetry.sqlite`) is kept before it is pruned | 90 | automatic swap |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state and the person's JSON stay UTC. Log lines (`pivot.out.log`, `pivot.err.log`) are stamped on the machine's own zone with its offset, whatever this says | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up pass reads per channel or thread; a channel or thread with more is read again in another pass about 5 s later | 500 | automatic swap |
 | `extensions.<watchdog>.settings.silentThreadMs` | How long an open Ticket's thread may stay without a single message before the Watchdog raises `ticket-silent` (the core itself posts one fact-only line after a minute of silence; this is the alarm when even that did not land). It replaces `receiptPendingMs`, which a settings file may no longer name | 900000 | automatic swap |

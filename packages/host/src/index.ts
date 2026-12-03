@@ -33,7 +33,7 @@ export { LOG_DIR, pivotPaths, stateDirOf, type PivotPaths } from "./paths.ts";
 export { buildModels, DEFAULT_THINKING_LEVEL, openPiModels, type HostModels, type PiModelPaths } from "./models.ts";
 export { DEFAULT_BACKOFF, describeFailure, runPivot, type Backoff, type RunPivotOptions } from "./open-loop.ts";
 export { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
-export { openTelemetry, TELEMETRY_RETENTION_MS, type HostTelemetry } from "./telemetry.ts";
+export { openTelemetry, TELEMETRY_RETENTION_DAYS, type HostTelemetry } from "./telemetry.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";
 export { launchdVars, renderPlist, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
 export type { WatchdogFactory } from "@pivot/extension-api";

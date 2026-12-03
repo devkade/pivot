@@ -94,7 +94,7 @@ try {
   exitOnConfigError(error);
 }
 const startedRoot = await readConfigRoot(config.path);
-const telemetry = await openTelemetry();
+const telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
 const countEvent = eventCounter(telemetry.context.metrics);
 
 // Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when

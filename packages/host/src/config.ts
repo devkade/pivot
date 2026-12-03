@@ -56,6 +56,7 @@ export interface LoadedConfig {
   readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
+  readonly telemetry: Static<typeof telemetrySchema>; // `retentionDays` absent: TELEMETRY_RETENTION_DAYS
   // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
   // `prompts`.
   readonly prompts: { readonly projects: readonly string[] };
@@ -202,6 +203,9 @@ const runtimeSchema = obj({
 // Log rotation of the supervisor's log files (log-rotate.ts); the supervisor reads these as plain JSON.
 const logsSchema = obj({ maxBytes: opt(int({ minimum: 1, description: "Size in bytes past which pivot.out.log and pivot.err.log are copied aside and emptied. Default 10485760 (10 MiB)." })), keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is the newest). Default 5." })) });
 
+// Telemetry storage: days, a wall-clock threshold a person thinks of in days. Only a new process applies it.
+const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry (spans and 10 s metric rows in telemetry.sqlite) is kept before it is pruned, at least 2 so a whole ended day is still there to summarise. Default 90." })) });
+
 // Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
 // format), so the file-not-found case from a relative path never masquerades as a missing project.
 const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
@@ -235,6 +239,7 @@ export const rootSchema = obj({
   home: opt(homeSchema),
   runtime: opt(runtimeSchema),
   logs: opt(logsSchema),
+  telemetry: opt(telemetrySchema),
   prompts: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
   extensions: map(extensionEntrySchema),
@@ -405,7 +410,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     models: promptSource.models,
     server: serverConfigOf(root.server),
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
-    runtime: root.runtime ?? {},
+    runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
     prompts: promptSource.prompts,
     timeZone: promptSource.timeZone,
   };
