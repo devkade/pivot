@@ -30,12 +30,13 @@ export async function openTelemetry(path: string = TELEMETRY_PATH, retentionDays
   let rolling: Promise<string[]> = Promise.resolve([]);
   // One at a time; a failed pass is retried by the next one, and never stops the process recording.
   const rollUp = (): Promise<string[]> => {
-    rolling = rolling.then(async () => {
+    // The previous pass's failure is its caller's; this pass runs whatever happened to it.
+    rolling = rolling.catch(() => []).then(async () => {
       if (closing !== undefined) return [];
       // Spans and metric intervals still in the recorder are written first, so none lands after its day is summarised.
       await context.flush();
       return rollUpDays(db, { now: now(), retentionDays });
-    }, () => []);
+    });
     return rolling;
   };
   void rollUp().catch(() => {});
