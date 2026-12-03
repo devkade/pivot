@@ -1,6 +1,7 @@
 {
   "name": "@pivot/extension-messenger",
   "version": "0.3.1",
+  "description": "Deprecated: the Discord messenger for Pivot. Pivot is used through its console; this package still works where configured and gets no new features.",
   "private": true,
   "type": "module",
   "exports": {
