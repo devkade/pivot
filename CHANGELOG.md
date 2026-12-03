@@ -199,7 +199,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   through its console. A deployment that configures it keeps working as before; each start logs one line
   `pivot: extensions.<id>: @pivot/extension-messenger is deprecated: use the console instead; …` in `pivot.out.log`,
   `check-config` prints the same text on a `WARN` line (a warning never fails the check or changes its exit code), and
-  `setup` says it after writing the entry. A package declares this through the new optional `deprecated` sentence of its
+  `setup` says it when it configures the entry. A package declares this through the new optional `deprecated` sentence of its
   extension definition. The sample settings file `packages/host/config.example.json` now has no messenger and no
   Watchdog (whose notices need a messenger) (`packages/host/test/deprecation.test.ts`, `check-config.test.ts`,
   `setup.test.ts`, `config-schema.test.ts`, `packages/extension-api/test/definition.test.ts`,

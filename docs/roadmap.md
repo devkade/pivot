@@ -4,6 +4,8 @@ Planning is tracked here until the 1st milestone starts; single pieces of work a
 
 ## Milestones
 
+Current surface: people use Pivot through its console. The Discord messenger is deprecated (it still works where configured and gets no new features), and Slack (slice S1b) was never built; the Discord and Slack wording below is the milestone as it was planned.
+
 - **1st: talk, hand over work, and run several at once.** Conversation-driven requests in Discord and Slack server channels; concurrent Tickets; progress, questions, and Blocked; direction changes and stopping; Recovery; basic observability; Watchdog.
 - **2nd:** external-harness and pi-coding-agent Executors; Fan-out (direct delivery) as an option; Eval, Gate, and observe mode for work nobody addressed to Pivot; GitHub and other integration Sources with Followed Threads; delegation criteria, context hand-off, repeated-failure limits, priorities; a dedicated iOS app.
 - **3rd:** independent Pivots per profile, several bots, bot-to-bot contracts, Watchdog L2 and an operations bot, long-term memory.
