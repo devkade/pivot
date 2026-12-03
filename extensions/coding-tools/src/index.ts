@@ -5,7 +5,6 @@
 // bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { defineExtension, type Extension } from "@earendil-works/pi-durable";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
@@ -56,23 +55,10 @@ export const codingToolSettings = obj({
 });
 export type CodingToolSettings = Static<typeof codingToolSettings>;
 
-// Photon's WebAssembly is created on the first image, not when the entry is built: `create` is synchronous, and a session
-// that never reads an image should not pay for it (issue 07's note in the structure sketch).
-let processor: Promise<ImageProcessor | undefined> | undefined;
-function lazyImages(): ImageProcessor {
-  return {
-    async prepare(bytes, mimeType, limits) {
-      processor ??= createNodePhotonImages().catch(() => undefined);
-      const images = await processor;
-      return images === undefined ? undefined : images.prepare(bytes, mimeType, limits);
-    },
-  };
-}
-
 /** Where a deployment's job files live. `<instance>` keeps prod and dev apart, since both share `$TMPDIR` as one user. */
 export const jobsDirOf = (instance: string): string => join(tmpdir(), `pivot-${instance}`, "jobs");
 
-function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string, instance: string): { readonly extension: Extension } {
+function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string, instance: string, images: ImageProcessor | undefined): { readonly extension: Extension } {
   if (tool === "codemode") {
     const budget = settings.inlineBudget === undefined ? 0 : Number(settings.inlineBudget);
     return {
@@ -95,7 +81,7 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
   }
   if (tool === "read") {
-    return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool({ images: lazyImages() })] }) };
+    return { extension: defineExtension({ name: "pivot.tool.read", tools: [createReadTool(images === undefined ? undefined : { images })] }) };
   }
   const fileTool = tool === "write" ? createWriteTool() : createEditTool();
   // No path limit in any role (the owner, 2026-12-04): a tool takes any path its process can reach, as bash already did.
@@ -110,7 +96,7 @@ export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>
     if (named === undefined || !(CODING_TOOLS as readonly string[]).includes(named)) {
       throw new TypeError(`@pivot/coding-tools: entry "${services.entryId}" names no tool; set settings.tool to one of ${CODING_TOOLS.join(", ")}`);
     }
-    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.instance);
+    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.instance, services.images);
     const agent: AgentAPI = { kind: "agent", scope: (settings.scope ?? "both") as AgentAPI["scope"], durable: extension };
     return { agent };
   },

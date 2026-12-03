@@ -1,3 +1,4 @@
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { Schema } from "@earendil-works/pi-schema";
 import type { Clock } from "./clock.ts";
 import type { EntryId } from "./entry.ts";
@@ -33,6 +34,10 @@ export interface HostServices {
   // not built yet (entries build in settings order; an entry may only ask for one declared earlier in the file).
   messenger(entryId: string): MessengerRef;
   readonly clock: Clock;
+  // The image processor a tool hands a large image to (`read`), built once per host process
+  // (`executors.builtin.images`, on by default). Absent: an image within the model's limits passes through as it is, a
+  // larger one is refused.
+  readonly images?: ImageProcessor;
 }
 
 // One line of the person's offline configuration check.
