@@ -76,7 +76,7 @@ let images: Awaited<ReturnType<typeof createNodePhotonImages>> | undefined;
 try {
   if (config.builtin?.images !== false) images = await createNodePhotonImages();
 } catch (error) {
-  logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read passes images through unchanged`);
+  logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read sends an image only within the model's limits`);
 }
 const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, ...(images === undefined ? {} : { images }) });
 let composed: Composed;

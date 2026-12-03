@@ -19,7 +19,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { entryId, threadKey } from "@pivot/extension-api";
-import type { ExecutorExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { ExecutorExtension, HostServices, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeHostServices, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { pivotExtension as codingTools } from "@pivot/coding-tools";
@@ -305,6 +305,8 @@ export interface StartConfig {
   readonly builtin?: BuiltinExecutorOptions;
   // Main's working directory, as the host passes the agent home. Absent: Main has no environment for its path tools.
   readonly mainWorkDir?: string;
+  // The image processor the host hands every entry (HostServices.images): what `read` prepares a large image with.
+  readonly images?: HostServices["images"];
   readonly env?: HarnessOptions["env"];
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
@@ -403,7 +405,7 @@ export async function startPivot(config: StartConfig) {
         ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
         ...(mainCommandSeconds === undefined ? {} : { mainCommandSeconds }),
       },
-      createFakeHostServices({ agentHome, instance: config.instance ?? "test" }),
+      createFakeHostServices({ agentHome, instance: config.instance ?? "test", ...(config.images === undefined ? {} : { images: config.images }) }),
     ).agent!.durable;
   const bashExtension = toolEntry("bash", "executor");
   // Every coding-tool entry this test installs, for the bundle that asked for it.

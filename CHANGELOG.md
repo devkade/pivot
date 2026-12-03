@@ -317,6 +317,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   unclosed block and the next starting mid-block: the first piece closes the fence and the next reopens it with the same
   info string, within the same per-message budget. A text with no fence, or with one inside a list item or a
   quote, is cut as before; tables still arrive as raw `|` lines (`extensions/messenger/test/split-send.test.ts` S7, S8).
+- `executors.builtin.images` again decides how `read` prepares a large image: `read` uses the processor the host builds
+  once per process (now handed to every entry as `HostServices.images`) instead of a Photon of its own, so
+  `images: false` turns downscaling off again (a large image is then refused), as it did before `read` moved into
+  `@pivot/coding-tools`
+  (`packages/core/test/builtin-resources.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).

@@ -91,7 +91,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
 | `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | automatic swap |
-| `executors.builtin.images` | Downscale a large image in the Executor's `read` | true | automatic swap |
+| `executors.builtin.images` | Downscale a large image in `read`, Main's and the Executor's; off, an image over the model's size limits is refused | true | automatic swap |
 | `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | true | automatic swap |
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | automatic swap |
 | `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | automatic swap |

@@ -149,14 +149,14 @@ test("read hands a large image to the host's processor, and the result carries w
         return prepared;
       },
     };
-    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), images };
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const { script: exec, requests } = recording((index, last) => {
       if (index === 0) return call("read", { path: png });
       if (index === 1) return call("report", { state: "ready", text: "read the image", evidence: last.text || "(image)" });
       return say("finished");
     });
     const telemetry = observedTelemetry();
-    await withPivot({ main: mainThatAnswersInText(), exec, builtin, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, images, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "read the screenshot"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();

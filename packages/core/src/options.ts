@@ -1,5 +1,4 @@
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord";
@@ -21,9 +20,6 @@ export interface BuiltinExecutorOptions {
   readonly model?: ModelRef;
   // Overrides the host's thinking level for the built-in Executor's Tickets (`executors.builtin.thinking`).
   readonly thinkingLevel?: ModelThinkingLevel;
-  // The image processor `read` hands to Durable's image support; the host creates it once per process
-  // (`executors.builtin.images`). Undefined: a large image is not downscaled.
-  readonly images?: ImageProcessor;
   // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
   readonly extensions?: readonly string[];
   // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the
