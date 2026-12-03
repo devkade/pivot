@@ -78,6 +78,8 @@ export interface ConsoleServer {
   readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
   /** The Ticket id of every stop the core was asked for, in order. */
   readonly stopped: string[];
+  /** One "main" for every abort of Main's run the core was asked for. */
+  readonly aborted: string[];
   /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
   readonly compacted: unknown[];
   /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
@@ -134,8 +136,9 @@ function fakeCompaction(compacted: unknown[]) {
   };
 }
 
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compaction: ReturnType<typeof fakeCompaction>): ConsoleCore {
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compaction: ReturnType<typeof fakeCompaction>, aborted: string[]): ConsoleCore {
   return {
+    abortMain: async () => void aborted.push("main"),
     compact: compaction.compact,
     abortCompaction: compaction.abortCompaction,
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
@@ -209,7 +212,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const listeners = new Set<Listener>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
   const compaction = fakeCompaction(compacted);
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction);
+  const aborted: string[] = [];
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -231,7 +235,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, update, dropFollows, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, aborted, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, update, dropFollows, close: () => server.close() };
 }
 
 /**
