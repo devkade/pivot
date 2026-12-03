@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -13,6 +14,8 @@ import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 
 const TEST_OPTIONS = { timeout: 60_000 };
 const LIMIT_SECONDS = 2;
+const HANDOVER_LIMIT_SECONDS = 1;
+const ARRIVAL_LIMIT_SECONDS = 60;
 
 const alive = (pid: number): boolean => {
   try {
@@ -67,37 +70,51 @@ const until = async (holds: () => Promise<boolean>, what: string, ms = 20_000): 
 
 const runningJob = async (pivot: Started) => (await pivot.core.jobs()).find((job) => job.state.kind === "running");
 
-test("JB1: a Trigger queued during Main's command detaches it at once, and Main answers the Trigger while it runs", TEST_OPTIONS, async () => {
-  const { pivot, main } = await startJobs();
+const shellQuote = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
+const waitForRelease = (path: string): string =>
+  `until [ -f ${shellQuote(path)} ]; do if (( SECONDS >= 30 )); then exit 1; fi; sleep 0.05; done`;
+
+test("JB1: a Trigger queued during Main's command detaches it at once, and Main answers the Trigger while it runs", TEST_OPTIONS, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-jb1-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const started = join(dir, "started");
+  const { pivot, main } = await startJobs({ limitSeconds: ARRIVAL_LIMIT_SECONDS });
+  let pid: number | undefined;
   try {
-    const first = pivot.messenger.emit({ text: "RUN sleep 30", addressed: true });
-    await until(async () => (await runningJob(pivot)) !== undefined, "the command to start");
-    const job = (await runningJob(pivot))!;
+    await pivot.messenger.emit({ text: `RUN touch ${shellQuote(started)}; sleep 30`, addressed: true });
+    await until(async () => existsSync(started), "the foreground command to start");
+    assert.deepEqual(await pivot.core.jobs(), [], "the first Trigger has not detached the command");
 
     const sent = Date.now();
     await pivot.messenger.emit({ text: "the next thing", addressed: true });
-    await until(async () => main.calls.some((item) => item.text.includes("the next thing")), "Main to see the second message");
+    await until(async () => main.calls.some((item) => item.role === "user" && item.text.endsWith("\n\nthe next thing")), "Main to see the second message");
+    const job = await runningJob(pivot);
+    assert.ok(job, "the second Trigger detached the command");
+    pid = job.pid;
     const took = Date.now() - sent;
 
     assert.ok(took < 15_000, `Main answered the second message ${took} ms after it was sent, without waiting for the command`);
-    assert.ok(alive(job.pid), "the command is still running");
-    await first;
-    kill(job.pid);
+    assert.ok(alive(pid), "the command is still running");
   } finally {
+    if (pid !== undefined) kill(pid);
     await pivot.stop();
   }
 });
 
-test("JB2: a job past the limit becomes a Ticket of its own, and its Executor is told when it finishes", TEST_OPTIONS, async () => {
-  const { pivot, executor, exec } = await startJobs();
+test("JB2: a job past the limit becomes a Ticket of its own, and its Executor is told when it finishes", TEST_OPTIONS, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-jb2-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const go = join(dir, "go");
+  const { pivot, executor, exec } = await startJobs({ limitSeconds: HANDOVER_LIMIT_SECONDS });
   try {
-    await pivot.messenger.emit({ text: `RUN echo job-output-here; sleep ${LIMIT_SECONDS + 3}`, addressed: true });
+    await pivot.messenger.emit({ text: `RUN echo job-output-here; ${waitForRelease(go)}`, addressed: true });
     await withTimeout(executor.whenStarted(1), "the handover's Ticket to start its Executor");
 
     const brief = executor.starts[0]!.brief;
     assert.match(brief, /RUN echo job-output-here/, "the brief carries the person's own message");
     assert.match(brief, /do not run it again/);
     assert.match(brief, /Job j1 is already running this command/);
+    await writeFile(go, "");
 
     await until(async () => exec.calls.some((item) => item.text.includes("[job j1 finished]")), "the Executor to be told the job finished");
     const told = exec.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
@@ -109,16 +126,20 @@ test("JB2: a job past the limit becomes a Ticket of its own, and its Executor is
     assert.deepEqual(job?.state, { kind: "finished", exitCode: 0 });
     assert.equal(job?.owner.kind, "ticket");
   } finally {
-    await pivot.stop();
+    await writeFile(go, "").finally(() => pivot.stop());
   }
 });
 
-test("JB3: a job that finishes before the limit after it was detached reports to Main", TEST_OPTIONS, async () => {
-  const { pivot, main } = await startJobs();
+test("JB3: a job that finishes before the limit after it was detached reports to Main", TEST_OPTIONS, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-jb3-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const go = join(dir, "go");
+  const { pivot, main } = await startJobs({ limitSeconds: ARRIVAL_LIMIT_SECONDS });
   try {
-    await pivot.messenger.emit({ text: "RUN sleep 1; echo done-in-time", addressed: true });
-    // The command is under the limit, so only a queued message can detach it: that is what the second post does.
+    await pivot.messenger.emit({ text: `RUN ${waitForRelease(go)}; echo done-in-time`, addressed: true });
     await pivot.messenger.emit({ text: "and something else", addressed: true });
+    await until(async () => (await runningJob(pivot)) !== undefined, "the queued message to detach the command");
+    await writeFile(go, "");
     await until(async () => main.calls.some((item) => item.text.includes("[job j1 finished]")), "Main to be told the job finished");
     const told = main.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
     assert.match(told, /exit 0/);
@@ -126,12 +147,12 @@ test("JB3: a job that finishes before the limit after it was detached reports to
     assert.match(told, /asked in thread \S+; tell the person there with reply/, "Main is told where the person asked");
     assert.equal((await pivot.core.jobs()).every((job) => job.owner.kind === "main"), true, "a job under the limit never changes owner");
   } finally {
-    await pivot.stop();
+    await writeFile(go, "").finally(() => pivot.stop());
   }
 });
 
 test("JB4: a Ticket that ends kills the job it owns", TEST_OPTIONS, async () => {
-  const { pivot, executor } = await startJobs();
+  const { pivot, executor } = await startJobs({ limitSeconds: HANDOVER_LIMIT_SECONDS });
   try {
     await pivot.messenger.emit({ text: "RUN sleep 120", addressed: true });
     await withTimeout(executor.whenStarted(1), "the handover's Ticket to start");
@@ -147,19 +168,21 @@ test("JB4: a Ticket that ends kills the job it owns", TEST_OPTIONS, async () => 
   }
 });
 
-test("JB5: a job survives a reopen of the Harness and is delivered after it", TEST_OPTIONS, async () => {
+test("JB5: a job survives a reopen of the Harness and is delivered after it", TEST_OPTIONS, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const go = join(dir, "go");
   const path = join(dir, "jobs.sqlite");
-  // A limit no test command reaches, so what is measured here is the restart and not the handover.
-  const options = { limitSeconds: 600 };
+  const options = { limitSeconds: ARRIVAL_LIMIT_SECONDS };
   let pid = 0;
   {
     const { pivot } = await startJobs({ ...options, storage: await openNodeSqliteStorage(path) });
     try {
-      await pivot.messenger.emit({ text: "RUN sleep 3; echo survived-the-restart", addressed: true });
+      await pivot.messenger.emit({ text: `RUN ${waitForRelease(go)}; echo survived-the-restart`, addressed: true });
       await pivot.messenger.emit({ text: "detach it", addressed: true });
       await until(async () => (await runningJob(pivot)) !== undefined, "the job record");
       pid = (await runningJob(pivot))!.pid;
+      t.after(() => kill(pid));
     } finally {
       await pivot.stop();
     }
@@ -167,10 +190,10 @@ test("JB5: a job survives a reopen of the Harness and is delivered after it", TE
   assert.ok(alive(pid), "the process group outlives the Pivot that started it");
   const { pivot, main } = await startJobs({ ...options, storage: await openNodeSqliteStorage(path) });
   try {
+    await writeFile(go, "");
     await until(async () => main.calls.some((item) => item.text.includes("[job j1 finished]")), "the reopened Pivot to deliver the job");
     assert.match(main.calls.find((item) => item.text.includes("[job j1 finished]"))!.text, /survived-the-restart/);
   } finally {
-    kill(pid);
     await pivot.stop();
   }
 });
@@ -248,7 +271,7 @@ test("JB8: a command under the limit reaches Main as an ordinary result and open
   const { pivot, main } = await startJobs();
   try {
     await pivot.messenger.emit({ text: "RUN echo quick-answer", addressed: true });
-    await until(async () => main.calls.some((item) => item.text.includes("quick-answer")), "the command's output");
+    await until(async () => main.conversations.flat().some((item) => item.role === "toolResult" && item.text.includes("quick-answer")), "the command's output");
     assert.deepEqual(await pivot.core.jobs(), [], "nothing is recorded for a command that finished in its call");
   } finally {
     await pivot.stop();
@@ -342,7 +365,7 @@ for (const failure of ["handover", "ticket lookup"] as const) {
     const reports: unknown[] = [];
     const { pivot, main, exec } = await startJobs({
       instance,
-      limitSeconds: 1,
+      limitSeconds: HANDOVER_LIMIT_SECONDS,
       onReport: (report) => {
         if (report.kind === "extension_error") reports.push(report.error);
       },
@@ -359,7 +382,7 @@ for (const failure of ["handover", "ticket lookup"] as const) {
       });
     }
     try {
-      await pivot.messenger.emit({ text: `RUN echo before-detach; for ((i=0; i<300; i++)); do if [ -f '${go}' ]; then echo after-detach; exit 0; fi; sleep 0.1; done; exit 1`, addressed: true });
+      await pivot.messenger.emit({ text: `RUN echo before-detach; ${waitForRelease(go)}; echo after-detach`, addressed: true });
       await until(async () => main.conversations.flat().some((item) => item.role === "toolResult"), "Main to see the shell result");
       const reply = main.conversations.flat().find((item) => item.role === "toolResult")!.text;
       const [job] = await pivot.core.jobs();

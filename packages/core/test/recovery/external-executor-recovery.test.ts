@@ -2,8 +2,7 @@
 // call records its effect, then crashes right after that call returns. The crash is not a core failpoint: it is the
 // Durable task engine's own checkpoint commit, right after the extension call, failing because the extension itself
 // armed the storage before returning (a bare throw is not this story: the review found it reads as an extension
-// error, "could not start", and the Ticket never converges). Verified feasible by the design review
-// (.scratch/ci-rules/core-kit-design.md, "What held").
+// error, "could not start", and the Ticket never converges). The design review verified this crash setup works.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";

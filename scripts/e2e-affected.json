@@ -63,7 +63,7 @@
         "extensions/*/test/**"
       ],
       "suites": [],
-      "reason": "a unit test runs in check:fast; e2e tests are followed through their imports before any rule"
+      "reason": "unit tests are selected separately by check:changed; e2e tests are followed through their imports before any rule"
     },
     {
       "paths": [

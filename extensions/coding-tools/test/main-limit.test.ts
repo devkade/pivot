@@ -280,15 +280,16 @@ test("in Main, a timeout within the limit stops the command", async () => {
 });
 
 test("an Executor's command is not limited", async () => {
-  const { text, isError, ms } = await runBash({ role: "executor", args: { command: "sleep 2; echo executor-done" }, mainCommandSeconds: 1 });
+  const { text, isError, ms } = await runBash({ role: "executor", args: { command: "sleep 1.5; echo executor-done" }, mainCommandSeconds: 1 });
   assert.equal(isError, false);
   assert.match(text, /executor-done/);
-  assert.ok(ms >= 2000);
+  assert.ok(ms >= 1500);
 });
 
 test("a conversation outside Pivot is not limited", async () => {
-  const { isError } = await runBash({ role: undefined, args: { command: "sleep 2" }, mainCommandSeconds: 1 });
+  const { text, isError } = await runBash({ role: undefined, args: { command: "sleep 1.5; echo outside-done" }, mainCommandSeconds: 1 });
   assert.equal(isError, false);
+  assert.match(text, /outside-done/);
 });
 
 test("mainCommandSeconds 0 leaves the tool exactly as before", async () => {
@@ -299,6 +300,7 @@ test("mainCommandSeconds 0 leaves the tool exactly as before", async () => {
   assert.equal(tool.name, plain.name);
   assert.equal(tool.description, plain.description);
   assert.deepEqual(tool.parameters, plain.parameters);
-  const { isError } = await runBash({ role: "main", args: { command: "sleep 2" }, mainCommandSeconds: 0 });
+  const { text, isError } = await runBash({ role: "main", args: { command: "sleep 1.5; echo disabled-done" }, mainCommandSeconds: 0 });
   assert.equal(isError, false, "Main is not limited when the setting is 0");
+  assert.match(text, /disabled-done/);
 });

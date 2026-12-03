@@ -191,7 +191,7 @@ test("FR14: a stopped ticket is still refused after a crash and a reopen: no per
 });
 
 test("KF11: two crashes in one resume story: deliver.after-commit#1, then the recover open itself killed at ticket.after-start-commit#1", TEST_OPTIONS, async () => {
-  // No core test crashed twice inside a follow/resume story before (phase4-check.md's KF11 finding): the first kill
+  // No core test crashed twice inside a follow/resume story before: the first kill
   // lands before the resume delivery commits, the second lands inside the recovery open, right before Assignment
   // 2's start commits. `crashed`'s shared checks (assertRecovered, assertFollowPosts, assertStartsOncePerOpen,
   // assertMainNoDuplicates, assertQuietReopen) must all still hold once the story finally reaches a clean open.

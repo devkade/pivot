@@ -3,9 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitTestArgs } from "./split-test-args.ts";
 
 // Runs only the e2e suites a change can reach, so a session in the development loop does not pay for the whole suite
-// (one full run keeps about 8 of 10 cores busy for ~36 s, and several sessions run it at once). CI still runs all of it.
+// (one full run keeps about 8 of 10 cores busy for ~36 s, and several sessions run it at once). A pull request in CI
+// runs this selection too; a push to dev or main runs all of it.
 // Paths under packages/e2e/test are followed through the tests' own imports; any other path goes through the ordered
 // rules in e2e-affected.json, first match wins, and a path no rule names runs everything.
 
@@ -103,7 +105,8 @@ export function changedPaths(base?: string): string[] {
   return [...paths].sort();
 }
 
-function main(argv: readonly string[]): number {
+function main(all: readonly string[]): number {
+  const { args: argv, passthrough } = splitTestArgs(all);
   const listOnly = argv.includes("--list");
   const baseAt = argv.indexOf("--base");
   const base = baseAt >= 0 ? argv[baseAt + 1]! : undefined;
@@ -126,11 +129,10 @@ function main(argv: readonly string[]): number {
   if (listOnly) return 0;
   const env = {
     ...process.env,
-    PIVOT_KILL_REPEATS: process.env.PIVOT_KILL_REPEATS ?? "1",
     PIVOT_KILL_SET: process.env.PIVOT_KILL_SET ?? "merge",
     NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), "pivot-node-compile-cache"),
   };
-  return spawnSync(process.execPath, ["--test", ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
+  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

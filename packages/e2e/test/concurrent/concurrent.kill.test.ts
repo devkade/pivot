@@ -7,7 +7,7 @@ import { assertInvariants, loadContext } from "../recovery/assertions.ts";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { HELLO, WORLD } from "../recovery/scenarios.ts";
 import { assertWorkFiles } from "./assertions.ts";
-import { soakOnly } from "../kill-set.ts";
+import { releaseOnly } from "../kill-set.ts";
 
 const TWO = [HELLO, WORLD];
 
@@ -35,7 +35,7 @@ const POINTS: readonly Point[] = [
 
 describe("SIGKILL with concurrent Tickets", { concurrency: 2 }, () => {
   for (const point of POINTS) {
-    describe(point.id, { concurrency: REPEATS, skip: soakOnly(point.id.split(" ")[0]!) }, () => {
+    describe(point.id, { concurrency: REPEATS, skip: releaseOnly(point.id.split(" ")[0]!) }, () => {
       for (let repeat = 1; repeat <= REPEATS; repeat++) {
         it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
           await inFreshDir("KC", undefined, async (dir) => {
