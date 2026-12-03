@@ -22,6 +22,8 @@ try {
   const settings = entry?.settings as SkillsSettings | undefined;
   const scope = skillsScope(settings);
   const lines = entry === undefined ? [] : describeSkills(await loadSkills({ agentSkillsDir: SKILLS_DIR, ...(settings === undefined ? {} : { config: settings }) }));
+  // The renderer adds one condition this listing cannot see: a conversation without `read` or `bash` gets no section.
+  console.log("\n(the skills each role's prompt lists, when that role holds read or bash)");
   for (const role of ["main", "executor"] as const) {
     console.log(`\n== ${role} skills ==\n`);
     if (entry === undefined) console.log("(none: the skills entry is off)");

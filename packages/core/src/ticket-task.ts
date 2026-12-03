@@ -37,6 +37,13 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
   };
 }
 
+// Durable keeps the extensions a conversation was created with; a resumed period re-selects them from the current
+// profile, as Main's root does its bundle on every open, so an agent entry whose scope changed since reaches it. Only
+// the extensions: instructions, workDir, thinking level and maxTurns stay as the conversation was created.
+function resumeChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile | undefined, model: ModelRef): AgentChange {
+  return profile ? { model, extensions: agentChangeFor(runtime, registry, profile, model).extensions } : { model };
+}
+
 export function createTicketTasks(runtimeOf: () => Runtime) {
   const Latch = defineTask<null, { phase: "wait" }, null>({
     name: "pivot.latch",
@@ -78,7 +85,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
-            await configure(tx, made.lane, { model: executor.model });
+            await configure(tx, made.lane, resumeChangeFor(runtime, rt.registry, profile, executor.model));
           } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
