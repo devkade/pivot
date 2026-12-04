@@ -22,12 +22,12 @@ anchor() {
 
 echo "Guards the model copied from the code (flag = the constant that removes it):"
 anchor StartCommitChecksStop          packages/core/src/ticket-task.ts 1 'if (state.stopping === true) {'
-anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await isStopping(runtime, input.ticketId))'
+anchor StartAssignChecksStop          packages/core/src/assignment.ts  4 'if (await startBlocked(runtime, input.ticketId))'
 anchor ReportChecksStopping           packages/core/src/report.ts      1 'if (state.stopping === true) return { kind: "ignored", stage: "stopped" };'
 anchor ReportNeedsStartCommit         packages/core/src/report.ts      1 'if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };'
 anchor "ReportCommit needs no result"  packages/core/src/report.ts      1 'if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), latch };'
 anchor DeliverChecksStopping          packages/core/src/deliver.ts     1 'if (state?.stopping === true) throw new CoreError("ticket_stopped"'
-anchor DriveChecksStop                packages/core/src/deliver.ts     1 'if (state?.stopping === true) return;'
+anchor DriveChecksStop                packages/core/src/deliver.ts     1 'if (state?.stopping === true || state?.holdsSession === false) return;'
 anchor UseLock                        packages/core/src/deliver.ts     1 'const work = rt.lock(ticketId, async () => {'
 anchor UseLock                        packages/core/src/stop.ts        1 'await rt.lock(ticketId, async (): Promise<StopResult> => {'
 anchor UseLock                        packages/core/src/recovery.ts    2 'rt.lock(input.ticketId'
@@ -39,7 +39,7 @@ anchor "start phase has no rt.lock"   packages/core/src/ticket-task.ts 1 'await 
 
 echo
 echo "Finding F2 fixed (1bc5aee): the stop flag is read again, with no await between it and executor.start"
-anchor StartRechecksStop               packages/core/src/assignment.ts  1 'no await between it and `executor.start`'
+anchor StartRechecksStop               packages/core/src/assignment.ts  1 'no await before calling `executor.start`'
 
 echo
 echo "Covered files changed since the sync commit $SYNC:"
