@@ -19,7 +19,9 @@ Two jobs, run in parallel (no `needs:` dependency between them):
 
 - `unit`, sharded 2 ways (`shard: [1, 2]`): shard 1 first runs `npm run check:static` for the whole tree. Then each shard
   runs its half (`--test-shard=N/2`) of the unit tests. A pull request runs the ones its change reaches
-  (`node scripts/affected.ts --base origin/<base>`, after shard 1 prints the selection with `--list`); its checkout
+  (`node scripts/affected.ts --base origin/<base>`, after shard 1 prints the selection with `--list`; the selection
+  follows the imports from the changed files, so one edited file runs the tests that reach it rather than its package's
+  whole area — `--packages` selects by package instead); its checkout
   has the full history (`fetch-depth: 0`) so the merge base exists, and a missing base fails the step instead of
   selecting everything. A push to `dev` or `main` runs `node scripts/test-unit.ts` (every `*.test.ts` under
   `packages/{core,host,extension-api}`, `extensions/*`, and `scripts/`, i.e. everything except `packages/e2e`).
