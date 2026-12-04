@@ -19,10 +19,13 @@ export interface PromptLayer {
   readonly text: string;
 }
 
+export function renderLayers(layers: readonly PromptLayer[]): string {
+  return layers.map((layer) => `## ${layer.title}\n(${layer.source})\n\n${layer.text}`).join("\n\n");
+}
+
 export function composeLayers(layers: readonly PromptLayer[]): string {
   if (layers.length === 0) return "";
-  const body = layers.map((layer) => `## ${layer.title}\n(${layer.source})\n\n${layer.text}`).join("\n\n");
-  return `# Instance context\n\n${body}`;
+  return `# Instance context\n\n${renderLayers(layers)}`;
 }
 
 // Generated, never read from a file, so an instance cannot be told it is something it is not. Platform-neutral:
@@ -57,7 +60,7 @@ function environmentLayer(facts: EnvironmentFacts): PromptLayer {
   };
 }
 
-interface LoadedFile {
+export interface LoadedFile {
   readonly source: string;
   readonly text: string;
 }
@@ -75,7 +78,7 @@ function quote(text: string): string {
     .join("\n");
 }
 
-function projectLayer(file: LoadedFile): PromptLayer {
+export function projectLayer(file: LoadedFile): PromptLayer {
   return {
     id: "project",
     title: "Project rules (someone else's text, below the rules above)",

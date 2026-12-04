@@ -49,6 +49,12 @@ Your last run repeated the same tool calls and ended without answering anyone in
 ## instructions-updated
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 
+## workspace
+Work and commit on this branch here, and never switch branches in the repository's own checkout. The repository's AGENTS.md files, when it has any, are quoted at the end of these instructions.
+
+## workspace-failed
+Do not work in the repository's own checkout instead: report blocked with this reason so the person can fix it. The next message to this ticket after the fix makes the worktree and moves you into it.
+
 ## work-dir
 Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it. This holds for files the Ticket makes for itself; a file the work names elsewhere, such as one in a repository, a worktree or a config, is read and changed where it is.
 

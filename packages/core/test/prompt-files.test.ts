@@ -38,7 +38,9 @@ const PINNED = {
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
   // 14: creating a ticket posts nothing in its thread; Main's own reply there is what the person sees.
-  create_ticket: "60f7f95429893ec779e73485fbf59e23179d902cdd6d7da2a69b9aa650e15326",
+  // The workspace paragraph: Main names the repository from the request's evidence, asks once when it is ambiguous, and
+  // never carries the last one over.
+  create_ticket: "13c32fbb323c2955dfc51963d2bc7ac37bbaf1cdcc65d9421504e063ee6dd9b8",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
@@ -126,6 +128,9 @@ const CARD_PINS: Record<string, string> = {
   noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
+  // The line a Ticket with a workspace adds below its directory's, and the one that replaces it when the worktree fails.
+  workspace: "0c76266fbc3733b55757b01efc9348a99ddb142043c1602e55fe14bc07907e2c",
+  workspaceFailed: "addb94514629223e68d1d1e9e8908631cba3a236b64461624452d0d9b9e8fc74",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory.
   workDir: "5ce4c17ccbf0f6b4933e946dbac4ae4235e98376c788f758776a95860895526e",
   // #140: the steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts), and the input
@@ -169,6 +174,8 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
+    workspace: messages.workspaceText("/src/repo", "pivot/x-abc", "origin/dev"),
+    workspaceFailed: messages.workspaceFailedText("/src/repo", "fetch failed"),
     loopSteer: messages.loopSteerText(["read_tickets"], 3),
     loopStopped: messages.loopStoppedText(["p:thread"]),
     replyNudge: messages.replyNudgeText(["p:thread"]),
@@ -187,7 +194,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the nineteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 19);
+test("cards.md loads with the twenty-one sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 21);
   assert.throws(() => readSections("no-such-file.md"));
 });

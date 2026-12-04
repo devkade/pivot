@@ -109,6 +109,12 @@ export interface CreateTicketInput {
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
+  /**
+   * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
+   * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
+   * there. A path that is not in a repository, or a Pivot without workspaces, is `invalid_input`.
+   */
+  readonly workspace?: { readonly path: string; readonly branch?: string; readonly base?: string };
 }
 
 /** @slice S1a */

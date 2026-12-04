@@ -8,6 +8,22 @@ import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
 
+// A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
+// the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
+export interface TicketWorkspace {
+  readonly root: string;
+  readonly branch: string;
+  readonly base: string | null;
+}
+
+// The host's git (host workspace.ts). `resolve` checks what Main asked for when the Ticket is created and rejects what
+// cannot be a workspace; `prepare` makes the Ticket's worktree under its work directory, or reuses the one already there,
+// and returns where the Executor starts, the base it was made from, and the repository's context files as prompt text.
+export interface Workspaces {
+  resolve(input: { readonly path: string; readonly branch?: string; readonly base?: string; readonly defaultBranch: string }): Promise<TicketWorkspace>;
+  prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
+}
+
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
   // Each Ticket works in <workRoot>/<ticketId>.
@@ -84,6 +100,8 @@ export interface PivotCoreOptions {
   // Appended after the Main or Executor core text, never replacing it: the host's prompt layers.
   mainPromptSuffix?: string;
   executorPromptSuffix?: string;
+  // Per-Ticket git worktrees (create_ticket's `workspace`). Absent: create_ticket refuses a workspace.
+  workspaces?: Workspaces;
   testHooks?: PivotTestHooks;
   // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the

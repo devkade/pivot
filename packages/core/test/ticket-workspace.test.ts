@@ -8,6 +8,7 @@ import type { PivotCoreOptions } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
+import { deliverInput, periodsSettled, post } from "./follow-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 type Workspaces = NonNullable<PivotCoreOptions["workspaces"]>;
@@ -34,7 +35,8 @@ const execThatReportsPwd = () =>
 
 // A host stand-in: resolve names the repository root and fills the defaults; prepare makes `<workDir>/repo` and gives the
 // repository's rules. It counts its calls so a test can see a rerun.
-function fakeWorkspaces(options: { readonly fail?: string } = {}) {
+function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: number } = {}) {
+  let failures = options.failures ?? (options.fail === undefined ? 0 : Number.POSITIVE_INFINITY);
   const calls = { resolve: [] as unknown[], prepare: [] as unknown[] };
   const workspaces: Workspaces = {
     async resolve(input) {
@@ -44,7 +46,10 @@ function fakeWorkspaces(options: { readonly fail?: string } = {}) {
     },
     async prepare(input) {
       calls.prepare.push(input);
-      if (options.fail !== undefined) throw new Error(options.fail);
+      if (failures > 0) {
+        failures--;
+        throw new Error(options.fail ?? "fetching origin failed");
+      }
       const cwd = join(input.workDir, "repo");
       mkdirSync(cwd, { recursive: true });
       return { cwd, base: input.base ?? "origin/main", context: `## Project rules\n(${input.root}/AGENTS.md)\n\n> repo rules` };
@@ -149,6 +154,39 @@ test("a crash between preparing the workspace and the start commit prepares it a
       assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"));
     } finally {
       await second.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// The cause of a failed worktree (a fetch without credentials, say) gets fixed while the Ticket waits; the next period
+// makes the worktree and moves the same conversation into it, instead of leaving it in the Ticket's directory for good.
+test("a worktree that could not be made is made with the next period, and the conversation moves into it", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const { workspaces, calls } = fakeWorkspaces({ failures: 1 });
+    const exec = scripted((last, index) => {
+      if (index % 3 === 0) return call("bash", { command: "pwd" });
+      if (index % 3 === 1) return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+      return say("finished");
+    });
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({ main: scripted(() => say("ok")), exec, builtin, env: workDirEnv, telemetry, workspaces });
+    try {
+      const trigger = await pivot.messenger.emit({ text: "start work", addressed: false });
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId));
+
+      const follow = await post(pivot, startThread, "the credentials are fixed, go on");
+      await pivot.core.deliver(deliverInput(ticketId, follow));
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period");
+      assert.equal(calls.prepare.length, 2);
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the shell now starts in the worktree");
+      assert.match((await pivot.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
+    } finally {
+      await pivot.stop();
     }
   } finally {
     done();
