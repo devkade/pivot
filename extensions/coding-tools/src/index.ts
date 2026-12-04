@@ -12,7 +12,7 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { inSlot, isHeavy } from "./machine-slot.ts";
+import { limitCommands } from "./command-limit.ts";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 import { createWaitForTool } from "./wait-for.ts";
@@ -34,6 +34,11 @@ export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 // any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
 export const MAIN_COMMAND_SECONDS = 30;
 
+// How long a shell command runs when its call sets no timeout (#322; Kade, 2026-12-04: generous, about 10–15 minutes,
+// raised per call). A threshold a person thinks of in wall-clock terms; it stops one runaway command and never a
+// Ticket, which goes on with the error result. Time a test run waits for the machine's slot does not count.
+export const COMMAND_SECONDS = 900;
+
 export const codingToolSettings = obj({
   tool: opt(
     oneOf(CODING_TOOLS, {
@@ -51,6 +56,12 @@ export const codingToolSettings = obj({
     int({
       minimum: 0,
       description: `bash only: seconds a command Main runs may hold Main; one still running then keeps running as a background job and moves to a ticket of its own. A longer explicit timeout is refused. 0 turns the runner off and leaves Main on the plain tool. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
+    }),
+  ),
+  commandSeconds: opt(
+    int({
+      minimum: 0,
+      description: `bash only: seconds a shell command runs, in Main or an Executor, when its call sets no timeout; a call may set a longer one. A test run or a check counts from when it got the machine's test slot. 0: no default timeout. Default ${COMMAND_SECONDS}.`,
     }),
   ),
 });
@@ -77,13 +88,11 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
       return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
     }
     // A test suite or a check waits for the machine's one slot, whichever Ticket or session runs it (machine-slot.ts).
-    const bash = createBashTool({
-      prepare: (execution) => {
-        Object.assign(execution, shell, isHeavy(execution.command) ? { command: inSlot(execution.command) } : {});
-      },
-    });
+    const commandSeconds = (settings.commandSeconds ?? COMMAND_SECONDS) > 0 ? (settings.commandSeconds ?? COMMAND_SECONDS) : undefined;
+    const bash = limitCommands(createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } }), commandSeconds);
     const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
-    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
+    const main = { limitSeconds, jobsDir: jobsDirOf(instance), env, ...(commandSeconds === undefined ? {} : { commandSeconds }) };
+    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, main)];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
   }
   if (tool === "read") {

@@ -70,7 +70,7 @@ function exitWritten(path: string): Promise<void> {
   });
 }
 
-function bashExtension(settings: { readonly mainCommandSeconds?: number; readonly extraEnv?: string[] }, agentHome: string) {
+function bashExtension(settings: { readonly mainCommandSeconds?: number; readonly commandSeconds?: number; readonly extraEnv?: string[] }, agentHome: string) {
   return pivotExtension.create({ tool: "bash", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
 }
 
@@ -107,6 +107,7 @@ async function runBash(options: {
   readonly args: { readonly command: string; readonly timeout?: number };
   readonly mainCommandSeconds?: number;
   readonly extraEnv?: string[];
+  readonly commandSeconds?: number;
   readonly queueAfterMs?: number;
   readonly ticket?: string;
   readonly refuse?: (args: OpenArgs) => Promise<void>;
@@ -134,7 +135,11 @@ async function runBash(options: {
     },
   ]);
   const bash = bashExtension(
-    { ...(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }), ...(options.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }) },
+    {
+      ...(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }),
+      ...(options.commandSeconds === undefined ? {} : { commandSeconds: options.commandSeconds }),
+      ...(options.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }),
+    },
     work,
   );
   const core = options.role === "main" ? [fakeCore(options.ticket, options.refuse)] : options.role === "executor" ? [defineExtension({ name: CORE_EXTENSION_NAMES.executor })] : [];
@@ -329,8 +334,56 @@ test("a conversation outside Pivot is not limited", async () => {
   assert.match(text, /outside-done/);
 });
 
-test("mainCommandSeconds 0 leaves the tool exactly as before", async () => {
-  const off = bashExtension({ mainCommandSeconds: 0 }, "/agent");
+// An Executor's `grep -r` over every Ticket directory ran for over 36 minutes on 2026-12-04 and held its Ticket.
+test("a command whose call sets no timeout stops after the default, in either role", async () => {
+  for (const role of ["executor", "main"] as const) {
+    const { text, isError, ms } = await runBash({ role, args: { command: "echo going; sleep 20" }, commandSeconds: 1 });
+    assert.equal(isError, true, text);
+    assert.ok(ms < 8000, `${role}: stopped after ${ms} ms`);
+    assert.match(text, /going/);
+    assert.match(text, /default/, `${role}: the result says the default stopped it`);
+  }
+});
+
+test("a call's own timeout outlasts the default", async () => {
+  const { text, isError, ms } = await runBash({ role: "executor", args: { command: "sleep 2; echo outlasted", timeout: 10 }, commandSeconds: 1 });
+  assert.equal(isError, false, text);
+  assert.match(text, /outlasted/);
+  assert.ok(ms >= 2000);
+});
+
+test("the default says so in the tool's description", () => {
+  const tool = bashExtension({}, "/agent").tools![0]!;
+  assert.match(tool.description, /A command without a timeout stops after 900 s; pass a larger timeout/);
+});
+
+// The wait for the slot is the other run's time, not this one's.
+test("a test run's timeout starts once it has the machine's slot", { timeout: 60_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-slot-clock-"));
+  const previous = process.env.PIVOT_CHECK_LOCK_PORT;
+  process.env.PIVOT_CHECK_LOCK_PORT = String(40_000 + (process.pid % 20_000) + 2);
+  t.after(() => {
+    if (previous === undefined) delete process.env.PIVOT_CHECK_LOCK_PORT;
+    else process.env.PIVOT_CHECK_LOCK_PORT = previous;
+  });
+  const gate = join(dir, "gate");
+  const holder = spawn(process.execPath, [MACHINE_SLOT, `touch ${dir}/held; while [ ! -e ${gate} ]; do sleep 0.05; done`], { env: { ...process.env, PIVOT_CHECK_LOCK: "" }, stdio: "ignore" });
+  t.after(() => holder.kill("SIGKILL"));
+  await t.waitFor(async () => assert.ok((await readdir(dir)).includes("held")), { timeout: 10_000 });
+  setTimeout(() => writeFile(gate, ""), 2500);
+  const waited = await runBash({ role: "executor", args: { command: "true || node --test; sleep 0.5; echo finished" }, commandSeconds: 2, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
+  assert.equal(waited.isError, false, waited.text);
+  assert.ok(waited.ms >= 2500, `${waited.ms} ms: it waited for the slot past its own timeout`);
+  assert.match(waited.text, /finished/);
+  const long = await runBash({ role: "executor", args: { command: "true || node --test; echo started; sleep 20" }, commandSeconds: 1, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
+  assert.equal(long.isError, true, long.text);
+  assert.ok(long.ms < 8000, `stopped after ${long.ms} ms`);
+  assert.match(long.text, /Stopped after 1 s, not counting time spent waiting for the machine's test slot/);
+  assert.match(long.text, /exited with code 124/);
+});
+
+test("mainCommandSeconds 0 and commandSeconds 0 leave the tool exactly as before", async () => {
+  const off = bashExtension({ mainCommandSeconds: 0, commandSeconds: 0 }, "/agent");
   const tool = off.tools![0]!;
   const { createBashTool } = await import("@earendil-works/pi-durable/tools");
   const plain = createBashTool();

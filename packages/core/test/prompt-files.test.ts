@@ -31,7 +31,7 @@ const PINNED = {
   // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
   // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way; then a
   // preamble per role, Main's and the Executor's, once Main got the same sections.
-  codingTools: "23bbc8d29e1a68c492044e5f6576df8bcd80d041646462f13a4e30b82a77c9f8",
+  codingTools: "67731861053b2143febf6f08a4ea6db4dfb3bde9ef4bf5f5a30c1e8b24a4083c",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 

@@ -14,7 +14,7 @@
 // PIVOT_CHECK_LOCK=off runs the command without the slot (CI, where each job has its own machine). The slot sets
 // PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `npm test`) does not
 // wait on itself. PIVOT_CHECK_LOCK_PORT moves the slot (tests); the default is 47317.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { connect, createServer, type Server } from "node:net";
 import { constants } from "node:os";
 import { resolve } from "node:path";
@@ -26,6 +26,8 @@ const HOST = "127.0.0.1";
 const POLL_MS = 500;
 const NOTICE_EVERY_MS = 60_000;
 const ASK_MS = 2000;
+// How long the command may run once it has the slot; set by the bash tool through `inSlot`.
+const SECONDS_ENV = "PIVOT_SLOT_SECONDS";
 
 export interface Holder {
   readonly pid: number;
@@ -99,21 +101,72 @@ export async function acquire(port: number, command: string, log: (line: string)
   }
 }
 
-function run(command: string, env: NodeJS.ProcessEnv): Promise<number> {
+/** Every process below this one, from `ps`: what a timeout stops, whichever process group each sits in. */
+function descendants(): number[] {
+  const children = new Map<number, number[]>();
+  for (const line of spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).stdout.split("\n")) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (pid !== undefined && ppid !== undefined && Number.isInteger(pid)) children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+  }
+  const found: number[] = [];
+  const visit = (pid: number): void => {
+    for (const child of children.get(pid) ?? []) {
+      found.push(child);
+      visit(child);
+    }
+  };
+  visit(process.pid);
+  return found;
+}
+
+function signalAll(pids: readonly number[], signal: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // ended in the meantime
+    }
+  }
+}
+
+const KILL_AFTER_MS = 2000;
+
+/**
+ * Runs `command` and answers its exit code. With `seconds`, a command still running then is stopped (SIGTERM to it and
+ * everything below it, SIGKILL two seconds later) and the run ends with 124, the code `timeout(1)` uses. The clock
+ * starts here, after the slot was taken: time spent waiting for it does not count.
+ */
+function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise<number> {
   return new Promise((done) => {
     const child = spawn(command, { shell: true, stdio: "inherit", env });
     // Ctrl-C reaches the child through the process group; a kill aimed at this process alone is passed on.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
-    child.on("exit", (code, signal) => done(code ?? 128 + (signal === null ? 1 : constants.signals[signal])));
+    let timedOut = false;
+    const timer =
+      seconds === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            console.error(`\nStopped after ${seconds} s, not counting time spent waiting for the machine's test slot. Pass a larger timeout if the command needs longer.`);
+            const below = descendants();
+            signalAll(below, "SIGTERM");
+            setTimeout(() => signalAll(below, "SIGKILL"), KILL_AFTER_MS).unref();
+          }, seconds * 1000);
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      done(timedOut ? 124 : (code ?? 128 + (signal === null ? 1 : constants.signals[signal])));
+    });
   });
 }
 
 const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
-/** Shell text that runs `command` in the machine's slot. */
-export function inSlot(command: string): string {
-  return `exec ${quote(process.execPath)} ${quote(MACHINE_SLOT)} ${quote(command)}`;
+/** Shell text that runs `command` in the machine's slot, stopped `seconds` after it got the slot when given. */
+export function inSlot(command: string, seconds?: number): string {
+  const limit = seconds === undefined ? "" : `${SECONDS_ENV}=${seconds} `;
+  return `${limit}exec ${quote(process.execPath)} ${quote(MACHINE_SLOT)} ${quote(command)}`;
 }
+
 
 // A heavy command at a command position: the start, or after `;`, `&&`, `||`, `|`, `(`, a newline, `then` or `do`,
 // past any `VAR=value`, `time`, `exec` or `npx` in front. Text that only mentions one (`rg "node --test"`) is not one.
@@ -136,11 +189,16 @@ async function main(): Promise<number> {
     console.error(`usage: node ${MACHINE_SLOT} "<shell command>"`);
     return 2;
   }
+  const raw = process.env[SECONDS_ENV];
+  const seconds = raw === undefined ? undefined : Number(raw);
+  if (seconds !== undefined && !(seconds > 0)) throw new RangeError(`${SECONDS_ENV}: ${raw} is not a number of seconds`);
+  const env = { ...process.env };
+  delete env[SECONDS_ENV];
   const mode = process.env.PIVOT_CHECK_LOCK;
-  if (mode === "off" || mode === "held") return run(command, process.env);
+  if (mode === "off" || mode === "held") return run(command, env, seconds);
   const server = await acquire(slotPort(), command, (line) => console.error(line));
   try {
-    return await run(command, { ...process.env, PIVOT_CHECK_LOCK: "held" });
+    return await run(command, { ...env, PIVOT_CHECK_LOCK: "held" }, seconds);
   } finally {
     server.close();
   }

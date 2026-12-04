@@ -11,6 +11,8 @@ To look at a file's contents, call read, not cat, head, tail or sed -n through b
 
 ## bash
 Execute bash commands (ls, grep, find, etc.)
+Search text with rg, which skips what .gitignore lists (node_modules among it); never run grep -r or find over a large tree. For code structure use ast-grep: rg narrows the files, ast-grep matches or rewrites the pattern exactly.
+A command without a timeout stops after the default the tool names; pass a larger timeout for a long build or test run instead of backgrounding it.
 
 ## edit
 Make precise file edits with exact text replacement, including multiple disjoint edits in one call

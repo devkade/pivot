@@ -29,11 +29,24 @@ const OUTPUT_BYTES = 50 * 1024;
 const OUTPUT_LIMIT_NOTICE = `\n[output truncated at ${OUTPUT_BYTES / 1024} KiB]\n`;
 
 // The detached collector owns the job and its cap even after Pivot exits. Keep reading until EOF so descendants
-// can write without SIGPIPE, but stop saving after the cap or foreground exit. Reserve space for the notice.
+// can write without SIGPIPE, but stop saving after the cap or foreground exit. Reserve space for the notice. With
+// `seconds`, a command still running then is stopped: the collector leads the job's process group and sends it SIGTERM,
+// catching it itself, then SIGKILL two seconds later, and its exit code is 124.
 const COLLECT_OUTPUT = `
   const { spawn } = require('node:child_process');
   const { writeFileSync, writeSync } = require('node:fs');
-  const [bash, command, exit, notice, cap] = process.argv.slice(1);
+  const [bash, command, exit, notice, cap, seconds] = process.argv.slice(1);
+  let timedOut = false;
+  if (seconds !== '') setTimeout(() => {
+    timedOut = true;
+    if (!capped) writeSync(1, '\\nStopped after ' + seconds + ' s, the default timeout of a call that sets none.\\n');
+    process.on('SIGTERM', () => {});
+    try { process.kill(-process.pid, 'SIGTERM'); } catch {}
+    setTimeout(() => {
+      writeFileSync(exit, '124');
+      try { process.kill(-process.pid, 'SIGKILL'); } catch {}
+    }, 2000).unref();
+  }, Number(seconds) * 1000).unref();
   const limit = Number(cap);
   const room = limit - Buffer.byteLength(notice);
   let written = 0;
@@ -58,7 +71,7 @@ const COLLECT_OUTPUT = `
     setImmediate(() => setImmediate(() => {
       if (!capped && extra.length > 0) writeSync(1, extra);
       capped = true;
-      writeFileSync(exit, String(code ?? 128 + require('node:os').constants.signals[signal]));
+      writeFileSync(exit, timedOut ? '124' : String(code ?? 128 + require('node:os').constants.signals[signal]));
     }));
   });
 `;
@@ -73,6 +86,8 @@ interface MainShellOptions {
   readonly jobsDir: string;
   /** The whole environment of the command, as `shellEnv` filters it; nothing of Pivot's own is inherited. */
   readonly env: Record<string, string>;
+  /** Seconds a command whose call sets no timeout runs, here or as a job; undefined: no limit. */
+  readonly commandSeconds?: number;
 }
 
 /**
@@ -106,8 +121,12 @@ async function runInMain(
       isError: true,
     };
   }
-  const command = isHeavy(args.command) ? inSlot(args.command) : args.command;
-  const job = start(command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env });
+  // A call's own timeout is within the limit and `follow` holds it; the default goes with the job, wherever it moves. A
+  // test run's clock is the slot's, started once it has the slot.
+  const seconds = args.timeout === undefined ? options.commandSeconds : undefined;
+  const heavy = isHeavy(args.command);
+  const command = heavy ? inSlot(args.command, seconds) : args.command;
+  const job = start(command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env, seconds: heavy ? undefined : seconds });
   // Until the process has ended or the core has recorded it, nothing but this call knows of it: whatever else ends the
   // call (an abort, a deadline, a throw from the inbox watch or the handoff, a refused handoff) ends the process too.
   let released = false;
@@ -279,14 +298,14 @@ type RunningJob = { readonly pid: number; readonly startedAt: string; readonly o
  * Starts the command in its own process group, writing to files. The command is a positional argument of the wrapper
  * script, never part of it, so no quoting of it can change what the wrapper does.
  */
-function start(command: string, where: { readonly cwd: string; readonly jobsDir: string; readonly env: Record<string, string> }): RunningJob {
+function start(command: string, where: { readonly cwd: string; readonly jobsDir: string; readonly env: Record<string, string>; readonly seconds: number | undefined }): RunningJob {
   mkdirSync(where.jobsDir, { recursive: true });
   const id = randomUUID();
   const out = join(where.jobsDir, `${id}.out`);
   const exit = join(where.jobsDir, `${id}.exit`);
   const fd = openSync(out, "a");
   try {
-    const child = spawn(process.execPath, ["-e", COLLECT_OUTPUT, "--", BASH, command, exit, OUTPUT_LIMIT_NOTICE, String(OUTPUT_BYTES)], {
+    const child = spawn(process.execPath, ["-e", COLLECT_OUTPUT, "--", BASH, command, exit, OUTPUT_LIMIT_NOTICE, String(OUTPUT_BYTES), where.seconds === undefined ? "" : String(where.seconds)], {
       cwd: where.cwd,
       env: where.env,
       detached: true,
