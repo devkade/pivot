@@ -64,25 +64,34 @@ for bound in LB LA0; do
 done
 check router-ReceiptsEnd PASS
 
-# V1–V7 in report order. Update the model and flip the expectation when fixing one.
-check ResultRelayedOnce 'VIOLATE ResultRelayedOnce'
-check SessionLimit-c0 'VIOLATE SessionLimit'
-check SessionLimit-c1 'VIOLATE SessionLimit'
-check SessionLimitExStopping-code 'VIOLATE SessionLimitExStopping'
-check NoStartAfterEnd-c1 'VIOLATE NoStartAfterEnd'
-check NoStartAfterDecided-c1 'VIOLATE NoStartAfterDecided'
-check router-NoOpeningAfterReply 'VIOLATE NoOpeningAfterReply'
-check router-HandoverDelivered 'VIOLATE HandoverDelivered'
-check LB-DecidedEnds-unfair-timers 'VIOLATE DecidedEnds'
+# V1–V7 of the lifecycle report, each against the code that fixed it (integration/all 9815d6d0). A-safe and B-safe
+# also check the V1, V3 and V4 invariants (SafeSet).
+check ResultRelayedOnce PASS                 # V1 report.ts keeps the first ending
+check SessionLimitHanded-c0 PASS             # V2 driveDeliveries skips holdsSession false
+check SessionLimitUndecided PASS             # V3 a leftover "reserved" keeps its slot
+check NoStartAfterEnd PASS                   # V4 startBlocked re-checks ended
+check NoStartAfterDecided PASS               # V4 startBlocked re-checks a recorded result
+check router-NoOpeningAfterLiveReply PASS    # V5 a history match returns the post's order
+check router-HandoverDelivered PASS          # V6 the console retries with the same id
+# V7: the start phase no longer joins its drive. LB-DecidedEnds and LA0-DecidedEnds above pass with no fairness for
+# either 30 s timer (FairSpec gives them none).
 
-check fix-NoStartAfterEnd PASS
-check fix-NoStartAfterDecided PASS
-check fix-SessionLimitExStopping PASS
-check router-HandoverDelivered-retry PASS
+check SessionLimitHanded PASS                # L2 Recovery acts only on periods in settle before resume (d88e5c00)
+check SessionLimitHanded-c1 PASS             # L2 with a Resume and a crash
+
+# Open findings at dca3d7f3. Flip to PASS when the code closes them.
+check SessionLimit-c0 'VIOLATE SessionLimit'                     # L1 an Executor left running across Resume
+check router-NoOpeningAfterReply 'VIOLATE NoOpeningAfterReply'   # L3 a reply out of attempts whose post landed
+check router-HandoverDelivered-no-retry 'VIOLATE HandoverDelivered'  # V6 needs the person to resend
 
 for probe in ProbeResume ProbeRefused ProbeRecoveredStop ProbeTwoRunning ProbeCrashThenStart \
-  ProbeDeliverDriven ProbeStopped ProbeStopTimeout ProbeDeliverWait ProbeSettleAfterCrash; do
+  ProbeDeliverDriven ProbeStopped ProbeStopTimeout ProbeDeliverWait ProbeSettleAfterCrash \
+  ProbeIgnoredEnding ProbeRefusedLedger ProbeReservedReplay ProbeDecidedAtCall ProbeQueuedBehindWait \
+  ProbeResumedStartAfterCrash; do
   check "A2-$probe" "VIOLATE $probe"
+done
+for probe in ProbeDedupedThenDropped ProbeRetryDelivers; do
+  check "router-$probe" "VIOLATE $probe"
 done
 
 if [[ "$FAILED" != 0 ]]; then

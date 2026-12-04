@@ -17,8 +17,12 @@
 (*   Store      the durable variables below; one action = one commit or    *)
 (*              one non-commit step of the code                            *)
 (*                                                                         *)
-(* Volatile state (lost on Crash): pc, res, started, driven, lock, stopPc, *)
-(* stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending.          *)
+(* Volatile state (lost on Crash): pc, res, started, driven, queued, lock, *)
+(* stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage,       *)
+(* reconPending.                                                          *)
+(*                                                                         *)
+(* Synced with dca3d7f3 (integration/all 0aaa74c7 plus d88e5c00), where  *)
+(* V1-V7 and L2 are fixed; each fixed step names its code below.          *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -27,10 +31,7 @@ CONSTANTS Tickets,      \* e.g. {t1, t2}
           MaxCrashes,
           MaxSessions,  \* the Executor's maxSessions (finite)
           MaxReports,   \* ending Reports an Executor sends per Ticket, all periods
-          MaxMainCalls, \* deliver + stop calls Main makes per Ticket (bounds the environment)
-          FixDeliverCountsSession,  \* FALSE = code as is: driveDeliveries ignores holdsSession
-          FixRecoveryRechecksEnded, \* FALSE = code as is
-          FixReservedKeepsSession   \* FALSE = code as is
+          MaxMainCalls  \* deliver + stop calls Main makes per Ticket (bounds the environment)
 
 P == 1..MaxPeriods
 W == {"ph", "rc"}   \* who runs startAssignment: the start phase, or Recovery
@@ -56,9 +57,11 @@ VARIABLES
   calls,     \* Main's deliver/stop calls per Ticket (environment bound, survives crash)
   \* ---- ghosts ----
   startCalls,     \* [Tickets -> [P -> BOOLEAN]] executor.start was called for the period
+  handed,         \* [Tickets -> [P -> BOOLEAN]] executor.start or executor.deliver was called for the period
   execAfterStop,  \* executor.start/deliver called for a period after its stop intent
   startEnded,     \* executor.start called for a period that already ended
   startDecided,   \* executor.start called for an open period whose result is recorded
+  ignoredEnding,  \* an ending Report arrived for a period whose result was already recorded
   stopNotQuiet,   \* stop answered "stopped" while the Executor ran or the lane was live
   \* ---- volatile (process memory) ----
   up, crashes,
@@ -66,20 +69,21 @@ VARIABLES
   res,       \* [Tickets -> [W -> BOOLEAN]] this continuation made a reservation
   started,   \* [Tickets -> SUBSET P] runtime.started
   driven,    \* [Tickets -> SUBSET P] runtime.driven
+  queued,    \* [Tickets -> SUBSET P] drives the start phase queued on rt.lock, by period
   lock,      \* [Tickets -> {"free","stop","deliver","rec"}] rt.lock(ticketId)
   stopPc, stopBy,
   delPc,
   repPc,     \* [Tickets -> 0..MaxPeriods] latch to abort after an accepted ending Report
-  recTodo, recCur, recStage, reconPending
+  recTodo, recSnap, recCur, recStage, reconPending
 
 durable  == <<np, pst, stopping, result, latch, abortReq, hold, ledger, laneLive, relays>>
 external == <<run, reports, calls>>
-ghosts   == <<startCalls, execAfterStop, startEnded, startDecided, stopNotQuiet>>
-volatile == <<up, crashes, pc, res, started, driven, lock, stopPc, stopBy, delPc, repPc,
-              recTodo, recCur, recStage, reconPending>>
+ghosts   == <<startCalls, handed, execAfterStop, startEnded, startDecided, ignoredEnding, stopNotQuiet>>
+volatile == <<up, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, delPc, repPc,
+              recTodo, recSnap, recCur, recStage, reconPending>>
 vars == <<durable, external, ghosts, volatile>>
 
-PCs == {"none", "check1", "reserve", "refuse", "call", "finishT", "finishF", "after", "drive"}
+PCs == {"none", "check1", "reserve", "refuse", "call", "finishT", "finishF", "after"}
 
 Init ==
   /\ np = [t \in Tickets |-> 0]
@@ -96,18 +100,21 @@ Init ==
   /\ reports = [t \in Tickets |-> 0]
   /\ calls = [t \in Tickets |-> 0]
   /\ startCalls = [t \in Tickets |-> [p \in P |-> FALSE]]
-  /\ execAfterStop = FALSE /\ startEnded = FALSE /\ startDecided = FALSE /\ stopNotQuiet = FALSE
+  /\ handed = [t \in Tickets |-> [p \in P |-> FALSE]]
+  /\ execAfterStop = FALSE /\ startEnded = FALSE /\ startDecided = FALSE /\ ignoredEnding = FALSE /\ stopNotQuiet = FALSE
   /\ up = TRUE /\ crashes = 0
   /\ pc = [t \in Tickets |-> [w \in W |-> "none"]]
   /\ res = [t \in Tickets |-> [w \in W |-> FALSE]]
   /\ started = [t \in Tickets |-> {}]
   /\ driven = [t \in Tickets |-> {}]
+  /\ queued = [t \in Tickets |-> {}]
   /\ lock = [t \in Tickets |-> "free"]
   /\ stopPc = [t \in Tickets |-> "none"]
   /\ stopBy = [t \in Tickets |-> "main"]
   /\ delPc = [t \in Tickets |-> "none"]
   /\ repPc = [t \in Tickets |-> 0]
   /\ recTodo = {} /\ recCur = "none"
+  /\ recSnap = [t \in Tickets |-> [p |-> 0, s |-> "none"]]
   /\ recStage = [t \in Tickets |-> "none"]
   /\ reconPending = FALSE
 
@@ -117,16 +124,21 @@ IsOpen(t) == np[t] > 0 /\ Open(Cur(t))
 \* executor-sessions.ts reserveSessionIn: other Tickets' open periods whose holdsSession !== false.
 Live(t) == Cardinality({u \in Tickets \ {t} : IsOpen(u) /\ hold[u][np[u]] # "no"})
 
-\* deliver.ts driveDeliveries for the newest period, under the caller's lock.
+\* deliver.ts driveDeliveries for the newest period, under the caller's lock. It skips a period refused for capacity
+\* (holdsSession === false, deliver.ts:120, V2).
 DriveCalls(t, st) ==
   LET p == np[t] IN
-  p > 0 /\ Open(pst[t][p]) /\ p \in st /\ ~stopping[t][p] /\ ledger[t][p] /\ p \notin driven[t]
-  /\ (FixDeliverCountsSession => hold[t][p] # "no")   \* fix probe: hand work only to a period holding a session
+  p > 0 /\ Open(pst[t][p]) /\ p \in st /\ ~stopping[t][p] /\ hold[t][p] # "no" /\ ledger[t][p] /\ p \notin driven[t]
 Drive(t, st) ==
   IF DriveCalls(t, st)
   THEN /\ run' = [run EXCEPT ![t] = TRUE]
        /\ driven' = [driven EXCEPT ![t] = @ \cup {np[t]}]
-  ELSE UNCHANGED <<run, driven>>
+       /\ handed' = [handed EXCEPT ![t][np[t]] = TRUE]
+  ELSE UNCHANGED <<run, driven, handed>>
+
+\* startAssignment's startBlocked (assignment.ts:28-35, V4): the newest period ended, a stop was decided, or its
+\* result is recorded.
+StartBlocked(t) == LET p == np[t] IN ~Open(pst[t][p]) \/ stopping[t][p] \/ result[t][p] # "none"
 
 ---------------------------------------------------------------------------
 \* ===== Main =====
@@ -144,8 +156,8 @@ DeliverBegin(t) ==
   /\ lock' = [lock EXCEPT ![t] = "deliver"]
   /\ delPc' = [delPc EXCEPT ![t] = "commit"]
   /\ calls' = [calls EXCEPT ![t] = @ + 1]
-  /\ UNCHANGED <<durable, run, reports, ghosts, up, crashes, pc, res, started, driven, stopPc, stopBy, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, run, reports, ghosts, up, crashes, pc, res, started, driven, queued, stopPc, stopBy, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 DeliverRelease(t) ==
   /\ lock' = [lock EXCEPT ![t] = "free"]
@@ -157,18 +169,18 @@ DeliverCommit(t) ==
   /\ \/ \* stopped, or a stop decided: ticket_stopped
         /\ (pst[t][p] = "stopped" \/ stopping[t][p])
         /\ DeliverRelease(t)
-        /\ UNCHANGED <<durable, run, driven>>
+        /\ UNCHANGED <<durable, run, driven, queued>>
      \/ \* open with a result recorded: wait for the period to settle (loop in deliver.ts)
         /\ Open(pst[t][p]) /\ ~stopping[t][p] /\ result[t][p] # "none"
         /\ delPc' = [delPc EXCEPT ![t] = "wait"]
-        /\ UNCHANGED <<durable, lock, run, driven>>
+        /\ UNCHANGED <<durable, lock, run, driven, queued>>
      \/ \* live: the ledger entry, then driveDeliveries under the same lock
         /\ Open(pst[t][p]) /\ ~stopping[t][p] /\ result[t][p] = "none"
         /\ IF ledger[t][p]
-           THEN DeliverRelease(t) /\ UNCHANGED <<durable, run, driven>>   \* bound: one entry per period
+           THEN DeliverRelease(t) /\ UNCHANGED <<durable, run, driven, queued>>   \* bound: one entry per period
            ELSE /\ ledger' = [ledger EXCEPT ![t][p] = TRUE]
                 /\ delPc' = [delPc EXCEPT ![t] = "drive"]
-                /\ UNCHANGED <<np, pst, stopping, result, latch, abortReq, hold, laneLive, relays, lock, run, driven>>
+                /\ UNCHANGED <<np, pst, stopping, result, latch, abortReq, hold, laneLive, relays, lock, run, driven, queued>>
      \/ \* Resume: a new period whose start phase reuses the lane
         /\ pst[t][p] \in {"completed", "dropped"}
         /\ IF p < MaxPeriods
@@ -176,29 +188,29 @@ DeliverCommit(t) ==
                 /\ pst' = [pst EXCEPT ![t][p + 1] = "start"]
            ELSE UNCHANGED <<np, pst>>
         /\ DeliverRelease(t)
-        /\ UNCHANGED <<stopping, result, latch, abortReq, hold, ledger, laneLive, relays, run, driven>>
-  /\ UNCHANGED <<reports, calls, ghosts, up, crashes, pc, res, started, stopPc, stopBy, repPc, recTodo, recCur, recStage, reconPending>>
+        /\ UNCHANGED <<stopping, result, latch, abortReq, hold, ledger, laneLive, relays, run, driven, queued>>
+  /\ UNCHANGED <<reports, calls, ghosts, up, crashes, pc, res, started, stopPc, stopBy, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 DeliverWaitDone(t) ==
   /\ up /\ delPc[t] = "wait" /\ ~Open(Cur(t))
   /\ delPc' = [delPc EXCEPT ![t] = "commit"]
-  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, lock, stopPc, stopBy, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* RESUME_WAIT_MS: "the previous period is still settling; repeat the call".
 DeliverWaitTimeout(t) ==
   /\ up /\ delPc[t] = "wait"
   /\ DeliverRelease(t)
-  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, stopPc, stopBy, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, queued, stopPc, stopBy, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 DeliverDrive(t) ==
   /\ up /\ delPc[t] = "drive"
   /\ Drive(t, started[t])
   /\ execAfterStop' = (execAfterStop \/ (DriveCalls(t, started[t]) /\ stopping[t][np[t]]))
   /\ DeliverRelease(t)
-  /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, stopNotQuiet,
-                 up, crashes, pc, res, started, stopPc, stopBy, repPc, recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, ignoredEnding, stopNotQuiet,
+                 up, crashes, pc, res, started, queued, stopPc, stopBy, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* stop.ts stop: rt.lock, the intent commit, then carryOutStop.
 StopBegin(t) ==
@@ -207,8 +219,8 @@ StopBegin(t) ==
   /\ lock' = [lock EXCEPT ![t] = "stop"]
   /\ stopPc' = [stopPc EXCEPT ![t] = "intent"]
   /\ stopBy' = [stopBy EXCEPT ![t] = "main"]
-  /\ UNCHANGED <<durable, run, reports, ghosts, up, crashes, pc, res, started, driven, delPc, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, run, reports, ghosts, up, crashes, pc, res, started, driven, queued, delPc, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 StopEnd(t) ==
   /\ stopPc' = [stopPc EXCEPT ![t] = "none"]
@@ -231,15 +243,15 @@ StopIntent(t) ==
           /\ stopPc' = [stopPc EXCEPT ![t] = "ext"]
           /\ UNCHANGED lock
   /\ UNCHANGED <<np, pst, result, latch, abortReq, hold, ledger, relays, external, ghosts,
-                 up, crashes, pc, res, started, driven, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+                 up, crashes, pc, res, started, driven, queued, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* carryOutStop: extensionStop (and the lane abort).
 StopExt(t) ==
   /\ up /\ stopPc[t] = "ext"
   /\ run' = [run EXCEPT ![t] = FALSE]
   /\ stopPc' = [stopPc EXCEPT ![t] = "abort"]
-  /\ UNCHANGED <<durable, reports, calls, ghosts, up, crashes, pc, res, started, driven, lock, stopBy, delPc, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, reports, calls, ghosts, up, crashes, pc, res, started, driven, queued, lock, stopBy, delPc, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* abortAndWait: harness.abortTask marks the task (durable), then waits.
 StopAbort(t) ==
@@ -247,20 +259,20 @@ StopAbort(t) ==
   /\ abortReq' = [abortReq EXCEPT ![t][np[t]] = ~Ended(pst[t][np[t]])]
   /\ stopPc' = [stopPc EXCEPT ![t] = "wait"]
   /\ UNCHANGED <<np, pst, stopping, result, latch, hold, ledger, laneLive, relays, external, ghosts,
-                 up, crashes, pc, res, started, driven, lock, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+                 up, crashes, pc, res, started, driven, queued, lock, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 StopWaitDone(t) ==
   /\ up /\ stopPc[t] = "wait" /\ Ended(Cur(t))
   /\ stopPc' = [stopPc EXCEPT ![t] = "converge"]
-  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, lock, stopBy, delPc, repPc,
-                 recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, queued, lock, stopBy, delPc, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* STOP_WAIT_MS: "the Ticket is still ending; repeat the call" (Main's stop only; see the report).
 StopWaitTimeout(t) ==
   /\ up /\ stopPc[t] = "wait" /\ stopBy[t] = "main"
   /\ StopEnd(t)
-  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, stopBy, delPc, repPc,
-                 recTodo, reconPending>>
+  /\ UNCHANGED <<durable, external, ghosts, up, crashes, pc, res, started, driven, queued, stopBy, delPc, repPc,
+                 recTodo, recSnap, reconPending>>
 
 \* converge: a still-configured lane is sealed, the extension told again.
 StopConverge(t) ==
@@ -271,8 +283,8 @@ StopConverge(t) ==
   /\ stopNotQuiet' = (stopNotQuiet \/ (stopBy[t] = "main" /\ stopPc[t] = "converge" /\ (run'[t] \/ ~Ended(Cur(t)))))
   /\ StopEnd(t)
   /\ UNCHANGED <<np, pst, stopping, result, latch, abortReq, hold, ledger, relays, reports, calls,
-                 startCalls, execAfterStop, startEnded, startDecided,
-                 up, crashes, pc, res, started, driven, stopBy, delPc, repPc, recTodo, reconPending>>
+                 startCalls, handed, execAfterStop, startEnded, startDecided, ignoredEnding,
+                 up, crashes, pc, res, started, driven, queued, stopBy, delPc, repPc, recTodo, recSnap, reconPending>>
 
 ---------------------------------------------------------------------------
 \* ===== Ticket task (Durable phases) =====
@@ -289,26 +301,27 @@ PhStartCommit(t) ==
           /\ laneLive' = [laneLive EXCEPT ![t] = TRUE]
           /\ pc' = [pc EXCEPT ![t]["ph"] = "check1"]
   /\ UNCHANGED <<np, stopping, result, abortReq, hold, ledger, relays, external, ghosts,
-                 up, crashes, res, started, driven, lock, stopPc, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+                 up, crashes, res, started, driven, queued, lock, stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* ----- assignment.ts startAssignment, shared by the start phase (w = "ph") and Recovery (w = "rc") -----
 SAUnchanged == UNCHANGED <<np, pst, stopping, result, latch, abortReq, ledger, laneLive, relays, reports, calls,
-                           up, crashes, started, driven, lock, stopPc, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+                           up, crashes, started, driven, queued, lock, stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
-\* first isStopping commit
+\* the first startBlocked commit (assignment.ts:101): a blocked start returns normally
 SACheck1(t, w) ==
   /\ up /\ pc[t][w] = "check1"
-  /\ pc' = [pc EXCEPT ![t][w] = IF stopping[t][np[t]] THEN "after" ELSE "reserve"]
+  /\ pc' = [pc EXCEPT ![t][w] = IF StartBlocked(t) THEN "after" ELSE "reserve"]
   /\ UNCHANGED <<hold, res, run, ghosts>> /\ SAUnchanged
 
-\* reserveSession: count and reserve in one commit. `own` is the Ticket's newest period if it is not ended.
+\* reserveSession: count and reserve in one commit. `own` is the Ticket's newest period if it is not ended. A
+\* "reserved" left by a process that died before finishReservation keeps its slot like true (executor-sessions.ts:32-33, V3).
 SAReserve(t, w) ==
   LET p == np[t]
       own == Open(pst[t][p])
       full == Live(t) >= MaxSessions
   IN
   /\ up /\ pc[t][w] = "reserve"
-  /\ IF ~own \/ hold[t][p] = "yes" \/ (FixReservedKeepsSession /\ hold[t][p] = "reserved")
+  /\ IF ~own \/ hold[t][p] \in {"yes", "reserved"}
      THEN /\ pc' = [pc EXCEPT ![t][w] = IF full THEN "refuse" ELSE "call"]
           /\ UNCHANGED <<hold, res>>
      ELSE IF full
@@ -326,19 +339,20 @@ SARefuse(t, w) ==
   /\ pc' = [pc EXCEPT ![t][w] = "after"]
   /\ UNCHANGED <<hold, res, run, ghosts>> /\ SAUnchanged
 
-\* the second isStopping commit and executor.start, with no await between them (finding F2's fix)
+\* the second startBlocked commit and executor.start, with no await between them (assignment.ts:104-111; F2, V4)
 SACall(t, w) ==
   LET p == np[t] IN
   /\ up /\ pc[t][w] = "call"
-  /\ IF stopping[t][p] \/ (FixRecoveryRechecksEnded /\ (~Open(pst[t][p]) \/ result[t][p] # "none"))
+  /\ IF StartBlocked(t)
      THEN /\ pc' = [pc EXCEPT ![t][w] = IF res[t][w] THEN "finishF" ELSE "after"]
           /\ UNCHANGED <<run, ghosts>>
      ELSE /\ run' = [run EXCEPT ![t] = TRUE]
           /\ startCalls' = [startCalls EXCEPT ![t][p] = TRUE]
+          /\ handed' = [handed EXCEPT ![t][p] = TRUE]
           /\ startEnded' = (startEnded \/ Ended(pst[t][p]))
           /\ startDecided' = (startDecided \/ (Open(pst[t][p]) /\ result[t][p] # "none"))
           /\ pc' = [pc EXCEPT ![t][w] = IF res[t][w] THEN "finishT" ELSE "after"]
-          /\ UNCHANGED <<execAfterStop, stopNotQuiet>>
+          /\ UNCHANGED <<execAfterStop, ignoredEnding, stopNotQuiet>>
   /\ UNCHANGED <<hold, res>> /\ SAUnchanged
 
 \* finishReservation: "reserved" becomes true/false unless the period ended.
@@ -352,34 +366,37 @@ SAFinish(t, w) ==
   /\ pc' = [pc EXCEPT ![t][w] = "after"]
   /\ UNCHANGED <<run, ghosts>> /\ SAUnchanged
 
-\* start phase after startAssignment: runtime.started.add, then the drive under rt.lock.
+\* start phase after startAssignment (ticket-task.ts:116-128, V7): runtime.started.add, then the drive for this
+\* period is queued on rt.lock and the phase returns without joining it, so settle can run while a deliver holds the lock.
 PhAfter(t) ==
   /\ up /\ pc[t]["ph"] = "after"
   /\ started' = [started EXCEPT ![t] = @ \cup {np[t]}]
-  /\ pc' = [pc EXCEPT ![t]["ph"] = "drive"]
-  /\ UNCHANGED <<durable, external, ghosts, up, crashes, res, driven, lock, stopPc, stopBy, delPc, repPc,
-                 recTodo, recCur, recStage, reconPending>>
-
-PhDrive(t) ==
-  /\ up /\ pc[t]["ph"] = "drive"
-  /\ \/ /\ lock[t] = "free"
-        /\ Drive(t, started[t])
-        /\ execAfterStop' = (execAfterStop \/ (DriveCalls(t, started[t]) /\ stopping[t][np[t]]))
-     \/ \* the abort joins the phase: Promise.race([driving, aborted]) returns without the drive
-        /\ abortReq[t][np[t]]
-        /\ UNCHANGED <<run, driven, execAfterStop>>
+  /\ queued' = [queued EXCEPT ![t] = @ \cup {np[t]}]
   /\ pc' = [pc EXCEPT ![t]["ph"] = "none"]
-  /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, stopNotQuiet,
-                 up, crashes, res, started, lock, stopPc, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+  /\ UNCHANGED <<durable, external, ghosts, up, crashes, res, driven, lock, stopPc, stopBy, delPc, repPc,
+                 recTodo, recSnap, recCur, recStage, reconPending>>
+
+\* the queued drive takes rt.lock: driveDeliveries(rt, ticketId, task.id) does nothing unless the newest period is
+\* the one that queued it (deliver.ts:117).
+QueuedDrive(t) ==
+  \E q \in queued[t] :
+    /\ up /\ lock[t] = "free"
+    /\ queued' = [queued EXCEPT ![t] = @ \ {q}]
+    /\ IF q = np[t]
+       THEN /\ Drive(t, started[t])
+            /\ execAfterStop' = (execAfterStop \/ (DriveCalls(t, started[t]) /\ stopping[t][np[t]]))
+       ELSE UNCHANGED <<run, driven, handed, execAfterStop>>
+    /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, ignoredEnding, stopNotQuiet,
+                   up, crashes, pc, res, started, lock, stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* The Durable abort lands once no phase invocation of the task runs (scheduler.js abort joins the run).
 AbortLands(t) ==
   LET p == np[t] IN
-  /\ up /\ np[t] > 0 /\ Open(pst[t][p]) /\ abortReq[t][p] /\ pc[t]["ph"] \in {"none", "drive"}
+  /\ up /\ np[t] > 0 /\ Open(pst[t][p]) /\ abortReq[t][p] /\ pc[t]["ph"] = "none"
   /\ pst' = [pst EXCEPT ![t][p] = "stopped"]
   /\ pc' = [pc EXCEPT ![t]["ph"] = "none"]
   /\ UNCHANGED <<np, stopping, result, latch, abortReq, hold, ledger, laneLive, relays, external, ghosts,
-                 up, crashes, res, started, driven, lock, stopPc, stopBy, delPc, repPc, recTodo, recCur, recStage, reconPending>>
+                 up, crashes, res, started, driven, queued, lock, stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* ticket-task.ts phases.settle: runs once the latch settled and the start phase returned (the task is sequential).
 Settle(t) ==
@@ -394,19 +411,25 @@ Settle(t) ==
 ---------------------------------------------------------------------------
 \* ===== Executor =====
 
-\* report.ts report: findTicketIn (newest period), the guards, then one commit that records and relays.
+\* report.ts report: findTicketIn (newest period), the guards, then one commit that records and relays. Once a result
+\* is recorded, every later Report is ignored but still returns the latch, which report() aborts again
+\* (report.ts:63, :134, V1).
 Report(t, s) ==
   LET p == np[t] IN
   /\ up /\ run[t] /\ reports[t] < MaxReports /\ np[t] > 0
   /\ reports' = [reports EXCEPT ![t] = @ + 1]
-  /\ IF /\ pst[t][p] = "settle" /\ ~stopping[t][p]
-        /\ result[t][p] # s          \* `repeats` is ignored; another ending is accepted (report.ts:63-67)
-     THEN /\ result' = [result EXCEPT ![t][p] = s]
-          /\ relays' = [relays EXCEPT ![t][p] = @ + 1]
-          /\ repPc' = IF result[t][p] = "none" THEN [repPc EXCEPT ![t] = p] ELSE repPc
-     ELSE UNCHANGED <<result, relays, repPc>>
-  /\ UNCHANGED <<np, pst, stopping, latch, abortReq, hold, ledger, laneLive, run, calls, ghosts,
-                 up, crashes, pc, res, started, driven, lock, stopPc, stopBy, delPc, recTodo, recCur, recStage, reconPending>>
+  /\ IF pst[t][p] = "settle" /\ ~stopping[t][p]
+     THEN /\ repPc' = [repPc EXCEPT ![t] = p]
+          /\ IF result[t][p] = "none"
+             THEN /\ result' = [result EXCEPT ![t][p] = s]
+                  /\ relays' = [relays EXCEPT ![t][p] = @ + 1]
+                  /\ UNCHANGED ignoredEnding
+             ELSE /\ ignoredEnding' = TRUE
+                  /\ UNCHANGED <<result, relays>>
+     ELSE UNCHANGED <<result, relays, repPc, ignoredEnding>>
+  /\ UNCHANGED <<np, pst, stopping, latch, abortReq, hold, ledger, laneLive, run, calls,
+                 startCalls, handed, execAfterStop, startEnded, startDecided, stopNotQuiet,
+                 up, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, delPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 \* report.ts: abortTask(latch) after the commit returned.
 ReportAbortLatch(t) ==
@@ -414,7 +437,7 @@ ReportAbortLatch(t) ==
   /\ latch' = [latch EXCEPT ![t][repPc[t]] = IF @ = "live" THEN "aborted" ELSE @]
   /\ repPc' = [repPc EXCEPT ![t] = 0]
   /\ UNCHANGED <<np, pst, stopping, result, abortReq, hold, ledger, laneLive, relays, external, ghosts,
-                 up, crashes, pc, res, started, driven, lock, stopPc, stopBy, delPc, recTodo, recCur, recStage, reconPending>>
+                 up, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, delPc, recTodo, recSnap, recCur, recStage, reconPending>>
 
 ExecIdle(t) ==
   /\ run[t]
@@ -431,6 +454,7 @@ Crash ==
   /\ res' = [t \in Tickets |-> [w \in W |-> FALSE]]
   /\ started' = [t \in Tickets |-> {}]
   /\ driven' = [t \in Tickets |-> {}]
+  /\ queued' = [t \in Tickets |-> {}]
   /\ lock' = [t \in Tickets |-> "free"]
   /\ stopPc' = [t \in Tickets |-> "none"]
   /\ stopBy' = [t \in Tickets |-> "main"]
@@ -439,29 +463,36 @@ Crash ==
   /\ recTodo' = {} /\ recCur' = "none"
   /\ recStage' = [t \in Tickets |-> "none"]
   /\ reconPending' = FALSE
-  /\ UNCHANGED <<durable, external, ghosts>>
+  /\ UNCHANGED <<durable, external, ghosts, recSnap>>
 
-\* launchd / the supervisor restarts; open(): harness.resume(), recoverAssignments, reconcileExecutors.
+\* launchd / the supervisor restarts; open(): the Ticket scan, harness.resume(), recoverAssignments on that scan,
+\* reconcileExecutors (runtime.ts:353-357, fix d88e5c00). Restart is the scan: no resumed phase has run yet, so
+\* recSnap holds each Ticket's newest period and its phase as they were before the resume.
 Restart ==
   /\ ~up
   /\ up' = TRUE
   /\ recTodo' = {t \in Tickets : np[t] > 0}
+  /\ recSnap' = [t \in Tickets |-> [p |-> np[t], s |-> IF np[t] = 0 THEN "none" ELSE pst[t][np[t]]]]
   /\ reconPending' = TRUE
-  /\ UNCHANGED <<durable, external, ghosts, crashes, pc, res, started, driven, lock, stopPc, stopBy, delPc, repPc,
+  /\ UNCHANGED <<durable, external, ghosts, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, delPc, repPc,
                  recCur, recStage>>
 
-RecUnchanged == UNCHANGED <<external, ghosts, up, crashes, res, started, driven, delPc, repPc, reconPending>>
+RecUnchanged == UNCHANGED <<external, ghosts, up, crashes, res, started, driven, queued, delPc, repPc, reconPending, recSnap>>
 
-\* recovery.ts: the scan commit and the state snapshot, then one branch.
+\* recovery.ts:31-52 over the scan taken before the resume: the record (period, ended, checkpoint phase) is the
+\* scanned one, the TicketStateDoc is read now and is gone once that period ended. Only a period already in settle
+\* at the scan gets a start; a resumed start phase owns the others.
 RecScan(t) ==
-  LET p == np[t] IN
+  LET p == recSnap[t].p
+      s == recSnap[t].s
+  IN
   /\ up /\ recCur = "none" /\ t \in recTodo
   /\ recTodo' = recTodo \ {t}
-  /\ IF Ended(pst[t][p])
+  /\ IF Ended(s) \/ Ended(pst[t][p])
      THEN UNCHANGED <<recCur, recStage, latch>>
      ELSE IF stopping[t][p]
      THEN recCur' = t /\ recStage' = [recStage EXCEPT ![t] = "stop"] /\ UNCHANGED latch
-     ELSE IF pst[t][p] # "settle"
+     ELSE IF s # "settle"
      THEN UNCHANGED <<recCur, recStage, latch>>
      ELSE IF result[t][p] # "none"
      THEN latch' = [latch EXCEPT ![t][p] = IF @ = "live" THEN "aborted" ELSE @] /\ UNCHANGED <<recCur, recStage>>
@@ -483,30 +514,31 @@ RecLock(t) ==
   /\ UNCHANGED <<durable, recTodo, recCur>>
   /\ RecUnchanged
 
-\* after startAssignment: runtime.started.add, driveDeliveries, release.
+\* after startAssignment: runtime.started.add(record.id) for the scanned period, driveDeliveries, release
+\* (recovery.ts:54-63).
 RcAfter(t) ==
   /\ up /\ pc[t]["rc"] = "after"
-  /\ started' = [started EXCEPT ![t] = @ \cup {np[t]}]
+  /\ started' = [started EXCEPT ![t] = @ \cup {recSnap[t].p}]
   /\ Drive(t, started'[t])
   /\ execAfterStop' = (execAfterStop \/ (DriveCalls(t, started'[t]) /\ stopping[t][np[t]]))
   /\ pc' = [pc EXCEPT ![t]["rc"] = "none"]
   /\ lock' = [lock EXCEPT ![t] = "free"]
   /\ recCur' = "none" /\ recStage' = [recStage EXCEPT ![t] = "none"]
-  /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, stopNotQuiet,
-                 up, crashes, res, stopPc, stopBy, delPc, repPc, recTodo, reconPending>>
+  /\ UNCHANGED <<durable, reports, calls, startCalls, startEnded, startDecided, ignoredEnding, stopNotQuiet,
+                 up, crashes, res, queued, stopPc, stopBy, delPc, repPc, recTodo, recSnap, reconPending>>
 
 \* executor-sessions.ts reconcileExecutors: kill what runs for a Ticket that is not open.
 Reconcile ==
   /\ up /\ reconPending /\ recTodo = {} /\ recCur = "none"
   /\ run' = [t \in Tickets |-> run[t] /\ IsOpen(t)]
   /\ reconPending' = FALSE
-  /\ UNCHANGED <<durable, reports, calls, ghosts, up, crashes, pc, res, started, driven, lock, stopPc, stopBy, delPc, repPc,
-                 recTodo, recCur, recStage>>
+  /\ UNCHANGED <<durable, reports, calls, ghosts, up, crashes, pc, res, started, driven, queued, lock, stopPc, stopBy, delPc, repPc,
+                 recTodo, recSnap, recCur, recStage>>
 
 ---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 Internal(t) ==
-  \/ PhStartCommit(t) \/ PhAfter(t) \/ PhDrive(t) \/ AbortLands(t) \/ Settle(t)
+  \/ PhStartCommit(t) \/ PhAfter(t) \/ QueuedDrive(t) \/ AbortLands(t) \/ Settle(t)
   \/ \E w \in W : SACheck1(t, w) \/ SAReserve(t, w) \/ SARefuse(t, w) \/ SACall(t, w) \/ SAFinish(t, w)
   \/ ReportAbortLatch(t)
   \/ DeliverCommit(t) \/ DeliverWaitDone(t) \/ DeliverDrive(t)
@@ -522,23 +554,22 @@ Next ==
   \/ \E t \in Tickets : Internal(t) \/ Environment(t)
   \/ Crash \/ Restart \/ Reconcile
 
-Fairness(TimersFair) ==
+\* No fairness for the RESUME_WAIT_MS and STOP_WAIT_MS timeouts: they may fire, but no liveness property relies on
+\* them (before V7's fix, DecidedEnds did).
+Fairness ==
   /\ WF_vars(Restart) /\ WF_vars(Reconcile)
   /\ \A t \in Tickets :
-       /\ WF_vars(PhStartCommit(t)) /\ WF_vars(PhAfter(t)) /\ WF_vars(PhDrive(t))
+       /\ WF_vars(PhStartCommit(t)) /\ WF_vars(PhAfter(t)) /\ WF_vars(QueuedDrive(t))
        /\ WF_vars(AbortLands(t)) /\ WF_vars(Settle(t)) /\ WF_vars(ReportAbortLatch(t))
        /\ \A w \in W : WF_vars(SACheck1(t, w)) /\ WF_vars(SAReserve(t, w)) /\ WF_vars(SARefuse(t, w))
                        /\ WF_vars(SACall(t, w)) /\ WF_vars(SAFinish(t, w))
        /\ WF_vars(DeliverCommit(t)) /\ WF_vars(DeliverWaitDone(t)) /\ WF_vars(DeliverDrive(t))
-       \* V7 removes this fairness assumption without removing the timeout actions.
-       /\ (~TimersFair \/ (WF_vars(DeliverWaitTimeout(t)) /\ WF_vars(StopWaitTimeout(t))))
        /\ WF_vars(StopIntent(t)) /\ WF_vars(StopExt(t)) /\ WF_vars(StopAbort(t)) /\ WF_vars(StopWaitDone(t)) /\ WF_vars(StopConverge(t))
        /\ WF_vars(RecScan(t)) /\ WF_vars(RecLock(t)) /\ WF_vars(RcAfter(t))
 
 Spec == Init /\ [][Next]_vars
 Sym == Permutations(Tickets)
-FairSpec == Spec /\ Fairness(TRUE)
-UnfairTimerSpec == Spec /\ Fairness(FALSE)
+FairSpec == Spec /\ Fairness
 
 ---------------------------------------------------------------------------
 \* ===== Properties =====
@@ -555,10 +586,17 @@ StoppedNeverResumes == \A t \in Tickets, p \in P : (stopping[t][p] \/ pst[t][p] 
 NoExecAfterStop == ~execAfterStop
 \* I4. A period's result is relayed to Main at most once.
 ResultRelayedOnce == \A t \in Tickets, p \in P : relays[t][p] <= 1
-\* I5. At most maxSessions open Tickets have their Executor working.
+\* I5. At most maxSessions open Tickets have their Executor working. Fails at dca3d7f3 (finding L1): an external
+\*     Executor still working after its period completed counts again once a Resume reopens the Ticket.
 SessionLimit == Cardinality({t \in Tickets : run[t] /\ IsOpen(t)}) <= MaxSessions
-\* I5'. The same, not counting a Ticket whose stop intent committed (its extensionStop is under way).
-SessionLimitExStopping == Cardinality({t \in Tickets : run[t] /\ IsOpen(t) /\ ~stopping[t][np[t]]}) <= MaxSessions
+\* I5'. Only Executors Pivot handed this open period's work (executor.start or executor.deliver), not counting a stop
+\*      under way. Failed before d88e5c00 (finding L2): Recovery and a resumed start phase shared one reservation.
+SessionLimitHanded ==
+  Cardinality({t \in Tickets : run[t] /\ IsOpen(t) /\ handed[t][np[t]] /\ ~stopping[t][np[t]]}) <= MaxSessions
+\* I5''. I5' without periods whose result is recorded (they only wait for settle).
+SessionLimitUndecided ==
+  Cardinality({t \in Tickets : run[t] /\ IsOpen(t) /\ handed[t][np[t]] /\ ~stopping[t][np[t]] /\ result[t][np[t]] = "none"})
+    <= MaxSessions
 \* I6. executor.start is never called for a period that already ended.
 NoStartAfterEnd == ~startEnded
 \* I7. executor.start is never called for a period whose result is already recorded.
@@ -587,7 +625,23 @@ ProbeStopped == \A t \in Tickets, p \in P : pst[t][p] # "stopped"
 ProbeStopTimeout == ~(\E t \in Tickets, p \in P : abortReq[t][p] /\ stopPc[t] = "none" /\ Open(pst[t][p]))
 ProbeDeliverWait == \A t \in Tickets : delPc[t] # "wait"
 ProbeSettleAfterCrash == ~(crashes > 0 /\ \E t \in Tickets, p \in P : pst[t][p] = "completed" /\ startCalls[t][p])
+\* Paths the V1-V7 fixes guard; each must stay reachable so the fixed invariants do not pass vacuously.
+\* V1: an ending Report reaches a settling period whose result is already recorded.
+ProbeIgnoredEnding == ~ignoredEnding
+\* V2: a capacity-refused period, already started, has a delivery in its ledger.
+ProbeRefusedLedger == ~(\E t \in Tickets :
+  IsOpen(t) /\ hold[t][np[t]] = "no" /\ ledger[t][np[t]] /\ np[t] \in started[t] /\ ~stopping[t][np[t]])
+\* V3: Recovery's reserveSession finds the "reserved" a dead process left and keeps it.
+ProbeReservedReplay == ~(crashes > 0 /\ \E t \in Tickets :
+  pc[t]["rc"] \in {"call", "refuse"} /\ hold[t][np[t]] = "reserved" /\ ~res[t]["rc"])
+\* V4: Recovery reaches executor.start's re-check while the period has a result or has ended.
+ProbeDecidedAtCall == ~(\E t \in Tickets : pc[t]["rc"] = "call" /\ (~Open(Cur(t)) \/ result[t][np[t]] # "none"))
+\* V7: a deliver waits for settlement while the start phase's drive is still queued behind it.
+ProbeQueuedBehindWait == ~(\E t \in Tickets : delPc[t] = "wait" /\ np[t] \in queued[t])
+\* L2: after a crash, a resumed start phase holds a reservation and is about to start its own period.
+ProbeResumedStartAfterCrash == ~(crashes > 0 /\ \E t \in Tickets : pc[t]["ph"] = "call" /\ res[t]["ph"])
 
 \* All safety invariants expected to hold (one TLC pass).
 SafeSet == TypeOK /\ OnePeriodOpen /\ StoppedNeverResumes /\ NoExecAfterStop /\ StopLeavesQuiet /\ EndedLaneSealed
+           /\ ResultRelayedOnce /\ SessionLimitUndecided /\ NoStartAfterEnd /\ NoStartAfterDecided
 =============================================================================
