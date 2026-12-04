@@ -2,7 +2,7 @@
 // `mainCommandSeconds`, and one that outlives its call keeps running as a background job instead of being killed. The
 // job's owner and its end are the core's (`packages/core/test/jobs-*.test.ts`); what is checked here is the runner.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -20,6 +20,7 @@ import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { jobsDirOf, MAIN_COMMAND_SECONDS, pivotExtension } from "../src/index.ts";
 import { mainShell } from "../src/main-shell.ts";
+import { RUN_COMMAND_ENV, RUN_COMMAND_SCRIPT, throughRunner } from "../src/run-command.ts";
 
 const ctx = BACKGROUND_CONTEXT;
 // One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
@@ -38,12 +39,12 @@ const alive = (pid: number): boolean => {
 
 // Live processes as `ps` lists them, zombies left out: a killed group leader stays a zombie until Node reaps it, and
 // `kill(pid, 0)` still finds a zombie.
-function liveProcesses(): { readonly pgid: number; readonly command: string }[] {
-  return execFileSync("ps", ["-A", "-ww", "-o", "pgid=,stat=,command="], { encoding: "utf8" })
+function liveProcesses(): { readonly pid: number; readonly pgid: number; readonly command: string }[] {
+  return execFileSync("ps", ["-A", "-ww", "-o", "pid=,pgid=,stat=,command="], { encoding: "utf8" })
     .split("\n")
     .flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-      return match === null || match[2]!.startsWith("Z") ? [] : [{ pgid: Number(match[1]), command: match[3]! }];
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      return match === null || match[3]!.startsWith("Z") ? [] : [{ pid: Number(match[1]), pgid: Number(match[2]), command: match[4]! }];
     });
 }
 const groupRunning = (pgid: number): boolean => liveProcesses().some((process) => process.pgid === pgid);
@@ -284,6 +285,57 @@ test("an Executor's command is not limited", async () => {
   assert.equal(isError, false);
   assert.match(text, /executor-done/);
   assert.ok(ms >= 1500);
+});
+
+// A command that left a process behind (`cmd &`, a test runner's stray child) used to end with that process still
+// running, reparented to init, where nothing would ever stop it.
+test("an Executor's command stops what it left running when it ends", async () => {
+  const work = await mkdtemp(join(tmpdir(), "pivot-leftover-"));
+  const pidFile = join(work, "pid");
+  const { text, isError } = await runBash({ role: "executor", args: { command: `sleep 30 >/dev/null 2>&1 & echo $! > ${pidFile}; echo left-one` } });
+  assert.equal(isError, false, text);
+  assert.match(text, /left-one/);
+  const pid = Number(await readFile(pidFile, "utf8"));
+  assert.equal(liveProcesses().some((process) => process.pid === pid), false, `pid ${pid} still runs after the call ended`);
+});
+
+// A Pivot process killed outright (a restart, a crash) cannot stop its commands, so each command watches for that itself.
+test("a command whose Pivot process dies stops with it", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "pivot-parent-dies-"));
+  const pidFile = join(work, "pid");
+  const command = `sleep 30 >/dev/null 2>&1 & echo $! > ${pidFile}; wait`;
+  // Stands in for the Pivot process: it starts the runner the way Durable's bash does, in a process group of its own.
+  const pivot = spawn(
+    process.execPath,
+    ["-e", `require("node:child_process").spawn("/bin/bash", ["-c", ${JSON.stringify(RUN_COMMAND_SCRIPT)}], { detached: true, stdio: "ignore", env: { ...process.env, ${RUN_COMMAND_ENV}: ${JSON.stringify(command)} } }); setInterval(() => {}, 1000);`],
+    { stdio: "ignore" },
+  );
+  t.after(() => pivot.kill("SIGKILL"));
+  await t.waitFor(async () => assert.match(await readFile(pidFile, "utf8"), /^\d+\n$/), { timeout: 5000 });
+  const pid = Number(await readFile(pidFile, "utf8"));
+  pivot.kill("SIGKILL");
+  await t.waitFor(() => assert.equal(liveProcesses().some((process) => process.pid === pid), false, `pid ${pid} outlived its Pivot process`), { timeout: 5000, interval: 100 });
+});
+
+// A stopped Ticket aborts its Executor's call; Durable then kills the shell's group, which no longer holds the command.
+test("an aborted command stops with its call", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "pivot-aborted-"));
+  const pidFile = join(work, "pid");
+  const run = throughRunner(`sleep 30 >/dev/null 2>&1 & echo $! > ${pidFile}; wait`);
+  const abort = new AbortController();
+  const ended = new NodeExecutionEnv({ cwd: work }).exec(run.command, { env: run.env }, { ...ctx, abortSignal: abort.signal });
+  await t.waitFor(async () => assert.match(await readFile(pidFile, "utf8"), /^\d+\n$/), { timeout: 5000 });
+  const pid = Number(await readFile(pidFile, "utf8"));
+  abort.abort();
+  await ended;
+  await t.waitFor(() => assert.equal(liveProcesses().some((process) => process.pid === pid), false, `pid ${pid} outlived the aborted call`), { timeout: 5000, interval: 100 });
+});
+
+test("an Executor's command keeps its own exit code", async () => {
+  const { text, isError } = await runBash({ role: "executor", args: { command: "echo nope; exit 3" } });
+  assert.equal(isError, true);
+  assert.match(text, /nope/);
+  assert.match(text, /exited with code 3/);
 });
 
 test("a conversation outside Pivot is not limited", async () => {

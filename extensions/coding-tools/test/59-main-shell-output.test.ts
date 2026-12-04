@@ -1,5 +1,6 @@
 // #59: exercise Main's real shell runner and observe the output delivered across the tool API.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,24 +92,16 @@ test("a Main command finishes even if a background descendant still has stdout o
   assert.equal(chunks.join(""), "ready\n");
 });
 
-test("a background descendant can write stdout after Main returns (#101)", async (t) => {
+// #101 asked what a descendant's life is once its command ends; it ends with the command, as an Executor's does.
+test("a background descendant stops when its Main command ends", async (t) => {
   const { chunks, jobsDir, run } = await shell(t);
-  const result = await run({
-    command: `(
-      for i in {1..100}; do
-        if [ -f go ]; then
-          printf 'late output\\n' && printf 'wrote stdout\\n' > child-status
-          exit
-        fi
-        sleep 0.05
-      done
-    ) & echo ready`,
-    timeout: 1,
-  });
+  const result = await run({ command: "sleep 30 >/dev/null 2>&1 & echo $! > pid; echo ready", timeout: 1 });
   assert.equal(result.isError, undefined);
-  await writeFile(join(jobsDir, "go"), "");
-  await t.waitFor(async () => assert.equal(await readFile(join(jobsDir, "child-status"), "utf8"), "wrote stdout\n"));
   assert.equal(chunks.join(""), "ready\n");
+  const pid = Number(await readFile(join(jobsDir, "pid"), "utf8"));
+  // `ps` rather than `kill(pid, 0)`, which also finds a zombie no one has reaped yet.
+  const running = (): boolean => /^\s*[^Z\s]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout);
+  await t.waitFor(() => assert.equal(running(), false, "the descendant was stopped"), { timeout: 5000, interval: 50 });
 });
 
 test("Main keeps all output that exactly fits the capture budget", async (t) => {
