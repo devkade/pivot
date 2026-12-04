@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { splitTestArgs } from "./split-test-args.ts";
+import { splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 import { unitAreas } from "./test-unit.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -193,7 +193,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     process.exit(0);
   }
   if (files.length > 0) {
-    const result = spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT });
+    const result = spawnSync(process.execPath, ["--test", ...testRunnerArgs(passthrough), ...files], { stdio: "inherit", cwd: ROOT });
     if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
   }
   // --dev runs the e2e selection after the unit one, against the same base.

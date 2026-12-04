@@ -97,7 +97,8 @@ one host running the suite at once pushed the load past 50 and made 3–4 tests 
 run one after another, the same code failed none. A second run waits and prints, once a minute, which process holds the
 slot, for how long, and in which directory. A slotted script that calls another slotted one does not wait on itself
 (`PIVOT_CHECK_LOCK=held` is set for the command). `PIVOT_CHECK_LOCK=off` skips the slot; the CI workflows set it,
-since each job has its own machine.
+since each job has its own machine. Inside the slot, the test scripts run `node --test` with `--test-concurrency=4`
+(`PIVOT_TEST_CONCURRENCY`) unless the run names its own, instead of Node's default of one file per core but one.
 
 The pre-commit hook skips `check:changed` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included

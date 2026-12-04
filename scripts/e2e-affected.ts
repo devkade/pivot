@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { splitTestArgs } from "./split-test-args.ts";
+import { splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
 // Runs only the e2e suites a change can reach, so a session in the development loop does not pay for the whole suite
 // (one full run keeps about 8 of 10 cores busy for ~36 s, and several sessions run it at once). A pull request in CI
@@ -132,7 +132,7 @@ function main(all: readonly string[]): number {
     PIVOT_KILL_SET: process.env.PIVOT_KILL_SET ?? "merge",
     NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), "pivot-node-compile-cache"),
   };
-  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
+  return spawnSync(process.execPath, ["--test", ...testRunnerArgs(passthrough), ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

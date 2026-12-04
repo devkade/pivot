@@ -16,6 +16,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The bash tool puts a test run that Main or an Executor starts (`npm test`, `npm run test*` or `check*`, `node --test`,
   `tsx --test`, `vitest`, `jest`, `mocha`) in the same slot, so two Tickets' test runs no longer run at once; other
   commands do not wait (`main-limit.test.ts`).
+- The repo's test scripts run `node --test` with `--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) unless the run
+  passes its own, instead of one file per core but one (`affected.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
 - The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`

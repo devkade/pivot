@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ALL, explain, LAUNCHER_FILES, LAUNCHER_TEST, packageOf, PERIOD_FILES, reach, unitFilesFor, workspaces } from "./affected.ts";
-import { splitTestArgs } from "./split-test-args.ts";
+import { DEFAULT_TEST_CONCURRENCY, splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const all = workspaces();
@@ -14,6 +14,15 @@ test("only flags after the first -- are passed to node --test", () => {
     args: ["--base", "origin/dev"],
     passthrough: ["--test-shard=1/2", "--", "--list"],
   });
+});
+
+test("node --test gets a default concurrency cap that PIVOT_TEST_CONCURRENCY or an explicit flag replaces", () => {
+  assert.deepEqual(testRunnerArgs(["--test-shard=1/2"], {}), [`--test-concurrency=${DEFAULT_TEST_CONCURRENCY}`, "--test-shard=1/2"]);
+  assert.deepEqual(testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "2" }), ["--test-concurrency=2"]);
+  assert.deepEqual(testRunnerArgs(["--test-concurrency=8"], { PIVOT_TEST_CONCURRENCY: "2" }), ["--test-concurrency=8"]);
+  assert.throws(() => testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "0" }), /not a positive whole number/);
+  const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+  assert.match(scripts["test:e2e"] ?? "", new RegExp(`--test-concurrency=\\$\\{PIVOT_TEST_CONCURRENCY:-${DEFAULT_TEST_CONCURRENCY}\\}`), "test:e2e repeats the default");
 });
 
 test("a path belongs to the workspace whose directory it sits in, longest prefix first", () => {

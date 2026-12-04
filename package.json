@@ -15,7 +15,7 @@
     "lint": "biome lint --error-on-warnings",
     "test": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-unit.ts && npm run test:e2e\"",
     "test:unit": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-unit.ts\"",
-    "test:e2e": "node extensions/coding-tools/src/machine-slot.ts \"NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test 'packages/e2e/test/**/*.test.ts'\"",
+    "test:e2e": "node extensions/coding-tools/src/machine-slot.ts \"NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} node --test --test-concurrency=${PIVOT_TEST_CONCURRENCY:-4} 'packages/e2e/test/**/*.test.ts'\"",
     "check:deps": "node scripts/check-deps.ts",
     "build:console": "npm run build -w @pivot/console",
     "start": "node packages/host/src/supervisor-cli.ts",

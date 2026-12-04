@@ -117,6 +117,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.tailscale.allow` | Tailscale logins that may reach Pivot from the tailnet | the machine owner's login | supervisor restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
+| `PIVOT_TEST_CONCURRENCY` (environment, not `config.json`) | Test files one `node --test` of the repo's test scripts runs at once, unless the run passes its own `--test-concurrency` | 4 | each run |
 | `PIVOT_CHECK_LOCK_PORT` (environment, not `config.json`) | Port on 127.0.0.1 of the machine's one slot for test runs and checks, which the check scripts and the bash tool share (see `docs/ci.md`). Executor shells see it only through `extraEnv` | 47317 | each run |
 
 `runtime.compaction` applies only to Main. Omit it or any of its fields to use Durable's defaults.
