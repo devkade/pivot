@@ -13,6 +13,7 @@ import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mainShell } from "./main-shell.ts";
+import { throughRunner } from "./run-command.ts";
 import { shellEnv } from "./shell-env.ts";
 import { createWaitForTool } from "./wait-for.ts";
 
@@ -75,7 +76,12 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     if (tool === "wait-for") {
       return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
     }
-    const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
+    const bash = createBashTool({
+      prepare: (execution) => {
+        const run = throughRunner(execution.command);
+        Object.assign(execution, { inheritEnv: false, env: { ...env, ...run.env }, command: run.command });
+      },
+    });
     const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
     const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };

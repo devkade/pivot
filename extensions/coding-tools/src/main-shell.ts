@@ -27,8 +27,10 @@ const POLL_MS = 100;
 const OUTPUT_BYTES = 50 * 1024;
 const OUTPUT_LIMIT_NOTICE = `\n[output truncated at ${OUTPUT_BYTES / 1024} KiB]\n`;
 
-// The detached collector owns the job and its cap even after Pivot exits. Keep reading until EOF so descendants
-// can write without SIGPIPE, but stop saving after the cap or foreground exit. Reserve space for the notice.
+// The detached collector owns the job and its cap even after Pivot exits. It leads the job's process group, so once the
+// foreground command exits it sends SIGTERM to the rest of the group, catching it itself: a descendant the command left
+// running would otherwise outlive the job. Keep reading until EOF so a descendant that is still stopping can write
+// without SIGPIPE, but stop saving after the cap or foreground exit. Reserve space for the notice.
 const COLLECT_OUTPUT = `
   const { spawn } = require('node:child_process');
   const { writeFileSync, writeSync } = require('node:fs');
@@ -58,6 +60,8 @@ const COLLECT_OUTPUT = `
       if (!capped && extra.length > 0) writeSync(1, extra);
       capped = true;
       writeFileSync(exit, String(code ?? 128 + require('node:os').constants.signals[signal]));
+      process.on('SIGTERM', () => {});
+      try { process.kill(-process.pid, 'SIGTERM'); } catch {}
     }));
   });
 `;

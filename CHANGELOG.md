@@ -285,6 +285,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A shell command no longer leaves processes running after it ends. An Executor's command runs in a process group
+  of its own: when it ends, what it left behind (`cmd &`, a test runner's stray child) gets SIGTERM, then SIGKILL after a
+  second, and when the call is aborted, or the Pivot process dies, the group is killed within a second. A Main command's
+  leftovers get SIGTERM when it ends; a background descendant can no longer outlive it (`main-limit.test.ts`,
+  `59-main-shell-output.test.ts`).
 - Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
   that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
 - The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,
