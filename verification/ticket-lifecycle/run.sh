@@ -76,15 +76,18 @@ check router-HandoverDelivered PASS          # V6 the console retries with the s
 # V7: the start phase no longer joins its drive. LB-DecidedEnds and LA0-DecidedEnds above pass with no fairness for
 # either 30 s timer (FairSpec gives them none).
 
-# Open findings at 9815d6d0. Flip to PASS when the code closes them.
+check SessionLimitHanded PASS                # L2 Recovery acts only on periods in settle before resume (d88e5c00)
+check SessionLimitHanded-c1 PASS             # L2 with a Resume and a crash
+
+# Open findings at dca3d7f3. Flip to PASS when the code closes them.
 check SessionLimit-c0 'VIOLATE SessionLimit'                     # L1 an Executor left running across Resume
-check SessionLimitHanded 'VIOLATE SessionLimitHanded'            # L2 a blocked start phase frees Recovery's slot
 check router-NoOpeningAfterReply 'VIOLATE NoOpeningAfterReply'   # L3 a reply out of attempts whose post landed
 check router-HandoverDelivered-no-retry 'VIOLATE HandoverDelivered'  # V6 needs the person to resend
 
 for probe in ProbeResume ProbeRefused ProbeRecoveredStop ProbeTwoRunning ProbeCrashThenStart \
   ProbeDeliverDriven ProbeStopped ProbeStopTimeout ProbeDeliverWait ProbeSettleAfterCrash \
-  ProbeIgnoredEnding ProbeRefusedLedger ProbeReservedReplay ProbeDecidedAtCall ProbeQueuedBehindWait; do
+  ProbeIgnoredEnding ProbeRefusedLedger ProbeReservedReplay ProbeDecidedAtCall ProbeQueuedBehindWait \
+  ProbeResumedStartAfterCrash; do
   check "A2-$probe" "VIOLATE $probe"
 done
 for probe in ProbeDedupedThenDropped ProbeRetryDelivers; do
