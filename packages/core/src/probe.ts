@@ -32,6 +32,7 @@ export function createProbe(rt: Runtime): PivotProbe {
     return lane;
   };
   return {
+    report: (request) => rt.api.report(request),
     async abortTicket(ticketId) {
       await rt.harness.abortTask((await taskOf(ticketId)).id, CTX);
     },

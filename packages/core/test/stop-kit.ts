@@ -382,14 +382,13 @@ export async function resume(pivot: Started, ticketId: string, startThread: stri
   return trigger;
 }
 
-// The Ticket completes (period 1 sealed, its result posted), then a follow-up resumes it; returns once the Resume
-// Assignment's first model call (index `at`) is waiting at the world's gate.
-export async function resumedTicket(world: StopWorld, at = 2) {
+// Complete the first period and wait for the resumed run's first model call at index 1.
+export async function resumedTicket(world: StopWorld) {
   const { ticketId, startThread } = await openTicket(world);
   await world.telemetry.waitFor(periodsSettled(world.pivot, ticketId, 1), "the first period to end and seal");
   await world.telemetry.waitEnded("pivot.outbox.send", 1);
   const trigger = await resume(world.pivot, ticketId, startThread);
-  await world.exec.whenCalls(at + 1);
+  await world.exec.whenCalls(2);
   return { ticketId, startThread, trigger };
 }
 
@@ -440,7 +439,8 @@ export interface FaultedTicket {
 // `hold` holds the model call of the next retried run.
 export async function faultedTicket(options: { readonly retried?: boolean; readonly hold?: Promise<void> } = {}): Promise<FaultedTicket> {
   const main = mainForFollowUps();
-  const nextRun = options.retried ? 4 : 2;
+  // The ready run takes one call; an earlier failed run takes two, including its tool-result turn.
+  const nextRun = options.retried ? 3 : 1;
   const exec = gatedExec({
     plan: options.retried ? failThenReady() : readyPlan,
     ...(options.hold ? { from: { index: nextRun, until: options.hold } } : {}),
@@ -524,7 +524,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
       play.variant === "open"
         ? { from: { index: 0, until: hold.promise } }
         : play.variant === "resume"
-          ? { from: { index: 2, until: hold.promise } }
+          ? { from: { index: 1, until: hold.promise } }
           : { plan: failThenReady(), from: { index: 2, until: hold.promise } },
     );
     executor = stopExecutor();

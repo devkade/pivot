@@ -6,10 +6,12 @@ import { join } from "node:path";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { threadKey } from "@pivot/extension-api";
 import { CoreError } from "../src/index.ts";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
 import { createCoreExtensions } from "../src/tools.ts";
-import { call, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
+import { call, ctx, observedTelemetry, parseTrigger, say, scripted, SOURCE, startPivot, withPivot, withTimeout } from "./kit.ts";
+import { armedBy, fellArmed, shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -241,4 +243,81 @@ test("C17: creating a Ticket posts nothing, and its one held line is never the r
     assert.doesNotMatch(held.text, /^On it:/);
     assert.equal(await core.read({ kind: "receipt", messageId: `ack:${result.ticketId}` }), undefined, "no ack Receipt exists");
   });
+});
+
+function plannedMessenger() {
+  const messenger = createFakeMessenger();
+  return Object.assign(messenger, {
+    planThread: (trigger: Parameters<NonNullable<typeof messenger.openThread>>[0]) => ({ threadKey: threadKey(`fake:thread:${trigger.triggerId}`), open: true }),
+  });
+}
+
+test("create_ticket acknowledges a committed Ticket before a slow thread opens", OPTIONS, async (t) => {
+  const messenger = plannedMessenger();
+  const open = messenger.openThread!.bind(messenger);
+  const release = Promise.withResolvers<void>();
+  messenger.openThread = async (...args) => {
+    await release.promise;
+    return open(...args);
+  };
+  const main = mainThatStartsWork();
+  await withPivot({ main, messenger, executor: createFakeExecutor() }, async ({ core, probe }) => {
+    const started = performance.now();
+    try {
+      const trigger = await messenger.emit({ text: "do the thing" });
+      await probe.mainIdle();
+      t.diagnostic(`tool round-trip ${(performance.now() - started).toFixed(1)} ms with open still blocked`);
+      assert.equal(messenger.openedThreads.length, 0);
+      assert.ok(main.conversations.at(-1)?.some(({ text }) => /thread opening is pending/i.test(text)));
+      assert.ok(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }));
+    } finally {
+      release.resolve();
+    }
+  });
+});
+
+test("Recovery opens the acknowledged Ticket thread once on either side of the platform effect", OPTIONS, async () => {
+  for (const effectLanded of [false, true]) {
+    const directory = mkdtempSync(join(tmpdir(), "pivot-opening-"));
+    const storage = await openNodeSqliteStorage(join(directory, "pivot.sqlite"));
+    const messenger = plannedMessenger();
+    const open = messenger.openThread!.bind(messenger);
+    const release = Promise.withResolvers<void>();
+    const crash = armedBy(storage);
+    const armed = Promise.withResolvers<void>();
+    const main = mainThatStartsWork();
+    messenger.openThread = async (...args) => {
+      await release.promise;
+      const actual = effectLanded ? await open(...args) : undefined;
+      crash.arm();
+      armed.resolve();
+      if (actual === undefined) throw new Error("crash before platform effect");
+      return actual;
+    };
+    const first = await startPivot({ main, messenger, storage: crash.storage, executor: createFakeExecutor() });
+    try {
+      const trigger = await messenger.emit({ text: "do the thing" });
+      await first.probe.mainIdle();
+      assert.ok(main.conversations.at(-1)?.some(({ text }) => /thread opening is pending/i.test(text)));
+      assert.equal(messenger.openedThreads.length, 0);
+      release.resolve();
+      await fellArmed(first, armed.promise);
+      assert.equal(messenger.openedThreads.length, Number(effectLanded));
+      messenger.openThread = open;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const telemetry = observedTelemetry();
+        await withPivot({ main: mainThatStartsWork(), messenger, storage: shield(storage), executor: createFakeExecutor(), telemetry }, async ({ core }) => {
+          const input = { source: SOURCE, triggerId: trigger.triggerId, brief: "the thing" };
+          await telemetry.waitFor(async () => (await core.createTicket(input)).opening === undefined, "the planned thread to become usable");
+          assert.equal((await core.createTicket(input)).created, false);
+          assert.equal(messenger.openedThreads.length, 1);
+        });
+      }
+    } finally {
+      release.resolve();
+      await first.stop();
+      await storage.close(ctx);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
 });

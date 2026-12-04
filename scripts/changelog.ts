@@ -185,13 +185,6 @@ export function changedLines(before: string, after: string, version: string, lim
   return [...lines.slice(0, limit), `    … and ${lines.length - limit} more changed line(s)`];
 }
 
-/** The body of one released section, its heading dropped: what a release announcement reads. */
-export function notesFor(text: string, version: string): string | undefined {
-  const section = sectionFor(text, version);
-  if (section === undefined) return undefined;
-  return section.body.split("\n").slice(1).join("\n").trim();
-}
-
 /**
  * Every `## ` heading that is neither `## Unreleased` nor the release form. A heading a gate cannot read is a section no
  * gate protects and no release-notes extraction finds, so it is an error as soon as it is written rather than at the

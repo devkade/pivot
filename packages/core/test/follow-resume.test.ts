@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { deferred, observedTelemetry, withPivot, withTimeout, subscriptionsOf } from "./kit.ts";
 import { countIn, deliverInput, execForFollowUps, mainForFollowUps, newTicket, periodsSettled, post, postedTexts, RESULT1, RESULT2, withFollow } from "./follow-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 import { SOURCE } from "./kit.ts";
 import { CoreError } from "../src/errors.ts";
 import { deliverKeyOf } from "../src/ids.ts";
@@ -12,7 +13,7 @@ const FOLLOW = "also add the second part";
 test("RS1: a follow-up to a Completed ticket resumes it in the same Executor conversation (A1)", TEST_OPTIONS, async () => {
   const hold = deferred();
   const main = mainForFollowUps();
-  const exec = execForFollowUps({ gates: { 2: hold.promise } });
+  const exec = execForFollowUps({ gates: { 1: hold.promise } });
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
   await withPivot({ main, exec, executor: executor.extension, telemetry }, async (pivot) => {
@@ -23,7 +24,7 @@ test("RS1: a follow-up to a Completed ticket resumes it in the same Executor con
     const follow = await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
     await telemetry.waitEnded("pivot.deliver");
     await withTimeout(executor.whenStarted(2), "the second extension.start");
-    await withTimeout(exec.whenCalls(3), "the Executor's resume run, held at the gate");
+    await withTimeout(exec.whenCalls(2), "the Executor's resume run, held at the gate");
 
     assert.deepEqual(await pivot.probe.periods(ticketId), [
       { reason: "start", hasPrev: false, status: "completed" },
@@ -78,14 +79,14 @@ const OTHER = "fake:thread:other";
 
 test("RS2: a Dropped ticket resumes and completes (stages dropped, open, completed)", TEST_OPTIONS, async () => {
   const hold = deferred();
-  await withFollow({ first: "dropped", gates: { 2: hold.promise } }, async ({ pivot, exec, executor, telemetry }) => {
+  await withFollow({ first: "dropped", gates: { 1: hold.promise } }, async ({ pivot, exec, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
     const stages = [(await pivot.core.read({ kind: "ticket", ticketId }))?.stage];
 
     await post(pivot, startThread, `FOLLOW: ${FOLLOW}`);
     await telemetry.waitEnded("pivot.deliver");
-    await withTimeout(exec.whenCalls(3), "the resumed run, held at the gate");
+    await withTimeout(exec.whenCalls(2), "the resumed run, held at the gate");
     stages.push((await pivot.core.read({ kind: "ticket", ticketId }))?.stage);
 
     hold.resolve();
@@ -98,60 +99,91 @@ test("RS2: a Dropped ticket resumes and completes (stages dropped, open, complet
   });
 });
 
-test("RS3: a ready result is recorded but the run is still finishing: deliver waits for the period to settle, then resumes", TEST_OPTIONS, async () => {
-  const release1 = deferred();
-  const release2 = deferred();
-  const events: string[] = [];
+test("RS3: deliver waits for the period to settle after a ready result, then resumes", TEST_OPTIONS, async () => {
+  const seal = holdAt("settle.before-seal");
+  const resume = deferred();
+  let waited = false;
   const testHooks = {
-    async failpoint(name: string) {
-      if (name === "deliver.after-wait") events.push(name);
+    async failpoint(name: Parameters<typeof seal.check>[0], count: number) {
+      await seal.check(name, count);
+      // Let the in-memory transaction reach its wait before releasing the seal.
+      if (name === "deliver.before-commit") setImmediate(seal.release);
+      if (name === "deliver.after-wait") waited = true;
     },
   };
-  await withFollow({ gates: { 1: release1.promise, 2: release2.promise }, testHooks }, async ({ pivot, exec, executor, telemetry }) => {
-    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
-    await withTimeout(exec.whenCalls(2), "the Executor's closing request, held at the gate");
-    assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.stage, "completed", "the result is recorded");
-    assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "open" }]);
+  await withFollow({ gates: { 1: resume.promise }, testHooks }, async ({ pivot, executor, telemetry }) => {
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+      await withTimeout(seal.reached, "the first period to reach settle.before-seal");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.stage, "completed", "the result is recorded");
+      assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "open" }]);
 
-    const trigger = await post(pivot, startThread, "more please");
-    const pending = pivot.core.deliver(deliverInput(ticketId, trigger));
-    events.push("release");
-    release1.resolve();
-    assert.deepEqual(await pending, { result: "resumed", ticketId, attached: false });
-    assert.deepEqual(events, ["release", "deliver.after-wait"], "deliver finished waiting only after the gate was released");
-    assert.deepEqual(await pivot.probe.periods(ticketId), [
-      { reason: "start", hasPrev: false, status: "completed" },
-      { reason: "resume", hasPrev: true, status: "open" },
-    ]);
-    await withTimeout(executor.whenStarted(2), "the second extension.start");
-    assert.equal(await pivot.probe.sealed(ticketId), false, "never sealed under the open period");
+      const trigger = await post(pivot, startThread, "more please");
+      const result = await pivot.core.deliver(deliverInput(ticketId, trigger));
+      assert.deepEqual(result, { result: "resumed", ticketId, attached: false });
+      assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
+      assert.equal(waited, true, "deliver waited for the first period to settle");
+      assert.deepEqual(await pivot.probe.periods(ticketId), [
+        { reason: "start", hasPrev: false, status: "completed" },
+        { reason: "resume", hasPrev: true, status: "open" },
+      ]);
+      await withTimeout(executor.whenStarted(2), "the second extension.start");
+      assert.equal(await pivot.probe.sealed(ticketId), false, "never sealed under the open period");
 
-    release2.resolve();
-    await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");
+      resume.resolve();
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");
+    } finally {
+      seal.release();
+      resume.resolve();
+    }
   });
 });
 
 test("RS3b: when the wait is longer than resumeWaitMs the call rejects unavailable and writes nothing; the repeat resumes", TEST_OPTIONS, async () => {
-  const release1 = deferred();
-  const release2 = deferred();
-  await withFollow({ gates: { 1: release1.promise, 2: release2.promise }, resumeWaitMs: 25 }, async ({ pivot, exec, executor, telemetry }) => {
-    const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
-    await withTimeout(exec.whenCalls(2), "the Executor's closing request, held at the gate");
-    const trigger = await post(pivot, startThread, "more please");
+  const seal = holdAt("settle.before-seal");
+  await withFollow({ testHooks: hooksOf(seal), resumeWaitMs: 25 }, async ({ pivot, executor, telemetry }) => {
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
+      await withTimeout(seal.reached, "the first period to reach settle.before-seal");
+      const trigger = await post(pivot, startThread, "more please");
 
-    await assert.rejects(
-      pivot.core.deliver(deliverInput(ticketId, trigger)),
-      (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
-    );
-    assert.equal((await pivot.probe.periods(ticketId)).length, 1, "nothing was written");
-    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
-    assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, []);
+      await assert.rejects(
+        pivot.core.deliver(deliverInput(ticketId, trigger)),
+        (error: unknown) => error instanceof CoreError && error.code === "unavailable" && error.retryable,
+      );
+      assert.equal(telemetry.endedCount("pivot.deliver.wait"), 1);
+      assert.equal((await pivot.probe.periods(ticketId)).length, 1, "nothing was written");
+      const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: trigger.triggerId });
+      assert.deepEqual(disposition?.kind === "main-session" ? disposition.delivered : undefined, []);
 
-    release1.resolve();
-    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
-    assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, trigger)), { result: "resumed", ticketId, attached: false });
-    release2.resolve();
-    await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");
+      seal.release();
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
+      assert.deepEqual(await pivot.core.deliver(deliverInput(ticketId, trigger)), { result: "resumed", ticketId, attached: false });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end and seal");
+    } finally {
+      seal.release();
+    }
+  });
+});
+
+test("V7: a Resume can settle while the start phase's delivery drive waits for the lock", TEST_OPTIONS, async () => {
+  const start = holdAt("ticket.after-start-commit");
+  const deliver = holdAt("deliver.before-commit");
+  await withFollow({ testHooks: hooksOf(start, deliver), resumeWaitMs: 200 }, async ({ pivot, telemetry }) => {
+    try {
+      const { ticketId, startThread } = await newTicket(pivot, () => withTimeout(start.reached, "the start commit"));
+      const trigger = await post(pivot, startThread, "resume after ready");
+      const pending = pivot.core.deliver(deliverInput(ticketId, trigger));
+      await withTimeout(deliver.reached, "deliver to take the Ticket lock");
+      assert.equal((await pivot.core.report({ ticketId, state: "ready", text: RESULT1, evidence: "done" })).result, "accepted");
+      start.release();
+      deliver.release();
+      assert.deepEqual(await pending, { result: "resumed", ticketId, attached: false });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed period to end");
+    } finally {
+      start.release();
+      deliver.release();
+    }
   });
 });
 
@@ -171,7 +203,7 @@ test("RS4: resuming twice gives three periods in one chain, assignments 3, and a
     ]);
     assert.deepEqual(executor.starts.map((assignment) => assignment.number), [1, 2, 3], "every Assignment has its own key");
     assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.assignments, 3);
-    assert.equal(exec.calls.length, 6, "each period ran: a report and a closing request");
+    assert.equal(exec.calls.length, 3, "one Report request per period, with no closing request");
     assert.equal(await pivot.probe.sealed(ticketId), true);
   });
 });
@@ -194,7 +226,7 @@ test("RS5: the same Trigger delivered twice at once to an ended ticket resumes i
 
 test("RS6: a second Trigger delivered right after a Resume joins the new period through the ledger, after start", TEST_OPTIONS, async () => {
   const hold = deferred();
-  await withFollow({ gates: { 2: hold.promise } }, async ({ pivot, executor, telemetry }) => {
+  await withFollow({ gates: { 1: hold.promise } }, async ({ pivot, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
     const first = await post(pivot, startThread, "more please");
@@ -233,7 +265,7 @@ test("RS7: the report of a resumed period names the Start Thread, the Attached T
 
 test("RS8: open-tickets lists the ticket again after a Resume and its Subscriptions are unchanged", TEST_OPTIONS, async () => {
   const hold = deferred();
-  await withFollow({ gates: { 2: hold.promise } }, async ({ pivot, executor, telemetry }) => {
+  await withFollow({ gates: { 1: hold.promise } }, async ({ pivot, executor, telemetry }) => {
     const { ticketId, startThread } = await newTicket(pivot, () => executor.whenStarted(1));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
     assert.deepEqual(await pivot.core.read({ kind: "open-tickets" }), []);

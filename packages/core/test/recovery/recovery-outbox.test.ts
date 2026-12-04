@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { SendAttempt } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import fc from "fast-check";
+import { CTX } from "../../src/ctx.ts";
 import type { PivotEvent } from "../../src/index.ts";
 import { deferred, observedTelemetry, say, scripted, startPivot, withPivot, withTimeout } from "../kit.ts";
 import { crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
@@ -68,6 +70,66 @@ test("every retry carries the first attempt's time, not the last one's, while lo
     assert.equal(landed?.status, "sent");
     assert.deepEqual(attempts.slice(1), Array(4).fill({ earlierAttemptAt: start }), "attempts 2 to 5 all measure from attempt 1");
   });
+});
+
+test("a2bbad4c: retries preserve the first attempt time, including after opening a legacy Receipt", TEST_OPTIONS, async () => {
+  const gaps = (minLength: number, maxLength: number) => fc.array(fc.integer({ min: 1, max: 180_000 }), { minLength, maxLength });
+  const property = fc.asyncProperty(fc.boolean(), gaps(1, 2), gaps(2, 4), async (legacy, priorGaps, retryGaps) => {
+    const base = new MemoryStorage();
+    const storage = shield(base);
+    const { messenger, attempts } = spied();
+    const firstAt = 1_000_000;
+    let clock = firstAt;
+    const config = { main: scripted(() => say("ok")), executor: createFakeExecutor(), messenger, storage, now: () => clock };
+    const reply = { threadKey: messenger.channel, text: "in doubt", idempotencyKey: "anchor" };
+    const messageId = await withPivot(config, async ({ core }) => {
+      await messenger.emit({ text: "hi", addressed: false });
+      messenger.failNextSends(priorGaps.length + 1);
+      const first = (await core.reply(reply)).receipt;
+      assert.equal(first.status, "pending");
+      assert.equal(attempts[0], undefined);
+      for (const gap of priorGaps) {
+        clock += gap;
+        assert.equal((await core.reply(reply)).receipt.status, "pending");
+      }
+      return first.messageId;
+    });
+
+    const lastPriorAt = clock;
+    if (legacy) {
+      const record = await base.findDocument({ kind: "pivot.receipt", scope: { kind: "session" }, key: messageId }, "current", CTX);
+      assert.ok(record);
+      const doc = await base.document(record.id, "current", CTX);
+      assert.ok(doc);
+      const { firstAttemptAt: _firstAttemptAt, ...value } = doc.value;
+      const change = { type: "document.change", id: record.id, content: { kind: "base", version: doc.version, value } } as const;
+      assert.equal((await base.commit([[change]], () => {}, CTX)).kind, "stored");
+    }
+
+    attempts.length = 0;
+    messenger.failNextLookups(retryGaps.length);
+    clock += retryGaps[0]!;
+    const telemetry = observedTelemetry();
+    await withPivot({ ...config, telemetry }, async ({ core }) => {
+      await telemetry.waitEnded("pivot.recovery.outbox");
+      const opening = await core.read({ kind: "receipt", messageId });
+      assert.equal(opening?.status, "pending");
+      assert.equal(opening?.attempts, priorGaps.length + 2);
+      for (const [i, gap] of retryGaps.slice(1).entries()) {
+        clock += gap;
+        const receipt = (await core.reply(reply)).receipt;
+        assert.equal(receipt.attempts, priorGaps.length + i + 3);
+        assert.equal(receipt.status, "pending");
+      }
+      clock++;
+      const sent = (await core.reply(reply)).receipt;
+      assert.equal(sent.status, "sent");
+      assert.equal(sent.attempts, priorGaps.length + retryGaps.length + 2);
+      assert.deepEqual(attempts, Array.from({ length: retryGaps.length + 1 }, () => ({ earlierAttemptAt: legacy ? lastPriorAt : firstAt })));
+      assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), [reply.text]);
+    });
+  });
+  await fc.assert(property, { seed: 0x22bbad4c, numRuns: 20, examples: [[true, [1], [1, 1]], [false, [1], [1, 1]]] });
 });
 
 // Attempt 1 posts and the process dies before recording it. After the restart attempt 2's lookup fails; attempt 3 must

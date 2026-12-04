@@ -59,8 +59,10 @@ export function replyNudgeText(threadKeys: readonly string[]): string {
 }
 
 // The tool result names the new Ticket's real answer destination, which can differ from the Trigger's.
-export function createdText(shown: string, created: boolean, thread: string, title: string, hasChannel: boolean): string {
+export function createdText(shown: string, created: boolean, thread: string, title: string, hasChannel: boolean, opening?: "pending" | "failed"): string {
   const line = `ticket ${shown} ${created ? "created" : "already existed"}; its thread is ${thread}; title ${JSON.stringify(title)}`;
+  if (opening === "pending") return `${line}\nThread opening is pending. The work was accepted, but the Executor may not have started. ${created ? `Reply in the thread where the work was requested to acknowledge acceptance; do not reply in ${thread} yet.` : "Do not announce the Ticket again."}`;
+  if (opening === "failed") return `${line}\nThread opening failed; do not say the work has started or reply in ${thread}.`;
   if (!created) return line;
   const where = hasChannel ? `Reply in thread ${thread}` : "Answer in plain text in this conversation";
   return `${line}\nnext: ${where} now, in the person's language, with one short line naming the work by its title and saying you have started it. Do not wait for the executor.`;

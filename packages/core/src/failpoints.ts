@@ -1,4 +1,5 @@
 import type { RunOutcome } from "@pivot/extension-api";
+import type { ConsoleCore } from "./api.ts";
 
 // Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
 // (or the SIGKILL harness) acts at the exact program point and never at a time.
@@ -14,6 +15,7 @@ export const FAILPOINTS = [
   "deliver.after-handoff",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
+  "ticket.after-session-admission",
   "exec.after-submit",
   "report.before-commit",
   "report.after-commit",
@@ -31,6 +33,8 @@ export const FAILPOINTS = [
   "outbox.after-attempt-commit",
   "outbox.after-send",
   "outbox.after-status-commit",
+  "recovery.before-assignments",
+  "recovery.before-start",
   "recovery.after-assignments",
   "compaction.before-summary",
   "compaction.after-summary",
@@ -54,6 +58,7 @@ export interface PivotTestHooks {
 export interface PivotProbe {
   // harness.abortTask on the Ticket task and nothing else: a foreign abort. The real stop is `Core.stop`.
   abortTicket(ticketId: string): Promise<void>;
+  report: ConsoleCore["report"];
   // Aborts the Main Session's current turn (Conversation.abort); Ticket tasks are background boundaries and keep running.
   abortMain(): Promise<void>;
   // Submits to the Ticket's Executor conversation (key "probe:<n>").

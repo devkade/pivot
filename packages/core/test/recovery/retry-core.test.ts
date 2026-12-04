@@ -48,6 +48,29 @@ test("RT1: a failed Report, then retry: a retry Assignment on the same conversat
   });
 });
 
+test("V4: retry does not start after a ready result is recorded", TEST_OPTIONS, async () => {
+  const retry = holdAt("retry.after-commit");
+  const seal = holdAt("settle.before-seal");
+  await withStop({ plan: failThenReady(), holds: [retry, seal] }, async (world) => {
+    const { pivot } = world;
+    const { ticketId } = await openTicket(world);
+    await latestReportIs(world, ticketId, "failed");
+    const pending = pivot.core.retry({ ticketId });
+    try {
+      await withTimeout(retry.reached, "the retry commit");
+      await pivot.core.report({ ticketId, state: "ready", text: "the original run finished", evidence: "done" });
+      await withTimeout(seal.reached, "the recorded result to reach settle");
+      retry.release();
+      await pending;
+      assert.deepEqual(retryStarts(world), [], "a decided period must not start another Assignment");
+    } finally {
+      retry.release();
+      seal.release();
+      await pending;
+    }
+  });
+});
+
 async function refused(options: WorldOptions, ready: (world: StopWorld, ticketId: string) => Promise<void>, status: string, release?: () => void) {
   await withStop(options, async (world) => {
     const { pivot, executor } = world;
@@ -161,7 +184,7 @@ test("RT6: a faulted period that had a retry numbers its retry after the counter
     assert.ok(number >= 3, `the new Assignment is ${number}`);
     assert.notEqual(number, 2);
     await executor.whenAssignment((assignment) => assignment.reason === "retry" && assignment.number === number);
-    await exec.whenCalls(5);
+    await exec.whenCalls(4);
     assert.ok(executor.submissions.includes(`assign:${number}`), "the extension started a run under a new key");
   } finally {
     hold.resolve();

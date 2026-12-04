@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
+import fc from "fast-check";
 import { confinedToWorkDir } from "../src/index.ts";
 
 function probe(extensions: readonly string[]): { calls: number; run: (path: string) => Promise<boolean> } {
@@ -39,4 +40,18 @@ test("an Executor's write and edit pass any path through", async () => {
   assert.equal(await tool.run("/elsewhere/file.txt"), true);
   assert.equal(await tool.run("../file.txt"), true);
   assert.equal(tool.calls, 2);
+});
+
+test("Executor file tools accept ordinary workspace paths regardless of cwd (c064943b)", async () => {
+  await fc.assert(fc.asyncProperty(
+    fc.stringMatching(/^[a-z]{1,12}$/),
+    fc.constantFrom("../", "/workspace/"),
+    async (name, outside) => {
+      const executor = probe([CORE_EXTENSION_NAMES.executor]);
+      const main = probe([CORE_EXTENSION_NAMES.main]);
+      assert.equal(await main.run(`${outside}${name}.txt`), false);
+      assert.equal(await main.run(`${name}.txt`), true);
+      assert.equal(await executor.run(`${outside}${name}.txt`), true);
+    },
+  ), { seed: 604, numRuns: 25 });
 });

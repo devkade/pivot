@@ -40,11 +40,16 @@ export interface ChannelAPI {
   // Return the newest actual piece when its order and time are known, including on deduplication. Bare "sent"
   // confirms delivery without proving when it happened.
   send(threadKey: ThreadKey, text: string, messageId: string, attempt?: SendAttempt): Promise<ChannelSendResult>;
+  // Reconcile an exhausted send without posting any pieces. Undefined means history did not confirm a complete send.
+  // Throw if history cannot be read. Channels without this hook cannot confirm exhausted sends.
+  confirmSend?(threadKey: ThreadKey, text: string, messageId: string, earlierAttemptAt: number): Promise<Exclude<ChannelSendResult, "gone"> | undefined>;
   // The newest platform post at observation; null is confirmed empty, undefined or an error is unknown.
   latestPost?(threadKey: ThreadKey): Promise<ChannelPost | null | undefined>;
   // Takes the start Trigger, not a key: Discord opens the thread from the message id and Slack replies to the
   // original ts, and both live in trigger.raw (e4). Idempotent per start Trigger.
   openThread?(trigger: Trigger, title: string): Promise<ThreadKey>;
+  // When the destination is known without I/O, core can commit it before opening. `open: false` reuses an existing thread.
+  planThread?(trigger: Trigger): { readonly threadKey: ThreadKey; readonly open: boolean };
   // Where this entry's notices go (a Watchdog's, a Ticket's with no Thread of its own). The entry owns the format;
   // the same value every call.
   homeThread(): ThreadKey;

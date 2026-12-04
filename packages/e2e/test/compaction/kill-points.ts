@@ -4,7 +4,8 @@ import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild }
 import { assertNoDuplicates, healthEvents, loadCompaction, type CompactionContext } from "./assertions.ts";
 import { releaseOnly } from "../kill-set.ts";
 
-const RESTART_LIMIT = 1;
+// K4 cuts off the same compaction on the initial run and on one reopen.
+const RESTART_LIMIT = 2;
 
 export interface CompactionPoint {
   readonly id: string;
@@ -24,7 +25,7 @@ export const COMPACTION_POINTS: readonly CompactionPoint[] = [
     row: "before summary on every open",
     scenario: "compact-limit",
     killAt: "compaction.before-summary#1",
-    reopenKills: RESTART_LIMIT,
+    reopenKills: RESTART_LIMIT - 1,
     restartLimit: RESTART_LIMIT,
     check: (ctx) => {
       const opened = healthEvents(ctx).filter((e) => e.at === "open" && e.tag === "recover");

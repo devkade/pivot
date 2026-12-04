@@ -77,7 +77,7 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     await main.whenResult((text) => text.includes(`answered ${question.id}`));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to end");
     await post(pivot, thread, `PLAIN:${ticketId} one more thing`);
-    await main.whenResult((text) => text.includes("resumed; it is open again"));
+    await main.whenResult((text) => text.includes("resume recorded"));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed Ticket to end");
 
     const stopTarget = await world.ticket("Stop target", "working");

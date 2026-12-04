@@ -323,7 +323,7 @@ export interface StartConfig {
     readonly mainCommandSeconds?: number;
   }[];
   readonly telemetry?: TelemetryContext;
-  readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
+  readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
@@ -448,7 +448,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
-    testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
+    testHooks: { ...config.testHooks, onOpen(probe) { probes.push(probe); config.testHooks?.onOpen?.(probe); } },
   });
   const probes: PivotProbe[] = [];
   const hostErrors: unknown[] = [];

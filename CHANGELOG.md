@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Executors can use `wait_for` instead of shell sleep loops to wait for a file or a successful command. It returns
+  when the condition holds or the deadline arrives, and stops when the Ticket stops (`wait-for.test.ts`).
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one lock per machine instead of running alongside another session's check, print who holds it and for how long,
   and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).
@@ -101,6 +103,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - An Executor's `write` and `edit` now take any path, absolute or `../`, not only paths inside its Ticket's directory,
   so it can edit a worktree, the shared checkout or its own instructions without falling back to `sed` through `bash`.
   `read` was never confined. Main's `write` and `edit` still refuse a path outside its working directory
@@ -279,6 +282,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
+  that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
 - The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,
   with or without scrollbars, and a long code line scrolls inside its block instead of widening the transcript. Both
   caps come from the same 736 px theme width, so they also line up at a larger root font size
@@ -288,6 +293,20 @@ message says why and which tests or runs stand behind it. Releases are identifie
   block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
   (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
+- Restarting Pivot no longer lets Tickets exceed the Executor's session limit while a ready Report is settling (`external-executor-recovery.test.ts`).
+- Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
+  crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
+- Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
+  a settling Ticket without first timing out when the start phase is also finishing (`external-executor-recovery.test.ts`,
+  `retry-core.test.ts`, `follow-resume.test.ts`).
+- Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
+  (`packages/core/test/builtin-executor.test.ts`).
+- The first ready or dropped Report is final for its Ticket period. Later Reports cannot replace it or send a duplicate
+  result to Main, even before the period finishes settling (`packages/core/test/report.test.ts`).
+- After a restart, a reply found in Discord history suppresses the Ticket's fallback opening line without posting the
+  reply again (`extensions/messenger/test/send-retry.test.ts`, `packages/core/test/ticket-start.test.ts`).
+- Retrying a failed send to a Ticket reuses the original message ID, so a hand-over interrupted by a restart can
+  finish without sending the text twice (`packages/console/test/state.test.ts`, `packages/core/test/receive-deliver-to.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).

@@ -1,7 +1,7 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { SpanAttributes, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { Receipt } from "./api.ts";
-import { type ChannelAPI, type ChannelPost, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { type ChannelAPI, type ChannelPost, type ChannelSendResult, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import { OutboxDoc, OUTBOX_FAILED_KEPT, ReceiptDoc, type ReceiptState, ThreadDoc, threadChannelOf } from "./docs.ts";
@@ -74,6 +74,16 @@ function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptS
   return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: sendAttributes(messageId, receipt) }, async (span) => { linkToTrigger(span, receipt);
     const opening = isOpeningReceipt(messageId);
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+    if (thread?.opening === "pending") return toReceipt(messageId, receipt);
+    if (thread?.opening === "failed") {
+      return rt.harness.commit(async (tx) => {
+        const doc = await tx.doc(ReceiptDoc, messageId, null);
+        doc.status = "gone";
+        doc.updatedAt = rt.now();
+        await removePending(tx, messageId);
+        return toReceipt(messageId, doc);
+      }, CTX);
+    }
     // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
     if (opening && postIsAfter(thread?.lastMessageOrder, receipt.openingAfter)) {
       return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);
@@ -188,21 +198,36 @@ async function removePending(tx: Tx, messageId: string): Promise<void> {
   if (index >= 0) outbox.pending.splice(index, 1);
 }
 
-// A Receipt out of attempts leaves pending. Record an undelivered answer unless it was an opening the Thread no
-// longer needs. Returns undefined if another turn already finalized the Receipt.
+// Reconcile the last attempt without sending again. Returns undefined if another turn already finalized the Receipt.
 export function endFailedReceipt(rt: Runtime, messageId: string): Promise<Receipt | undefined> {
   return rt.lock(`receipt:${messageId}`, async () => {
-    if (!isOpeningReceipt(messageId)) return finalizeExhausted(rt, messageId);
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
     if (receipt?.status !== "pending") return undefined;
-    return rt.lock(threadSendLock(receipt.threadKey), () => finalizeExhausted(rt, messageId));
+    return rt.lock(threadSendLock(receipt.threadKey), async () => {
+      const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+      if (thread && !(isOpeningReceipt(messageId) && postIsAfter(thread.lastMessageOrder, receipt.openingAfter))) {
+        const channel = rt.channel(threadChannelOf(thread));
+        let confirmed: Exclude<ChannelSendResult, "gone"> | undefined;
+        try {
+          confirmed = await channel?.confirmSend?.(
+            makeThreadKey(receipt.threadKey), receipt.text, messageId, receipt.firstAttemptAt ?? receipt.lastAttemptAt,
+          );
+        } catch (error) {
+          rt.reportExtension(error);
+        }
+        if (confirmed !== undefined) {
+          return settleSend(rt, messageId, "sent", undefined, typeof confirmed === "string" ? undefined : confirmed.post);
+        }
+      }
+      return finalizeExhausted(rt, messageId);
+    });
   }).then((ended) => {
-    if (ended?.status !== "failed") return ended;
+    if (ended?.status !== "failed" && ended?.status !== "sent") return ended;
     rt.emit({
       kind: "receipt",
       messageId,
       threadKey: ended.threadKey,
-      result: "failed",
+      result: ended.status,
       attempts: ended.attempts,
       ...(ended.lastError !== undefined ? { error: ended.lastError } : {}),
       final: true,

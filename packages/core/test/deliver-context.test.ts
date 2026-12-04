@@ -119,7 +119,7 @@ test("DC3: an RC-01 pointer resumes a completed ticket with input that names the
   const hold = deferred();
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  const first = await startPivot({ main, exec: execForFollowUps({ gates: { 2: hold.promise } }), executor: executor.extension, telemetry, storage: shield(storage), messenger });
+  const first = await startPivot({ main, exec: execForFollowUps({ gates: { 1: hold.promise } }), executor: executor.extension, telemetry, storage: shield(storage), messenger });
   let ticketId: string;
   try {
     const started = await newTicket(first, () => executor.whenStarted(1), BRIEF);

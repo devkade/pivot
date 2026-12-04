@@ -10,7 +10,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
-import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
+import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 
 const OUTBOX_SWEEP_MS = 30_000;
 const OUTBOX_MAX_ATTEMPTS = 8;
@@ -21,9 +21,8 @@ const backoffMs = (attempts: number): number => Math.min(OUTBOX_BACKOFF_MAX_MS, 
 
 // Open Tickets are re-driven from where they were cut off. Everything here is idempotent, so a crash inside the pass is
 // just another crash.
-export function recoverAssignments(rt: Runtime): Promise<void> {
+export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
   return rt.telemetry.startSpan({ name: "pivot.recovery" }, async (span) => {
-    const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
     let assignments = 0;
     let latches = 0;
     let faulted = 0;
@@ -40,8 +39,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         stopped += 1;
         continue;
       }
-      if (checkpoint?.phase !== "settle") continue;
-      if (!state) continue;
+      if (checkpoint?.phase !== "settle" || !state) continue;
       if (state.result !== null) {
         await rt.harness.abortTask(checkpoint.latch as TaskId, CTX);
         latches += 1;
@@ -53,6 +51,7 @@ export function recoverAssignments(rt: Runtime): Promise<void> {
         continue;
       }
       await rt.lock(input.ticketId, async () => {
+        await rt.failpoint("recovery.before-start");
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
         await startAssignment(rt, input, lane, () => {});
         const current = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
@@ -128,20 +127,16 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
     if (!thread || !rt.channel(threadChannelOf(thread))) continue;
     const opening = isOpeningReceipt(messageId);
     if (opening && deferredThreads.has(receipt.threadKey)) continue;
-    if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
-      const ended = await endFailedReceipt(rt, messageId);
-      if (ended?.status === "failed") failed += 1;
-      else if (ended?.status === "gone") gone += 1;
-      continue;
-    }
-    if (!options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) {
+    const exhausted = receipt.attempts >= OUTBOX_MAX_ATTEMPTS;
+    if (!exhausted && !options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) {
       if (!opening && receipt.lastError !== undefined) deferredThreads.add(receipt.threadKey);
       continue;
     }
-    const delivered = await deliverReceipt(rt, messageId);
-    if (delivered.status === "sent") sent += 1;
-    else if (delivered.status === "gone") gone += 1;
-    else if (!opening && delivered.attempts > 0) deferredThreads.add(receipt.threadKey);
+    const delivered = await (exhausted ? endFailedReceipt(rt, messageId) : deliverReceipt(rt, messageId));
+    if (delivered?.status === "sent") sent += 1;
+    else if (delivered?.status === "gone") gone += 1;
+    else if (delivered?.status === "failed") failed += 1;
+    else if (!opening && delivered && delivered.attempts > 0) deferredThreads.add(receipt.threadKey);
   }
   // A Main reply may already be visible after an interrupted send. Reconcile it before checking a new opening for silence.
   const opening = await sweepOpenings(rt, deferredThreads);

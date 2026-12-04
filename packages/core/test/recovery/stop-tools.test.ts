@@ -37,7 +37,7 @@ test("TS1: STOP in the Ticket thread: stop_ticket then one reply there; the Tick
 
 test("TS2: STOP of a resumed Ticket through Main: no model call after the stop, sealed, one reply", TEST_OPTIONS, async () => {
   const gate = deferred();
-  await withMainStops({ from: { index: 2, until: gate.promise } }, async (world) => {
+  await withMainStops({ from: { index: 1, until: gate.promise } }, async (world) => {
     const { pivot, main } = world;
     const { ticketId, startThread } = await resumedTicket(world);
     const calls = modelCalls(world.exec);

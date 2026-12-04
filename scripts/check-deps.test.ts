@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
+import fc from "fast-check";
 import { checkTree, lex, type Rule } from "./check-deps.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,6 +74,53 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/agent-skills") }), []);
     assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/coding-tools") }), ["B2"]);
     assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/main-cli.ts": importing("@pivot/agent-skills") }), ["B2"]);
+  });
+
+  it("786b4805: B1 and B2 follow extension manifest names, including subpaths", async () => {
+    await fc.assert(fc.asyncProperty(
+      fc.nat(), fc.boolean(), fc.boolean(), fc.boolean(),
+      async (id, listed, subpath, api) => {
+        const name = `@sample/tool-${id}`;
+        const spec = subpath ? `${name}/extras` : name;
+        const files = {
+          "packages/ordinary/package.json": JSON.stringify({ name: `${name}-helper` }),
+          ...(listed ? { "extensions/fixture/package.json": JSON.stringify({ name }) } : {}),
+          [`packages/${api ? "extension-api" : "core"}/src/names.ts`]: `export const name = "${spec}";\n`,
+          "packages/host/src/loader.ts": `import "${spec}";\nimport "${name}-helper";\n`,
+        };
+        const { offenders } = await checkTree(await tree(files));
+        assert.deepEqual(offenders.map(({ rule, spec }) => [rule, spec]).sort(), listed ? [["B1", spec], ["B2", spec]] : []);
+      },
+    ), { seed: 7864805, examples: [[0, true, true, false], [0, false, false, true]] });
+  });
+
+  it("786b4805: the prompts CLI exception is specific to its file and extension", async () => {
+    await fc.assert(fc.asyncProperty(fc.nat(), fc.boolean(), fc.boolean(), async (id, promptsCli, skills) => {
+      const other = `@sample/tool-${id}`;
+      const spec = skills ? "@pivot/agent-skills" : other;
+      const file = `packages/host/src/${promptsCli ? "prompts-cli" : `cli-${id}`}.ts`;
+      assert.deepEqual(await rulesOf({
+        "extensions/skills/package.json": JSON.stringify({ name: "@pivot/agent-skills" }),
+        "extensions/other/package.json": JSON.stringify({ name: other }),
+        [file]: `import "${spec}";\n`,
+      }), promptsCli && skills ? [] : ["B2"]);
+    }), { seed: 7864806, examples: [[0, true, true], [0, true, false], [0, false, true]] });
+  });
+
+  it("B3: only workspace test files can import fast-check", async () => {
+    const files = {
+      "extensions/fixture/test/nested/ok.test.ts": 'import "fast-check";\n',
+      "packages/extension-api/test/ok.test.ts": 'import "fast-check";\n',
+      "extensions/fixture/src/not-a-test.test.ts": 'import "fast-check";\n',
+      "extensions/fixture/test/kit.ts": 'import "fast-check";\n',
+      "extensions/fixture/test/subpath.test.ts": 'import "fast-check/extra";\n',
+    };
+    const { offenders } = await checkTree(await tree(files));
+    assert.deepEqual(offenders.map(({ file, rule }) => [file, rule]).sort(), [
+      ["extensions/fixture/src/not-a-test.test.ts", "B3"],
+      ["extensions/fixture/test/kit.ts", "B3"],
+      ["extensions/fixture/test/subpath.test.ts", "B3"],
+    ]);
   });
 
   it("B3: an extension imports only the extension API and host packages", async () => {
@@ -346,6 +394,25 @@ describe("B16: no import cycle, runtime or type-only, past the baseline", () => 
     assert.deepEqual(offenders.filter((o) => o.rule === "B16"), []);
     const baseline = JSON.parse(await readFile(join(repoRoot, "scripts", "check-deps.baseline.json"), "utf8")) as { "import-cycles": Record<string, number> };
     assert.deepEqual(Object.keys(baseline["import-cycles"]).filter((file) => file.startsWith("packages/core/")), []);
+  });
+
+  it("4a54e34e: exported subpaths close a cycle only when their targets form a ring", async () => {
+    await fc.assert(fc.asyncProperty(fc.uniqueArray(fc.nat(), { minLength: 2, maxLength: 6 }), fc.boolean(), async (ids, closed) => {
+      const modules = ids.map((id) => ({
+        dir: `packages/kit-${id}`, name: `@pivot/kit-${id}`, subpath: `feature/entry-${id}`, source: `src/feature-${id}.ts`,
+      }));
+      const files: Record<string, string> = {};
+      for (const [i, { dir, name, subpath, source }] of modules.entries()) {
+        const next = modules[(i + 1) % modules.length]!;
+        const spec = i === modules.length - 1 && !closed ? next.name : `${next.name}/${next.subpath}`;
+        files[`${dir}/package.json`] = JSON.stringify({ name, exports: { ".": "./src/index.ts", [`./${subpath}`]: `./${source}` } });
+        files[`${dir}/src/index.ts`] = "export const root = 1;\n";
+        files[`${dir}/${source}`] = `import "${spec}";\n`;
+      }
+      const { offenders } = await checkTree(await tree(files));
+      const expected = closed ? modules.map(({ dir, source }) => ["B16", `${dir}/${source}`]).sort() : [];
+      assert.deepEqual(offenders.map(({ rule, file }) => [rule, file]).sort(), expected);
+    }), { seed: 45434, examples: [[[0, 1], true], [[0, 1], false]] });
   });
 });
 

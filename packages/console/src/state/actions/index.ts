@@ -15,7 +15,7 @@ import { frameActions, panelActions } from "./frame.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshTickets, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
-export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, sortedEntries, targetOf, ticketOf, titleOf } from "./selectors.ts";
+export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
 export type { ActionDeps } from "./context.ts";
 
 /** `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket opens Main. */

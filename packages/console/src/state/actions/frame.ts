@@ -67,36 +67,28 @@ export function open(ctx: Context, view: View): void {
   if (state.status !== "") announce(ctx, "");
 }
 
-/** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
-function closeTab(ctx: Context, view: View): void {
-  const { state, store } = ctx;
-  const next = closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
-  if (next.tabs === state.tabs) return;
-  // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
-  setTabs(ctx, next.tabs, false);
-  if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
-  store.emit("tabs");
-}
-
-/**
- * Enlarges Main over the body, or shrinks it back to its sidebar. The body's tabs, the open tab and every draft and
- * reading position stay as they were underneath; the panel, which would lie under Main, closes. Only a person does
- * this: nothing that arrives enlarges Main.
- */
-function setMainWide(ctx: Context, wide: boolean): void {
-  if (wide) {
-    setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-    setPanelOpen(ctx, false);
-  }
-  setUnsaved(ctx, "mainWide", wide);
-}
-
 export function frameActions(ctx: Context) {
   const { state, storage, store } = ctx;
   return {
     open: (view: View) => open(ctx, view),
-    closeTab: (view: View) => closeTab(ctx, view),
-    setMainWide: (wide: boolean) => setMainWide(ctx, wide),
+    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
+    closeTab: (view: View): void => {
+      const next = closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
+      if (next.tabs === state.tabs) return;
+      // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
+      setTabs(ctx, next.tabs, false);
+      if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
+      store.emit("tabs");
+    },
+    // Only a person can enlarge Main. It closes the panel but preserves the body's tabs, drafts, and reading positions.
+    // Shrinking Main restores its sidebar without changing the open tab.
+    setMainWide: (wide: boolean): void => {
+      if (wide) {
+        setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+        setPanelOpen(ctx, false);
+      }
+      setUnsaved(ctx, "mainWide", wide);
+    },
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
     setMainHidden(hidden: boolean) {
       if (hidden) setUnsaved(ctx, "mainWide", false);

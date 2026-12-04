@@ -6,7 +6,7 @@ import { executorContextFor } from "./executor-context.ts";
 import { finishReservation, reserveSession, type SessionAdmission, type SessionLimit } from "./executor-sessions.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn } from "./ticket-lookup.ts";
+import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
@@ -24,12 +24,13 @@ function retryAssignmentOf(ticketId: string, entry: { readonly number: number; r
   return { ticketId, number: entry.number, reason: "retry", brief: entry.text };
 }
 
-// True once a stop was decided for the Ticket's open period: nothing may be started for it any more.
-async function isStopping(runtime: Runtime, ticketId: string): Promise<boolean> {
+// Neither a stop nor an ending Report needs to wait for the start continuation.
+async function startBlocked(runtime: Runtime, ticketId: string): Promise<boolean> {
   return runtime.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
-    if (!record) return false;
-    return (await tx.doc(TicketStateDoc, record.id as TaskId)).stopping === true;
+    if (!record || isEnded(record)) return true;
+    const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    return state.stopping === true || state.result !== null;
   }, CTX);
 }
 
@@ -68,14 +69,14 @@ export async function startRetry(
     return;
   }
   // Build the context only for a start that will happen (verify-ticket-periods).
-  if (await isStopping(runtime, input.ticketId)) {
+  if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, admitted?.reserved, false);
     return;
   }
   const session = admitted ?? await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
-  // The capacity check can await a scan commit, so re-check stop with no await between it and `executor.start`.
-  if (await isStopping(runtime, input.ticketId)) {
+  // The capacity check can await a scan commit; re-check with no await before calling `executor.start`.
+  if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, session.reserved, false);
     return;
   }
@@ -97,10 +98,11 @@ export async function startAssignment(
 ): Promise<void> {
   const executor = runtime.executors.of(input);
   if (!executor) return;
-  if (await isStopping(runtime, input.ticketId)) return;
+  if (await startBlocked(runtime, input.ticketId)) return;
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
-  if (await isStopping(runtime, input.ticketId)) {
+  await runtime.failpoint("ticket.after-session-admission");
+  if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, session.reserved, false);
     return;
   }

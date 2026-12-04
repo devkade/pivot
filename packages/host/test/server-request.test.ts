@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
+import fc from "fast-check";
 import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
 import { formatStatus, type StatusServer } from "../src/status.ts";
@@ -72,6 +73,18 @@ test("parseRequest: a path id that is not valid percent-encoding is the caller's
   assert.equal(refused(post("/api/jobs/%ZZ/kill", {})), "invalid_input");
   assert.equal(refused(post("/api/entries/%E0%A4%A", { enabled: true })), "invalid_input");
   assert.deepEqual(get("/api/tickets/t%2D1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } }, "a valid escape still decodes");
+});
+
+test("parseRequest classifies malformed encodings as input errors (a94f3328)", () => {
+  fc.assert(fc.property(
+    fc.stringMatching(/^[a-z0-9-]{1,12}$/),
+    fc.constantFrom("%", "%A", "%G0"),
+    (id, bad) => {
+      assert.deepEqual(get(`/api/tickets/${id}%2D1`), { ok: true, request: { kind: "ticket", ticketId: `${id}-1` } });
+      const result = get(`/api/tickets/${id}${bad}`);
+      assert.equal(result.ok === false && result.error.code, "invalid_input");
+    },
+  ), { seed: 61, numRuns: 40 });
 });
 
 test("statusOf maps each code to one status", () => {

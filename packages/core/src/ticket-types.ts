@@ -8,6 +8,7 @@ export type TicketInput = {
   triggerId: string;
   index: number;
   startThread: string;
+  openingTask?: number;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot

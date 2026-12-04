@@ -263,6 +263,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
+  if (spec === "fast-check" && relative(pkgDir, file).startsWith(`test${sep}`) && file.endsWith(".test.ts")) return undefined;
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";
