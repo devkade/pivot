@@ -1,6 +1,6 @@
-// Which SIGKILL tests run before a merge. Most kill points crash at a failpoint that packages/core/test already crashes
-// in-process over the same story (its kit rejects every commit after the point, which is a crash as storage sees it), so
-// running them through a real process again before every merge buys little. The merge set keeps what only a real
+// Which SIGKILL tests `npm run check` runs (once on dev after a batch of merges). Most kill points crash at a
+// failpoint that packages/core/test already crashes in-process over the same story (its kit rejects every commit after the point, which is a crash as storage sees it), so
+// running them through a real process again on every merge batch buys little. The merge set keeps what only a real
 // process shows (the real messenger's in-doubt send, an external Executor killed inside its own call, a kill inside a
 // model call or a codemode script, a message posted while the host is down) and one or two points per area so the real
 // assembly is still exercised. Catch-up after downtime runs twice here (CP-D1 after a kill at a commit, KS7 after a kill

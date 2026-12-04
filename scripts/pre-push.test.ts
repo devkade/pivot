@@ -21,6 +21,8 @@ function repository(t: TestContext) {
       GIT_COMMITTER_NAME: "Contributor",
       GIT_AUTHOR_EMAIL: author,
       GIT_COMMITTER_EMAIL: committer,
+      // The hook runs its tests under the check lock; this repository's own lock keeps them off the machine's.
+      PIVOT_CHECK_LOCK_DIR: join(root, "check.lock"),
     });
     // node:test marks its children; a hook's own node --test would otherwise skip its files as a nested run.
     delete env.NODE_TEST_CONTEXT;
@@ -102,7 +104,7 @@ function testedRepository(t: TestContext) {
   const repo = repository(t);
   const work = repo.git(["rev-parse", "--show-toplevel"]);
   mkdirSync(join(work, "scripts"));
-  for (const name of ["affected.ts", "test-unit.ts"]) copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
+  for (const name of ["affected.ts", "test-unit.ts", "split-test-args.ts", "check-lock.ts"]) copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
   // check:static stands in for the whole-tree checks, which have no project to read here; the tests are the real selector.
   writeFileSync(join(work, "package.json"), JSON.stringify({ private: true, type: "module", workspaces: [], scripts: { "check:static": "node -e 0" } }));
   writeFileSync(join(work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a - b;\n");

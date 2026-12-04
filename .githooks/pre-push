@@ -77,10 +77,11 @@ if ! git diff --quiet HEAD --; then
     printf 'pre-push: tracked files differ from the pushed commit, so its tests cannot run here. Commit or stash them and push again.\n' >&2
     exit 1
 fi
-npm run check:static </dev/null || exit 1
 if [ -n "$test_base" ]; then
-    node scripts/affected.ts --base "$test_base" </dev/null
+    tests="node scripts/affected.ts --base $test_base"
 else
     printf 'pre-push: no base known for a new branch (git remote set-head %s --auto sets one); running every unit test.\n' "$1" >&2
-    node scripts/test-unit.ts </dev/null
+    tests="node scripts/test-unit.ts"
 fi
+# Under the one check lock per machine, like check:changed.
+node scripts/check-lock.ts "npm run check:static && $tests" </dev/null
