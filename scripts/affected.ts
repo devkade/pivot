@@ -155,9 +155,19 @@ function union(entries: readonly { readonly packages: ReadonlySet<string> | type
   return selected;
 }
 
+// A commit hook exports the repository it runs for (GIT_DIR, GIT_INDEX_FILE and the rest of `--local-env-vars`). A test
+// that inherited them and ran `git init` in its own temporary directory re-initialised that repository instead: in a
+// linked worktree, git wrote core.bare=true into the shared checkout's config. Tests run without them.
+function withoutRepository(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const listed = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
+  if (listed.status !== 0) throw new Error(`affected: git rev-parse --local-env-vars failed: ${listed.stderr?.trim()}`);
+  const local = new Set(listed.stdout.split("\n").filter((name) => name !== ""));
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !local.has(key)));
+}
+
 /** `node --test` over `files` from the repository root; its exit status. */
 export function runUnitTests(files: readonly string[], passthrough: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): number {
-  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env }).status ?? 1;
+  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env: withoutRepository(env) }).status ?? 1;
 }
 
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
@@ -203,7 +213,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
   }
   // --dev runs the e2e selection after the unit one, against the same base.
   if (args.includes("--dev")) {
-    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT });
+    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT, env: withoutRepository(process.env) });
     process.exit(e2e.status ?? 1);
   }
 }
