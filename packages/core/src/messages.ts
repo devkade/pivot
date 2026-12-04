@@ -231,7 +231,18 @@ export function workspaceText(root: string, branch: string, base: string): strin
 }
 
 export function workspaceFailedText(root: string, reason: string): string {
-  return `The worktree of ${root} for this ticket could not be made: ${reason}. ${card("workspace-failed")}`;
+  // git's own message usually ends with a period; one is enough.
+  return `${workspaceFailedHead(root)}${reason.replace(/\.+$/, "")}. ${card("workspace-failed")}`;
+}
+
+const workspaceFailedHead = (root: string): string => `The worktree of ${root} for this ticket could not be made: `;
+
+// `instructions` with its workspace failure line swapped for `line` and every other byte kept; undefined when it has none.
+export function replaceWorkspaceFailed(instructions: string, root: string, line: string): string | undefined {
+  const from = instructions.indexOf(workspaceFailedHead(root));
+  const tail = card("workspace-failed");
+  const to = from < 0 ? -1 : instructions.indexOf(tail, from);
+  return to < 0 ? undefined : instructions.slice(0, from) + line + instructions.slice(to + tail.length);
 }
 
 // Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
