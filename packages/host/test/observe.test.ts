@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { observeFiles, type Observer } from "../src/observe.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-observe-"));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -21,13 +22,7 @@ function heldClock() {
   };
 }
 
-async function until(what: string, ready: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 400; tries += 1) {
-    if (ready()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const until = (what: string, ready: () => boolean): Promise<void> => waitUntil(ready, what, { pollMs: 5 });
 
 async function withObserver(observer: Observer, body: () => Promise<void>): Promise<void> {
   try {

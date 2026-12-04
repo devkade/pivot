@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExecutorContext } from "@pivot/extension-api";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
@@ -19,13 +19,7 @@ async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-async function until(holds: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((done) => setTimeout(done, 10));
-  }
-}
+const until = waitUntil;
 
 // A release verification found a Ticket file landing in the work root, one level above the
 // Ticket's own directory. Relative paths resolve against the conversation's cwd, so this is the real surface a model's

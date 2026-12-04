@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakeExecutor, createFakePaneDriver, createMemoryClaimStore } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakePaneDriver, createMemoryClaimStore, waitUntil } from "@pivot/extension-api/testing";
 import type { ExecutorContext, ExecutorExtension } from "@pivot/extension-api";
 import fc from "fast-check";
 import { CoreError } from "../src/errors.ts";
@@ -17,13 +17,7 @@ import { holdAt, hooksOf } from "./stop-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
-async function until(holds: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((done) => setTimeout(done, 10));
-  }
-}
+const until = waitUntil;
 
 test("mayStart is a count: under the limit starts, at it refuses, no limit never refuses", () => {
   assert.equal(mayStart(0, 1), true);

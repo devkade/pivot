@@ -21,7 +21,7 @@ import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-wor
 import { entryId, threadKey } from "@pivot/extension-api";
 import type { ExecutorExtension, HostServices, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
-import { createFakeHostServices, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeHostServices, createFakeMessenger, type FakeMessenger, WAIT_MS, within } from "@pivot/extension-api/testing";
 import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
@@ -158,7 +158,7 @@ export interface QuiesceOptions {
 // landing and the next being read (review finding 1), so the check requires the same idle reading twice.
 export async function quiesce(pivot: { readonly probe: PivotProbe }, messenger?: FakeMessenger, options: QuiesceOptions = {}): Promise<void> {
   const pollMs = options.pollMs ?? 5;
-  const deadlineMs = options.deadlineMs ?? 20_000;
+  const deadlineMs = options.deadlineMs ?? WAIT_MS;
   const busy = async (): Promise<string | undefined> => {
     if (pivot.probe.active()) return "a Durable task can run or is running";
     if ((await pivot.probe.pendingReceipts()).length > 0) return "a Receipt is still pending";
@@ -192,13 +192,8 @@ export function deferred<T = void>() {
   return { promise, resolve };
 }
 
-export function withTimeout<T>(promise: Promise<T>, what: string, ms = 10_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
+// The shared wait (`@pivot/extension-api/testing`), under the name the core's tests already use.
+export { within as withTimeout };
 
 export interface ObservedTelemetry extends TelemetryContext {
   readonly inner: InMemoryTelemetryContext;
@@ -273,11 +268,11 @@ export function observedTelemetry(): ObservedTelemetry {
         listeners.add(check);
         check();
       });
-      return withTimeout(holds, what, 15_000).finally(release);
+      return within(holds, what).finally(release);
     },
     waitEnded(name, count = 1) {
       if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+      return within(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
     },
     endedCount: (name) => ended.get(name) ?? 0,
   };

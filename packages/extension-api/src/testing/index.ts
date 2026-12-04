@@ -29,3 +29,5 @@ export type { MakeTriggerAdapter, TriggerContractAdapter, TriggerDriver } from "
 export { channelContractCases, runChannelContract } from "./channel-contract.ts";
 export type { MakeChannelAdapter, ChannelContractAdapter, ChannelDriver } from "./channel-contract.ts";
 export type { MakeSurfaceAdapter, SurfaceContractAdapter, SurfaceContractExtension, SurfaceDriver } from "./surface-driver.ts";
+export { changeSignal, WAIT_MS, waitForValue, waitUntil, within } from "./wait.ts";
+export type { ChangeSignal, WaitOptions } from "./wait.ts";

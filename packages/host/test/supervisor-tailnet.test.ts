@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { waitForValue } from "@pivot/extension-api/testing";
 
 // The supervisor itself (supervisor-cli.ts), run as launchd runs it: it binds the public port and only then publishes
 // the Serve mapping, and removes that mapping when it is asked to stop. A fake `tailscale` stands in for the CLI, so
@@ -73,17 +74,9 @@ const connects = (port: number): Promise<boolean> =>
     socket.once("error", () => resolve(false));
   });
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitFor<T>(what: string, read: () => Promise<T | undefined>, timeoutMs = 30_000): Promise<T> {
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await read();
-    if (value !== undefined) return value;
-    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
-    await sleep(5);
-  }
-}
+// The supervisor's swap spans process starts, so it gets more than the default wait.
+const waitFor = <T>(what: string, read: () => Promise<T | undefined>): Promise<T> => waitForValue(read, what, { ms: 30_000, pollMs: 5 });
 
 test("the supervisor publishes the Serve mapping once its proxy holds the public port, and removes it when it stops", { timeout: 90_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-supervisor-tailnet-"));

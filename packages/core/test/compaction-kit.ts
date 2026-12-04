@@ -3,7 +3,7 @@ import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
-import type { FakeMessenger } from "@pivot/extension-api/testing";
+import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
 import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
@@ -25,14 +25,12 @@ export const COMPACTING = {
 export const ON_REQUEST = { compaction: { enabled: false, keepRecentTokens: 400 } } as const satisfies Pick<StartConfig, "compaction">;
 
 /** Polls `read` until it holds; a requested compaction's settle commit ends no span, so `telemetry.waitFor` would not see it. */
-export async function until<T>(read: () => Promise<T>, holds: (value: T) => boolean, what: string, ms = 15_000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
+export async function until<T>(read: () => Promise<T>, holds: (value: T) => boolean, what: string): Promise<T> {
+  const held = await waitForValue(async () => {
     const value = await read();
-    if (holds(value)) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+    return holds(value) ? { value } : undefined;
+  }, what);
+  return held.value;
 }
 
 /** The newest requested compaction of `conversation`, once it is no longer running. */
