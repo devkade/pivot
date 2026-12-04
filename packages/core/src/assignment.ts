@@ -101,6 +101,7 @@ export async function startAssignment(
   if (await startBlocked(runtime, input.ticketId)) return;
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
+  await runtime.failpoint("ticket.after-session-admission");
   if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, session.reserved, false);
     return;

@@ -291,6 +291,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
   (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
+- Restarting Pivot no longer lets Tickets exceed the Executor's session limit while a ready Report is settling (`external-executor-recovery.test.ts`).
 - Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
   crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
 - Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
