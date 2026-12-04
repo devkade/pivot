@@ -5,7 +5,9 @@
 //
 //   node scripts/affected.ts --list [--base <ref>]     what would run, per path, and why
 //   node scripts/affected.ts [--base <ref>]            run it (node --test over the selection)
-//   node scripts/affected.ts --dev [--base <ref>]      unit selection, then the e2e selection
+//   node scripts/affected.ts --dev [--base <ref>] [--with-console]
+//                                                      unit selection, then the e2e selection (the console browser
+//                                                      suite only with --with-console; see e2e-affected.ts)
 //
 // A path it cannot place selects everything and says so: over-selecting costs time, under-selecting loses a failure.
 import { spawnSync } from "node:child_process";
@@ -203,7 +205,8 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
   // --dev runs the e2e selection after the unit one, against the same base. It keeps the hook's environment here: it
   // reads the working tree with the index git handed the hook, and strips the variables itself before it runs a test.
   if (args.includes("--dev")) {
-    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT });
+    const forward = [...(base === undefined ? [] : ["--base", base]), ...(args.includes("--with-console") ? ["--with-console"] : [])];
+    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...forward], { stdio: "inherit", cwd: ROOT });
     process.exit(e2e.status ?? 1);
   }
 }

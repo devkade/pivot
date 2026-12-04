@@ -27,7 +27,10 @@ Two jobs, run in parallel (no `needs:` dependency between them):
   `--test-shard=N/4`, one job per shard (`fail-fast: false` so one shard's failure doesn't hide
   the others). A pull request runs the suites its change reaches
   (`node scripts/e2e-affected.ts --base origin/<base>`, rules in `scripts/e2e-affected.json`), with the same
-  full-history checkout as `unit`; a push to `dev` or `main` runs every suite.
+  full-history checkout as `unit`, minus the console browser suite (`packages/e2e/test/console`): a per-change run
+  includes it only when the change edits that suite, or locally with `--with-console` or `PIVOT_E2E_CONSOLE=1` (CI
+  exposes no switch for it). A push to `dev` or `main` runs every suite, the
+  console one included, as `npm run check` does after a batch of merges.
 
 Both jobs use `actions/setup-node@v7` with `cache: npm`, and install with `npm ci --ignore-scripts` (CODING_STANDARD, Dependencies).
 

@@ -91,6 +91,24 @@ export function select(verdicts: readonly Verdict[]): Selection {
   return tests;
 }
 
+// The console suite drives the page in a real browser and is the heaviest and most load-sensitive e2e suite. A
+// per-change run leaves it out unless asked (`--with-console` or PIVOT_E2E_CONSOLE=1) or unless the change edits the
+// suite itself; the full run after merges (`npm run check`, `npm run test:e2e`, CI on a push) always includes it.
+export const CONSOLE_SUITE = "console";
+
+export function consoleWanted(args: readonly string[], env: NodeJS.ProcessEnv = process.env, changed: readonly string[] = []): boolean {
+  const suite = `${posix.join(TEST_DIR, CONSOLE_SUITE)}/`;
+  return args.includes("--with-console") || env.PIVOT_E2E_CONSOLE === "1" || changed.some((path) => path.startsWith(suite));
+}
+
+/** The test files to run: the selection, minus the console suite unless it is wanted, and how many were left out. */
+export function filesToRun(selection: Selection, withConsole: boolean, root = repoRoot): { readonly files: readonly string[]; readonly skipped: number } {
+  const all = selection === ALL ? listTs(TEST_DIR, root).filter((f) => f.endsWith(".test.ts")) : [...selection];
+  const consoleDir = `${posix.join(TEST_DIR, CONSOLE_SUITE)}/`;
+  const files = (withConsole ? all : all.filter((f) => !f.startsWith(consoleDir))).sort();
+  return { files, skipped: all.length - files.length };
+}
+
 function git(args: string[]): string[] {
   return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).split("\n").filter(Boolean);
 }
@@ -114,19 +132,21 @@ function main(all: readonly string[]): number {
   const since = base ? `since ${base}` : "in the working tree";
   const rules = loadRules();
   const graph = testGraph();
-  const verdicts = changedPaths(base).map((p) => classify(p, rules, graph));
+  const changed = changedPaths(base);
+  const verdicts = changed.map((p) => classify(p, rules, graph));
   for (const v of verdicts) {
     if (!listOnly && v.tests !== ALL && v.tests.length === 0) continue;
     const what = v.tests === ALL ? "ALL" : v.tests.length === 0 ? "none" : v.tests.map((t) => relative(TEST_DIR, t)).join(" ");
     console.log(`${v.path}: ${what} (${v.why})`);
   }
   const selection = select(verdicts);
-  const files = selection === ALL ? [`${TEST_DIR}/**/*.test.ts`] : [...selection].sort();
+  const { files, skipped } = filesToRun(selection, consoleWanted(argv, process.env, changed));
+  if (skipped > 0) console.log(`e2e-affected: ${skipped} console browser test file(s) left out; --with-console or PIVOT_E2E_CONSOLE=1 runs them`);
   if (files.length === 0) {
-    console.log(`e2e-affected: no e2e suite reached from ${verdicts.length} changed path(s) ${since}`);
+    console.log(`e2e-affected: no e2e suite to run from ${verdicts.length} changed path(s) ${since}`);
     return 0;
   }
-  console.log(`e2e-affected: ${selection === ALL ? "all suites" : `${files.length} test file(s)`} ${since}`);
+  console.log(`e2e-affected: ${selection === ALL ? "all suites" : "the reached suites"}, ${files.length} test file(s) ${since}`);
   if (listOnly) return 0;
   const env = withoutRepository({
     ...process.env,
