@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectFiles, type FileSelection } from "./import-graph.ts";
 import { splitTestArgs } from "./split-test-args.ts";
 import { runUnitTests, unitAreas } from "./test-unit.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,6 +85,9 @@ export function explain(paths: readonly string[], all = workspaces()): readonly 
   return paths.map((path) => {
     // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
     if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
+    // A package's prompt files are read at runtime and pinned by that package's tests (core's prompt-files.test.ts),
+    // so they must not fall into the `.md` rule below.
+    if (/^packages\/[^/]+\/prompts\//.test(path)) return { path, packages: reach([path], all) };
     // Other docs, records and skills change nothing a test can notice. Nor do the TLA+ models under verification/ (their
     // own run.sh checks them; e2e-affected.json already says the same) or the lint config, which check:static reads on
     // every run. Read as paths no package owns, they selected every unit test (9 of the last 200 commits on dev).
@@ -148,6 +152,22 @@ export function unitFilesFor(paths: readonly string[], all = workspaces(), areas
   return launcher ? [...kept, LAUNCHER_TEST] : kept;
 }
 
+/** The file-level selection: the rule `import-graph.ts` falls back to is this file's own. */
+export function graphSelection(paths: readonly string[], all = workspaces(), areas = unitAreas()): FileSelection {
+  return selectFiles(
+    paths,
+    {
+      classify: (path) => explain([path], all)[0]!.packages,
+      fallback: (path) => unitFilesFor([path], all, areas),
+      period: recoveryReached,
+      areas,
+      workspaces: all,
+      recoveryArea: RECOVERY_AREA,
+    },
+    ROOT,
+  );
+}
+
 // The packages every entry reaches, or ALL when any entry reaches everything.
 function union(entries: readonly { readonly packages: ReadonlySet<string> | typeof ALL }[]): ReadonlySet<string> | typeof ALL {
   const selected = new Set<string>();
@@ -186,16 +206,16 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
   // No changed path means the base is the head (a push on the same commit, a detached checkout): run everything rather
   // than nothing, and say which happened.
   if (paths.length === 0) console.error("affected: no changed path against the base; selecting every package");
-  const selected = paths.length === 0 ? ALL : union(perPath);
-
-  const files = unitFilesFor(paths, all, areas);
+  // File level by default: a change runs the tests that reach the files it touched, not its package's whole area
+  // (import-graph.ts). `--packages` selects the package rule instead, which is what a path the graph cannot place falls
+  // back to anyway.
+  const graph = args.includes("--packages") ? undefined : graphSelection(paths, all, areas);
+  const files = graph === undefined ? unitFilesFor(paths, all, areas) : graph.files;
 
   if (args.includes("--list")) {
-    for (const entry of perPath) {
-      const what = entry.packages === ALL ? "all packages (a path no package owns)" : entry.packages.size === 0 ? "none (no test can see it)" : [...entry.packages].sort().join(" ");
-      console.log(`${entry.path}: ${what}`);
-    }
-    console.log(`\n${selected === ALL ? "all" : [...selected].sort().join(" ")}: ${files.length} unit file(s)`);
+    const lines = graph === undefined ? perPath.map((e) => `${e.path}: ${e.packages === ALL ? "all packages (a path no package owns)" : e.packages.size === 0 ? "none (no test can see it)" : [...e.packages].sort().join(" ")}`) : graph.why;
+    for (const line of lines) console.log(line);
+    console.log(`\n${files.length} unit file(s)`);
     if (!paths.some((path) => recoveryReached(path))) console.log(`crash and Recovery tests skipped: no change to ${PERIOD_FILES.length} period files, the extension API or their kits`);
     if (!files.includes(LAUNCHER_TEST)) console.log(`launcher test skipped: no change to ${LAUNCHER_TEST} or a file it runs or copies`);
     process.exit(0);

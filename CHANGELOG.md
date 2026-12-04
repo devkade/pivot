@@ -132,6 +132,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   end is handed over by the Executor extension's `deliver`, so the built-in Executor's self-check follows it like any other
   run. A Main job no longer moves to a Ticket of its own: it belongs to whoever started it (`shell-runner.test.ts`,
   `jobs.test.ts`).
+- A check runs only the unit tests that import the files a change touched, instead of every test of the
+  package and every package that depends on it (`scripts/affected.ts`, `scripts/import-graph.ts`; `--packages` asks for
+  the old rule). Over the last 200 commits on dev that takes the median selection from 54 test files to 12. A changed
+  prompt file now runs its package's tests, which pin the wording, and a file nothing imports still runs its package's
+  tests.
+- `npm run typecheck` keeps the compiler's build info under `node_modules/.cache/pivot-tsc`, so a check with nothing
+  changed typechecks in about 10 s instead of 27 s, and one after an edit in about 12 s (`scripts/typecheck.ts`;
+  `--fresh` re-checks everything).
 - For contributors: the pre-commit hook runs only `npm run check:static` (no tests), so a failing-test-first
   commit needs no `--no-verify`; the pre-push hook runs the static checks and the unit tests the pushed branch reaches,
   under the check lock (`scripts/pre-push.test.ts`). `CHANGELOG.md` merges with Git's union driver, so two pull
