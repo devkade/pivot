@@ -127,20 +127,16 @@ export async function sweepOutbox(rt: Runtime, options: { readonly afterOpen?: b
     if (!thread || !rt.channel(threadChannelOf(thread))) continue;
     const opening = isOpeningReceipt(messageId);
     if (opening && deferredThreads.has(receipt.threadKey)) continue;
-    if (receipt.attempts >= OUTBOX_MAX_ATTEMPTS) {
-      const ended = await endFailedReceipt(rt, messageId);
-      if (ended?.status === "failed") failed += 1;
-      else if (ended?.status === "gone") gone += 1;
-      continue;
-    }
-    if (!options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) {
+    const exhausted = receipt.attempts >= OUTBOX_MAX_ATTEMPTS;
+    if (!exhausted && !options.afterOpen && receipt.attempts > 0 && rt.now() < receipt.lastAttemptAt + backoffMs(receipt.attempts)) {
       if (!opening && receipt.lastError !== undefined) deferredThreads.add(receipt.threadKey);
       continue;
     }
-    const delivered = await deliverReceipt(rt, messageId);
-    if (delivered.status === "sent") sent += 1;
-    else if (delivered.status === "gone") gone += 1;
-    else if (!opening && delivered.attempts > 0) deferredThreads.add(receipt.threadKey);
+    const delivered = await (exhausted ? endFailedReceipt(rt, messageId) : deliverReceipt(rt, messageId));
+    if (delivered?.status === "sent") sent += 1;
+    else if (delivered?.status === "gone") gone += 1;
+    else if (delivered?.status === "failed") failed += 1;
+    else if (!opening && delivered && delivered.attempts > 0) deferredThreads.add(receipt.threadKey);
   }
   // A Main reply may already be visible after an interrupted send. Reconcile it before checking a new opening for silence.
   const opening = await sweepOpenings(rt, deferredThreads);

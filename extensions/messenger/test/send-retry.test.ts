@@ -64,6 +64,27 @@ describe("discord messenger restart-safe send", () => {
     assert.equal(transport.historyReads.length, reads);
   });
 
+  it("confirms an exhausted send from history without posting on a match, miss, or lookup error", async (t) => {
+    const transport = createFakeTransport();
+    const at = transport.now();
+    const a = await startOn(transport);
+    const text = "result";
+    await a.extension.send(thread, text, "reply:landed");
+    const original = transport.messagesIn(CHANNEL_ID)[0]!;
+    await a.handle.stop();
+
+    const b = await startOn(transport);
+    t.after(() => b.handle.stop());
+    const sendsBefore = transport.sends.length;
+    const confirm = b.extension.confirmSend?.bind(b.extension);
+    assert.ok(confirm);
+    assert.deepEqual(await confirm(thread, text, "reply:landed", at), sentEvidence(original));
+    assert.equal(await confirm(thread, "missing", "reply:missing", at), undefined);
+    transport.getMessagesAfter = async () => { throw new Error("history unavailable"); };
+    await assert.rejects(confirm(thread, "missing", "reply:missing", at), /history unavailable/);
+    assert.equal(transport.sends.length, sendsBefore);
+  });
+
   it("after the window finds a landed reply beyond the recovery history cap (#100)", async (t) => {
     const transport = createFakeTransport();
     const at = transport.now();

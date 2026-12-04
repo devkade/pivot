@@ -282,6 +282,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
+  that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
 - The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,
   with or without scrollbars, and a long code line scrolls inside its block instead of widening the transcript. Both
   caps come from the same 736 px theme width, so they also line up at a larger root font size
