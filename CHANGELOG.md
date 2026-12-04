@@ -14,6 +14,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
+- `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
+  `package-lock.json` matches the checkout's, clones the checkout's `node_modules` copy-on-write instead of running
+  `npm ci` (`scripts/worktree.test.ts`).
 - The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
@@ -110,6 +113,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `npm run check:internal-config` also flags a skill inside a person's own agent folder and, when
   `$PIVOT_PRIVATE_WORDS` or `~/.config/pivot/private-words.txt` exists, the words it lists
   (`scripts/check-internal-config.test.ts`).
+- A per-change e2e run (`check:dev`, a pull request's CI) leaves out the console browser suite; `--with-console` or
+  `PIVOT_E2E_CONSOLE=1` includes it, and `npm run check` and a push still run it (`scripts/e2e-affected.test.ts`).
+
 - Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - `write` and `edit` now take any path, absolute or `../`, in every role: an Executor is no longer held to its
   Ticket's directory nor Main to its working directory, so either can edit a worktree, the shared checkout or its own
@@ -298,6 +304,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   outer one, and from a linked worktree wrote `core.bare=true` into the shared checkout's config, after which
   `git status` and `git pull` there failed with "must be run in a work tree" (`scripts/affected.test.ts`,
   `scripts/test-unit.test.ts`).
+- `check:changed` no longer records a tree it did not check when a file was rewritten at the same size within the
+  second its index was written, so the pre-commit hook cannot skip a commit holding the unchecked content
+  (`scripts/checked-tree.test.ts`).
+
 - Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
   that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
 - The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,
