@@ -140,7 +140,7 @@ test("the built-in Executor's prompt names its offered coding tools in pi's word
   const sections = builtinExecutorExtension().sections ?? [];
   const render = async (key: string, tools: readonly string[]) =>
     sections.find((s) => s.key === key)!.render({ agent: { tools: tools.map((name) => ({ name })) } } as never, {} as never);
-  assert.equal(await render("preamble", []), "You are a coding assistant running inside Pivot, a coding agent harness. Help users inspect files, run commands, and modify code.");
+  assert.equal(await render("preamble", []), EXECUTOR_PREAMBLE);
   assert.equal(await render("tools", ["report", "write", "read"]), "- read: Read file contents\n- write: Create or overwrite files");
   assert.equal(
     await render("rules", ["report", "write", "read"]),
@@ -150,4 +150,23 @@ test("the built-in Executor's prompt names its offered coding tools in pi's word
   );
   assert.equal(await render("tools", ["report"]), undefined);
   assert.equal(await render("rules", ["bash"]), undefined, "bash has no rule: pi's 'Use bash for file operations' is left out");
+});
+
+const EXECUTOR_PREAMBLE =
+  "You are a Pivot Executor, a coding assistant running inside Pivot, a coding agent harness, doing the work of one Ticket. Inspect files, run commands, and modify code to get it done.";
+const MAIN_PREAMBLE =
+  "You are Pivot Main, a coding assistant running inside Pivot, a coding agent harness, that answers people and hands their work to Pivot Executors as Tickets. Use the tools below to inspect files and run commands when that helps you answer or route a message; work a person asks for goes to a Ticket.";
+
+// The owner, 2026-12-04: Main gets the same tool sections, under a preamble of its own.
+test("Main's prompt names its offered coding tools in the same words, under Main's own preamble", async () => {
+  const { createCoreExtensions } = await import("../src/tools.ts");
+  const sections =
+    createCoreExtensions(() => {
+      throw new Error("unused");
+    }, {} as never).main.sections ?? [];
+  const render = async (key: string, tools: readonly string[]) =>
+    sections.find((s) => s.key === key)?.render({ agent: { tools: tools.map((name) => ({ name })) } } as never, {} as never);
+  assert.equal(await render("preamble", []), MAIN_PREAMBLE);
+  assert.equal(await render("tools", ["reply", "edit", "bash"]), "- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call");
+  assert.match(String(await render("rules", ["read"])), /^- Use read to examine files instead of cat or sed\./);
 });

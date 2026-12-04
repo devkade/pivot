@@ -22,6 +22,7 @@ import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
@@ -412,6 +413,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
+      sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.

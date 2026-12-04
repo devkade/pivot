@@ -29,8 +29,9 @@ const PINNED = {
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
   // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
-  // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way.
-  executorTools: "b34766d344dea3dfacacdd9640da5baefd2756e339d6f6f49e3630e303bd5939",
+  // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way; then a
+  // preamble per role, Main's and the Executor's, once Main got the same sections.
+  codingTools: "23bbc8d29e1a68c492044e5f6576df8bcd80d041646462f13a4e30b82a77c9f8",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
@@ -55,7 +56,7 @@ test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
-  assert.equal(sha(readPrompt("executor-tools.md")), PINNED.executorTools);
+  assert.equal(sha(readPrompt("coding-tools.md")), PINNED.codingTools);
 });
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
@@ -73,7 +74,7 @@ test("the self-check nudge, the continue and the built-in Executor's description
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor-tools.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "coding-tools.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
