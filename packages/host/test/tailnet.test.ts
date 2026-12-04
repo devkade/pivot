@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { waitUntil } from "@pivot/extension-api/testing";
 import { authorityFromEnv, DEFAULT_TAILNET_PORT, keepTailnet, publicPortOf, startTailnet, TAILNET_RETRY_MS, tailnetSettingsOf, type TailnetHandle } from "../src/tailnet.ts";
 
 const DNS = "fox.tailnet-abc.ts.net";
@@ -260,13 +261,7 @@ function manualDelay(): { delay(ms: number): Promise<void>; readonly asked: numb
   };
 }
 
-async function until(what: string, condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+const until = (what: string, condition: () => boolean): Promise<void> => waitUntil(condition, what);
 
 test("keepTailnet: a CLI that fails at boot is tried again until Tailscale is up, then publishes and reports ready once", async () => {
   await withFakeTailscale({ status: statusOf(), serve: {}, failStatus: true }, async (fixture) => {

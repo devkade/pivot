@@ -18,6 +18,7 @@ import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
 import { EXTERNAL_ID, EXTERNAL_EXTENSION, FIRST_TRIGGER, PROGRESS_TEXT, SECOND_TRIGGER, SOURCE } from "./shared.ts";
+import { changeSignal, waitForValue } from "@pivot/extension-api/testing";
 
 const { values } = parseArgs({ options: { dir: { type: "string" }, phase: { type: "string" }, scenario: { type: "string" }, tag: { type: "string" } } });
 const dir = values.dir ?? fail("--dir is required");
@@ -49,27 +50,15 @@ function killSelf(at: string): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-let version = 0;
-let wake: (() => void) | undefined;
-const poke = (): void => {
-  version += 1;
-  wake?.();
-};
+// Each place the world changes pokes; a wait re-checks only then, or fails at its deadline.
+const changes = changeSignal();
+const poke = changes.poke;
 
-async function until<T>(check: () => Promise<T | false | undefined>, what: string, ms = 90_000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const seen = version;
+function until<T>(check: () => Promise<T | false | undefined>, what: string): Promise<T> {
+  return waitForValue(async () => {
     const found = await check();
-    if (found !== false && found !== undefined) return found;
-    if (version !== seen) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve, reject) => {
-      wake = resolve;
-      timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), Math.max(1, deadline - Date.now()));
-    }).finally(() => clearTimeout(timer));
-    wake = undefined;
-  }
+    return found === false ? undefined : found;
+  }, what, { ms: 90_000, pollMs: Number.POSITIVE_INFINITY, wake: changes.wake });
 }
 
 // What the external Executor remembers across kills: it stands for an agent that runs outside Pivot, so its memory is a file.

@@ -10,7 +10,7 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { PivotProbe } from "@pivot/core";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { startPivotHost, workDirEnv, type PivotHost } from "../src/assemble.ts";
 import { systemTimeZone, type PromptSource } from "../src/config.ts";
 import { startHotReload, type HotReload } from "../src/hot-reload.ts";
@@ -36,13 +36,7 @@ const configFile = (over: Record<string, unknown> = {}, model = "main-1") =>
     2,
   )}\n`;
 
-async function until(what: string, ready: () => boolean | Promise<boolean>): Promise<void> {
-  for (let tries = 0; tries < 300; tries += 1) {
-    if (await ready()) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const until = (what: string, ready: () => boolean | Promise<boolean>): Promise<void> => waitUntil(ready, what, { pollMs: 20 });
 
 // macOS starts delivering fs.watch events after watch() returns. Fake timers cannot start the native stream.
 const WATCH_REGISTRATION_MS = 500;

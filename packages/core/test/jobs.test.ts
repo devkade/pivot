@@ -11,6 +11,7 @@ import { basename, join } from "node:path";
 import type { StartConfig, Started } from "./kit.ts";
 import { call, deferred, parseReport, say, scripted, SOURCE, startPivot, withTimeout, type Last } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const TEST_OPTIONS = { timeout: 60_000 };
 const LIMIT_SECONDS = 2;
@@ -59,14 +60,7 @@ async function startJobs(options: Pick<StartConfig, "storage" | "testHooks" | "o
   return { pivot, executor, exec, main };
 }
 
-const until = async (holds: () => Promise<boolean>, what: string, ms = 20_000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (await holds()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-};
+const until = waitUntil;
 
 const runningJob = async (pivot: Started) => (await pivot.core.jobs()).find((job) => job.state.kind === "running");
 

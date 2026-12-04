@@ -75,6 +75,7 @@ import {
   START_LINE,
   type Scenario,
 } from "./scenarios.ts";
+import { changeSignal, waitUntil } from "@pivot/extension-api/testing";
 
 const { values } = parseArgs({
   options: {
@@ -127,27 +128,12 @@ function killSelf(at: string): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-let version = 0;
-let wake: (() => void) | undefined;
-const poke = (): void => {
-  version += 1;
-  wake?.();
-};
+// Each place the world changes pokes; a wait re-checks only then, or fails at its deadline.
+const changes = changeSignal();
+const poke = changes.poke;
 
-async function until(check: () => Promise<boolean>, what: string, ms = 90_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const seen = version;
-    if (await check()) return;
-    if (version !== seen) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve, reject) => {
-      wake = resolve;
-      timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), Math.max(1, deadline - Date.now()));
-    }).finally(() => clearTimeout(timer));
-    wake = undefined;
-  }
-}
+const until = (check: () => Promise<boolean>, what: string): Promise<void> =>
+  waitUntil(check, what, { ms: 90_000, pollMs: Number.POSITIVE_INFINITY, wake: changes.wake });
 
 // Set once the host is open: a failpoint during startup (Recovery) runs before `core` and the probe exist.
 let attentionReady = false;

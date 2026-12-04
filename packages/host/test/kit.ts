@@ -3,6 +3,7 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
+import { within } from "@pivot/extension-api/testing";
 
 export type Last = { readonly role: string; readonly text: string };
 
@@ -42,7 +43,7 @@ export function scripted(router: (last: Last) => AssistantMessage): Scripted {
     },
     whenCalls(count) {
       if (calls.length >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `${count} model calls`);
+      return within(new Promise<void>((resolve) => waiters.push({ count, resolve })), `${count} model calls`);
     },
   };
 }
@@ -73,13 +74,8 @@ export function deferred<T = void>() {
   return { promise, resolve };
 }
 
-export function withTimeout<T>(promise: Promise<T>, what: string, ms = 15_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
+// The shared wait (`@pivot/extension-api/testing`), under the name the host's tests already use.
+export { within as withTimeout };
 
 
 // An in-memory telemetry context that can await ended spans by name.
@@ -111,7 +107,7 @@ export function observedTelemetry(): ObservedTelemetry {
     },
     waitEnded(name, count = 1) {
       if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+      return within(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
     },
   };
 }

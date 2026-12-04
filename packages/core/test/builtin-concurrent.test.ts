@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createFakeExecutorConversation, makeAssignment } from "@pivot/extension-api/testing";
+import { createFakeExecutorConversation, makeAssignment, within } from "@pivot/extension-api/testing";
 import type { ExecutorContext, ExecutorCore, Report } from "@pivot/extension-api";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
-
-const WAIT_MS = 2000;
 
 function gate() {
   let open!: () => void;
@@ -13,13 +11,6 @@ function gate() {
   return { promise, open };
 }
 
-function within<T>(promise: Promise<T>, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${label}`)), WAIT_MS);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
 
 const NO_CLAIMS = { read: async () => undefined, put: async () => {} };
 
