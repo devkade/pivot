@@ -84,8 +84,10 @@ export function explain(paths: readonly string[], all = workspaces()): readonly 
   return paths.map((path) => {
     // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
     if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
-    // Other docs, records and skills change nothing a test can notice.
-    if (/^(docs\/|\.scratch\/|\.agents\/|\.github\/|\.githooks\/|.*\.md$)/.test(path) || path === "AGENTS.md") {
+    // Other docs, records and skills change nothing a test can notice. Nor do the TLA+ models under verification/ (their
+    // own run.sh checks them; e2e-affected.json already says the same) or the lint config, which check:static reads on
+    // every run. Read as paths no package owns, they selected every unit test (9 of the last 200 commits on dev).
+    if (/^(docs\/|\.scratch\/|\.agents\/|\.github\/|\.githooks\/|verification\/|.*\.md$)/.test(path) || path === "AGENTS.md" || path === "biome.jsonc") {
       return { path, packages: new Set<string>() };
     }
     return { path, packages: reach([path], all) };

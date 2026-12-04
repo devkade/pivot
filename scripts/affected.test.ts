@@ -46,6 +46,13 @@ test("a path no package owns selects everything; docs and records select nothing
   assert.deepEqual([...(quiet[3]!.packages as ReadonlySet<string>)].sort(), ["packages/core", "packages/e2e", "packages/host"], "a core test still runs on a host change");
 });
 
+test("the TLA+ models and the lint config select no unit test; the root manifest and lock still select all", () => {
+  const quiet = explain(["verification/ticket-lifecycle/PivotTickets.tla", "verification/ticket-periods/sync-check.sh", "biome.jsonc"], all);
+  assert.deepEqual(quiet.map((entry) => (entry.packages === ALL ? -1 : entry.packages.size)), [0, 0, 0]);
+  assert.equal(explain(["package.json"], all)[0]!.packages, ALL);
+  assert.equal(explain(["package-lock.json"], all)[0]!.packages, ALL);
+});
+
 test("the overview runs the core's tests, which pin its core API list", () => {
   const [overview] = explain(["docs/architecture/overview.md"], all);
   assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], ["packages/core"]);
