@@ -14,11 +14,11 @@ const OPTIONS = { timeout: 60_000 };
 type Workspaces = NonNullable<PivotCoreOptions["workspaces"]>;
 
 // Main names the repository the person's message points at.
-function mainWithWorkspace(workspace: Record<string, string>): Scripted {
+function mainWithWorkspace(workspace: Record<string, string> | undefined): Scripted {
   return scripted((last) => {
     if (last.role === "toolResult") return say("started");
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "fix the bug in the repo", slug: "repo fix", workspace });
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "fix the bug in the repo", slug: "repo fix", ...(workspace === undefined ? {} : { workspace }) });
     const report = PLAIN_REPORT.exec(last.text);
     if (report) return say(`The result: ${report[2]}`);
     return say("ok");
@@ -35,7 +35,7 @@ const execThatReportsPwd = () =>
 
 // A host stand-in: resolve names the repository root and fills the defaults; prepare makes `<workDir>/repo` and gives the
 // repository's rules. It counts its calls so a test can see a rerun.
-function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: number } = {}) {
+function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: number; readonly rules?: () => string } = {}) {
   let failures = options.failures ?? (options.fail === undefined ? 0 : Number.POSITIVE_INFINITY);
   const calls = { resolve: [] as unknown[], prepare: [] as unknown[] };
   const workspaces: Workspaces = {
@@ -52,7 +52,7 @@ function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: n
       }
       const cwd = join(input.workDir, "repo");
       mkdirSync(cwd, { recursive: true });
-      return { cwd, base: input.base ?? "origin/main", context: `## Project rules\n(${input.root}/AGENTS.md)\n\n> repo rules` };
+      return { cwd, base: input.base ?? "origin/main", context: `## Project rules\n(${input.root}/AGENTS.md)\n\n> ${options.rules?.() ?? "repo rules"}` };
     },
   };
   return { workspaces, calls };
@@ -84,6 +84,82 @@ test("a Ticket with a workspace starts its Executor in the prepared worktree, wi
       assert.ok(prompt.endsWith("# Instance context\n\n## Project rules\n(/src/repo/AGENTS.md)\n\n> repo rules"), "the rules follow the instance context");
     } finally {
       await pivot.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// The off path: a Ticket that names no repository starts exactly as it did before workspaces existed, whether or not the
+// host offers them.
+test("a Ticket without a workspace starts in its own directory with the same prompt, workspaces offered or not", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const seen: { prompt: string; evidence: unknown }[] = [];
+    const fake = fakeWorkspaces();
+    for (const workspaces of [undefined, fake.workspaces]) {
+      const telemetry = observedTelemetry();
+      const options = { main: mainWithWorkspace(undefined), exec: execThatReportsPwd(), builtin, env: workDirEnv, telemetry, messengerless: true, executorPromptSuffix: "# Instance context" };
+      const pivot = await startPivot(workspaces === undefined ? options : { ...options, workspaces });
+      try {
+        await pivot.core.receive(consoleTrigger("m1", "fix the bug"));
+        await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+        seen.push({ prompt: (await pivot.probe.executorPrompt(ticketId)) ?? "", evidence: (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence });
+      } finally {
+        await pivot.stop();
+      }
+    }
+    assert.equal(seen[0]!.evidence, join(builtin.workRoot, ticketId), "the shell starts in the Ticket's directory");
+    assert.deepEqual(seen[1], seen[0], "the same directory and the same prompt, byte for byte");
+    assert.doesNotMatch(seen[0]!.prompt, /worktree of/);
+    assert.deepEqual(fake.calls, { resolve: [], prepare: [] }, "the host's git is never asked");
+  } finally {
+    done();
+  }
+});
+
+// Durable applies cwd and instructions only when it creates a conversation. A restart with a changed instance context and
+// changed repository rules resumes the Ticket in its worktree with the prompt it started with; only a new Ticket reads
+// the new text.
+test("a reopen with changed rules resumes a workspace Ticket in its worktree with the prompt it started with", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    let rules = "repo rules v1";
+    const { workspaces, calls } = fakeWorkspaces({ rules: () => rules });
+    const exec = () =>
+      scripted((last, index) => {
+        if (index % 3 === 0) return call("bash", { command: "pwd" });
+        if (index % 3 === 1) return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+        return say("finished");
+      });
+    const storage = shield(new MemoryStorage());
+    const telemetry = observedTelemetry();
+    const first = await startPivot({ main: scripted(() => say("ok")), exec: exec(), builtin, env: workDirEnv, storage, telemetry, executorPromptSuffix: "# Context v1", workspaces });
+    let ticketId: string;
+    let startThread: string;
+    let started: string;
+    try {
+      const trigger = await first.messenger.emit({ text: "start work", addressed: false });
+      ({ ticketId, startThread } = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } }));
+      await telemetry.waitFor(periodsSettled(first, ticketId, 1), "the first period");
+      started = (await first.probe.executorPrompt(ticketId)) ?? "";
+    } finally {
+      await first.stop();
+    }
+    assert.match(started, /# Context v1[\s\S]*repo rules v1$/);
+
+    rules = "repo rules v2";
+    const reopened = await startPivot({ main: scripted(() => say("ok")), exec: exec(), builtin, env: workDirEnv, storage, telemetry, executorPromptSuffix: "# Context v2", workspaces });
+    try {
+      const follow = await post(reopened, startThread, "go on");
+      await reopened.core.deliver(deliverInput(ticketId, follow));
+      await telemetry.waitFor(periodsSettled(reopened, ticketId, 2), "the resumed period");
+      assert.equal((await reopened.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "still in the worktree");
+      assert.equal(await reopened.probe.executorPrompt(ticketId), started, "the prompt the conversation was created with");
+      assert.equal(calls.prepare.length, 2, "the resumed period found the worktree again");
+    } finally {
+      await reopened.stop();
     }
   } finally {
     done();
