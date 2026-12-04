@@ -224,6 +224,7 @@ const TOUCHES: Readonly<Record<string, string>> = {
   "extensions/watchdog": "Watchdog against fake reads",
   "extensions/coding-tools": "the coding tools on a real temp directory, and the agent contract",
   "extensions/agent-skills": "the skills section over a temp skills directory, and the agent contract",
+  "packages/console": "the page's state and parsing in Node, server-rendered React markup, and the Vite dev proxy; no browser",
   scripts: "the repo's own check scripts",
 };
 const areaName = (dir: string): string => (dir === "scripts" ? "scripts" : dir.split("/").pop()!);
@@ -253,8 +254,8 @@ const branches: Branch[] = [
   {
     id: "e2e",
     command: "npm run test:e2e",
-    touches: "real child processes, real SIGKILL and SQLite; fake Discord, scripted models",
-    inCi: "PR: the suites its change reaches (scripts/e2e-affected.ts); push: all; 1 repeat, merge kill set, 4 shards",
+    touches: "real child processes, real SIGKILL and SQLite, and real Chrome driving the page (console suite); fake Discord, scripted models",
+    inCi: "PR: the suites its change reaches (scripts/e2e-affected.ts), the console browser suite only with --with-console; push: all; 1 repeat, merge kill set, 4 shards",
     run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
   },
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
