@@ -3,10 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { call, consoleTrigger, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
+import { call, consoleTrigger, observedTelemetry, quiesce, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
-const settle = (ms = 600): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 // `.scratch/codemode/issues/02`: Main has no work tools, so a script there can only compose the core's own tool list. The
 // switch is the Executor's, moved to Main; off must leave Main's tools exactly as they are.
@@ -16,9 +15,11 @@ test("codemode off: Main's call to codemode is refused, so the tool was never de
   try {
     await withPivot(
       { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, telemetry: observedTelemetry(), messengerless: true },
-      async ({ core, probe }) => {
+      async (pivot) => {
+    const { core, probe } = pivot;
     await core.receive(consoleTrigger("m1", "try it"));
-    await settle();
+    // Idle, not a fixed pause: the refusal and Main's answer after it are in the history once nothing can run.
+    await quiesce(pivot);
     const messages = await probe.mainMessages();
       assert.ok(
         messages.some((message) => message.text.includes("not available")),
@@ -42,9 +43,11 @@ test("codemode on: Main's script can call a read tool, and its result comes back
     const telemetry = observedTelemetry();
     await withPivot(
       { main, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true, codingTools: [{ tool: "codemode", scope: "main" }] },
-      async ({ core, probe }) => {
+      async (pivot) => {
+        const { core, probe } = pivot;
         await core.receive(consoleTrigger("m1", "list the tickets"));
-        await settle(1_200);
+        // A fixed 1.2 s pause failed under load with the tool result not yet in the history (#298, related section).
+        await quiesce(pivot);
         const messages = await probe.mainMessages();
         assert.ok(!messages.some((message) => message.text.includes("not available")), "the codemode tool was declared and the call reached it");
         assert.ok(

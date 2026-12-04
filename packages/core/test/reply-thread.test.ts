@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { defineExtension, defineTool, LiveDoc, type Cursor, type EntryDraft, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { threadKey, type EntryId as SourceEntryId } from "@pivot/extension-api";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
 import fc from "fast-check";
 import type { CreateTicketResult } from "../src/api.ts";
 import type { TicketThreadsState } from "../src/docs.ts";
@@ -14,13 +14,7 @@ import { cardThreadsOf, replyRoute } from "../src/reply-threads.ts";
 import { call, deferred, type ObservedTelemetry, observedTelemetry, parseReport, say, scripted, SOURCE, type Started, whenAssigned, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
-const until = async (what: string, check: () => boolean) =>
-  withTimeout(
-    (async () => {
-      while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
-    })(),
-    what,
-  );
+const until = (what: string, check: () => boolean): Promise<void> => waitUntil(check, what);
 
 // A Main that answers every Report in `target(report)`, and records what the tool said.
 function mainReplyingIn(target: (report: { readonly thread: string }, channel: string) => string, channel: string) {

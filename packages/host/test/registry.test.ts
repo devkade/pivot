@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { call, deferred, fauxModels, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
@@ -87,7 +87,7 @@ test("a Main run's text does not reach the person through the host; only its own
   const host = await startPivotHost({ ...config, ...fauxModels(main) });
   try {
     await messenger.emit({ text: "how many?" });
-    for (let i = 0; i < 100 && messenger.posts(messenger.channel).length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitUntil(() => messenger.posts(messenger.channel).length > 0, "the answer in the channel");
     assert.deepEqual(messenger.posts(messenger.channel).map((post) => post.text), ["two"]);
   } finally {
     await host.close();

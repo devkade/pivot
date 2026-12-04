@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
+import { call, consoleTrigger, observedTelemetry, parseTrigger, say, scripted, SOURCE, withPivot, } from "./kit.ts";
 
 // Core never posts a Main run's final text on its own (the decision that replaced main-answer.ts, 6ad1af2..47a5a4e).
 // A person or a Report is answered only by the `reply` tool; the outbox Receipt it creates is the only thing these
@@ -46,19 +46,9 @@ test("MR3: a Report relay whose Main calls reply posts the result once, in the T
     await probe.mainIdle();
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
     // A Report before the Assignment started is ignored; creation used to give it that time by sending a start notice.
-    await withTimeout(
-      (async () => {
-        while (!executor.started.some((assignment) => assignment.ticketId === ticketId)) await new Promise((resolve) => setTimeout(resolve, 10));
-      })(),
-      "the Assignment to start",
-    );
+    await waitUntil(() => executor.started.some((assignment) => assignment.ticketId === ticketId), "the Assignment to start");
     await core.report({ ticketId, state: "ready", text: "wrote hello.txt" });
-    await withTimeout(
-      (async () => {
-        while (!messenger.sent.some((m) => m.text === "wrote hello.txt")) await new Promise((resolve) => setTimeout(resolve, 10));
-      })(),
-      "Main to relay the result",
-    );
+    await waitUntil(() => messenger.sent.some((m) => m.text === "wrote hello.txt"), "Main to relay the result");
     await probe.mainIdle();
     const ticket = await core.read({ kind: "ticket", ticketId });
     assert.deepEqual(
