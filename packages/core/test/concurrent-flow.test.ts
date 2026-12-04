@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { threadKey, type Trigger } from "@pivot/extension-api";
-import { createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
 import {
   askFor,
@@ -20,7 +20,7 @@ import {
   until,
   withCluster,
 } from "./concurrent-kit.ts";
-import { deferred, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { deferred, observedTelemetry, parseReport, parseTrigger, say, scripted, SOURCE, startPivot, } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 const REUSED_PROVIDER_CALL_ID = "call_1";
@@ -174,11 +174,9 @@ test("CF4: a slow Main turn never blocks a Ticket; the results wait in Main's qu
       const b = await askFor(pivot, telemetry, "b");
       await cluster.exec.whenAllFirstCalls(["a", "b"]);
       await pivot.messenger.emit({ text: "quick hold" });
-      await withTimeout(
-        (async () => {
-          // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
-          while (!cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text).includes("hold"))) await new Promise((r) => setTimeout(r, 10));
-        })(),
+      await waitUntil(
+        // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
+        () => cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text).includes("hold")),
         "Main to start the held turn",
       );
 

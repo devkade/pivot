@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ThreadKey } from "@pivot/extension-api";
+import { waitUntil } from "@pivot/extension-api/testing";
 import {
   askFor,
   askOf,
@@ -111,11 +112,9 @@ test("CA3: aborting Main's turn loses only that turn; the Tickets are background
       const b = await askFor(pivot, telemetry, "b");
       await cluster.exec.whenAllFirstCalls(["a", "b"]);
       const held = await pivot.messenger.emit({ text: "hold" });
-      await withTimeout(
-        (async () => {
-          // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
-          while (!cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text) === "hold")) await new Promise((r) => setTimeout(r, 10));
-        })(),
+      await waitUntil(
+        // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
+        () => cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text) === "hold"),
         "Main to start the held turn",
       );
 
