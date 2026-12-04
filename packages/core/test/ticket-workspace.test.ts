@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { PivotCoreOptions } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
+import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText } from "../src/messages.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
 import { deliverInput, periodsSettled, post } from "./follow-kit.ts";
@@ -278,6 +279,16 @@ test("a worktree that fails again for another reason tells the resumed Executor 
   } finally {
     done();
   }
+});
+
+// The same words quoted above (in the profile) or below (in the instance context) are never taken for the failure line.
+test("only the failure line the core placed after the work-directory line is swapped", () => {
+  const failed = workspaceFailedText("/src/repo", "old reason");
+  const quoted = `A note quoting: ${workspaceFailedText("/src/repo", "quoted")}`;
+  const prompt = [quoted, workDirText("/t/1"), failed, quoted].reduce(appendPrompt);
+  const next = workspaceFailedText("/src/repo", "new reason");
+  assert.equal(replaceWorkspaceFailed(prompt, "/t/1", "/src/repo", next), [quoted, workDirText("/t/1"), next, quoted].reduce(appendPrompt));
+  assert.equal(replaceWorkspaceFailed([quoted, workDirText("/t/1"), "# Context", quoted].reduce(appendPrompt), "/t/1", "/src/repo", next), undefined, "no line of its own: nothing is swapped");
 });
 
 // The cause of a failed worktree (a fetch without credentials, say) gets fixed while the Ticket waits; the next period

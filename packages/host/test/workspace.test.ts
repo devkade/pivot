@@ -144,6 +144,18 @@ test("a worktree a crash left initializing is made again, whole", async () => {
   const again = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-11", base: null, workDir: early }, SIGNAL);
   assert.equal(git(again.cwd, "rev-parse", "--abbrev-ref", "HEAD"), "pivot/x-11");
   assert.equal(git(again.cwd, "status", "--porcelain"), "");
+
+  // A crash during that cleanup (here with a record git wrote as a relative path): the directory is gone, git's locked
+  // record of it is not. Another Ticket's worktree whose directory is missing just now keeps its record.
+  const late = join(workDir, "late");
+  const other = join(workDir, "other", "shared");
+  git(shared, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", "--lock", "--reason", "initializing", "--no-track", "-b", "pivot/x-12", join(late, "shared"), "origin/dev");
+  git(shared, "worktree", "add", "-q", "--no-track", "-b", "pivot/x-13", other, "origin/dev");
+  rmSync(join(late, "shared"), { recursive: true });
+  rmSync(other, { recursive: true });
+  const after = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-12", base: null, workDir: late }, SIGNAL);
+  assert.equal(git(after.cwd, "status", "--porcelain"), "");
+  assert.match(git(shared, "worktree", "list", "--porcelain"), new RegExp(`worktree ${other}\\n`), "the other Ticket's record stays");
 });
 
 // A clone whose fetch refspec leaves out the default branch: a plain fetch would leave origin/dev where the clone saw it.
