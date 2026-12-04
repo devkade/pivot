@@ -7,8 +7,12 @@
 // variables git needs pass, so a command the repository configures never sees the host's tokens; hooks and fsmonitor
 // are off, so nothing an earlier Ticket wrote into the shared `.git` runs as the host. A missing credential is an error,
 // never a prompt nobody can answer.
+//
+// This is not a sandbox against the repository's own config (a filter, a credential helper or an ssh command in
+// `.git/config`): an Executor's shell already runs as the same OS user with every file open to it, so a config it wrote
+// gains it nothing it did not have. The stripped environment keeps the host's own variables out of what git runs.
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, rmdirSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { loadProjectContextFiles } from "@earendil-works/pi-coding-agent";
 import type { TicketWorkspace, Workspaces } from "@pivot/core";
@@ -32,7 +36,7 @@ function git(cwd: string, args: readonly string[], signal?: AbortSignal): Promis
   return new Promise((resolve, reject) => {
     execFile("git", argv, { env: gitEnv(), maxBuffer: 1024 * 1024, ...(signal === undefined ? {} : { signal }) }, (error, stdout, stderr) => {
       // The last lines carry the cause (authentication, host key, network) as well as git's own summary.
-      if (error) reject(new GitError(stderr.trim().split("\n").slice(-3).join(" ") || error.message));
+      if (error) reject(new GitError(stderr.trim().split("\n").filter((line) => line.trim() !== "").slice(-3).join(" ") || error.message));
       else resolve(stdout.trim());
     });
   });
@@ -40,22 +44,34 @@ function git(cwd: string, args: readonly string[], signal?: AbortSignal): Promis
 
 const succeeds = (cwd: string, args: readonly string[], signal?: AbortSignal): Promise<boolean> => git(cwd, args, signal).then(() => true, () => false);
 
-// The remote a fetch reads: `origin`, else the only remote; none for a repository that has no remote.
-async function remoteOf(root: string, signal: AbortSignal): Promise<string | undefined> {
+// The remote a fetch reads: `origin`, else the only remote; none for a repository that has no remote. Several remotes
+// and no origin: which one holds the default branch is a guess, so without a named base the person is asked for one.
+async function remoteOf(root: string, base: string | null, signal: AbortSignal): Promise<string | undefined> {
   const remotes = (await git(root, ["remote"], signal)).split("\n").filter((name) => name !== "");
   if (remotes.includes("origin")) return "origin";
+  if (remotes.length > 1 && base === null) throw new GitError(`${root} has several remotes and none is origin: name a base`);
   return remotes.length === 1 ? remotes[0] : undefined;
 }
 
-// `origin/dev` for a remote whose default branch is dev, asked of the remote itself: the clone's own record of it
+// `dev` for a remote whose default branch is dev, asked of the remote itself: the clone's own record of it
 // (`refs/remotes/origin/HEAD`) is set when the repository is cloned and goes stale when the default branch changes.
 async function remoteDefault(root: string, remote: string, signal: AbortSignal): Promise<string> {
   const answer = await git(root, ["ls-remote", "--symref", remote, "HEAD"], signal).catch((error: Error) => {
-    throw new GitError(`the default branch of ${remote} is unknown: ${error.message}`);
+    throw new GitError(`fetching ${remote} failed: ${error.message}`);
   });
   const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(answer)?.[1];
   if (branch === undefined) throw new GitError(`the default branch of ${remote} is unknown: it names no HEAD branch`);
-  return `${remote}/${branch}`;
+  return branch;
+}
+
+// The lock reason `git worktree list` shows for the worktree at `cwd`: `git worktree add` locks a new worktree
+// "initializing" and unlocks it only once its checkout is whole, so a crash in between leaves that reason behind.
+async function lockOf(root: string, cwd: string, signal: AbortSignal): Promise<string | undefined> {
+  // -z: NUL ends each line and an empty line each record, so a path with a newline or a quote is read as it is.
+  const list = await git(root, ["worktree", "list", "--porcelain", "-z"], signal);
+  const entry = list.split("\0\0").map((block) => block.split("\0")).find((lines) => lines[0] === `worktree ${realpathSync(cwd)}`);
+  const locked = entry?.find((line) => line === "locked" || line.startsWith("locked "));
+  return locked === undefined ? undefined : locked.slice("locked ".length);
 }
 
 // The repository's context files as the coding agent reads them for a session started in `cwd`, root first, kept to
@@ -92,12 +108,27 @@ async function isTicketWorktree(cwd: string, root: string, branch: string, signa
 async function prepareWorktree(input: TicketWorkspace & { readonly workDir: string }, agentDir: string, signal: AbortSignal) {
   const cwd = join(input.workDir, basename(input.root));
   if (existsSync(cwd)) {
-    if (!(await isTicketWorktree(cwd, input.root, input.branch, signal))) throw new GitError(`${cwd} exists and is not this ticket's worktree on ${input.branch}`);
-    return { cwd, base: input.base ?? "the remote's default branch", context: contextOf(cwd, agentDir) };
+    if ((await lockOf(input.root, cwd, signal)) === "initializing") {
+      // Half made by a crash, whatever git had written yet: unlocked, deleted and pruned (`worktree remove` refuses one
+      // whose HEAD was never written), then made again, on the branch when git had already created it.
+      await git(input.root, ["worktree", "unlock", "--", cwd], signal);
+      rmSync(cwd, { recursive: true, force: true });
+      await git(input.root, ["worktree", "prune"], signal);
+    } else if (await isTicketWorktree(cwd, input.root, input.branch, signal)) {
+      return { cwd, base: input.base ?? "the remote's default branch", context: contextOf(cwd, agentDir) };
+    } else if (readdirSync(cwd).length === 0) {
+      rmdirSync(cwd); // left by a crash before git registered the worktree
+    } else {
+      throw new GitError(`${cwd} exists and is not this ticket's worktree on ${input.branch}`);
+    }
   }
-  const remote = await remoteOf(input.root, signal);
+  const remote = await remoteOf(input.root, input.base, signal);
+  // With no named base the remote's default branch is fetched by name, so a clone whose fetch refspec leaves it out
+  // still starts from what the remote has now.
+  const defaultBranch = remote !== undefined && input.base === null ? await remoteDefault(input.root, remote, signal) : undefined;
   if (remote !== undefined) {
-    await git(input.root, ["fetch", "--quiet", remote], signal).catch((error: Error) => {
+    const refspec = defaultBranch === undefined ? [] : [`+refs/heads/${defaultBranch}:refs/remotes/${remote}/${defaultBranch}`];
+    await git(input.root, ["fetch", "--quiet", remote, ...refspec], signal).catch((error: Error) => {
       throw new GitError(`fetching ${remote} failed: ${error.message}`);
     });
   }
@@ -107,7 +138,7 @@ async function prepareWorktree(input: TicketWorkspace & { readonly workDir: stri
     await git(input.root, ["worktree", "add", "--", cwd, input.branch], signal);
     return { cwd, base: `the existing branch ${input.branch}`, context: contextOf(cwd, agentDir) };
   }
-  const base = input.base ?? (remote === undefined ? "HEAD" : await remoteDefault(input.root, remote, signal));
+  const base = input.base ?? (defaultBranch === undefined ? "HEAD" : `${remote}/${defaultBranch}`);
   if (!(await succeeds(input.root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], signal))) {
     throw new GitError(`the base ${base} names no commit`);
   }
@@ -121,7 +152,11 @@ export function gitWorkspaces(options: { readonly agentDir: string }): Workspace
   const queues = new Map<string, Promise<unknown>>();
   const serial = <T>(root: string, work: () => Promise<T>): Promise<T> => {
     const run = (queues.get(root) ?? Promise.resolve()).then(work, work);
-    queues.set(root, run.catch(() => undefined));
+    const tail = run.catch(() => undefined);
+    queues.set(root, tail);
+    void tail.then(() => {
+      if (queues.get(root) === tail) queues.delete(root);
+    });
     return run;
   };
   return {
