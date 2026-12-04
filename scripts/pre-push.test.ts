@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -13,7 +13,7 @@ function repository(t: TestContext) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, "remote.git");
   const work = join(root, "work");
-  const run = (args: string[], author = publicEmail, committer = publicEmail) => {
+  const gitEnv = (author = publicEmail, committer = publicEmail) => {
     const env = isolatedGitEnv({
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_SYSTEM: "/dev/null",
@@ -23,9 +23,15 @@ function repository(t: TestContext) {
       GIT_COMMITTER_EMAIL: committer,
       // The hook runs its tests under the check lock; this repository's own lock keeps them off the machine's.
       PIVOT_CHECK_LOCK_DIR: join(root, "check.lock"),
+      // A check:changed running this file holds its own lock as `held`; this one must take the fixture's for real.
+      PIVOT_CHECK_LOCK: "",
     });
     // node:test marks its children; a hook's own node --test would otherwise skip its files as a nested run.
     delete env.NODE_TEST_CONTEXT;
+    return env;
+  };
+  const run = (args: string[], author = publicEmail, committer = publicEmail) => {
+    const env = gitEnv(author, committer);
     const result = spawnSync("git", args, { cwd: root, encoding: "utf8", env });
     if (result.error) throw result.error;
     return result;
@@ -51,7 +57,7 @@ function repository(t: TestContext) {
   mkdirSync(join(work, ".githooks"));
   copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(work, ".githooks", "pre-push"));
   git(["config", "core.hooksPath", ".githooks"]);
-  return { base, commit, git, push };
+  return { base, commit, git, push, root, work, gitEnv };
 }
 
 test("pre-push allows clean updates, new branches and deletions without rechecking remote history", (t) => {
@@ -170,7 +176,58 @@ test("pre-push refuses to test a working tree whose tracked files differ from th
   writeFileSync(join(work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
   const result = repo.push("HEAD:refs/heads/topic");
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /tracked files differ from the pushed commit/);
+  assert.match(result.stderr, /working tree differs from the pushed commit/);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-push refuses to test a working tree with an untracked file the commit lacks", (t) => {
+  const repo = testedRepository(t);
+  repo.write("scripts/sum.ts", 'export { sum } from "./impl.ts";\n');
+  // The implementation the commit imports exists only on this disk.
+  writeFileSync(join(repo.work, "scripts", "impl.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /working tree differs from the pushed commit/);
+  assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-push to several branches tests what the furthest-behind one lacks", (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "HEAD:refs/heads/ahead"]);
+  // ahead lacks only a note and reaches the hook first (a hook that tested only the first update passed this); main
+  // still lacks the failing test.
+  repo.write("NOTE.md", "note\n");
+  const result = repo.push("HEAD:refs/heads/ahead", "HEAD:refs/heads/main");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /fail 1\b/);
+});
+
+test("pre-push refuses when the working tree changes while it waits for the check lock", async (t) => {
+  const repo = testedRepository(t);
+  repo.redTest();
+  const release = join(repo.root, "release");
+  const env = repo.gitEnv();
+  // Relative, as the hook runs it: check-lock.ts runs main only when its argv path is its own real path, and the
+  // temporary directory can sit behind a symlink.
+  const holder = spawn("node", ["scripts/check-lock.ts", `while [ ! -e '${release}' ]; do sleep 0.05; done`], { cwd: repo.work, env, stdio: "ignore" });
+  const exited = (child: ReturnType<typeof spawn>) => new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+  const holderDone = exited(holder);
+  t.after(() => holder.kill());
+  while (!existsSync(join(repo.root, "check.lock"))) await new Promise((r) => setTimeout(r, 20));
+  const push = spawn("git", ["-C", repo.work, "push", "origin", "HEAD:refs/heads/topic"], { env });
+  let stderr = "";
+  push.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  push.stdout.resume();
+  let pushed = false;
+  const pushDone = exited(push).finally(() => { pushed = true; });
+  while (!pushed && !/check-lock: waiting/.test(stderr)) await new Promise((r) => setTimeout(r, 20));
+  // Another session fixes the file while this push waits; the push must not test that fix in place of its commit.
+  writeFileSync(join(repo.work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
+  writeFileSync(release, "");
+  assert.equal(await holderDone, 0);
+  assert.notEqual(await pushDone, 0);
+  assert.match(stderr, /working tree changed while waiting for the check lock/);
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
 });
 

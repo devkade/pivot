@@ -34,16 +34,24 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
 
     # The tests run once, for the checked-out branch, even when the destination already has its commits (a
     # fast-forward of one branch to another's tip): they read the working tree, which is that commit.
-    if [ -z "${test_tip:-}" ] && [ "$local_oid" = "$(git rev-parse HEAD)" ]; then
+    if [ "$local_oid" = "$(git rev-parse HEAD)" ]; then
         case "$remote_ref" in
             refs/heads/*)
-                test_tip=$local_oid
                 # Only what the destination lacks: its old tip, or for a new branch the remote's default branch.
                 # With neither known, every unit test runs.
                 case "$remote_oid" in
-                    *[!0]*) test_base=$remote_oid ;;
-                    *) test_base=$(git rev-parse --verify -q "refs/remotes/$1/HEAD") || test_base= ;;
+                    *[!0]*) base=$remote_oid ;;
+                    *) base=$(git rev-parse --verify -q "refs/remotes/$1/HEAD") || base= ;;
                 esac
+                # HEAD pushed to several branches: test from where their old tips meet, which covers what each lacks.
+                if [ -z "${test_tip:-}" ]; then
+                    test_base=$base
+                elif [ -n "$test_base" ] && [ -n "$base" ]; then
+                    test_base=$(git merge-base "$test_base" "$base") || test_base=
+                else
+                    test_base=
+                fi
+                test_tip=$local_oid
                 ;;
         esac
     fi
@@ -72,9 +80,11 @@ if [ ! -f "$root/scripts/affected.ts" ]; then
     exit 0
 fi
 cd "$root" || exit 1
-# A tracked edit not in the commit would be tested in its place.
-if ! git diff --quiet HEAD --; then
-    printf 'pre-push: tracked files differ from the pushed commit, so its tests cannot run here. Commit or stash them and push again.\n' >&2
+# The checks read the working tree, so it must be exactly the pushed commit: a tracked edit or an untracked file
+# would be tested in its place. Checked again inside the lock, since another session may change it while this waits.
+same_tree="test \"\$(git rev-parse HEAD)\" = $test_tip && git diff --quiet HEAD -- && test -z \"\$(git ls-files --others --exclude-standard)\""
+if ! sh -c "$same_tree"; then
+    printf 'pre-push: the working tree differs from the pushed commit (edited or untracked files), so its tests cannot run here. Commit, stash (-u) or ignore them and push again.\n' >&2
     exit 1
 fi
 if [ -n "$test_base" ]; then
@@ -84,4 +94,4 @@ else
     tests="node scripts/test-unit.ts"
 fi
 # Under the one check lock per machine, like check:changed.
-node scripts/check-lock.ts "npm run check:static && $tests" </dev/null
+node scripts/check-lock.ts "{ $same_tree || { echo 'pre-push: the working tree changed while waiting for the check lock; push again.' >&2; exit 1; }; } && npm run check:static && $tests" </dev/null
