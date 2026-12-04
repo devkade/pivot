@@ -5,15 +5,15 @@
 // Git runs with the host's HOME, never an Executor shell's: the host's is the person's own, so a fetch uses the
 // credentials the person's git already has, while an Executor's shell HOME is the agent home, which has none. Only the
 // variables git needs pass, so a command the repository configures never sees the host's tokens; hooks and fsmonitor
-// are off, so nothing an earlier Ticket wrote into the shared `.git` runs as the host. A missing credential is an error,
+// are off, so a hook an earlier Ticket wrote into the shared `.git` does not run as the host. A missing credential is an error,
 // never a prompt nobody can answer.
 //
 // This is not a sandbox against the repository's own config (a filter, a credential helper or an ssh command in
 // `.git/config`): an Executor's shell already runs as the same OS user with every file open to it, so a config it wrote
 // gains it nothing it did not have. The stripped environment keeps the host's own variables out of what git runs.
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, rmdirSync, rmSync } from "node:fs";
-import { basename, isAbsolute, join, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { loadProjectContextFiles } from "@earendil-works/pi-coding-agent";
 import type { TicketWorkspace, Workspaces } from "@pivot/core";
 import { PROMPT_FILE_CAP, projectLayer, renderLayers } from "./prompts.ts";
@@ -101,6 +101,19 @@ async function isTicketWorktree(cwd: string, root: string, branch: string, signa
   return top === realpathSync(cwd) && common === rootCommon && head === branch;
 }
 
+// Removes git's record of a worktree at `cwd` whose directory is gone (a crash during its making or its cleanup), and no
+// other: `git worktree prune` would also drop the records of every other worktree whose directory is missing just now.
+async function forgetWorktree(root: string, cwd: string, signal: AbortSignal): Promise<void> {
+  const admin = join(await git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal), "worktrees");
+  if (!existsSync(admin) || !existsSync(dirname(cwd))) return;
+  const gitFile = join(realpathSync(dirname(cwd)), basename(cwd), ".git");
+  for (const name of readdirSync(admin)) {
+    const recorded = join(admin, name, "gitdir");
+    // git writes the path relative to the record itself when worktree.useRelativePaths is set.
+    if (existsSync(recorded) && resolve(join(admin, name), readFileSync(recorded, "utf8").trim()) === gitFile) rmSync(join(admin, name), { recursive: true, force: true });
+  }
+}
+
 // Idempotent: a worktree already at `<workDir>/<repository name>` on the Ticket's branch is reused as it is (a start
 // phase run again after a crash, a later period). Otherwise the remote is fetched first, so the branch starts from what
 // the remote has now rather than from the shared checkout's last pull, and a fetch that fails stops here instead of
@@ -109,11 +122,10 @@ async function prepareWorktree(input: TicketWorkspace & { readonly workDir: stri
   const cwd = join(input.workDir, basename(input.root));
   if (existsSync(cwd)) {
     if ((await lockOf(input.root, cwd, signal)) === "initializing") {
-      // Half made by a crash, whatever git had written yet: unlocked, deleted and pruned (`worktree remove` refuses one
-      // whose HEAD was never written), then made again, on the branch when git had already created it.
-      await git(input.root, ["worktree", "unlock", "--", cwd], signal);
+      // Half made by a crash, whatever git had written yet (`worktree remove` refuses one whose HEAD was never written):
+      // the directory goes first and git's record of it, which holds the lock, last, so a crash in between leaves a
+      // record the next prepare clears below. Then it is made again, on the branch when git had already created it.
       rmSync(cwd, { recursive: true, force: true });
-      await git(input.root, ["worktree", "prune"], signal);
     } else if (await isTicketWorktree(cwd, input.root, input.branch, signal)) {
       return { cwd, base: input.base ?? "the remote's default branch", context: contextOf(cwd, agentDir) };
     } else if (readdirSync(cwd).length === 0) {
@@ -122,6 +134,7 @@ async function prepareWorktree(input: TicketWorkspace & { readonly workDir: stri
       throw new GitError(`${cwd} exists and is not this ticket's worktree on ${input.branch}`);
     }
   }
+  await forgetWorktree(input.root, cwd, signal);
   const remote = await remoteOf(input.root, input.base, signal);
   // With no named base the remote's default branch is fetched by name, so a clone whose fetch refspec leaves it out
   // still starts from what the remote has now.

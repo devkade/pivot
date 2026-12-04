@@ -238,10 +238,16 @@ export function workspaceFailedText(root: string, reason: string): string {
 const workspaceFailedHead = (root: string): string => `The worktree of ${root} for this ticket could not be made: `;
 
 // `instructions` with its workspace failure line swapped for `line` and every other byte kept; undefined when it has none.
-export function replaceWorkspaceFailed(instructions: string, root: string, line: string): string | undefined {
-  const from = instructions.indexOf(workspaceFailedHead(root));
+// The line is looked for only where the core put it, right after the work-directory line, so the same words quoted in
+// the profile above or the instance context below are never taken for it.
+export function replaceWorkspaceFailed(instructions: string, workDir: string, root: string, line: string): string | undefined {
+  // Both lines together, the directory being this Ticket's own: no text written before the Ticket existed holds them.
+  const anchor = `${workDirText(workDir)}\n\n`;
+  const at = instructions.indexOf(`${anchor}${workspaceFailedHead(root)}`);
+  if (at < 0) return undefined;
+  const from = at + anchor.length;
   const tail = card("workspace-failed");
-  const to = from < 0 ? -1 : instructions.indexOf(tail, from);
+  const to = instructions.indexOf(tail, from);
   return to < 0 ? undefined : instructions.slice(0, from) + line + instructions.slice(to + tail.length);
 }
 

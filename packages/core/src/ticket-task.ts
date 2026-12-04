@@ -43,7 +43,7 @@ async function placeOf(runtime: Runtime, input: TicketInput, profile: ExecutorAg
   const agent = await runtime.harness.snapshot(AgentDoc, input.lane as ConversationId, CTX);
   if (agent?.cwd !== start.cwd) return { start, move: true };
   const current = agent.instructions ?? "";
-  const swapped = start.failed === true && start.line !== undefined && !current.includes(start.line) ? replaceWorkspaceFailed(current, input.workspace.root, start.line) : undefined;
+  const swapped = start.failed === true && start.line !== undefined && !current.includes(start.line) ? replaceWorkspaceFailed(current, profile.workDir, input.workspace.root, start.line) : undefined;
   return swapped === undefined ? { start, move: false } : { start, move: false, instructions: swapped };
 }
 
