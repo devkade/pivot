@@ -71,17 +71,18 @@ check SessionLimitHanded-c0 PASS             # V2 driveDeliveries skips holdsSes
 check SessionLimitUndecided PASS             # V3 a leftover "reserved" keeps its slot
 check NoStartAfterEnd PASS                   # V4 startBlocked re-checks ended
 check NoStartAfterDecided PASS               # V4 startBlocked re-checks a recorded result
-check router-NoOpeningAfterLiveReply PASS    # V5 a history match returns the post's order
+check router-NoOpeningAfterReadableReply PASS  # V5 a history match returns the post's order; L3 (c54f91ee) below
 check router-HandoverDelivered PASS          # V6 the console retries with the same id
 # V7: the start phase no longer joins its drive. LB-DecidedEnds and LA0-DecidedEnds above pass with no fairness for
 # either 30 s timer (FairSpec gives them none).
 
 check SessionLimitHanded PASS                # L2 Recovery acts only on periods in settle before resume (d88e5c00)
 check SessionLimitHanded-c1 PASS             # L2 with a Resume and a crash
+# L3: endFailedReceipt confirms the last attempt from the history (c54f91ee); R2' above and ProbeFinalConfirm below.
 
-# Open findings at dca3d7f3. Flip to PASS when the code closes them.
+# Open findings at ff413a48. Flip to PASS when the code closes them.
 check SessionLimit-c0 'VIOLATE SessionLimit'                     # L1 an Executor left running across Resume
-check router-NoOpeningAfterReply 'VIOLATE NoOpeningAfterReply'   # L3 a reply out of attempts whose post landed
+check router-NoOpeningAfterReply 'VIOLATE NoOpeningAfterReply'   # L3b the final history read throws
 check router-HandoverDelivered-no-retry 'VIOLATE HandoverDelivered'  # V6 needs the person to resend
 
 for probe in ProbeResume ProbeRefused ProbeRecoveredStop ProbeTwoRunning ProbeCrashThenStart \
@@ -90,7 +91,7 @@ for probe in ProbeResume ProbeRefused ProbeRecoveredStop ProbeTwoRunning ProbeCr
   ProbeResumedStartAfterCrash; do
   check "A2-$probe" "VIOLATE $probe"
 done
-for probe in ProbeDedupedThenDropped ProbeRetryDelivers; do
+for probe in ProbeDedupedThenDropped ProbeRetryDelivers ProbeFinalConfirm; do
   check "router-$probe" "VIOLATE $probe"
 done
 

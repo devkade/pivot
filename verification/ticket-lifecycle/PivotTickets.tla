@@ -21,8 +21,8 @@
 (* stopPc, stopBy, delPc, repPc, recTodo, recSnap, recCur, recStage,       *)
 (* reconPending.                                                          *)
 (*                                                                         *)
-(* Synced with dca3d7f3 (integration/all 0aaa74c7 plus d88e5c00), where  *)
-(* V1-V7 and L2 are fixed; each fixed step names its code below.          *)
+(* Synced with integration/all ff413a48, where V1-V7, L2 and L3 are fixed; *)
+(* each fixed step names its code below.                                  *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, TLC
 
