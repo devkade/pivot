@@ -10,7 +10,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
-import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets } from "./ticket-lookup.ts";
+import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
 
 const OUTBOX_SWEEP_MS = 30_000;
 const OUTBOX_MAX_ATTEMPTS = 8;
@@ -21,9 +21,8 @@ const backoffMs = (attempts: number): number => Math.min(OUTBOX_BACKOFF_MAX_MS, 
 
 // Open Tickets are re-driven from where they were cut off. Everything here is idempotent, so a crash inside the pass is
 // just another crash.
-export function recoverAssignments(rt: Runtime): Promise<void> {
+export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
   return rt.telemetry.startSpan({ name: "pivot.recovery" }, async (span) => {
-    const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
     let assignments = 0;
     let latches = 0;
     let faulted = 0;

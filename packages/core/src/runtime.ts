@@ -29,6 +29,7 @@ import { migrateIdentity } from "./migrate-identity.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
+import { scanTickets } from "./ticket-lookup.ts";
 import { closeWatchdogs, closeWithWatchdogs, startWatchdogs } from "./watchdogs.ts";
 import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
@@ -348,9 +349,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
 
     options.testHooks?.onOpen?.(createProbe(runtime));
-    harness.resume();
     try {
-      await recoverAssignments(runtime);
+      // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
+      const recoveryRecords = await harness.commit((tx) => scanTickets(tx), CTX);
+      harness.resume();
+      await runtime.failpoint("recovery.before-assignments");
+      await recoverAssignments(runtime, recoveryRecords);
       await runtime.failpoint("recovery.after-assignments");
       await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.

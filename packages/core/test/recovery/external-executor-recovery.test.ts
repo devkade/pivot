@@ -210,6 +210,53 @@ test("V3: a start that survived a crash still owns the last session", TEST_OPTIO
   }
 });
 
+test("L2: a restarted Ticket keeps its Executor slot while its ready Report settles", TEST_OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("ticket.before-start-commit");
+  const ticketA = ticketIdOf(CONSOLE_SOURCE, "a", 0);
+  const ticketB = ticketIdOf(CONSOLE_SOURCE, "b", 0);
+  const live = new Set<string>();
+  let peak = 0;
+  const executor: ExecutorExtension & { maxSessions: number } = {
+    kind: "executor", name: "external", description: "An external session", maxSessions: 1,
+    async start({ ticketId }, context) {
+      live.add(ticketId);
+      peak = Math.max(peak, live.size);
+      if (ticketId === ticketA) await context.core.report({ ticketId, state: "ready", text: RESULT_TEXT, evidence: "done" });
+    },
+    async deliver() {},
+    async stop(ticketId) { live.delete(ticketId); },
+  };
+  const config = { main: mainThatAnswersInText(), executor, messengerless: true };
+  const first = await startPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks });
+  await first.core.receive(consoleTrigger("a", "first"));
+  await fell(first, crash);
+
+  const admission = holdAt("ticket.after-session-admission");
+  const recovery = holdAt("recovery.before-assignments");
+  const settling = holdAt("settle.before-seal");
+  const telemetry = observedTelemetry();
+  const opening = startPivot({ ...config, storage: shield(base), telemetry, testHooks: hooksOf(admission, recovery, settling) });
+  let pivot: Started | undefined;
+  try {
+    await withTimeout(admission.reached, "A's restarted start phase to reserve its slot");
+    recovery.release();
+    pivot = await opening;
+    admission.release();
+    await withTimeout(settling.reached, "A's ready Report to reach settle");
+    assert.ok(live.has(ticketA), "A is still running while its Report settles");
+    const { core } = pivot;
+    await core.receive(consoleTrigger("b", "second"));
+    await telemetry.waitFor(async () => live.has(ticketB) || (await core.read({ kind: "ticket", ticketId: ticketB }))?.latestReport?.state === "failed", "B to start or be refused");
+    assert.equal(peak, executor.maxSessions, "at most executor.sessions Executors run at once");
+  } finally {
+    admission.release();
+    recovery.release();
+    settling.release();
+    await (pivot ?? await opening).stop();
+  }
+});
+
 test("V4: Recovery does not start a period that ended after its snapshot", TEST_OPTIONS, async () => {
   const base = new MemoryStorage();
   const crash = crashAt("ticket.after-start-commit");

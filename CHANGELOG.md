@@ -270,6 +270,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Restarting Pivot no longer lets Tickets exceed the Executor's session limit while a ready Report is settling (`external-executor-recovery.test.ts`).
 - Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
   crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
 - Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
