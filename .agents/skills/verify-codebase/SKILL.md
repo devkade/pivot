@@ -16,7 +16,7 @@ Run both from the repository root: `.agents/skills/verify-codebase/scripts/docto
 
 ## Launch
 
-Nothing runs in the background. The checkout needs its own `npm ci`; in a git worktree run it in the worktree, or `@pivot/*` resolves to the main checkout and the unit timings measure the wrong tree. Both scripts move to the repository root that git reports, the canonical path, and `metrics.ts` hands that path to its children as `PWD`, so a symlinked `/tmp` (macOS) does not split the tree for `tsc`. `npm run typecheck` typed by hand under a symlinked path still reports false errors.
+Nothing runs in the background. The checkout needs its own install: `npm ci` in it, or, for a worktree made with `npm run worktree -- <path> <branch>`, the `node_modules` it cloned (npm's workspace links are relative, so the clone resolves `@pivot/*` to the worktree; doctor checks it). A worktree with neither resolves `@pivot/*` to the main checkout, and the unit timings measure the wrong tree. Both scripts move to the repository root that git reports, the canonical path, and `metrics.ts` hands that path to its children as `PWD`, so a symlinked `/tmp` (macOS) does not split the tree for `tsc`. `npm run typecheck` typed by hand under a symlinked path still reports false errors.
 
 ## Doctor
 
