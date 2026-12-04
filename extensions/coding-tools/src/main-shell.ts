@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import { InboxDoc, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { agentRole } from "@pivot/extension-api";
+import { inSlot, isHeavy } from "./machine-slot.ts";
 
 /** The tool-only core tool that records a job and gives it an owner and an end. */
 const SHELL_JOB_OPEN = "shell_job_open";
@@ -105,7 +106,8 @@ async function runInMain(
       isError: true,
     };
   }
-  const job = start(args.command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env });
+  const command = isHeavy(args.command) ? inSlot(args.command) : args.command;
+  const job = start(command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env });
   // Until the process has ended or the core has recorded it, nothing but this call knows of it: whatever else ends the
   // call (an abort, a deadline, a throw from the inbox watch or the handoff, a refused handoff) ends the process too.
   let released = false;

@@ -12,6 +12,7 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { inSlot, isHeavy } from "./machine-slot.ts";
 import { mainShell } from "./main-shell.ts";
 import { shellEnv } from "./shell-env.ts";
 import { createWaitForTool } from "./wait-for.ts";
@@ -75,7 +76,12 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     if (tool === "wait-for") {
       return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
     }
-    const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
+    // A test suite or a check waits for the machine's one slot, whichever Ticket or session runs it (machine-slot.ts).
+    const bash = createBashTool({
+      prepare: (execution) => {
+        Object.assign(execution, shell, isHeavy(execution.command) ? { command: inSlot(execution.command) } : {});
+      },
+    });
     const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
     const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };

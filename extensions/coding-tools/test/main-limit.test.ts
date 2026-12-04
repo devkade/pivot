@@ -2,7 +2,7 @@
 // `mainCommandSeconds`, and one that outlives its call keeps running as a background job instead of being killed. The
 // job's owner and its end are the core's (`packages/core/test/jobs-*.test.ts`); what is checked here is the runner.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -19,6 +19,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@ear
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { jobsDirOf, MAIN_COMMAND_SECONDS, pivotExtension } from "../src/index.ts";
+import { MACHINE_SLOT } from "../src/machine-slot.ts";
 import { mainShell } from "../src/main-shell.ts";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -69,7 +70,7 @@ function exitWritten(path: string): Promise<void> {
   });
 }
 
-function bashExtension(settings: { readonly mainCommandSeconds?: number }, agentHome: string) {
+function bashExtension(settings: { readonly mainCommandSeconds?: number; readonly extraEnv?: string[] }, agentHome: string) {
   return pivotExtension.create({ tool: "bash", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
 }
 
@@ -105,6 +106,7 @@ async function runBash(options: {
   readonly role: "main" | "executor" | undefined;
   readonly args: { readonly command: string; readonly timeout?: number };
   readonly mainCommandSeconds?: number;
+  readonly extraEnv?: string[];
   readonly queueAfterMs?: number;
   readonly ticket?: string;
   readonly refuse?: (args: OpenArgs) => Promise<void>;
@@ -131,7 +133,10 @@ async function runBash(options: {
       return fauxAssistantMessage([fauxText("answered the follow-up")]);
     },
   ]);
-  const bash = bashExtension(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }, work);
+  const bash = bashExtension(
+    { ...(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }), ...(options.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }) },
+    work,
+  );
   const core = options.role === "main" ? [fakeCore(options.ticket, options.refuse)] : options.role === "executor" ? [defineExtension({ name: CORE_EXTENSION_NAMES.executor })] : [];
   const registry = createRegistry();
   for (const extension of [...core, bash]) registry.install(extension);
@@ -285,6 +290,38 @@ test("an Executor's command is not limited", async () => {
   assert.match(text, /executor-done/);
   assert.ok(ms >= 1500);
 });
+
+// Two Tickets' test runs used to run at once, each at the default concurrency. A heavy command now waits for the slot
+// the repo's checks hold, in either role.
+for (const role of ["executor", "main"] as const) {
+  test(`${role === "main" ? "Main's" : "an Executor's"} test run waits for the machine's slot; other commands do not`, { timeout: 60_000 }, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "pivot-slot-tool-"));
+    const port = String(40_000 + (process.pid % 20_000) + (role === "main" ? 1 : 0));
+    const previous = process.env.PIVOT_CHECK_LOCK_PORT;
+    process.env.PIVOT_CHECK_LOCK_PORT = port;
+    t.after(() => {
+      if (previous === undefined) delete process.env.PIVOT_CHECK_LOCK_PORT;
+      else process.env.PIVOT_CHECK_LOCK_PORT = previous;
+    });
+    const gate = join(dir, "gate");
+    const holder = spawn(process.execPath, [MACHINE_SLOT, `touch ${dir}/held; while [ ! -e ${gate} ]; do sleep 0.05; done`], {
+      env: { ...process.env, PIVOT_CHECK_LOCK: "" },
+      stdio: "ignore",
+    });
+    const held = new Promise((resolve) => holder.on("exit", resolve));
+    t.after(() => holder.kill("SIGKILL"));
+    await t.waitFor(async () => assert.ok((await readdir(dir)).includes("held")), { timeout: 10_000 });
+    const light = await runBash({ role, args: { command: "echo light" }, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
+    assert.match(light.text, /^light/, "a command that is not a test run does not wait");
+    setTimeout(() => writeFile(gate, ""), 1500);
+    const heavy = await runBash({ role, args: { command: "true || node --test; echo heavy" }, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
+    assert.equal(heavy.isError, false, heavy.text);
+    assert.match(heavy.text, /check-lock: waiting 0s so far; pid \d+ has held the lock/);
+    assert.match(heavy.text, /got the lock after waiting \d+s\n+heavy/);
+    assert.ok(heavy.ms >= 1400, `ran after ${heavy.ms} ms, before the slot was free`);
+    await held;
+  });
+}
 
 test("a conversation outside Pivot is not limited", async () => {
   const { text, isError } = await runBash({ role: undefined, args: { command: "sleep 1.5; echo outside-done" }, mainCommandSeconds: 1 });
