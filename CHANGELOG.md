@@ -103,6 +103,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- For contributors: the pre-commit hook runs only `npm run check:static` (no tests), so a failing-test-first
+  commit needs no `--no-verify`; the pre-push hook runs the static checks and the unit tests the pushed branch reaches,
+  under the check lock (`scripts/pre-push.test.ts`). `CHANGELOG.md` merges with Git's union driver, so two pull
+  requests that add lines under one heading rebase without a conflict (`scripts/changelog-union.test.ts`).
+  `npm run check:internal-config` also flags a skill inside a person's own agent folder and, when
+  `$PIVOT_PRIVATE_WORDS` or `~/.config/pivot/private-words.txt` exists, the words it lists
+  (`scripts/check-internal-config.test.ts`).
 - Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - `write` and `edit` now take any path, absolute or `../`, in every role: an Executor is no longer held to its
   Ticket's directory nor Main to its working directory, so either can edit a worktree, the shared checkout or its own
@@ -345,6 +352,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Removed
 
+- For contributors: `npm run check:size`, its baseline and its place in the checks; there are no size limits.
 - `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
   of the rename to `prompts`. Use `pivot prompts` and `prompts.projects`. A standalone launcher saved before this release
   still answers `pivot instructions` (as `prompts`) until it is refreshed; the launcher in this tree has no such alias.
