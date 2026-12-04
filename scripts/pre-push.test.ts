@@ -204,7 +204,8 @@ test("pre-push to several branches with different old tips runs every unit test"
   assert.match(result.stdout + result.stderr, /fail 1\b/);
 });
 
-test("pre-push refuses when the working tree changes while it waits for the check lock", async (t) => {
+// The timeout bounds the waits on both children too; t.after then kills them.
+test("pre-push refuses when the working tree changes while it waits for the check lock", { timeout: 120_000 }, async (t) => {
   const repo = testedRepository(t);
   repo.redTest();
   const release = join(repo.root, "release");
