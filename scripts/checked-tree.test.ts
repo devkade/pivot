@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -39,6 +39,24 @@ test("a passing run makes the commit of everything it checked fresh, and nothing
   writeFileSync(join(dir, "a.txt"), "three\n");
   git("add", "a.txt");
   assert.equal(script("--fresh"), 1, "staged content the run never saw");
+});
+
+// Git re-reads a file whose stat matches its index entry only when the entry is as new as the index file (racily
+// clean). Pinning the file's and the index's mtime to one second, and ignoring ctime, makes the same-size edit below
+// visible only through that check, every time instead of in the rare run that lands in one second.
+test("a same-size edit whose stat matches the index is still what the run records", (t) => {
+  const { dir, git, script } = repo(t);
+  git("config", "core.trustctime", "false");
+  const then = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, "a.txt"), then, then);
+  git("add", "a.txt");
+  writeFileSync(join(dir, "a.txt"), "two\n");
+  utimesSync(join(dir, "a.txt"), then, then);
+  utimesSync(join(dir, ".git", "index"), then, then);
+  assert.equal(script("true"), 0);
+  assert.equal(script("--fresh"), 1, "the index still holds one, so the checked tree is not staged");
+  git("add", "a.txt");
+  assert.equal(script("--fresh"), 0, "the run recorded two, the content it checked");
 });
 
 test("a commit on another HEAD is not fresh", (t) => {
