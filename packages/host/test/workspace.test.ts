@@ -10,6 +10,10 @@ const SIGNAL = new AbortController().signal;
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-workspace-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
+// Run from a git hook, GIT_DIR and its kin point at the repository being committed: every fixture command would then
+// commit into it. The fixtures run with none of them (this file runs in its own process).
+for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-C", cwd, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
