@@ -11,7 +11,7 @@
 // selection), a failing run, or a run during which the working tree changed. The record lives in the worktree's git
 // dir, so each worktree has its own.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,13 @@ function workingTreeKey(): string {
   try {
     const index = join(dir, "index");
     const real = gitPath("index");
-    if (existsSync(real)) copyFileSync(real, index);
+    if (existsSync(real)) {
+      copyFileSync(real, index);
+      // Git re-reads an entry as new as the index file (racily clean) instead of trusting its stat. A copy dated now
+      // would make a same-second, same-size edit look clean and the record would name content the run never saw.
+      const { atime, mtime } = statSync(real);
+      utimesSync(index, atime, mtime);
+    }
     const env = { ...process.env, GIT_INDEX_FILE: index };
     git(["add", "--all"], env);
     return `${head()} ${git(["write-tree"], env)}`;

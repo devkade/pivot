@@ -28,8 +28,8 @@ function repo(t: TestContext): { dir: string; git: (...args: string[]) => void; 
 
 test("a passing run makes the commit of everything it checked fresh, and nothing else", (t) => {
   const { dir, git, script } = repo(t);
-  // A different size from "one\n": git trusts a same-size, same-second edit's cached stat and misses it.
-  writeFileSync(join(dir, "a.txt"), "updated\n");
+  // The same size as "one\n", usually in the same second: the case the test below pins.
+  writeFileSync(join(dir, "a.txt"), "two\n");
   writeFileSync(join(dir, "new.txt"), "new\n");
   assert.equal(script("true"), 0);
   git("add", "a.txt");
@@ -61,7 +61,7 @@ test("a same-size edit whose stat matches the index is still what the run record
 
 test("a commit on another HEAD is not fresh", (t) => {
   const { dir, git, script } = repo(t);
-  writeFileSync(join(dir, "a.txt"), "updated\n");
+  writeFileSync(join(dir, "a.txt"), "two\n");
   assert.equal(script("true"), 0);
   git("commit", "-q", "--allow-empty", "-m", "moved");
   git("add", "a.txt");
