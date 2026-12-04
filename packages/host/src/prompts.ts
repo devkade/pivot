@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { DEFAULT_TIME_ZONE } from "@pivot/extension-api";
 import type { LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
@@ -98,12 +97,8 @@ export function mainLayers(input: RoleLayersInput): PromptLayer[] {
   return sharedLayers(input, "Main role");
 }
 
-interface ExecutorLayersInput extends RoleLayersInput {
-  readonly projects: readonly LoadedFile[];
-}
-
-export function executorLayers(input: ExecutorLayersInput): PromptLayer[] {
-  return [...sharedLayers(input, "Executor role"), ...input.projects.map(projectLayer)];
+export function executorLayers(input: RoleLayersInput): PromptLayer[] {
+  return sharedLayers(input, "Executor role");
 }
 
 // Per-file cap: a file over it stops startup instead of being cut silently.
@@ -130,7 +125,6 @@ interface LoadPromptsInput {
   readonly instance: string;
   readonly agentDir: string;
   readonly models: { readonly main: string; readonly executor: string };
-  readonly projects: readonly string[];
   readonly timeZone?: string;
 }
 
@@ -156,12 +150,6 @@ export async function loadPrompts(input: LoadPromptsInput): Promise<LoadedPrompt
 
   const [main, executor] = await Promise.all([readOptionalFile(mainPath), readOptionalFile(executorPath)]);
 
-  const projects: LoadedFile[] = [];
-  for (const dir of input.projects) {
-    const loaded = await readOptionalFile(join(dir, "AGENTS.md"));
-    if (loaded) projects.push(loaded);
-  }
-
   const environment: EnvironmentFacts = {
     instance: input.instance,
     stateDir: stateDirOf(input.botDir),
@@ -172,9 +160,9 @@ export async function loadPrompts(input: LoadPromptsInput): Promise<LoadedPrompt
   };
 
   const mainComposed = composeLayers(mainLayers({ environment, role: main }));
-  const executorComposed = composeLayers(executorLayers({ environment, role: executor, projects }));
+  const executorComposed = composeLayers(executorLayers({ environment, role: executor }));
 
-  const files: LoadedPromptFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined), ...projects].map((f) => ({
+  const files: LoadedPromptFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined)].map((f) => ({
     path: f.source,
     chars: f.text.length,
   }));
@@ -186,7 +174,7 @@ export async function loadPrompts(input: LoadPromptsInput): Promise<LoadedPrompt
 // (main.ts, prompts-cli.ts, check-config.ts) shares, so the environment layer's facts are built the same way everywhere.
 export async function loadPromptsFromConfig(
   // `timeZone` absent: UTC text, the environment layer unchanged, as for every caller that predates the setting.
-  config: Pick<LoadedConfig, "instance" | "models" | "prompts"> & { readonly timeZone?: string },
+  config: Pick<LoadedConfig, "instance" | "models"> & { readonly timeZone?: string },
   options: { readonly botDir: string; readonly agentDir: string },
 ): Promise<LoadedPrompts> {
   return loadPrompts({
@@ -194,7 +182,6 @@ export async function loadPromptsFromConfig(
     instance: config.instance,
     agentDir: options.agentDir,
     models: { main: `${config.models.main.provider}/${config.models.main.model}`, executor: `${config.models.executor.provider}/${config.models.executor.model}` },
-    projects: config.prompts.projects,
     timeZone: config.timeZone,
   });
 }

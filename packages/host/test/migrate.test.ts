@@ -402,36 +402,22 @@ test("migrate: a settings file with both keys is refused, naming both, and nothi
   assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), file);
 });
 
-test("migrate: the instructions key becomes prompts in place, keeping its projects, and a second run changes nothing", async () => {
-  const homeDir = join(dir, `instructions-key-${counter++}`);
+test("migrate: the prompts and instructions keys are deleted, the rest keeps its order, and a second run changes nothing", async () => {
+  const homeDir = join(dir, `prompt-keys-${counter++}`);
   await mkdir(join(homeDir, "bot", "state"), { recursive: true });
   const configPath = join(homeDir, "bot", "config.json");
-  const file = { version: 1, instance: "t", instructions: { projects: ["/a/repo"] }, timeZone: "Asia/Seoul" };
+  const file = { version: 1, instance: "t", instructions: { projects: ["/a/repo"] }, prompts: { projects: ["/b/repo"] }, timeZone: "Asia/Seoul" };
   await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
 
   const first = await migrate(homeDir);
   assert.equal(first.code, 0, first.out);
-  assert.match(first.out, /renamed "instructions" to "prompts"/);
-  const next = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(next), ["version", "instance", "prompts", "timeZone"], "the key is renamed in place");
-  assert.deepEqual(next.prompts, { projects: ["/a/repo"] });
+  assert.match(first.out, /deleted "instructions" and deleted "prompts"/);
+  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { version: 1, instance: "t", timeZone: "Asia/Seoul" });
 
   const written = await readFile(configPath, "utf8");
   const second = await migrate(homeDir);
   assert.equal(second.code, 0, second.out);
   assert.equal(await readFile(configPath, "utf8"), written, "the second run changes nothing");
-});
-
-test("migrate: a settings file with both instructions and prompts is refused, naming both, and nothing is written", async () => {
-  const homeDir = join(dir, `both-prompt-keys-${counter++}`);
-  await mkdir(join(homeDir, "bot", "state"), { recursive: true });
-  const configPath = join(homeDir, "bot", "config.json");
-  const file = { version: 1, instance: "t", instructions: { projects: ["/a/repo"] }, prompts: { projects: ["/b/repo"] } };
-  await writeFile(configPath, `${JSON.stringify(file, null, 2)}\n`);
-  const { code, out } = await migrate(homeDir);
-  assert.equal(code, 1);
-  assert.match(out, /both "instructions" and "prompts"/);
-  assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), file);
 });
 
 test("migrate: a home with no bot/ is nothing to migrate", async () => {

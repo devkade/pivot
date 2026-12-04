@@ -360,27 +360,12 @@ test("main.loopRounds defaults to 0 (off), takes a count to turn the loop stop o
   assert.match(error.message, /main\.loopRounds/);
 });
 
-test("prompts.projects defaults to empty and accepts a list of absolute paths", async () => {
-  const noSection = await write(valid());
-  assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).prompts, { projects: [] });
-
-  const withProjects = await write(valid({ prompts: { projects: ["/a/repo", "/b/repo"] } }));
-  assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).prompts, { projects: ["/a/repo", "/b/repo"] });
-});
-
-test("the removed instructions key stops the load and names the migration, with or without prompts beside it", async () => {
-  for (const file of [valid({ instructions: { projects: ["/a/repo"] } }), valid({ prompts: { projects: ["/a/repo"] }, instructions: { projects: ["/b/repo"] } })]) {
+test("the removed prompts and instructions keys stop the load and name the migration", async () => {
+  for (const [file, key] of [[valid({ prompts: { projects: ["/a/repo"] } }), "prompts"], [valid({ instructions: { projects: ["/a/repo"] } }), "instructions"]] as const) {
     const error = await rejection(loadPivotConfig({ path: await write(file), importPackage }));
     assert.equal(error.code, "invalid");
-    assert.match(error.message, /instructions: renamed to "prompts"; run `npm run migrate -w @pivot\/host`/);
+    assert.match(error.message, new RegExp(`${key}: removed; a ticket names its repository as a workspace .*--settings-only`));
   }
-});
-
-test("a relative prompts.projects entry is rejected, naming its index", async () => {
-  const path = await write(valid({ prompts: { projects: ["/a/repo", "relative/repo"] } }));
-  const error = await rejection(loadPivotConfig({ path, importPackage }));
-  assert.equal(error.code, "invalid");
-  assert.match(error.message, /prompts\.projects\.1: must be an absolute path/);
 });
 
 test("timeZone defaults to the machine's zone, keeps an IANA name and rejects anything Intl does not know", async () => {

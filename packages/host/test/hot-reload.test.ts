@@ -93,7 +93,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
 
   const config = { instance: "t", models: { main: { provider: "faux-main", model: "main-1" }, executor: { provider: "faux-exec", model: "exec-1" } } };
   // The file sets no `timeZone`, so the host starts on the machine's zone, as a reload of the same file reads it.
-  const promptSource: PromptSource = { ...config, prompts: { projects: [] }, timeZone: systemTimeZone() };
+  const promptSource: PromptSource = { ...config, timeZone: systemTimeZone() };
   const prompts = await loadPromptsFromConfig(promptSource, { botDir, agentDir });
   const messenger = createFakeMessenger();
   let probe: PivotProbe | undefined;

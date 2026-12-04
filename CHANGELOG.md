@@ -377,10 +377,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Removed
 
 - For contributors: `npm run check:size`, its baseline and its place in the checks; there are no size limits.
+- `prompts.projects` (once `instructions.projects`): it quoted the same checkouts' `AGENTS.md` into every Executor,
+  whatever its Ticket worked on, and only after the checkout was pulled. A Ticket names its repository as a workspace
+  instead. A settings file that still has `prompts` or `instructions` stops with exit 78 until `pivot migrate
+  --settings-only` deletes the key (`packages/host/test/config.test.ts`, `packages/host/test/migrate.test.ts`).
 - `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
-  of the rename to `prompts`. Use `pivot prompts` and `prompts.projects`. A standalone launcher saved before this release
+  of the rename to `prompts`. Use `pivot prompts`. A standalone launcher saved before this release
   still answers `pivot instructions` (as `prompts`) until it is refreshed; the launcher in this tree has no such alias.
-  `migrate --settings-only`, which `pivot update` runs, renames the key in a settings file in place and refuses a file that has both; a checkout that is not migrated
+  `migrate --settings-only`, which `pivot update` runs, deletes the key with `prompts` (above); a checkout that is not migrated
   stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
   `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
 

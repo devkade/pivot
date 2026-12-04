@@ -1,5 +1,4 @@
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
 import type { PromptSource } from "./config.ts";
@@ -46,8 +45,8 @@ export interface HotReload {
   close(): Promise<void>;
 }
 
-function promptPaths(input: Pick<HotReloadInput, "botDir" | "agentDir">, source: PromptSource): readonly string[] {
-  return [mainPromptFileOf(input.botDir), executorPromptFileOf(input.agentDir), ...source.prompts.projects.map((dir) => join(dir, "AGENTS.md"))];
+function promptPaths(input: Pick<HotReloadInput, "botDir" | "agentDir">): readonly string[] {
+  return [mainPromptFileOf(input.botDir), executorPromptFileOf(input.agentDir)];
 }
 
 // Names the files whose size changed, never their content. A file edited without changing its length is named by the
@@ -85,7 +84,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
   let applied = JSON.stringify(input.startedLive);
 
   const promptsObserver: Observer = observeFiles<LoadedPrompts>({
-    paths: () => promptPaths(input, source),
+    paths: () => promptPaths(input),
     load: () => loadPromptsFromConfig(source, { botDir: input.botDir, agentDir: input.agentDir }),
     apply: async (next) => {
       if (next.main === prompts.main && next.executor === prompts.executor) return;

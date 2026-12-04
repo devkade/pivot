@@ -100,17 +100,14 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.operator = { enabled: false }))), false);
   });
 
-  it("accepts prompts.projects as a list of strings and rejects a malformed one", () => {
+  it("has no prompts or instructions key: a ticket names its repository as a workspace instead", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: ["/a/repo"] }))), true);
-    assert.equal(validate.check(mutate((c) => (c.prompts = {}))), true);
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [1] }))), false);
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [], extra: 1 }))), false);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [] }))), false, "the old name is no longer a key");
+    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: ["/a/repo"] }))), false);
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [] }))), false);
   });
 
   it("accepts a timeZone string and rejects a non-string or an unknown key beside it", () => {
