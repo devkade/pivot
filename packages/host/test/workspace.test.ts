@@ -92,7 +92,11 @@ test("prepare uses a named base and an existing branch as they are", async () =>
 test("a fetch that fails stops prepare with the reason instead of starting from a stale checkout", async () => {
   const { shared, agentDir, workDir } = world();
   git(shared, "remote", "set-url", "origin", join(dir, "no-such-remote.git"));
-  await assert.rejects(gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-3", base: null, workDir }, SIGNAL), /fetching origin failed: /);
+  await assert.rejects(gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-3", base: null, workDir }, SIGNAL), (error: Error) => {
+    assert.match(error.message, /^fetching origin failed: \S/);
+    assert.doesNotMatch(error.message, / {2}/, "git's blank lines leave no gap in the reason");
+    return true;
+  });
 });
 
 test("Tickets starting together on one repository each get their worktree", async () => {
@@ -102,8 +106,60 @@ test("Tickets starting together on one repository each get their worktree", asyn
   for (const each of made) assert.equal(git(each.cwd, "rev-parse", "HEAD"), latest);
 });
 
-test("a directory in the way that is not the Ticket's worktree is refused", async () => {
-  const { shared, agentDir, workDir } = world();
+test("a directory in the way that is not the Ticket's worktree is refused, unless it is empty", async () => {
+  const { shared, agentDir, workDir, latest } = world();
   mkdirSync(join(workDir, "shared"), { recursive: true });
+  writeFileSync(join(workDir, "shared", "notes.txt"), "someone's file\n");
   await assert.rejects(gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-4", base: null, workDir }, SIGNAL), /is not this ticket's worktree/);
+  // An empty one is what a crash before git registered the worktree leaves.
+  const empty = join(workDir, "e");
+  mkdirSync(join(empty, "shared"), { recursive: true });
+  const made = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-6", base: null, workDir: empty }, SIGNAL);
+  assert.equal(git(made.cwd, "rev-parse", "HEAD"), latest);
+});
+
+// A crash inside `git worktree add` leaves the worktree registered on its branch but locked "initializing" and only
+// partly checked out: the next prepare makes it again instead of handing the Executor a half-empty tree.
+test("a worktree a crash left initializing is made again, whole", async () => {
+  const { shared, agentDir, workDir, latest } = world();
+  const cwd = join(workDir, "shared");
+  git(shared, "fetch", "-q", "origin");
+  git(shared, "worktree", "add", "-q", "--lock", "--reason", "initializing", "--no-track", "-b", "pivot/x-7", cwd, "origin/dev");
+  rmSync(join(cwd, "AGENTS.md"));
+  const made = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-7", base: null, workDir }, SIGNAL);
+  assert.equal(made.cwd, cwd);
+  assert.equal(git(cwd, "rev-parse", "HEAD"), latest);
+  assert.equal(git(cwd, "status", "--porcelain"), "", "the checkout is whole");
+  assert.doesNotMatch(git(shared, "worktree", "list", "--porcelain"), /locked/);
+  assert.match(made.context, /repo rules v2/);
+
+  // Earlier still: git had not written the worktree's HEAD, so it is no worktree on any branch yet.
+  const early = join(workDir, "early");
+  git(shared, "worktree", "add", "-q", "--lock", "--reason", "initializing", "--no-track", "-b", "pivot/x-11", join(early, "shared"), "origin/dev");
+  rmSync(join(shared, ".git", "worktrees", "shared1", "HEAD"));
+  const again = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-11", base: null, workDir: early }, SIGNAL);
+  assert.equal(git(again.cwd, "rev-parse", "--abbrev-ref", "HEAD"), "pivot/x-11");
+  assert.equal(git(again.cwd, "status", "--porcelain"), "");
+});
+
+// A clone whose fetch refspec leaves out the default branch: a plain fetch would leave origin/dev where the clone saw it.
+test("prepare fetches the remote's default branch itself, whatever the clone's fetch refspec", async () => {
+  const { shared, agentDir, workDir, latest } = world();
+  git(shared, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
+  const made = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-8", base: null, workDir }, SIGNAL);
+  assert.equal(made.base, "origin/dev");
+  assert.equal(git(made.cwd, "rev-parse", "HEAD"), latest);
+});
+
+// Several remotes and none named origin: which one is the default branch's is a guess, so the person names the base.
+test("with several remotes and none named origin, prepare asks for a base instead of guessing; with none it uses HEAD", async () => {
+  const { shared, remote, agentDir, workDir, seed } = world();
+  git(shared, "remote", "rename", "origin", "upstream");
+  git(shared, "remote", "add", "fork", remote);
+  await assert.rejects(gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/x-9", base: null, workDir }, SIGNAL), /several remotes and none is origin: name a base/);
+  const local = join(workDir, "local");
+  execFileSync("git", ["clone", "-q", seed, local]);
+  git(local, "remote", "remove", "origin");
+  const made = await gitWorkspaces({ agentDir }).prepare({ root: local, branch: "pivot/x-10", base: null, workDir: join(workDir, "t") }, SIGNAL);
+  assert.equal(made.base, "HEAD", "a repository with no remote has nothing newer than its own HEAD");
 });

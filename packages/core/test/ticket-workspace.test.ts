@@ -35,7 +35,7 @@ const execThatReportsPwd = () =>
 
 // A host stand-in: resolve names the repository root and fills the defaults; prepare makes `<workDir>/repo` and gives the
 // repository's rules. It counts its calls so a test can see a rerun.
-function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: number; readonly rules?: () => string } = {}) {
+function fakeWorkspaces(options: { readonly fail?: string | (() => string); readonly failures?: number; readonly rules?: () => string } = {}) {
   let failures = options.failures ?? (options.fail === undefined ? 0 : Number.POSITIVE_INFINITY);
   const calls = { resolve: [] as unknown[], prepare: [] as unknown[] };
   const workspaces: Workspaces = {
@@ -48,7 +48,7 @@ function fakeWorkspaces(options: { readonly fail?: string; readonly failures?: n
       calls.prepare.push(input);
       if (failures > 0) {
         failures--;
-        throw new Error(options.fail ?? "fetching origin failed");
+        throw new Error(typeof options.fail === "function" ? options.fail() : (options.fail ?? "fetching origin failed"));
       }
       const cwd = join(input.workDir, "repo");
       mkdirSync(cwd, { recursive: true });
@@ -230,6 +230,50 @@ test("a crash between preparing the workspace and the start commit prepares it a
       assert.equal((await second.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"));
     } finally {
       await second.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// A worktree that fails again for another reason: the Executor is told the new reason, not the one already fixed.
+test("a worktree that fails again for another reason tells the resumed Executor the new reason", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    let reason = "fetching origin failed: no credentials";
+    const { workspaces } = fakeWorkspaces({ fail: () => reason });
+    const exec = scripted((last, index) => {
+      if (index % 3 === 0) return call("bash", { command: "pwd" });
+      if (index % 3 === 1) return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+      return say("finished");
+    });
+    const telemetry = observedTelemetry();
+    const storage = shield(new MemoryStorage());
+    const first = await startPivot({ main: scripted(() => say("ok")), exec, builtin, env: workDirEnv, telemetry, storage, executorPromptSuffix: "# Context v1", workspaces });
+    let ticketId: string;
+    let startThread: string;
+    let before: string;
+    try {
+      const trigger = await first.messenger.emit({ text: "start work", addressed: false });
+      ({ ticketId, startThread } = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } }));
+      await telemetry.waitFor(periodsSettled(first, ticketId, 1), "the first period");
+      before = (await first.probe.executorPrompt(ticketId)) ?? "";
+      assert.match(before, /no credentials/);
+    } finally {
+      await first.stop();
+    }
+
+    // Reopened with another instance context: only the reason changes, the rest stays as the conversation was created.
+    reason = "branch pivot/x is already checked out elsewhere";
+    const reopened = await startPivot({ main: scripted(() => say("ok")), exec, builtin, env: workDirEnv, telemetry, storage, executorPromptSuffix: "# Context v2", workspaces });
+    try {
+      const follow = await post(reopened, startThread, "the credentials are fixed, go on");
+      await reopened.core.deliver(deliverInput(ticketId, follow));
+      await telemetry.waitFor(periodsSettled(reopened, ticketId, 2), "the resumed period");
+      const prompt = (await reopened.probe.executorPrompt(ticketId)) ?? "";
+      assert.equal(prompt, before.replace("fetching origin failed: no credentials", reason), "only the reason was swapped");
+    } finally {
+      await reopened.stop();
     }
   } finally {
     done();
