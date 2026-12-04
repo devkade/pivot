@@ -191,7 +191,7 @@ test("pre-push refuses to test a working tree with an untracked file the commit 
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
 });
 
-test("pre-push to several branches tests what the furthest-behind one lacks", (t) => {
+test("pre-push to several branches with different old tips runs every unit test", (t) => {
   const repo = testedRepository(t);
   repo.redTest();
   repo.git(["-c", "core.hooksPath=/dev/null", "push", "origin", "HEAD:refs/heads/ahead"]);
@@ -200,6 +200,7 @@ test("pre-push to several branches tests what the furthest-behind one lacks", (t
   repo.write("NOTE.md", "note\n");
   const result = repo.push("HEAD:refs/heads/ahead", "HEAD:refs/heads/main");
   assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /the pushed branches have different old tips; running every unit test/);
   assert.match(result.stdout + result.stderr, /fail 1\b/);
 });
 
@@ -207,21 +208,34 @@ test("pre-push refuses when the working tree changes while it waits for the chec
   const repo = testedRepository(t);
   repo.redTest();
   const release = join(repo.root, "release");
-  const env = repo.gitEnv();
+  const env = { ...repo.gitEnv(), PIVOT_TEST_RELEASE: release };
+  const exited = (child: ReturnType<typeof spawn>) =>
+    new Promise<number | null>((done) => {
+      child.on("exit", (code) => done(code));
+      child.on("error", () => done(null));
+    });
+  const until = async (what: string, holds: () => boolean) => {
+    for (const deadline = Date.now() + 30_000; !holds(); await new Promise((r) => setTimeout(r, 20))) {
+      if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+    }
+  };
   // Relative, as the hook runs it: check-lock.ts runs main only when its argv path is its own real path, and the
   // temporary directory can sit behind a symlink.
-  const holder = spawn("node", ["scripts/check-lock.ts", `while [ ! -e '${release}' ]; do sleep 0.05; done`], { cwd: repo.work, env, stdio: "ignore" });
-  const exited = (child: ReturnType<typeof spawn>) => new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
-  const holderDone = exited(holder);
+  const holder = spawn("node", ["scripts/check-lock.ts", 'while [ ! -e "$PIVOT_TEST_RELEASE" ]; do sleep 0.05; done'], { cwd: repo.work, env, stdio: "ignore" });
+  let held = true;
+  const holderDone = exited(holder).finally(() => { held = false; });
   t.after(() => holder.kill());
-  while (!existsSync(join(repo.root, "check.lock"))) await new Promise((r) => setTimeout(r, 20));
+  await until("the holder's lock", () => !held || existsSync(join(repo.root, "check.lock")));
+  assert.ok(held, "the holder exited before taking the lock");
   const push = spawn("git", ["-C", repo.work, "push", "origin", "HEAD:refs/heads/topic"], { env });
+  t.after(() => push.kill());
   let stderr = "";
   push.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
   push.stdout.resume();
   let pushed = false;
   const pushDone = exited(push).finally(() => { pushed = true; });
-  while (!pushed && !/check-lock: waiting/.test(stderr)) await new Promise((r) => setTimeout(r, 20));
+  await until("the push to wait for the lock", () => pushed || /check-lock: waiting/.test(stderr));
+  assert.ok(!pushed, stderr);
   // Another session fixes the file while this push waits; the push must not test that fix in place of its commit.
   writeFileSync(join(repo.work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
   writeFileSync(release, "");

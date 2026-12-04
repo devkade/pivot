@@ -43,13 +43,14 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
                     *[!0]*) base=$remote_oid ;;
                     *) base=$(git rev-parse --verify -q "refs/remotes/$1/HEAD") || base= ;;
                 esac
-                # HEAD pushed to several branches: test from where their old tips meet, which covers what each lacks.
+                # HEAD pushed to branches with different old tips: no one base covers what each lacks (a path changed
+                # on one and reverted at HEAD vanishes from a diff against their common base), so every test runs.
                 if [ -z "${test_tip:-}" ]; then
                     test_base=$base
-                elif [ -n "$test_base" ] && [ -n "$base" ]; then
-                    test_base=$(git merge-base "$test_base" "$base") || test_base=
-                else
+                    [ -n "$base" ] || all_why='no base known for a new branch (git remote set-head <remote> --auto sets one)'
+                elif [ "$base" != "$test_base" ]; then
                     test_base=
+                    all_why='the pushed branches have different old tips'
                 fi
                 test_tip=$local_oid
                 ;;
@@ -75,14 +76,15 @@ done
 
 [ -n "${test_tip:-}" ] || exit 0
 root=$(git rev-parse --show-toplevel) || exit 1
-if [ ! -f "$root/scripts/affected.ts" ]; then
-    printf 'pre-push: no scripts/affected.ts in %s; tests not run.\n' "$root" >&2
+cd "$root" || exit 1
+# Read from the pushed commit, not the disk, so deleting the file locally cannot skip the checks.
+if ! git cat-file -e "$test_tip:scripts/affected.ts" 2>/dev/null; then
+    printf 'pre-push: the pushed commit has no scripts/affected.ts; tests not run.\n' >&2
     exit 0
 fi
-cd "$root" || exit 1
 # The checks read the working tree, so it must be exactly the pushed commit: a tracked edit or an untracked file
 # would be tested in its place. Checked again inside the lock, since another session may change it while this waits.
-same_tree="test \"\$(git rev-parse HEAD)\" = $test_tip && git diff --quiet HEAD -- && test -z \"\$(git ls-files --others --exclude-standard)\""
+same_tree="test \"\$(git rev-parse HEAD)\" = $test_tip && git diff --quiet HEAD -- && untracked=\$(git ls-files --others --exclude-standard) && test -z \"\$untracked\""
 if ! sh -c "$same_tree"; then
     printf 'pre-push: the working tree differs from the pushed commit (edited or untracked files), so its tests cannot run here. Commit, stash (-u) or ignore them and push again.\n' >&2
     exit 1
@@ -90,7 +92,7 @@ fi
 if [ -n "$test_base" ]; then
     tests="node scripts/affected.ts --base $test_base"
 else
-    printf 'pre-push: no base known for a new branch (git remote set-head %s --auto sets one); running every unit test.\n' "$1" >&2
+    printf 'pre-push: %s; running every unit test.\n' "$all_why" >&2
     tests="node scripts/test-unit.ts"
 fi
 # Under the one check lock per machine, like check:changed.
