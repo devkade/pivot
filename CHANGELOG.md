@@ -17,6 +17,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
   `package-lock.json` matches the checkout's, clones the checkout's `node_modules` copy-on-write instead of running
   `npm ci` (`scripts/worktree.test.ts`).
+- `create_ticket` takes a `workspace`: the git repository the work is in, which Main names from the person's request.
+  The Ticket gets its own worktree of it under its directory, on a new branch (`pivot/<display id>`, or one the person
+  names). The branch starts from the remote's default branch, fetched first, and tracks nothing. The Executor starts
+  there with the repository's `AGENTS.md` files in its prompt, found the way a coding agent finds them at start. The
+  repository's own checkout is never switched. A fetch or worktree that fails leaves the Executor in the Ticket's
+  directory, told why, and the Ticket's next period tries again and moves the conversation into the worktree. A path
+  outside a git repository is refused when the Ticket is created
+  (`packages/core/test/ticket-workspace.test.ts`, `packages/host/test/workspace.test.ts`).
 - The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)

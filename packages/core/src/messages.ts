@@ -224,6 +224,16 @@ export function retryText(report: { readonly text: string } | null | undefined):
   ].join("\n");
 }
 
+// The Ticket's own worktree of the repository Main named (ticket-task.ts `startOf`), and the line that replaces it when
+// the worktree could not be made.
+export function workspaceText(root: string, branch: string, base: string): string {
+  return `This directory is a git worktree of ${root} on branch ${branch}, made from ${base}. ${card("workspace")}`;
+}
+
+export function workspaceFailedText(root: string, reason: string): string {
+  return `The worktree of ${root} for this ticket could not be made: ${reason}. ${card("workspace-failed")}`;
+}
+
 // Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
 // keeps following the old text it answered by earlier in the same conversation.
 export function instructionsUpdatedText(): string {

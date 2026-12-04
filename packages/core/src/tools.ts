@@ -122,6 +122,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
+      workspace: opt(
+        obj({
+          path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
+          branch: opt(str({ description: "The new branch of the ticket's worktree; default pivot/<slug>-<id>" })),
+          base: opt(str({ description: "The commit or ref the branch starts from; default the remote's default branch, fetched first" })),
+        }),
+      ),
     }),
     replay: "safe",
     async execute(args) {
@@ -137,6 +144,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
+          ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {

@@ -1,4 +1,5 @@
 import type { EntryId } from "@pivot/extension-api";
+import type { TicketWorkspace } from "./options.ts";
 
 export type Ended = "completed" | "dropped" | "stopped" | "faulted";
 
@@ -18,6 +19,9 @@ export type TicketInput = {
   // The Executor this Ticket runs on: an entry id or BUILTIN_EXECUTOR_ID. Resume and retry periods copy it, so Recovery,
   // `deliver` and `stop` reach the same Executor after a restart. Absent in older records: read as the default.
   executor?: string;
+  // The repository the Ticket works in, made into its own worktree when its first conversation is created. Absent: the
+  // Executor starts in the Ticket's directory, as before workspaces existed.
+  workspace?: TicketWorkspace;
   // Durable task id of the previous period's Ticket task; null in the first period.
   prev: number | null;
   // Executor conversation this period reuses; null in the first period (its start phase creates it).

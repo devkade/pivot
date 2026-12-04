@@ -10,6 +10,7 @@ import { CONFIG_EXIT_CODE, loadPivotConfig, type LoadedConfig } from "./config.t
 import { ConfigError } from "./config-error.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
+import { gitWorkspaces } from "./workspace.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { logStamp } from "./log-stamp.ts";
@@ -139,6 +140,7 @@ const prepared = await preparePivotHost({
   migrateIdentity: composed.identity,
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
+  workspaces: gitWorkspaces({ agentDir: AGENT_DIR }),
   // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
   ...(config.server.enabled
     ? {

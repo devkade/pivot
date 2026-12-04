@@ -21,6 +21,17 @@ import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { triggerFromState } from "./trigger-state.ts";
+import type { TicketWorkspace } from "./options.ts";
+
+async function resolveWorkspace(rt: Runtime, asked: NonNullable<CreateTicketInput["workspace"]>, defaultBranch: string): Promise<TicketWorkspace> {
+  const workspaces = rt.options.workspaces;
+  if (workspaces === undefined) throw new CoreError("invalid_input", "createTicket: this Pivot has no workspaces; create the ticket without one");
+  try {
+    return await workspaces.resolve({ ...asked, defaultBranch });
+  } catch (error) {
+    throw new CoreError("invalid_input", `createTicket: workspace: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+}
 
 
 type Created = { readonly created: boolean; readonly startThread: string; readonly opening?: "pending" | "failed" };
@@ -171,6 +182,8 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // through `...previous` in deliver and retry.
     const title = input.title?.trim() || titleOf(input.brief);
     const slug = slugFor(title, input.slug);
+    // Checked before a thread opens, so a workspace Main got wrong costs nothing and Main can ask the person.
+    const workspace = input.workspace === undefined ? undefined : await resolveWorkspace(rt, input.workspace, `pivot/${displayIdOf(ticketId, slug)}`);
 
     // Neither the source nor a home channel can answer: the core makes the Ticket's thread key itself.
     const plan = channel?.planThread?.(trigger);
@@ -196,6 +209,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           brief: input.brief,
           slug,
           executor,
+          ...(workspace === undefined ? {} : { workspace }),
           prev: null,
           lane: null,
           base: 0,
