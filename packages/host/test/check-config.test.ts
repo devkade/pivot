@@ -70,7 +70,7 @@ test("check-config: a valid deployment passes every check, builds no extension a
     [
       `${paths.configPath}: valid (9 extension entries)`,
       "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
-      "prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found",
+      "prompts: no bot/AGENTS.md or agent/AGENTS.md found",
       "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "extensions.chat.settings: valid for pkg-chat",

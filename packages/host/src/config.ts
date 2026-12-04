@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
@@ -59,9 +58,6 @@ export interface LoadedConfig {
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
   readonly telemetry: Static<typeof telemetrySchema>; // `retentionDays` absent: TELEMETRY_RETENTION_DAYS
-  // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
-  // `prompts`.
-  readonly prompts: { readonly projects: readonly string[] };
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
@@ -69,7 +65,7 @@ export interface LoadedConfig {
 
 // Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
 // for: a reload reads this off the settings file alone.
-export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "prompts" | "timeZone">;
+export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "timeZone">;
 
 export interface LoadConfigOptions {
   readonly path?: string;
@@ -208,12 +204,8 @@ const logsSchema = obj({ maxBytes: opt(int({ minimum: 1, description: "Size in b
 // Telemetry storage: days, a wall-clock threshold a person thinks of in days. Only a new process applies it.
 const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry (spans and 10 s metric rows in telemetry.sqlite) is kept before it is pruned, at least 2 so a whole ended day is still there to summarise. Default 90." })) });
 
-// Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
-// format), so the file-not-found case from a relative path never masquerades as a missing project.
-const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
-
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
-// checks it with Intl after the schema (like prompts.projects' absolute-path check).
+// checks it with Intl after the schema.
 const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
@@ -242,7 +234,6 @@ export const rootSchema = obj({
   runtime: opt(runtimeSchema),
   logs: opt(logsSchema),
   telemetry: opt(telemetrySchema),
-  prompts: opt(promptsSchema),
   timeZone: opt(timeZoneSchema),
   extensions: map(extensionEntrySchema),
 });
@@ -255,8 +246,7 @@ export function systemTimeZone(): string {
   return zone !== undefined && isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE;
 }
 
-// pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
-// prompts.projects' absolute paths.
+// pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? systemTimeZone();
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
@@ -331,9 +321,13 @@ async function readRoot(path: string): Promise<unknown> {
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
   }
-  // The name `prompts` replaced; the same shape under a new key, so the migration rewrites it.
-  if (typeof root === "object" && root !== null && !Array.isArray(root) && "instructions" in root) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions: renamed to "prompts"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  // `prompts.projects` (once `instructions.projects`) quoted the same checkouts' AGENTS.md into every Executor; a Ticket
+  // names its repository as a workspace now and gets that repository's files, so the migration deletes the key.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && ("prompts" in root || "instructions" in root)) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:\n${"prompts" in root ? "prompts" : "instructions"}: removed; a ticket names its repository as a workspace and gets that repository's AGENTS.md; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+    );
   }
   return root;
 }
@@ -414,22 +408,14 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     server: serverConfigOf(root.server),
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
-    prompts: promptSource.prompts,
     timeZone: promptSource.timeZone,
   };
 }
 
-// The prompt layers' own inputs, validated here at the boundary: the project directories must be absolute, the zone
-// must be one Intl knows. Both loadPivotConfig and a reload read them the same way, so an edited file composes the
-// same text a restart would.
+// The prompt layers' own inputs, validated here at the boundary: the zone must be one Intl knows. Both loadPivotConfig and
+// a reload read them the same way, so an edited file composes the same text a restart would.
 function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSource {
-  const projects = root.prompts?.projects ?? [];
-  for (const [index, project] of projects.entries()) {
-    if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts.projects.${index}: must be an absolute path`);
-    }
-  }
-  return { instance: root.instance, models: root.models, prompts: { projects }, timeZone: timeZoneOf(root, path) };
+  return { instance: root.instance, models: root.models, timeZone: timeZoneOf(root, path) };
 }
 
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
@@ -438,8 +424,8 @@ interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
   readonly restartKeys: readonly string[];
-  // What the prompt layers are composed from now: the models the environment layer names and the project directories
-  // whose AGENTS.md the Executor quotes. A reload recomposes the prompts from this, and follows the new files.
+  // What the prompt layers are composed from now: the instance and the models the environment layer names. A reload
+  // recomposes the prompts from this.
   readonly promptSource: PromptSource;
 }
 

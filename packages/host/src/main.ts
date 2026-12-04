@@ -317,7 +317,7 @@ hotReload = startHotReload({
   startedRoot,
   models: models.models,
   prompts,
-  promptSource: { instance: config.instance, models: config.models, prompts: config.prompts, timeZone: config.timeZone },
+  promptSource: { instance: config.instance, models: config.models, timeZone: config.timeZone },
   startedLive: liveOf(config.models, config.builtin?.maxTurns),
   reconfigure,
   restartNeeded: (keys) => {

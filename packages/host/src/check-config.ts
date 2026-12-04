@@ -77,8 +77,8 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
 
   try {
     const result = await loadPromptsFromConfig(config, { botDir, agentDir });
-    if (result.files.length === 0) pass("prompts: no bot/AGENTS.md, agent/AGENTS.md or project AGENTS.md found");
-    // A file inside the home is named by its path within it (bot/AGENTS.md), a project's by its absolute path.
+    if (result.files.length === 0) pass("prompts: no bot/AGENTS.md or agent/AGENTS.md found");
+    // A file inside the home is named by its path within it (bot/AGENTS.md).
     const shown = (path: string): string => {
       const inside = relative(dirname(botDir), path);
       return inside.startsWith("..") ? path : inside;
