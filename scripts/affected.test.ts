@@ -111,6 +111,16 @@ test("the launcher test runs only when a file it runs or copies changed, host fi
   }
 });
 
+// The launcher policy is not a graph edge: `pivot.test.ts` copies `launchd.ts` into its fixture rather than importing it,
+// so the imports cannot reach that test. The default selection must still add it, as the package rule does (a review on
+// this branch's second head).
+test("the default file-level selection keeps the launcher test for a file its test copies, not imports", () => {
+  for (const path of ["scripts/pivot.mjs", "scripts/deploy.sh", "packages/host/src/launchd.ts", "packages/host/launchd/template.plist.in"]) {
+    assert.ok(graphSelection([path]).files.includes(LAUNCHER_TEST), `${path} must run the launcher test through the default selection`);
+  }
+  assert.ok(!graphSelection(["scripts/check-tests.ts"]).files.includes(LAUNCHER_TEST), "an unrelated script still skips it");
+});
+
 test("run from a commit hook in a linked worktree, the tests cannot reach the shared repository's config or HEAD", (t) => {
   const fixture = hookFixture();
   t.after(fixture.remove);
