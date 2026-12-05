@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutRepository } from "./git-env.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["packages/e2e"]);
@@ -57,9 +58,12 @@ export function unitAreas(root = ROOT): readonly UnitArea[] {
   return areas;
 }
 
-/** `node --test` over `files` from the repository root; its exit status. */
+/**
+ * `node --test` over `files` for a hook: without the variables git exports to name the repository being committed
+ * (`git-env.ts`, `hook-fixture.ts` pins it).
+ */
 export function runUnitTests(files: readonly string[], passthrough: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): number {
-  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env }).status ?? 1;
+  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env: withoutRepository(env) }).status ?? 1;
 }
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -73,5 +77,6 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     process.exit(0);
   }
   const files = areas.flatMap((area) => area.files);
-  process.exit(runUnitTests(files, passthrough));
+  const status = runUnitTests(files, passthrough);
+  process.exit(status);
 }
