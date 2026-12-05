@@ -31,10 +31,12 @@ test("the graph follows a chain of imports and a child process named by new URL"
 });
 
 test("a changed test file runs itself and the tests that import it, not its package", () => {
-  assert.deepEqual(selected("scripts/check-lock.test.ts"), ["scripts/check-lock.test.ts"]);
-  const lock = selected("scripts/check-lock.ts");
-  assert.deepEqual(lock, ["scripts/check-lock.test.ts"], "one script's own test, not the whole scripts area");
-  assert.ok(unitFilesFor(["scripts/check-lock.ts"], all, unitAreas(root)).length > lock.length, "the package rule ran 24");
+  // A file that exists in this tree: the earlier example here was `check-lock.ts`, which the machine slot' worth of
+  // commits deleted, and a test naming a deleted file fails for a reason that has nothing to do with selection.
+  assert.deepEqual(selected("scripts/checked-tree.test.ts"), ["scripts/checked-tree.test.ts"]);
+  const own = selected("scripts/checked-tree.ts");
+  assert.deepEqual(own, ["scripts/checked-tree.test.ts"], "one script's own test, not the whole scripts area");
+  assert.ok(unitFilesFor(["scripts/checked-tree.ts"], all, unitAreas(root)).length > own.length, "the package rule runs the whole area");
 });
 
 test("a changed source file runs the tests that reach it, and never nothing", () => {
