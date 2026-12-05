@@ -10,6 +10,7 @@ import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { type DeliveryContext, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
+import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -24,7 +25,10 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 
 type Step =
   | { readonly kind: "wait"; readonly taskId: number }
-  | { readonly kind: "recorded" | "live" | "resumed"; readonly result: DeliverResult };
+  | { readonly kind: "recorded" | "resumed"; readonly result: DeliverResult }
+  // The message joins a period that is still open: `lane` is the Executor conversation it reaches, and `input` that
+  // period's own, whose workspace the message may be the fix for (place.ts `placeDelivered`).
+  | { readonly kind: "live"; readonly result: DeliverResult; readonly input: TicketInput; readonly lane: number | null };
 
 function validate(input: DeliverInput): void {
   const ok =
@@ -200,7 +204,10 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const latest = periods.at(-1);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
+          const checkpoint = checkpointOf(latest);
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
+          // A period still open keeps one, and a message joins the conversation in it (place.ts `placeDelivered`).
+          const openLane = checkpoint?.phase === "settle" ? checkpoint.lane : null;
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
@@ -309,10 +316,9 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             if (threads.length === 0) threads.push({ threadKey: inputOf(latest).startThread, kind: "start", at: now });
             threads.push({ threadKey: primary, kind: "attached", at: now });
           }
-          return {
-            kind,
-            result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
-          };
+          const result: DeliverResult = { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) };
+          if (kind === "live") return { kind, result, input: inputOf(latest), lane: openLane };
+          return { kind, result };
         }, CTX));
 
         if (step.kind !== "wait") break;
@@ -339,6 +345,10 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
         await rt.failpoint("deliver.after-commit");
       }
       if (step.result.result === "delivered") {
+        // A period that is still open runs no start phase again, and the failure line sends the Executor to a `blocked`
+        // Report, which keeps it open: the message the card promised makes the worktree the Ticket could not make is what
+        // makes it, and the same conversation moves into it before the message reaches it.
+        if (step.kind === "live" && step.lane !== null) await placeDelivered(rt, step.input, step.lane as ConversationId);
         await driveDeliveries(rt, ticketId);
         await rt.failpoint("deliver.after-handoff");
       }
