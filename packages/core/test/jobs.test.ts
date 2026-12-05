@@ -62,11 +62,11 @@ async function startJobs(options: Pick<StartConfig, "storage" | "testHooks" | "o
 
 // The built-in Executor, which has the shell: its own command outlives its call as the Ticket's job, and the job's end
 // arrives as a delivery that starts its next run.
-async function startExecutorJobs(options: { readonly limitSeconds?: number } = {}) {
+async function startExecutorJobs(options: { readonly limitSeconds?: number; readonly sleepSeconds?: number } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-worker-"));
   const exec = scripted((last, index) =>
     index === 0
-      ? call("bash", { command: "echo job-output-here; sleep 5" })
+      ? call("bash", { command: `echo job-output-here; sleep ${options.sleepSeconds ?? 5}` })
       : last.text.includes("[job ")
         ? call("report", { state: "ready", text: "the job finished", evidence: last.text.slice(0, 200) })
         : say("waiting"));
@@ -165,7 +165,8 @@ test("JB3: a job that finishes before the limit after it was detached reports to
 });
 
 test("JB4: a Ticket that ends kills the job it owns", TEST_OPTIONS, async () => {
-  const { pivot, dir } = await startExecutorJobs();
+  // Long enough that a loaded machine cannot finish it between the background check and the stop.
+  const { pivot, dir } = await startExecutorJobs({ sleepSeconds: 120 });
   try {
     await pivot.core.receive(consoleTrigger("m1", "run a slow command"));
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
