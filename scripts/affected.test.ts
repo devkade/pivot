@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ALL, explain, LAUNCHER_FILES, LAUNCHER_TEST, packageOf, PERIOD_FILES, reach, runUnitTests, unitFilesFor, workspaces } from "./affected.ts";
 import { hookFixture } from "./hook-fixture.ts";
-import { DEFAULT_TEST_CONCURRENCY, splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
+import { DEFAULT_TEST_CONCURRENCY, DEFAULT_TEST_TIMEOUT_MS, splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const all = workspaces();
@@ -17,13 +17,17 @@ test("only flags after the first -- are passed to node --test", () => {
   });
 });
 
-test("node --test gets a default concurrency cap that PIVOT_TEST_CONCURRENCY or an explicit flag replaces", () => {
-  assert.deepEqual(testRunnerArgs(["--test-shard=1/2"], {}), [`--test-concurrency=${DEFAULT_TEST_CONCURRENCY}`, "--test-shard=1/2"]);
-  assert.deepEqual(testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "2" }), ["--test-concurrency=2"]);
-  assert.deepEqual(testRunnerArgs(["--test-concurrency=8"], { PIVOT_TEST_CONCURRENCY: "2" }), ["--test-concurrency=8"]);
+test("node --test gets a default concurrency cap and test timeout that the environment or an explicit flag replaces", () => {
+  const timeout = `--test-timeout=${DEFAULT_TEST_TIMEOUT_MS}`;
+  assert.deepEqual(testRunnerArgs(["--test-shard=1/2"], {}), [`--test-concurrency=${DEFAULT_TEST_CONCURRENCY}`, timeout, "--test-force-exit", "--test-shard=1/2"]);
+  assert.deepEqual(testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "2", PIVOT_TEST_TIMEOUT_MS: "1000" }), ["--test-concurrency=2", "--test-timeout=1000", "--test-force-exit"]);
+  const own = ["--test-concurrency=8", "--test-timeout", "0", "--test-force-exit"];
+  assert.deepEqual(testRunnerArgs(own, { PIVOT_TEST_CONCURRENCY: "2" }), own);
   assert.throws(() => testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "0" }), /not a positive whole number/);
+  assert.throws(() => testRunnerArgs([], { PIVOT_TEST_TIMEOUT_MS: "soon" }), /not a positive whole number/);
   const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-  assert.match(scripts["test:e2e"] ?? "", new RegExp(`--test-concurrency=\\$\\{PIVOT_TEST_CONCURRENCY:-${DEFAULT_TEST_CONCURRENCY}\\}`), "test:e2e repeats the default");
+  // test:e2e goes through a script that passes the same flags, so `npm run test:e2e -- --test-shard=1/2` reaches it too.
+  assert.match(scripts["test:e2e"] ?? "", /machine-slot\.ts "node scripts\/test-e2e\.ts"/);
 });
 
 test("a path belongs to the workspace whose directory it sits in, longest prefix first", () => {
