@@ -31,8 +31,9 @@ const PINNED = {
   // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
   // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way; then a
   // preamble per role, Main's and the Executor's, once Main got the same sections; then one bash rule for both roles, that
-  // a command outliving its call comes back as a message (never poll).
-  codingTools: "0e3e0720a56ee0a6a406beee4a5c5735d953e07d56a576b94b394f49f353e420",
+  // a command outliving its call comes back as a message (never poll); then a second bash rule, that a search uses rg and
+  // ast-grep. Both bash rules are measured together, since they render as one block.
+  codingTools: "2ce153b6c38b5e1209ede6c232b1efc1358f5cda5fcaeff5943ee38002adb577",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
