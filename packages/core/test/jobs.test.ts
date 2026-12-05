@@ -383,7 +383,9 @@ for (const failure of ["handover", "ticket lookup"] as const) {
       assert.ok(job, "the job was durably recorded before optional work failed");
       assert.match(reply, /Job j1 keeps running in the background/);
       assert.ok(alive(job.pid), "Main did not kill the adopted process");
-      assert.equal(await readFile(job.out, "utf8"), "before-detach\n");
+      // The detached child writes this line itself, after Pivot has already answered, so it is a condition of its own:
+      // waiting only for the tool result read the file before the child got as far as writing it.
+      await until(async () => (await readFile(job.out, "utf8")) === "before-detach\n", "the detached command's first line to reach its output file");
       assert.deepEqual(reports, [error]);
 
       await writeFile(go, "");
