@@ -144,6 +144,31 @@ test("the command sees PIVOT_CHECK_LOCK=held, and its exit code is the run's", {
   assert.equal(after.stderr, "", "a failing command leaves the slot free");
 });
 
+// The review on this branch's first head: a child whose parent exits is reparented to pid 1, which takes it out of the
+// slot's process tree. The hold limit promised to stop everything the run started, and its tree walk lost that child and
+// let the slot go while it still ran.
+test("a grandchild reparented into a group of its own is stopped before the slot is let go", { timeout: 90_000 }, async (t) => {
+  const { dir, env } = await scratch(t);
+  const pidFile = join(dir, "pid");
+  const child = join(dir, "child.sh");
+  // The child records its own pid, ignores SIGTERM and sleeps. Its parent exits at once, so it reparents to pid 1: only
+  // the group signal or the SIGKILL reaches it, never SIGTERM.
+  writeFileSync(child, `#!/bin/sh\necho $$ > "$1"\ntrap "" TERM\nsleep 40\n`);
+  const limited = { ...env, PIVOT_CHECK_LOCK_MAX_SECONDS: "1" };
+  const started = Date.now();
+  const stuck = slotted(limited, `sh -c "sh '${child}' '${pidFile}' &" ; sleep 60`);
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", "the reparented child to start");
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  const run = await stuck.done;
+  assert.equal(run.code, 124, run.stderr);
+  // The run ended within the limit plus its two grace periods, so nothing was left waiting on the child's own sleep.
+  assert.ok(Date.now() - started < 20_000, `the run took ${Date.now() - started} ms, so it waited for the child`);
+  // The contract the doc states: no answer until they are gone, so the run ended means this child has ended too.
+  const alive = (): boolean => /^\s*[^Z\s]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout);
+  assert.equal(alive(), false, `the reparented child ${pid} is still running after the slot was let go`);
+  assert.equal((await slotted(env, "true").done).code, 0, "and the slot is free afterwards");
+});
+
 // A test that never ended held the check lock for about 27 minutes on 2026-12-04.
 test("a run that holds the slot past its limit is stopped with everything it started, and the next run goes ahead", { timeout: 60_000 }, async (t) => {
   const { dir, env } = await scratch(t);
