@@ -100,7 +100,8 @@ one host running the suite at once pushed the load past 50 and made 3–4 tests 
 run one after another, the same code failed none. A second run waits and prints, once a minute, which process holds the
 slot, for how long, and in which directory. A slotted script that calls another slotted one does not wait on itself
 (`PIVOT_CHECK_LOCK=held` is set for the command). `PIVOT_CHECK_LOCK=off` skips the slot; the CI workflows set it,
-since each job has its own machine.
+since each job has its own machine. A run that holds the slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`)
+is stopped with everything it started and ends with 124.
 
 The pre-commit hook skips `check:static` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included

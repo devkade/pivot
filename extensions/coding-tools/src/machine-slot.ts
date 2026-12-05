@@ -15,9 +15,10 @@
 // PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `npm test`) does not
 // wait on itself. PIVOT_CHECK_LOCK_PORT moves the slot (tests); the default is 47317. A run that holds the slot longer
 // than PIVOT_CHECK_LOCK_MAX_SECONDS (default an hour) is stopped, with everything it started, and ends with 124.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +31,14 @@ const ASK_MS = 2000;
 // A listener that never answers as a slot holder for this many polls is some other program on the port; waiting on it
 // would never end.
 const FOREIGN_LISTENER_POLLS = 4;
+// The longest one run may hold the slot before its command is stopped. On 2026-12-04 a test that never ended held the
+// check lock for about 27 minutes while every other session's check waited. A full `npm run check` takes a fraction of
+// this; a release's run of every kill test may need PIVOT_CHECK_LOCK_MAX_SECONDS raised.
+export const DEFAULT_MAX_HOLD_SECONDS = 3600;
+const TERM_GRACE_MS = 2000;
+const KILL_GRACE_MS = 1000;
+const STEP_MS = 50;
+
 const BASH = existsSync("/bin/bash") ? "/bin/bash" : "bash";
 
 export interface Holder {
@@ -43,6 +52,12 @@ export function slotPort(env: NodeJS.ProcessEnv = process.env): number {
   const port = Number(env.PIVOT_CHECK_LOCK_PORT ?? DEFAULT_SLOT_PORT);
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new RangeError(`PIVOT_CHECK_LOCK_PORT: ${env.PIVOT_CHECK_LOCK_PORT} is not a port`);
   return port;
+}
+
+export function maxHoldSeconds(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.PIVOT_CHECK_LOCK_MAX_SECONDS ?? String(DEFAULT_MAX_HOLD_SECONDS);
+  if (!/^[1-9]\d*$/.test(raw)) throw new RangeError(`PIVOT_CHECK_LOCK_MAX_SECONDS: ${raw} is not a positive whole number`);
+  return Number(raw);
 }
 
 export function duration(ms: number): string {
@@ -116,6 +131,57 @@ export async function acquire(port: number, command: string, log: (line: string)
   }
 }
 
+/** Every live process below this one, from `ps`: what the hold limit stops, whichever process group each sits in. */
+function descendants(): number[] {
+  const children = new Map<number, number[]>();
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,stat="], { encoding: "utf8" });
+  for (const line of ps.stdout.split("\n")) {
+    const [pid, ppid, stat] = line.trim().split(/\s+/);
+    if (pid === undefined || ppid === undefined || stat === undefined || stat.startsWith("Z")) continue;
+    const [pidNumber, ppidNumber] = [Number(pid), Number(ppid)];
+    // `ps` is this process's own child; it must not count as one to stop.
+    if (!Number.isInteger(pidNumber) || pidNumber === ps.pid) continue;
+    children.set(ppidNumber, [...(children.get(ppidNumber) ?? []), pidNumber]);
+  }
+  const found: number[] = [];
+  const visit = (pid: number): void => {
+    for (const child of children.get(pid) ?? []) {
+      found.push(child);
+      visit(child);
+    }
+  };
+  visit(process.pid);
+  return found;
+}
+
+function signalAll(pids: readonly number[], signal: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // ended in the meantime
+    }
+  }
+}
+
+async function untilGone(ms: number): Promise<number[]> {
+  let left = descendants();
+  for (let waited = 0; left.length > 0 && waited < ms; waited += STEP_MS) {
+    await new Promise((done) => setTimeout(done, STEP_MS));
+    left = descendants();
+  }
+  return left;
+}
+
+/** Stops everything below this process: SIGTERM, a grace period, then SIGKILL, and no answer until none is left. */
+async function stopDescendants(): Promise<void> {
+  signalAll(descendants(), "SIGTERM");
+  const left = await untilGone(TERM_GRACE_MS);
+  if (left.length === 0) return;
+  signalAll(left, "SIGKILL");
+  await untilGone(KILL_GRACE_MS);
+}
+
 // The command runs in a process group of its own, which this wrapper can signal without signalling itself, and a watcher
 // stops that group when the slot process dies: a killed run must not keep loading the machine beside the next one. The
 // command is a positional argument, never part of this script, so no quoting of it can change what the wrapper does.
@@ -135,14 +201,37 @@ kill -KILL -"$watcher" 2>/dev/null
 exit "$code"
 `;
 
-/** Runs `command` in bash and answers its exit code. */
-function run(command: string, env: NodeJS.ProcessEnv): Promise<number> {
+/**
+ * Runs `command` in bash and answers its exit code. With `seconds`, a command still running then is stopped (SIGTERM to
+ * it and everything below it, SIGKILL after a grace period, and the slot is let go only once they are gone) and the run
+ * ends with 124, the code `timeout(1)` uses.
+ */
+function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise<number> {
   return new Promise((done) => {
     const child = spawn(BASH, ["-c", WRAP, "machine-slot", command], { stdio: "inherit", env });
     // Ctrl-C reaches the child through the process group; a kill aimed at this process alone is passed on.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
-    child.on("error", () => done(127));
-    child.on("exit", (code, signal) => done(code ?? 128 + (signal === null ? 1 : 1)));
+    let stopping: Promise<void> | undefined;
+    const stop = (): Promise<void> =>
+      (stopping ??= (async () => {
+        console.error(`\ncheck-lock: stopped the command after holding the lock for ${duration((seconds ?? 0) * 1000)} (PIVOT_CHECK_LOCK_MAX_SECONDS); other sessions were waiting`);
+        await stopDescendants();
+      })());
+    const timer =
+      seconds === undefined
+        ? undefined
+        : setTimeout(() => {
+            void stop();
+          }, seconds * 1000);
+    child.on("error", () => {
+      clearTimeout(timer);
+      done(127);
+    });
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      if (stopping === undefined) return done(code ?? 128 + (signal === null ? 1 : constants.signals[signal]));
+      void stopping.then(() => done(124));
+    });
   });
 }
 
@@ -188,9 +277,10 @@ async function main(): Promise<number> {
   const mode = process.env.PIVOT_CHECK_LOCK;
   if (mode === "off" || mode === "held") return run(command, process.env);
   const port = slotPort();
+  const seconds = maxHoldSeconds();
   const server = await acquire(port, command, (line) => console.error(line));
   try {
-    return await run(command, { ...process.env, PIVOT_CHECK_LOCK: "held" });
+    return await run(command, { ...process.env, PIVOT_CHECK_LOCK: "held" }, seconds);
   } finally {
     server.close();
   }
