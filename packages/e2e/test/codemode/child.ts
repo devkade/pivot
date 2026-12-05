@@ -1,6 +1,6 @@
 // The process the codemode SIGKILL test kills: the real host assembly on SQLite with no extension, the built-in Executor
-// with codemode on, and one Ticket whose Executor runs a script. The kill is the script's own second nested call
-// (`kill -9 $PPID`), so the process dies mid-script, after two of the three tool calls.
+// with codemode on, and one Ticket whose Executor runs a script. The kill is the script's own second nested call, which
+// names this process's pid, so the process dies mid-script, after two of the three tool calls.
 //
 //   node child.ts --dir <dir> --phase run|recover --scenario codemode [--tag <label>]
 //
@@ -15,7 +15,7 @@ import { threadKey } from "@pivot/extension-api";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { bashEntry, codingToolEntry } from "../bash-tool.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
-import { RESULT_TEXT, SCRIPT, SOURCE, TRIGGER_ID } from "./shared.ts";
+import { RESULT_TEXT, script, SOURCE, TRIGGER_ID } from "./shared.ts";
 import { changeSignal, waitUntil } from "@pivot/extension-api/testing";
 
 const { values } = parseArgs({ options: { dir: { type: "string" }, phase: { type: "string" }, scenario: { type: "string" }, tag: { type: "string" } } });
@@ -69,7 +69,8 @@ const exec = scripted(async (messages) => {
     return call("report", { state: "ready", text: RESULT_TEXT, evidence: last.text.slice(0, 200) });
   }
   // One script, then the report: the script is where the kill happens.
-  if (toolResults.length === 0) return call("codemode", { code: SCRIPT });
+  // The kill names this process, so it lands on the host and not on the job's collector under it.
+  if (toolResults.length === 0) return call("codemode", { code: script(process.pid) });
   reported = true;
   // After Recovery the script comes back as an error that names what ran: report that, not a claim of success.
   const interrupted = last.text.includes("may have partially run");
