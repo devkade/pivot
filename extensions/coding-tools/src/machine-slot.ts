@@ -342,9 +342,14 @@ export function isHeavy(command: string): boolean {
 }
 
 async function main(): Promise<number> {
-  const command = process.argv.slice(2).join(" ");
+  // The first argument is the command; anything after it is what a caller appended (npm appends `npm run x -- <flags>`
+  // to the script's own command line). Those are re-quoted one by one instead of joined with spaces: a value with a space
+  // in it, `--test-name-pattern "a test name"`, otherwise splits into words the inner script then refuses, and the suite
+  // never starts (a review finding on this branch's third head).
+  const [first, ...rest] = process.argv.slice(2);
+  const command = first === undefined ? "" : [first, ...rest.map(quote)].join(" ");
   if (command.trim() === "") {
-    console.error(`usage: node ${MACHINE_SLOT} "<shell command>"`);
+    console.error(`usage: node ${MACHINE_SLOT} "<shell command>" [<argument>…]`);
     return 2;
   }
   const mode = process.env.PIVOT_CHECK_LOCK;
