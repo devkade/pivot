@@ -96,7 +96,9 @@ test("a background descendant can write stdout after the call returns (#101)", a
         sleep 0.05
       done
     ) & echo ready`,
-    timeout: 1,
+    // No deadline for this one: the deadline belongs to the command and its process group, so a `cmd &` descendant that
+    // is still working when it fires goes with it. #101 is about the call letting go, not about the deadline.
+    timeout: 0,
   });
   assert.equal(result.isError, undefined);
   await writeFile(join(jobsDir, "go"), "");
