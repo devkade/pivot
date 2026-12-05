@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -69,6 +69,24 @@ test("only an install npm finished after the lock's last change is cloned", (t) 
   const later = new Date(Date.now() + 60_000);
   utimesSync(join(root, "package-lock.json"), later, later);
   assert.equal(installCurrent(root), false, "the lock changed after the install");
+});
+
+test("a lock changed in the same second the install finished is not current either", (t) => {
+  const root = checkout(t);
+  writeFileSync(join(root, "node_modules/.package-lock.json"), "{}");
+  // The install finishes at .100 and the lock changes at .900 of the same second, as a lock edited right after an
+  // install does. Rounded to seconds the two are equal and the older install passed as current.
+  const second = Math.floor(Date.now() / 1000) * 1000;
+  const installed = new Date(second + 100);
+  const changed = new Date(second + 900);
+  utimesSync(join(root, "node_modules/.package-lock.json"), installed, installed);
+  utimesSync(join(root, "package-lock.json"), changed, changed);
+  assert.notEqual(statSync(join(root, "package-lock.json")).mtimeMs, statSync(join(root, "node_modules/.package-lock.json")).mtimeMs, "this file system keeps sub-second times");
+  assert.equal(installCurrent(root), false, "the lock changed after the install, inside one second");
+  // The other order inside one second is a finished install.
+  utimesSync(join(root, "node_modules/.package-lock.json"), changed, changed);
+  utimesSync(join(root, "package-lock.json"), installed, installed);
+  assert.equal(installCurrent(root), true, "the install finished after the lock, inside one second");
 });
 
 test("macOS clones with clonefile, elsewhere with a reflink where the file system has one", () => {
