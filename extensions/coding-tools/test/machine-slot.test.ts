@@ -188,6 +188,27 @@ test("a background child outlives a slotted command that ends on its own, as it 
   process.kill(pid, "SIGKILL");
 });
 
+// The slot takes a command, then the arguments a caller appended to it: `npm run test:e2e -- --test-name-pattern "a b"`
+// hands this entry the pattern as one argument, and joining them with spaces split it into words the inner script then
+// refused, so the suite never started (a review finding on this branch's third head).
+test("an appended argument keeps its spaces and shell characters through the slot", { timeout: 60_000 }, async (t) => {
+  const { dir, env } = await scratch(t);
+  const out = join(dir, "out");
+  // The slot runs `<command> <quoted arguments>`; the command here prints what it receives, one line each.
+  const run1 = spawnSync(process.execPath, [MACHINE_SLOT, `sh -c 'for a in "$@"; do echo "[$a]"; done' slot`, "a b c", "it's", '$HOME', "x;y"], {
+    env: { ...env, PIVOT_CHECK_LOCK: "off" },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.equal(run1.status, 0, run1.stderr);
+  writeFileSync(out, run1.stdout);
+  assert.deepEqual(
+    readFileSync(out, "utf8").trim().split("\n"),
+    ["[a b c]", "[it's]", "[$HOME]", "[x;y]"],
+    "each appended argument arrives whole, and none of it is expanded or split",
+  );
+});
+
 // A test that never ended held the check lock for about 27 minutes on 2026-12-04.
 test("a run that holds the slot past its limit is stopped with everything it started, and the next run goes ahead", { timeout: 60_000 }, async (t) => {
   const { dir, env } = await scratch(t);
