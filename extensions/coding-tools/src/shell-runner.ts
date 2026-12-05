@@ -67,26 +67,41 @@ const COLLECT_OUTPUT = `
     try { process.kill(-process.pid, 'SIGTERM'); } catch {}
     setTimeout(() => { try { process.kill(-process.pid, 'SIGKILL'); } catch {} }, 2000).unref();
   }, Number(seconds) * 1000).unref();
+  let code;
+  let signal;
+  let exited = false;
+  let ended = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    const killed = timedOut ? '\\n[killed at ' + seconds + ' s, the timeout of the call]\\n' : '';
+    if (written + tail.length + killed.length <= limit) {
+      if (tail.length > 0) writeSync(1, tail);
+    } else {
+      // Truncated: the file keeps the start, the notice, and the end, within the cap.
+      const available = limit - Buffer.byteLength(killed) - Buffer.byteLength(notice);
+      const keepTail = Math.min(tail.length, Math.floor(available / 2));
+      const keepHead = Math.min(written, available - keepTail);
+      ftruncateSync(1, keepHead);
+      writeSync(1, notice);
+      if (keepTail > 0) writeSync(1, tail.subarray(tail.length - keepTail));
+    }
+    if (killed !== '') writeSync(1, killed);
+    writeFileSync(exit, timedOut ? '124' : String(code ?? 128 + require('node:os').constants.signals[signal]));
+  };
   child.on('error', () => writeFileSync(exit, '127'));
-  child.on('exit', (code, signal) => {
-    // Let pending output drain this turn, then report the foreground exit without waiting for descendants' EOF.
-    setImmediate(() => setImmediate(() => {
-      done = true;
-      const killed = timedOut ? '\\n[killed at ' + seconds + ' s, the timeout of the call]\\n' : '';
-      if (written + tail.length + killed.length <= limit) {
-        if (tail.length > 0) writeSync(1, tail);
-      } else {
-        // Truncated: the file keeps the start, the notice, and the end, within the cap.
-        const available = limit - Buffer.byteLength(killed) - Buffer.byteLength(notice);
-        const keepTail = Math.min(tail.length, Math.floor(available / 2));
-        const keepHead = Math.min(written, available - keepTail);
-        ftruncateSync(1, keepHead);
-        writeSync(1, notice);
-        if (keepTail > 0) writeSync(1, tail.subarray(tail.length - keepTail));
-      }
-      if (killed !== '') writeSync(1, killed);
-      writeFileSync(exit, timedOut ? '124' : String(code ?? 128 + require('node:os').constants.signals[signal]));
-    }));
+  // The exit code goes in once the command has exited and its output pipe has ended, so nothing it wrote is lost. A
+  // descendant that keeps the pipe open does not hold the code back: a moment after the exit, the code is written anyway.
+  child.stdout.on('end', () => {
+    ended = true;
+    if (exited) finish();
+  });
+  child.on('exit', (exitCode, exitSignal) => {
+    code = exitCode;
+    signal = exitSignal;
+    exited = true;
+    if (ended) finish();
+    else setTimeout(() => finish(), 500).unref();
   });
 `;
 
@@ -192,6 +207,10 @@ async function follow(
 
   // The person asked to stop: the process ends with the call, nothing is left running.
   if (stop.kind === "abort") throw new Error("the command was aborted");
+
+  // The collector writes the notice and the end of the output before the exit code, so a read taken after the code is
+  // seen has everything the command wrote. The poll read the output before the code, which under load can miss the tail.
+  if (stop.kind === "exit") await output.read();
 
   let code = stop.kind === "exit" ? stop.code : undefined;
   if (code === undefined) {
