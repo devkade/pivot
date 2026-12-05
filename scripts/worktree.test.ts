@@ -81,7 +81,10 @@ test("a lock changed in the same second the install finished is not current eith
   const changed = new Date(second + 900);
   utimesSync(join(root, "node_modules/.package-lock.json"), installed, installed);
   utimesSync(join(root, "package-lock.json"), changed, changed);
-  assert.notEqual(statSync(join(root, "package-lock.json")).mtimeMs, statSync(join(root, "node_modules/.package-lock.json")).mtimeMs, "this file system keeps sub-second times");
+  if (statSync(join(root, "package-lock.json")).mtimeMs === statSync(join(root, "node_modules/.package-lock.json")).mtimeMs) {
+    t.skip("a file system with whole-second mtimes cannot express the two edits apart");
+    return;
+  }
   assert.equal(installCurrent(root), false, "the lock changed after the install, inside one second");
   // The other order inside one second is a finished install.
   utimesSync(join(root, "node_modules/.package-lock.json"), changed, changed);
