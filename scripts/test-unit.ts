@@ -57,6 +57,11 @@ export function unitAreas(root = ROOT): readonly UnitArea[] {
   return areas;
 }
 
+/** `node --test` over `files` from the repository root; its exit status. */
+export function runUnitTests(files: readonly string[], passthrough: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): number {
+  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env }).status ?? 1;
+}
+
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const sep = args.indexOf("--");
@@ -68,6 +73,5 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     process.exit(0);
   }
   const files = areas.flatMap((area) => area.files);
-  const result = spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT });
-  process.exit(result.status ?? 1);
+  process.exit(runUnitTests(files, passthrough));
 }
