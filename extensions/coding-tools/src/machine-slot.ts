@@ -131,18 +131,24 @@ export async function acquire(port: number, command: string, log: (line: string)
   }
 }
 
-/** Every live process below this one, from `ps`: what the hold limit stops, whichever process group each sits in. */
-function descendants(): number[] {
-  const children = new Map<number, number[]>();
-  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,stat="], { encoding: "utf8" });
+/** Every live process with its group and parent, from one `ps`: a zombie nobody has reaped does not count. */
+function liveProcesses(): ReadonlyMap<number, { readonly ppid: number; readonly pgid: number }> {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat="], { encoding: "utf8" });
+  const live = new Map<number, { ppid: number; pgid: number }>();
   for (const line of ps.stdout.split("\n")) {
-    const [pid, ppid, stat] = line.trim().split(/\s+/);
-    if (pid === undefined || ppid === undefined || stat === undefined || stat.startsWith("Z")) continue;
-    const [pidNumber, ppidNumber] = [Number(pid), Number(ppid)];
+    const [pid, ppid, pgid, stat] = line.trim().split(/\s+/);
+    if (pid === undefined || ppid === undefined || pgid === undefined || stat === undefined || stat.startsWith("Z")) continue;
     // `ps` is this process's own child; it must not count as one to stop.
-    if (!Number.isInteger(pidNumber) || pidNumber === ps.pid) continue;
-    children.set(ppidNumber, [...(children.get(ppidNumber) ?? []), pidNumber]);
+    if (Number(pid) === ps.pid) continue;
+    live.set(Number(pid), { ppid: Number(ppid), pgid: Number(pgid) });
   }
+  return live;
+}
+
+/** Every live process below this one, from one reading: what the hold limit stops, whichever group each sits in. */
+function descendants(live = liveProcesses()): number[] {
+  const children = new Map<number, number[]>();
+  for (const [pid, { ppid }] of live) children.set(ppid, [...(children.get(ppid) ?? []), pid]);
   const found: number[] = [];
   const visit = (pid: number): void => {
     for (const child of children.get(pid) ?? []) {
@@ -164,33 +170,69 @@ function signalAll(pids: readonly number[], signal: NodeJS.Signals): void {
   }
 }
 
-async function untilGone(ms: number): Promise<number[]> {
-  let left = descendants();
-  for (let waited = 0; left.length > 0 && waited < ms; waited += STEP_MS) {
-    await new Promise((done) => setTimeout(done, STEP_MS));
-    left = descendants();
-  }
-  return left;
+/**
+ * Stops everything the run started, and answers only once none of it is left.
+ *
+ * Two things reach it, and both are needed. The command's process group is signalled by number, which covers a child
+ * whose parent exited: that child reparents to pid 1 and leaves this process's tree, so a walk of the tree alone lost it
+ * and let the slot go while it still ran (a review finding on this branch's first head). The tree is walked as well, for
+ * anything that asked for a group of its own.
+ */
+async function stopDescendants(group: number | undefined): Promise<void> {
+  const owned = new Set(descendants());
+  if (group !== undefined) signalGroup(group, "SIGTERM");
+  signalAll([...owned], "SIGTERM");
+  let left = await untilGone(TERM_GRACE_MS, owned, group);
+  if (left.length === 0) return;
+  if (group !== undefined) signalGroup(group, "SIGKILL");
+  signalAll(left, "SIGKILL");
+  left = await untilGone(KILL_GRACE_MS, owned, group);
+  assertNothingLeft(left);
 }
 
-/** Stops everything below this process: SIGTERM, a grace period, then SIGKILL, and no answer until none is left. */
-async function stopDescendants(): Promise<void> {
-  signalAll(descendants(), "SIGTERM");
-  const left = await untilGone(TERM_GRACE_MS);
+function signalGroup(group: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-group, signal);
+  } catch {
+    // the whole group is gone, which is the state the caller wanted
+  }
+}
+
+/** Says so when something survived both signals, instead of reporting a clean stop the slot cannot back up. */
+function assertNothingLeft(left: readonly number[]): void {
   if (left.length === 0) return;
-  signalAll(left, "SIGKILL");
-  await untilGone(KILL_GRACE_MS);
+  console.error(`check-lock: ${left.length} process(es) survived the stop (${left.join(", ")}); the slot is still let go`);
+}
+
+/**
+ * Waits up to `ms` for every pid in `owned` and in the run's group to end, and answers the ones still live. One `ps`
+ * reading serves both, and the wait runs twice per stop.
+ */
+async function untilGone(ms: number, owned: Set<number>, group: number | undefined): Promise<number[]> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const live = liveProcesses();
+    for (const pid of descendants(live)) owned.add(pid);
+    const left = [...live].filter(([pid, { pgid }]) => pid !== process.pid && (owned.has(pid) || (group !== undefined && pgid === group))).map(([pid]) => pid);
+    if (left.length === 0 || Date.now() >= deadline) return left;
+    await new Promise((done) => setTimeout(done, STEP_MS));
+  }
 }
 
 // The command runs in a process group of its own, which this wrapper can signal without signalling itself, and a watcher
 // stops that group when the slot process dies: a killed run must not keep loading the machine beside the next one. The
 // command is a positional argument, never part of this script, so no quoting of it can change what the wrapper does.
+//
+// The group's id is the wrapper's own child pid, which the slot reads back from `group=`: everything the command starts
+// inherits that group unless it asks for one of its own, so a child whose parent exits (which reparents it to pid 1 and
+// takes it out of the slot's process tree) is still in the group and is stopped with the rest.
 const WRAP = `
 command=$1
 pivot=$PPID
 set -m
 "$BASH" -c "$command" &
 group=$!
+echo "group=$group" >&3
 ( while kill -0 $$ 2>/dev/null && kill -0 "$pivot" 2>/dev/null && kill -0 -"$group" 2>/dev/null; do sleep 0.5; done
   kill -KILL -"$group" 2>/dev/null ) >/dev/null 2>&1 &
 watcher=$!
@@ -208,14 +250,24 @@ exit "$code"
  */
 function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise<number> {
   return new Promise((done) => {
-    const child = spawn(BASH, ["-c", WRAP, "machine-slot", command], { stdio: "inherit", env });
+    // fd 3 is the wrapper's own channel back to this process: one line, `group=<pid>`, written before the command
+    // starts. It is how the hold limit learns the command's process group, which reaches the children a tree walk cannot.
+    const child = spawn(BASH, ["-c", WRAP, "machine-slot", command], { stdio: ["inherit", "inherit", "inherit", "pipe"], env });
+    let reported = "";
+    child.stdio[3]?.on("data", (chunk: Buffer) => {
+      reported += chunk.toString();
+    });
+    const group = (): number | undefined => {
+      const match = /group=(\d+)/.exec(reported);
+      return match === null ? undefined : Number(match[1]);
+    };
     // Ctrl-C reaches the child through the process group; a kill aimed at this process alone is passed on.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> =>
       (stopping ??= (async () => {
         console.error(`\ncheck-lock: stopped the command after holding the lock for ${duration((seconds ?? 0) * 1000)} (PIVOT_CHECK_LOCK_MAX_SECONDS); other sessions were waiting`);
-        await stopDescendants();
+        await stopDescendants(group());
       })());
     const timer =
       seconds === undefined
@@ -223,14 +275,14 @@ function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise
         : setTimeout(() => {
             void stop();
           }, seconds * 1000);
-    child.on("error", () => {
+    const finish = (code: number): void => {
       clearTimeout(timer);
-      done(127);
-    });
+      done(code);
+    };
+    child.on("error", () => finish(127));
     child.on("exit", (code, signal) => {
-      clearTimeout(timer);
-      if (stopping === undefined) return done(code ?? 128 + (signal === null ? 1 : constants.signals[signal]));
-      void stopping.then(() => done(124));
+      if (stopping === undefined) return finish(code ?? 128 + (signal === null ? 1 : constants.signals[signal]));
+      void stopping.then(() => finish(124));
     });
   });
 }
