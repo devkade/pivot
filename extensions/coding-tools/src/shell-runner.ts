@@ -40,26 +40,32 @@ const OUTPUT_LIMIT_NOTICE = `\n[output truncated at ${OUTPUT_BYTES / 1024} KiB]\
 // group (SIGTERM, which it ignores itself, then SIGKILL) and its exit code is 124, the one `timeout(1)` uses.
 const COLLECT_OUTPUT = `
   const { spawn } = require('node:child_process');
-  const { ftruncateSync, writeFileSync, writeSync } = require('node:fs');
+  const { writeFileSync, writeSync } = require('node:fs');
   const [bash, command, exit, notice, cap, seconds] = process.argv.slice(1);
   const limit = Number(cap);
-  const room = limit - Buffer.byteLength(notice);
-  const tailRoom = Math.floor(room / 2);
+  // The file streams its first half as the command runs, so a call that is waiting sees progress; the rest is held in
+  // memory and appended when the command ends. The file is only ever appended to and never grows past the cap, which a
+  // reader following it with an offset relies on.
+  const streamed = Math.floor((limit - Buffer.byteLength(notice)) / 2);
   let written = 0;
   let tail = Buffer.alloc(0);
+  let dropped = false;
   let done = false;
   let timedOut = false;
   const child = spawn(bash, ['-c', 'exec "$0" -c "$1" 2>&1', bash, command], { stdio: ['ignore', 'pipe', 'inherit'] });
-  // The file streams the first part of the output as it comes, so a call that is still waiting shows progress. Up to
-  // room bytes go straight to the file; past that the output is held as its last tailRoom bytes, and only output beyond
-  // both is dropped (a run of at most the cap is kept whole).
   child.stdout.on('data', (chunk) => {
     if (done) return;
-    const head = Math.max(0, Math.min(room - written, chunk.length));
+    const head = Math.max(0, Math.min(streamed - written, chunk.length));
     if (head > 0) written += writeSync(1, chunk.subarray(0, head));
     if (head === chunk.length) return;
+    // The tail keeps its end: what the whole cap still has room for, less what the notice needs if this turns out to be
+    // the truncated case.
     tail = Buffer.concat([tail, chunk.subarray(head)]);
-    if (tail.length > tailRoom) tail = tail.subarray(tail.length - tailRoom);
+    const room = limit - written;
+    if (tail.length > room) {
+      dropped = true;
+      tail = tail.subarray(tail.length - room);
+    }
   });
   if (Number(seconds) > 0) setTimeout(() => {
     timedOut = true;
@@ -75,14 +81,12 @@ const COLLECT_OUTPUT = `
     if (done) return;
     done = true;
     const killed = timedOut ? '\\n[killed at ' + seconds + ' s, the timeout of the call]\\n' : '';
-    if (written + tail.length + killed.length <= limit) {
+    const kept = limit - written - killed.length;
+    if (!dropped && tail.length + killed.length <= kept) {
       if (tail.length > 0) writeSync(1, tail);
     } else {
-      // Truncated: the file keeps the start, the notice, and the end, within the cap.
-      const available = limit - Buffer.byteLength(killed) - Buffer.byteLength(notice);
-      const keepTail = Math.min(tail.length, Math.floor(available / 2));
-      const keepHead = Math.min(written, available - keepTail);
-      ftruncateSync(1, keepHead);
+      // Over the cap: the file keeps what it already streamed, then the notice, then the end of the output, up to the cap.
+      const keepTail = Math.max(0, kept - Buffer.byteLength(notice));
       writeSync(1, notice);
       if (keepTail > 0) writeSync(1, tail.subarray(tail.length - keepTail));
     }
@@ -250,7 +254,8 @@ async function poll(job: RunningJob, read: () => Promise<void>, aborted: () => b
 function streamOutput(path: string, api: ToolExecutionApi) {
   let offset = 0;
   let truncated = false;
-  const decoder = new StringDecoder("utf8");  return {
+  const decoder = new StringDecoder("utf8");
+  return {
     async read(): Promise<void> {
       const handle = await open(path, "r").catch(() => undefined);
       if (handle === undefined) return;
