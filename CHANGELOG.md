@@ -114,6 +114,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   nudges it and no longer ends the Ticket as failed one nudge later. The command's end arrives as the Ticket's next run
   (as a person's follow-up does), and the loop follows that run like any other (`builtin-self-check.test.ts`,
   `jobs.test.ts`).
+- A Ticket waiting on its own command is not a stalled Ticket. The core posts a heartbeat in the Ticket's start thread
+  every 15 minutes naming the job, how long it has run and the command, with no model turn spent on it; the Watchdog skips
+  a Ticket whose own job runs, and starts its stall clock again from the job's end (`jobs.test.ts` JB3b,
+  `extensions/watchdog/test/stalled.test.ts` T6).
+- A run that ends without a Report while its Ticket has a command running is waiting, not unfinished: the core no longer
+  nudges it and no longer ends the Ticket as failed one nudge later. The command's end arrives as the Ticket's next run
+  (as a person's follow-up does), and the loop follows that run like any other (`builtin-self-check.test.ts`,
+  `jobs.test.ts`).
 - Main and an Executor share one shell runner, so a command never holds the run that started it. A command still
   running after `extensions.tool-bash.settings.backgroundSeconds` (default 60) moves to the background as a
   job of that role: Main's, or the Ticket's own for an Executor. A message arriving mid-command frees the call at once,

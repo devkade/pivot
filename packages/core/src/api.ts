@@ -450,7 +450,9 @@ export type ReadQuery =
   /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
   /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
-  | { readonly kind: "compaction"; readonly conversation: ConversationRef };
+  | { readonly kind: "compaction"; readonly conversation: ConversationRef }
+  /** The background shell jobs still running, then the recent ones, newest first: what a Watchdog reads to tell a Ticket waiting on its own command from a stalled one. @slice S11 */
+  | { readonly kind: "jobs" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -471,7 +473,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                 ? AgentSettings | undefined
                 : Q extends { readonly kind: "compaction" }
                   ? CompactionStatus | undefined
-                  : never;
+                  : Q extends { readonly kind: "jobs" }
+                    ? readonly JobSummary[]
+                    : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 export interface JobSummary {

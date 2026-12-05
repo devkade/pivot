@@ -51,6 +51,9 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
   const findings: Finding[] = [];
   for (const ticket of tickets) {
     if (!ctx.watchStages.includes(ticket.stage)) continue;
+    // A Ticket waiting on its own background job is alive: the core posts a heartbeat naming the job (job-heartbeat.ts),
+    // and the job's end starts the Executor's next run, so silence here is the design and not a stall.
+    if (ticket.runningJob !== undefined) continue;
     const report = ticket.latestReport;
     if (report !== undefined && ctx.quietReportStates.includes(report.state)) continue;
     const source = report?.receivedAt ?? ctx.firstSeen.get(firstSeenKey(ticket));

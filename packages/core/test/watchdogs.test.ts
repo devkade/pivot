@@ -30,12 +30,12 @@ test("W1: starting stops each Watchdog when the session closes, and builds one p
   await withTimeout(stopped.promise, "the Watchdog to stop");
 });
 
-test("W2: the reader makes only the three read queries", async () => {
+test("W2: the reader makes only the four read queries", async () => {
   const kinds: string[] = [];
   const core = {
     read: async (query: { kind: string }) => {
       kinds.push(query.kind);
-      return query.kind === "open-tickets" || query.kind === "health" ? [] : undefined;
+      return query.kind === "open-tickets" || query.kind === "health" || query.kind === "jobs" ? [] : undefined;
     },
   };
   const reader = watchdogReaderOf(core as never);
@@ -43,7 +43,7 @@ test("W2: the reader makes only the three read queries", async () => {
   await reader.health();
   await reader.openTickets();
   assert.equal(await reader.thread("discord:c1"), undefined);
-  assert.deepEqual(kinds, ["health", "open-tickets", "thread"]);
+  assert.deepEqual(kinds, ["health", "open-tickets", "jobs", "thread"]);
 });
 
 test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", async () => {
@@ -62,7 +62,10 @@ test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", 
     executor: "dropped",
   };
   const thread = { threadKey: "discord:c1", tickets: ["t1"], lastMessageAt: 7, lastMessageOrder: "12", extra: "dropped" };
-  const core = { read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "thread" ? thread : undefined) };
+  const job = { id: "j1", command: "npm test", owner: { kind: "ticket", ticketId: "t1" }, state: { kind: "running" }, startedAtMs: 6 };
+  const core = {
+    read: async (query: { kind: string }) => (query.kind === "open-tickets" ? [ticket] : query.kind === "thread" ? thread : query.kind === "jobs" ? [job] : undefined),
+  };
   const reader = watchdogReaderOf(core as never);
   const [snapshot] = await reader.openTickets();
   assert.deepEqual(snapshot, {
@@ -76,6 +79,7 @@ test("W3: the reader narrows a TicketView and a ThreadView to their snapshots", 
     openingAt: 4,
     openingAfter: "11",
     latestReport: { state: "progress", text: "half", receivedAt: 5 },
+    runningJob: { id: "j1", startedAtMs: 6 },
   });
   assert.deepEqual(await reader.thread("discord:c1"), { tickets: ["t1"], lastMessageAt: 7, lastMessageOrder: "12" });
 });

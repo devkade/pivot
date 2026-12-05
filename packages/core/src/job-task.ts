@@ -1,5 +1,6 @@
 // The state machine of one background shell job: watch the process, and announce its end to its owner, Main or the
-// Executor of the Ticket whose shell started it (`.scratch/main-never-blocks/issues/02`).
+// Executor of the Ticket whose shell started it (`.scratch/main-never-blocks/issues/02`). While a Ticket's job runs, the
+// Ticket's threads hear from it on the heartbeat cadence without anyone's turn.
 //
 // Not `abandonOnRestart`: after a restart the phase runs again and re-adopts the process from the record (pid plus
 // start time), which is the whole restart story. The task carries no state of its own; the record is the state.
@@ -7,6 +8,7 @@ import { defineTask } from "@earendil-works/pi-durable";
 import { JobDoc, JobIndexDoc, type JobDelivery, type JobState } from "./docs.ts";
 import { deliverJobEnd } from "./deliver.ts";
 import { deleteDroppedFiles, KILLED_BY_TICKET_END, jobEnd, killGroup, readTail, retire } from "./jobs.ts";
+import { JOB_HEARTBEAT_MS, postJobHeartbeat } from "./job-heartbeat.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /** How often the watch phase looks at the process and the clock. */
@@ -69,6 +71,10 @@ export function createJobTask(runtimeOf: () => Runtime) {
               return { status: "running", checkpoint: { phase: "deliver" } };
             }, context);
             return;
+          }
+          if (record.owner.kind === "ticket") {
+            const beats = Math.floor((rt.now() - record.startedAtMs) / JOB_HEARTBEAT_MS);
+            if (beats > 0) await postJobHeartbeat(runtimeOf(), record.owner.ticketId, record, beats);
           }
           await sleep(rt, WATCH_INTERVAL_MS);
         }

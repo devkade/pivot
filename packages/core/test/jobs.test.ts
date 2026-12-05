@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { StartConfig, Started } from "./kit.ts";
 import { CONSOLE_SOURCE, call, consoleTrigger, deferred, mainThatAnswersInText, parseReport, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Last } from "./kit.ts";
 import { ticketIdOf } from "../src/ids.ts";
+import { watchdogReaderOf } from "../src/watchdogs.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 
 const TEST_OPTIONS = { timeout: 60_000 };
@@ -61,7 +62,7 @@ async function startJobs(options: Pick<StartConfig, "storage" | "testHooks" | "o
 
 // The built-in Executor, which has the shell: its own command outlives its call as the Ticket's job, and the job's end
 // arrives as a delivery that starts its next run.
-async function startExecutorJobs(options: { readonly limitSeconds?: number; readonly sleepSeconds?: number } = {}) {
+async function startExecutorJobs(options: { readonly limitSeconds?: number; readonly now?: () => number; readonly messengerless?: boolean; readonly sleepSeconds?: number } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-worker-"));
   const exec = scripted((last, index) =>
     index === 0
@@ -76,7 +77,8 @@ async function startExecutorJobs(options: { readonly limitSeconds?: number; read
     builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
     bashBackgroundSeconds: options.limitSeconds ?? LIMIT_SECONDS,
     env: workDirEnv,
-    messengerless: true,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    messengerless: options.messengerless ?? true,
   });
   return { pivot, exec, dir };
 }
@@ -172,6 +174,42 @@ test("JB3: a job that finishes before the limit after it was detached reports to
     assert.equal((await pivot.core.jobs()).every((job) => job.owner.kind === "main"), true, "a job under the limit never changes owner");
   } finally {
     await writeFile(go, "").finally(() => pivot.stop());
+  }
+});
+
+// A Ticket waiting on its own command says so in its own thread on the heartbeat
+// cadence, and it costs no model turn (progress.ts relays an Executor's heartbeat through Main; this needs neither).
+test("JB3b: a Ticket waiting on its own job posts a heartbeat naming it, and no model turn runs for it", TEST_OPTIONS, async (t) => {
+  // The heartbeat is a 15-minute cadence, so the core's clock jumps once the command is a job and running.
+  let offset = 0;
+  const { pivot, exec, dir } = await startExecutorJobs({ now: () => Date.now() + offset, messengerless: false });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  try {
+    // A Ticket opened from the fake channel, so its start thread has a channel the core can post in.
+    await pivot.messenger.emit({ text: "run a slow command", addressed: true });
+    await until(async () => (await pivot.core.read({ kind: "open-tickets" })).length > 0, "Main to open the Ticket");
+    const [ticket] = await pivot.core.read({ kind: "open-tickets" });
+    const startThread = ticket!.startThread;
+    await until(async () => (await runningJob(pivot)) !== undefined, "the Executor's command to move to the background");
+    // The run that started the command ends after the tool result; from then on the Executor says nothing until the
+    // job's end, which is the state a heartbeat is for.
+    await until(async () => exec.calls.length >= 2 && exec.calls.every((item) => item.role !== "user" || item.text.startsWith("write hello")), "the Executor's run to end");
+    const calls = exec.calls.length;
+
+    offset = 16 * 60_000;
+    await until(async () => pivot.messenger.posts(startThread).some((entry) => entry.text.includes("Waiting on job j1")), "the heartbeat in the Ticket's thread");
+    const beat = pivot.messenger.posts(startThread).find((entry) => entry.text.includes("Waiting on job j1"))!.text;
+    assert.match(beat, /running for 15 min: echo job-output-here/, "it names the job, how long it ran, and its command");
+    assert.equal(exec.calls.length, calls, `no model turn ran for it: ${JSON.stringify(exec.calls.map((c) => c.text.slice(0, 100)))}`);
+    const [job] = await pivot.core.jobs();
+    assert.equal(job?.state.kind, "running", "the job goes on running");
+
+    // What the Watchdog reads: on a real running job, the Ticket snapshot says so, which is what keeps it from raising
+    // `stalled-ticket` for a Ticket that is waiting. (stalled.test.ts T6 covers the detector itself.)
+    const snapshot = (await watchdogReaderOf(pivot.core).openTickets()).find((item) => item.ticketId === ticket!.ticketId);
+    assert.deepEqual(snapshot?.runningJob, { id: "j1", startedAtMs: job!.startedAtMs });
+  } finally {
+    await pivot.stop();
   }
 });
 

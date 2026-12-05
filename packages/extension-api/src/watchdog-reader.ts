@@ -20,6 +20,11 @@ export interface TicketSnapshot {
   /** This Ticket's own fallback reached its channel, even without platform ordering evidence. */
   readonly openingFallbackSent?: boolean;
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
+  /**
+   * The Ticket's own background job, while one runs. A Ticket waiting on its own command is alive, not stalled: the core
+   * posts a heartbeat for it every heartbeat interval (job-heartbeat.ts), so no Watchdog needs to raise anything.
+   */
+  readonly runningJob?: { readonly id: string; readonly startedAtMs: number };
 }
 
 export interface ThreadSnapshot {

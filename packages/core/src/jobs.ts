@@ -217,16 +217,32 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
   await killGroup(pid);
 }
 
-/** Whether a background job of the Ticket is running now. */
-export async function ticketJobRunning(rt: Runtime, ticketId: string): Promise<boolean> {
+/** What a Ticket's own jobs say about its liveness: the ones running now, and when the newest one that ended did. */
+export interface TicketJobs {
+  readonly running: readonly { readonly id: string; readonly command: string; readonly startedAtMs: number }[];
+  readonly lastEndedAtMs?: number;
+}
+
+/** Every Ticket that has a running or recently ended job, by ticketId. */
+export async function jobsByTicket(rt: Runtime): Promise<ReadonlyMap<string, TicketJobs>> {
   return rt.harness.commit(async (tx) => {
     const index = await tx.doc(JobIndexDoc);
-    for (const id of index.running) {
+    const found = new Map<string, { running: TicketJobs["running"][number][]; lastEndedAtMs?: number }>();
+    for (const id of [...index.running, ...index.recent]) {
       const record = await tx.doc(JobDoc, id, null);
-      if (record.id !== "" && record.owner.kind === "ticket" && record.owner.ticketId === ticketId) return true;
+      if (record.id === "" || record.owner.kind !== "ticket") continue;
+      const entry = found.get(record.owner.ticketId) ?? { running: [] };
+      if (record.state.kind === "running") entry.running.push({ id: record.id, command: record.command, startedAtMs: record.startedAtMs });
+      else if (record.endedAtMs !== undefined) entry.lastEndedAtMs = Math.max(entry.lastEndedAtMs ?? 0, record.endedAtMs);
+      found.set(record.owner.ticketId, entry);
     }
-    return false;
+    return found;
   }, CTX);
+}
+
+/** Whether a background job of the Ticket is running now. */
+export async function ticketJobRunning(rt: Runtime, ticketId: string): Promise<boolean> {
+  return ((await jobsByTicket(rt)).get(ticketId)?.running.length ?? 0) > 0;
 }
 
 /** A Ticket that ends takes its running jobs with it (issue 02, "Ended by its owner"). Idempotent. */

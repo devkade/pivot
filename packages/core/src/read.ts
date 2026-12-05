@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf } from "./ids.ts";
+import { listJobs } from "./jobs.ts";
 import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -112,6 +113,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     }
     case "health":
       return healthBoard(rt);
+    case "jobs":
+      return listJobs(rt);
     case "tickets":
       return searchTickets(rt, query);
     case "agent":

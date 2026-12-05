@@ -128,4 +128,27 @@ describe("stalled-ticket", () => {
     await wd.tick();
     assert.equal(r.rx.accepted.at(-1)!.triggerId, "stalled:Z:1:none");
   });
+
+  it("T6 a Ticket whose own job runs is waiting, not stalled; its job's end is when the clock starts again", async () => {
+    const r = rig();
+    const a = addTicket(r, ticket("A"));
+    const { wd } = await r.start();
+    await wd.tick();
+    r.reader.tickets[0] = { ...a, runningJob: { id: "j1", startedAtMs: r.clock.now() } };
+    for (let i = 0; i < 3; i++) {
+      r.clock.advance(STALL);
+      await wd.tick();
+    }
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), [], "the core posts the heartbeat for a running job; the Watchdog stays quiet");
+
+    // The job ended with no Report since: the silence is the Executor's again, and the epilogue is a fresh clock.
+    r.reader.tickets[0] = { ...a };
+    await wd.tick();
+    r.clock.advance(STALL - 1);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0);
+    r.clock.advance(1);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
+  });
 });

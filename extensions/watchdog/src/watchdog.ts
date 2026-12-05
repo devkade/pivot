@@ -86,7 +86,9 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
       const heard = await heardTickets(reader, open);
       const live = new Set<string>();
       for (const ticket of open) {
-        if (ticket.latestReport !== undefined) continue;
+        // A Ticket whose own job runs is waiting by design (a heartbeat comes from the core): its silence is measured
+        // from when the job ended, so the clock starts at its first sighting after that.
+        if (ticket.latestReport !== undefined || ticket.runningJob !== undefined) continue;
         const key = firstSeenKey(ticket);
         live.add(key);
         if (!firstSeen.has(key)) firstSeen.set(key, now);

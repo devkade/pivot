@@ -13,14 +13,20 @@ import { CoreError } from "./errors.ts";
 import { FROM_WATCHDOG, type InternalReceiveOptions } from "./receive.ts";
 import type { RunningPivot } from "./options.ts";
 
-// A Watchdog's scoped read of the core API: three reads, narrowed to the snapshots the extension-api names. It holds no
+// A Watchdog's scoped read of the core API: four reads, narrowed to the snapshots the extension-api names. It holds no
 // write path and no full TicketView.
 export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
     health: () => core.read({ kind: "health" }),
     async openTickets() {
       const tickets = await core.read({ kind: "open-tickets" });
-      return tickets.map(ticketSnapshot);
+      // One read of the job index for the whole list: a Ticket's own command is why its Executor may be quiet.
+      const jobs = await core.read({ kind: "jobs" });
+      const running = new Map<string, { readonly id: string; readonly startedAtMs: number }>();
+      for (const job of jobs) {
+        if (job.state.kind === "running" && job.owner.kind === "ticket") running.set(job.owner.ticketId, { id: job.id, startedAtMs: job.startedAtMs });
+      }
+      return tickets.map((ticket) => ticketSnapshot(ticket, running.get(ticket.ticketId)));
     },
     async thread(key) {
       const view = await core.read({ kind: "thread", threadKey: threadKey(key) });
@@ -33,7 +39,7 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   };
 }
 
-function ticketSnapshot(ticket: TicketView): TicketSnapshot {
+function ticketSnapshot(ticket: TicketView, job?: { readonly id: string; readonly startedAtMs: number }): TicketSnapshot {
   const report = ticket.latestReport;
   return {
     ticketId: ticket.ticketId,
@@ -47,6 +53,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),
     ...(ticket.openingFallbackSent === true ? { openingFallbackSent: true } : {}),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
+    ...(job === undefined ? {} : { runningJob: job }),
   };
 }
 
