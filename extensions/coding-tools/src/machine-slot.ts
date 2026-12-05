@@ -16,10 +16,11 @@
 // wait on itself. PIVOT_CHECK_LOCK_PORT moves the slot (tests); the default is 47317. A run that holds the slot longer
 // than PIVOT_CHECK_LOCK_MAX_SECONDS (default an hour) is stopped, with everything it started, and ends with 124.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
-import { constants } from "node:os";
-import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { constants, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MACHINE_SLOT = fileURLToPath(import.meta.url);
@@ -226,6 +227,11 @@ async function untilGone(ms: number, owned: Set<number>, group: number | undefin
 // The group's id is the wrapper's own child pid, which the slot reads back from `group=`: everything the command starts
 // inherits that group unless it asks for one of its own, so a child whose parent exits (which reparents it to pid 1 and
 // takes it out of the slot's process tree) is still in the group and is stopped with the rest.
+//
+// The watcher kills the group only when the slot process is gone while the command still runs. A command that ends on its
+// own leaves whatever it started running: an Executor's `cmd &` is meant to outlive its call (the owner's decision,
+// 2026-12-04), and the slot must not change what the bash tool does. The hold limit stops a run that overstays. The loop
+// watches the command's own pid, not its group, since the group outlives the command by design.
 const WRAP = `
 command=$1
 pivot=$PPID
@@ -233,13 +239,18 @@ set -m
 "$BASH" -c "$command" &
 group=$!
 echo "group=$group" >&3
-( while kill -0 $$ 2>/dev/null && kill -0 "$pivot" 2>/dev/null && kill -0 -"$group" 2>/dev/null; do sleep 0.5; done
+( while kill -0 "$pivot" 2>/dev/null && kill -0 "$group" 2>/dev/null; do sleep 0.5; done
+  kill -0 "$group" 2>/dev/null || exit 0
   kill -KILL -"$group" 2>/dev/null ) >/dev/null 2>&1 &
 watcher=$!
 set +m
 wait "$group"
 code=$?
+# The watcher must be gone before this exits. Otherwise it wakes after the slot process is gone, sees the group still
+# alive for the background child the command left behind, and kills it: a backgrounded command stopped outliving its
+# call, which is not what the bash tool does (measured: 1 run of 3 lost the child).
 kill -KILL -"$watcher" 2>/dev/null
+wait "$watcher" 2>/dev/null
 exit "$code"
 `;
 
@@ -252,14 +263,23 @@ function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise
   return new Promise((done) => {
     // fd 3 is the wrapper's own channel back to this process: one line, `group=<pid>`, written before the command
     // starts. It is how the hold limit learns the command's process group, which reaches the children a tree walk cannot.
-    const child = spawn(BASH, ["-c", WRAP, "machine-slot", command], { stdio: ["inherit", "inherit", "inherit", "pipe"], env });
-    let reported = "";
-    child.stdio[3]?.on("data", (chunk: Buffer) => {
-      reported += chunk.toString();
-    });
+    // It is a file rather than a pipe on purpose: a pipe is inherited by everything the command starts, so a backgrounded
+    // child holds it open and this process cannot end until that child does (measured: `cmd & sleep 1` took 20 s, the
+    // child's own lifetime, and the child was killed on the way out).
+    const report = join(tmpdir(), `pivot-slot-group-${process.pid}-${randomUUID()}`);
+    const fd = openSync(report, "w+");
+    const child = spawn(BASH, ["-c", WRAP, "machine-slot", command], { stdio: ["inherit", "inherit", "inherit", fd], env });
     const group = (): number | undefined => {
-      const match = /group=(\d+)/.exec(reported);
-      return match === null ? undefined : Number(match[1]);
+      try {
+        const match = /group=(\d+)/.exec(readFileSync(report, "utf8"));
+        return match === null ? undefined : Number(match[1]);
+      } catch {
+        return undefined;
+      }
+    };
+    const forgetReport = (): void => {
+      closeSync(fd);
+      rmSync(report, { force: true });
     };
     // Ctrl-C reaches the child through the process group; a kill aimed at this process alone is passed on.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
@@ -277,6 +297,7 @@ function run(command: string, env: NodeJS.ProcessEnv, seconds?: number): Promise
           }, seconds * 1000);
     const finish = (code: number): void => {
       clearTimeout(timer);
+      forgetReport();
       done(code);
     };
     child.on("error", () => finish(127));

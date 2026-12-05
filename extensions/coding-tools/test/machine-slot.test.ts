@@ -42,7 +42,9 @@ function slotted(env: NodeJS.ProcessEnv, command: string): { done: Promise<Run>;
       child.kill("SIGKILL");
       return exited;
     },
-    done: new Promise((resolve) => child.on("close", (code) => resolve({ code, stderr }))),
+    // `exit`, not `close`: a command's backgrounded child inherits the stderr pipe and can hold it open long after the
+    // slot process is gone, and a test that waits for `close` measures the child's lifetime instead of the run's.
+    done: new Promise((resolve) => child.on("exit", (code) => resolve({ code, stderr }))),
   };
 }
 
@@ -167,6 +169,23 @@ test("a grandchild reparented into a group of its own is stopped before the slot
   const alive = (): boolean => /^\s*[^Z\s]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout);
   assert.equal(alive(), false, `the reparented child ${pid} is still running after the slot was let go`);
   assert.equal((await slotted(env, "true").done).code, 0, "and the slot is free afterwards");
+});
+
+// The owner's decision (2026-12-04): a `cmd &` an Executor starts is meant to outlive its call. The slot must not change
+// what the bash tool does, so a command that ends on its own leaves what it started running; only a run the slot itself
+// stops (the hold limit, a killed holder) takes its children with it.
+test("a background child outlives a slotted command that ends on its own, as it does without the slot", { timeout: 60_000 }, async (t) => {
+  const { dir, env } = await scratch(t);
+  const pidFile = join(dir, "pid");
+  const child = join(dir, "child.sh");
+  writeFileSync(child, `#!/bin/sh\necho $$ > "$1"\nsleep 20\n`);
+  const started = Date.now();
+  assert.equal((await slotted(env, `sh '${child}' '${pidFile}' & sleep 1; echo done`).done).code, 0);
+  assert.ok(Date.now() - started < 15_000, "the command ended on its own, without waiting for the child");
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  const alive = (): boolean => /^\s*[^Z\s]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout);
+  assert.equal(alive(), true, `the backgrounded child ${pid} was killed when the command ended, which the bash tool does not do`);
+  process.kill(pid, "SIGKILL");
 });
 
 // A test that never ended held the check lock for about 27 minutes on 2026-12-04.
