@@ -18,6 +18,7 @@ import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
+import { ticketJobRunning } from "./jobs.ts";
 import { recoverCompactions } from "./manual-compaction.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -54,12 +55,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     options.builtinExecutor !== undefined
       ? {
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
-          extension: createBuiltinExecutor({
-            ...options.builtinExecutor,
-            get maxTurns() {
-              return options.builtinExecutor?.maxTurns;
+          extension: createBuiltinExecutor(
+            {
+              ...options.builtinExecutor,
+              get maxTurns() {
+                return options.builtinExecutor?.maxTurns;
+              },
             },
-          }),
+            { jobRunning: (ticketId) => ticketJobRunning(currentRuntime(), ticketId) },
+          ),
           extensions: builtinExecutorExtensions(),
         }
       : undefined;

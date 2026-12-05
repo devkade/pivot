@@ -130,6 +130,11 @@ test("JB2: an Executor's command that outlives its call becomes the Ticket's own
     assert.equal(job.owner.kind === "ticket" ? job.owner.ticketId : "", ticketId);
     assert.match(job.command, /echo job-output-here/);
 
+    assert.equal(
+      exec.calls.some((item) => item.role === "user" && item.text.includes("You ended without reporting")),
+      false,
+      "a run that ended with its job still running is waiting, not nudged",
+    );
     await until(async () => exec.calls.some((item) => item.text.includes("[job j1 finished]")), "the Executor to be told the job finished");
     const told = exec.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
     assert.match(told, /exit 0/);

@@ -7,8 +7,8 @@ import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-ex
 import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
-function harness() {
-  const adapter = makeBuiltinAdapter();
+function harness(options: { readonly jobRunning?: boolean } = {}) {
+  const adapter = makeBuiltinAdapter(options);
   const reports: Report[] = [];
   const base = adapter.contextFor({ async report(r) { reports.push(r); }, async progress() { return "relayed" as const; } });
   return { adapter, reports, base };
@@ -24,6 +24,30 @@ test("a session that never reports is nudged twice, then the extension reports f
   assert.equal(reports.length, 1);
   assert.equal(reports[0]!.state, "failed");
   assert.equal(reports[0]!.ticketId, "t1");
+});
+
+// A run that ends with work of its own still going is waiting, not unfinished: a run that ends with
+// its own command still running is waiting, and the job's end is what starts the next run.
+test("a run that ends with a job of the Ticket running ends the loop with no nudge and no failed Report", async () => {
+  const { adapter, reports, base } = harness({ jobRunning: true });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(reports, []);
+});
+
+test("the job's end starts the next run, which reports ready", async () => {
+  const { adapter, reports, base } = harness({ jobRunning: true });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(reports, [], "the loop ended instead of nudging");
+
+  // The delivery a job's end makes, on an Executor whose Ticket has no job left to wait on.
+  const after = harness({ jobRunning: false });
+  after.adapter.driver.script("t1", [{ state: "ready", text: "the command finished", evidence: "exit 0" }]);
+  await after.adapter.extension.deliver?.("t1", "[job j1 finished] exit 0", after.base, { key: "job:j1" });
+  await after.adapter.driver.settle();
+  assert.deepEqual(after.reports.map((r) => r.state), ["ready"]);
 });
 
 test("a session that reports after one nudge is not failed", async () => {

@@ -164,8 +164,10 @@ export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string,
     }, CTX);
     if (!open) return "nobody";
     if (!open.settling || !rt.started.has(open.taskId)) return "later";
+    // An Executor entry that is not available right now (disabled, or still loading) is "later", not a fault: the caller
+    // asks again within its own limit, and a Ticket nobody can wake keeps the result in its job record.
     const executor = rt.executors.of(open.input);
-    if (!executor) throw new CoreError("unavailable", `the Executor "${rt.executors.idOf(open.input)}" of ticket ${ticketId} is not available`);
+    if (!executor) return "later";
     const lane = (open.lane ?? undefined) as ConversationId | undefined;
     await executor.extension.deliver(ticketId, text, executorContextFor(rt, open.input, lane), { key });
     return "delivered";
