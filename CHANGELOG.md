@@ -16,6 +16,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   commands do not wait (`shell-runner.test.ts`).
 - A run that holds the machine's test slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`) is stopped with
   everything it started, so other sessions' checks no longer wait behind a test that never ends (`machine-slot.test.ts`).
+- The repo's test scripts run `node --test` with `--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) instead of one file
+  per core but one (`affected.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
 - `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
