@@ -15,12 +15,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { shellRunner } from "./shell-runner.ts";
 import { shellEnv } from "./shell-env.ts";
-import { createWaitForTool } from "./wait-for.ts";
 
 export { shellEnv } from "./shell-env.ts";
 export type { ShellEnvConfig } from "./shell-env.ts";
 
-export const CODING_TOOLS = ["bash", "wait-for", "read", "write", "edit", "codemode"] as const;
+export const CODING_TOOLS = ["bash", "read", "write", "edit", "codemode"] as const;
 export type CodingTool = (typeof CODING_TOOLS)[number];
 
 // codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
@@ -44,7 +43,7 @@ export const codingToolSettings = obj({
       description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
     }),
   ),
-  extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. Used by bash and wait_for." })),
+  extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. Used by bash." })),
   inlineBudget: opt(str({ description: "codemode only: characters of tool declarations inlined into its prompt. Default 0." })),
   backgroundSeconds: opt(
     int({
@@ -69,12 +68,9 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
       }) as Extension,
     };
   }
-  if (tool === "bash" || tool === "wait-for") {
+  if (tool === "bash") {
     const env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
     const shell = { inheritEnv: false, env };
-    if (tool === "wait-for") {
-      return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
-    }
     const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
     const backgroundSeconds = settings.backgroundSeconds ?? BACKGROUND_SECONDS;
     const tools = backgroundSeconds <= 0 ? [bash] : [shellRunner(bash, { backgroundSeconds, jobsDir: jobsDirOf(instance), env })];

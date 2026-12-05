@@ -17,7 +17,6 @@ interface DefaultAgentEntry {
 // Each coding tool has its own entry, so `enabled: false` switches off that tool alone. An entry's id names its tool.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
   "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "both" } },
-  "tool-wait-for": { package: "@pivot/coding-tools", settings: { scope: "executor" } },
   "tool-read": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-write": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-edit": { package: "@pivot/coding-tools", settings: { scope: "both" } },

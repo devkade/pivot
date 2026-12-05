@@ -7,8 +7,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- Executors can use `wait_for` instead of shell sleep loops to wait for a file or a successful command. It returns
-  when the condition holds or the deadline arrives, and stops when the Ticket stops (`wait-for.test.ts`).
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one lock per machine instead of running alongside another session's check, print who holds it and for how long,
   and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).
@@ -396,6 +394,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Removed
 
+- `wait_for` is gone, in both roles: `bash` backgrounds a long command and its result arrives as a message that starts
+  the next run, so there is nothing left for a poll tool to do. `tool-wait-for` is no longer a default entry, so a settings
+  file that does not name it loses the tool; one that does names a tool the package no longer serves and stops at start
+  naming it.
 - For contributors: `npm run check:size`, its baseline and its place in the checks; there are no size limits.
 - `prompts.projects` (once `instructions.projects`): it quoted the same checkouts' `AGENTS.md` into every Executor,
   whatever its Ticket worked on, and only after the checkout was pulled. A Ticket names its repository as a workspace
