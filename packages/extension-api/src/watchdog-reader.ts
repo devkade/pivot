@@ -25,6 +25,11 @@ export interface TicketSnapshot {
    * posts a heartbeat for it every heartbeat interval (job-heartbeat.ts), so no Watchdog needs to raise anything.
    */
   readonly runningJob?: { readonly id: string; readonly startedAtMs: number };
+  /**
+   * When the Ticket's newest own job ended. Its end starts a fresh silence interval, because the job's result reaches the
+   * Executor as a run, so a stall measured from that end is a notice of its own and not a repeat of one already received.
+   */
+  readonly lastJobEndedAtMs?: number;
 }
 
 export interface ThreadSnapshot {

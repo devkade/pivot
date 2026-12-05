@@ -151,4 +151,31 @@ describe("stalled-ticket", () => {
     await wd.tick();
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
   });
+
+  it("T7 a stall after a wait is a new notice, not a repeat of the one already received", async () => {
+    const r = rig();
+    const a = addTicket(r, ticket("A"));
+    const { wd } = await r.start();
+    await wd.tick();
+    r.clock.advance(STALL);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"], "the first stall is noticed");
+
+    // The Ticket waits on its own command, then the command ends: the silence starts over, and Main owes a second word
+    // on the second stall. An identity built only from the Assignment and the Report would repeat the first notice's, and
+    // the core drops a repeated Trigger id as a duplicate, so the second stall would go unannounced.
+    r.reader.tickets[0] = { ...a, runningJob: { id: "j1", startedAtMs: r.clock.now() } };
+    r.clock.advance(MIN);
+    await wd.tick();
+    const endedAt = r.clock.now();
+    r.reader.tickets[0] = { ...a, lastJobEndedAtMs: endedAt };
+    for (let i = 0; i < 3; i++) {
+      r.clock.advance(STALL);
+      await wd.tick();
+    }
+    const ids = r.rx.accepted.map((t) => t.triggerId);
+    assert.equal(r.rx.accepted.length, 2, `one notice per silence interval, got ${JSON.stringify(ids)}`);
+    assert.notEqual(ids[1], ids[0], "the second stall carries an identity of its own");
+    assert.equal(r.rx.duplicates.length, 0, "nothing the Watchdog raised was dropped as a duplicate");
+  });
 });
