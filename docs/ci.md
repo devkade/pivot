@@ -101,8 +101,12 @@ run one after another, the same code failed none. A second run waits and prints,
 slot, for how long, and in which directory. A slotted script that calls another slotted one does not wait on itself
 (`PIVOT_CHECK_LOCK=held` is set for the command). `PIVOT_CHECK_LOCK=off` skips the slot; the CI workflows set it,
 since each job has its own machine. A run that holds the slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`)
-is stopped with everything it started and ends with 124. Inside the slot, the test scripts run `node --test`
-with `--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) instead of Node's default of one file per core but one.
+is stopped with everything it started and ends with 124. Inside the slot, the test scripts run `node --test` with
+`--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) instead of Node's default of one file per core but one,
+`--test-timeout=300000` (`PIVOT_TEST_TIMEOUT_MS`; a test's own `timeout` wins), which cancels a test that never ends,
+and `--test-force-exit`, which ends a file's process once its tests are done: a cancelled test alone does not help,
+because a handle it left open keeps that process alive (measured: never, against 2.5 s). A run that names one of these
+flags keeps its own.
 
 The pre-commit hook skips `check:static` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included

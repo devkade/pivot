@@ -8,10 +8,25 @@ export function splitTestArgs(argv: readonly string[]): { args: readonly string[
 // reaches the test scripts without the slot.
 export const DEFAULT_TEST_CONCURRENCY = 4;
 
-/** `node --test` flags: the passthrough, after a `--test-concurrency` from PIVOT_TEST_CONCURRENCY unless it names one. */
+// Node gives a test no time limit by default. On 2026-12-04 a test that left an fs.watch open never ended and held the
+// machine's slot for about 27 minutes. A test that sets its own `timeout` keeps it (the kill tests set 10 minutes). A
+// timeout alone ends the test but not its file's process, which the open handle keeps alive; `--test-force-exit` ends a
+// file's process once its tests are done (measured: 2.5 s instead of never, the run failing with the test cancelled).
+export const DEFAULT_TEST_TIMEOUT_MS = 300_000;
+
+const positive = (name: string, value: string): string => {
+  if (!/^[1-9]\d*$/.test(value)) throw new RangeError(`${name}: ${value} is not a positive whole number`);
+  return value;
+};
+
+/**
+ * `node --test` flags: the passthrough, after a `--test-concurrency` (PIVOT_TEST_CONCURRENCY), a `--test-timeout`
+ * (PIVOT_TEST_TIMEOUT_MS) and `--test-force-exit` for each one it does not name itself.
+ */
 export function testRunnerArgs(passthrough: readonly string[], env: NodeJS.ProcessEnv = process.env): readonly string[] {
-  if (passthrough.some((arg) => arg.startsWith("--test-concurrency"))) return passthrough;
-  const concurrency = env.PIVOT_TEST_CONCURRENCY ?? String(DEFAULT_TEST_CONCURRENCY);
-  if (!/^[1-9]\d*$/.test(concurrency)) throw new RangeError(`PIVOT_TEST_CONCURRENCY: ${concurrency} is not a positive whole number`);
-  return [`--test-concurrency=${concurrency}`, ...passthrough];
+  const names = (flag: string): boolean => passthrough.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
+  const concurrency = names("--test-concurrency") ? [] : [`--test-concurrency=${positive("PIVOT_TEST_CONCURRENCY", env.PIVOT_TEST_CONCURRENCY ?? String(DEFAULT_TEST_CONCURRENCY))}`];
+  const timeout = names("--test-timeout") ? [] : [`--test-timeout=${positive("PIVOT_TEST_TIMEOUT_MS", env.PIVOT_TEST_TIMEOUT_MS ?? String(DEFAULT_TEST_TIMEOUT_MS))}`];
+  const forceExit = names("--test-force-exit") ? [] : ["--test-force-exit"];
+  return [...concurrency, ...timeout, ...forceExit, ...passthrough];
 }

@@ -17,7 +17,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A run that holds the machine's test slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`) is stopped with
   everything it started, so other sessions' checks no longer wait behind a test that never ends (`machine-slot.test.ts`).
 - The repo's test scripts run `node --test` with `--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) instead of one file
-  per core but one (`affected.test.ts`).
+  per core but one, a 5-minute default per test (`PIVOT_TEST_TIMEOUT_MS`; a test's own `timeout` wins), which cancels a
+  test that never ends, and `--test-force-exit`, which ends a file whose finished tests left a handle open instead of
+  letting that process keep the slot. A run that passes one of these flags keeps its own (`affected.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
 - `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its

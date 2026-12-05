@@ -122,6 +122,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
 | `PIVOT_TEST_CONCURRENCY` (environment, not `config.json`) | Test files one `node --test` of the repo's test scripts runs at once, unless the run passes its own `--test-concurrency` | 4 | each run |
+| `PIVOT_TEST_TIMEOUT_MS` (environment, not `config.json`) | Milliseconds one test of the repo's test scripts may run before it is cancelled, unless the test sets its own `timeout` or the run passes `--test-timeout`; with `--test-force-exit`, a file whose test left a handle open still ends | 300000 | each run |
 | `PIVOT_CHECK_LOCK_MAX_SECONDS` (environment, not `config.json`) | Seconds one run may hold the machine's test slot; a run still going then is stopped with everything it started and ends with 124. Raise it for a release's run of every kill test if that takes longer | 3600 | each run |
 | `PIVOT_CHECK_LOCK_PORT` (environment, not `config.json`) | Port on 127.0.0.1 of the machine's one slot for test runs and checks, which the check scripts and the bash tool share (see `docs/ci.md`) | 47317 | each run |
 
