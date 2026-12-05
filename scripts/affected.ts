@@ -152,8 +152,18 @@ export function unitFilesFor(paths: readonly string[], all = workspaces(), areas
   return launcher ? [...kept, LAUNCHER_TEST] : kept;
 }
 
-/** The file-level selection: the rule `import-graph.ts` falls back to is this file's own. */
+/**
+ * The file-level selection: the rule `import-graph.ts` falls back to is this file's own.
+ *
+ * No changed path means the base is the head (a push on the same commit, a detached checkout, a clean-tree rerun), which
+ * the package rule reads as `ALL`. The graph adds files only inside its per-path loop, so an empty list would select
+ * nothing and skip the unit run entirely; it is answered here instead of by an empty graph.
+ */
 export function graphSelection(paths: readonly string[], all = workspaces(), areas = unitAreas()): FileSelection {
+  if (paths.length === 0) {
+    const files = unitFilesFor([], all, areas);
+    return { files, why: ["no changed path: every unit test (a path no test can be narrowed from)"], all: [""] };
+  }
   return selectFiles(
     paths,
     {
