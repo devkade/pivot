@@ -22,8 +22,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   names). The branch starts from the remote's default branch, fetched first, and tracks nothing. The Executor starts
   there with the repository's `AGENTS.md` files in its prompt, found the way a coding agent finds them at start. The
   repository's own checkout is never switched. A fetch or worktree that fails leaves the Executor in the Ticket's
-  directory, told why, and the Ticket's next period tries again and moves the conversation into the worktree. A path
-  outside a git repository is refused when the Ticket is created
+  directory, told why, and the next message to the Ticket tries again and moves the conversation into the worktree,
+  whether that message resumes the Ticket or reaches the period a blocked Report kept open. A path outside a git
+  repository is refused when the Ticket is created
   (`packages/core/test/ticket-workspace.test.ts`, `packages/host/test/workspace.test.ts`).
 - The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied

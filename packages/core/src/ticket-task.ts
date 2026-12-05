@@ -1,13 +1,12 @@
-import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
+import { configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
-import { CORE_EXTENSION_NAMES, profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
+import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
-import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { killJobsOfTicket } from "./jobs.ts";
-import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
+import { instructionsOf, placementOf, type Start } from "./place.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import { createOpeningTask } from "./thread-opening.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
@@ -15,37 +14,6 @@ import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
 const EXECUTOR_RECHECK_MS = 30_000;
-
-// Where a new Executor conversation starts: the Ticket's worktree when it has a workspace, else its own directory. Made
-// before the start commit and again if that commit is lost to a crash: the host reuses a worktree already there. A
-// workspace that cannot be made leaves the Executor in the Ticket's directory, told why, so it can report it.
-type Start = { readonly cwd: string; readonly line?: string; readonly context?: string; readonly failed?: true };
-
-async function startOf(runtime: Runtime, input: TicketInput, profile: ExecutorAgentProfile, signal: AbortSignal): Promise<Start> {
-  const workspace = input.workspace;
-  const workspaces = runtime.options.workspaces;
-  if (workspace === undefined || workspaces === undefined) return { cwd: profile.workDir };
-  try {
-    const made = await workspaces.prepare({ ...workspace, workDir: profile.workDir }, signal);
-    return { cwd: made.cwd, line: workspaceText(workspace.root, workspace.branch, made.base), context: made.context };
-  } catch (error) {
-    return { cwd: profile.workDir, line: workspaceFailedText(workspace.root, error instanceof Error ? error.message : String(error)), failed: true };
-  }
-}
-
-// A later period keeps its conversation's cwd and prompt, unless the worktree could not be made before and can now: then
-// the conversation moves into it, so a cause the person fixed takes effect with the next period. A worktree that fails
-// again for another reason swaps only that line, so the Executor never reports a cause already fixed and the rest of its
-// prompt stays as it was created.
-async function placeOf(runtime: Runtime, input: TicketInput, profile: ExecutorAgentProfile, signal: AbortSignal): Promise<{ start: Start; move: boolean; instructions?: string }> {
-  const start = await startOf(runtime, input, profile, signal);
-  if (input.lane === null || input.workspace === undefined) return { start, move: false };
-  const agent = await runtime.harness.snapshot(AgentDoc, input.lane as ConversationId, CTX);
-  if (agent?.cwd !== start.cwd) return { start, move: true };
-  const current = agent.instructions ?? "";
-  const swapped = start.failed === true && start.line !== undefined && !current.includes(start.line) ? replaceWorkspaceFailed(current, profile.workDir, input.workspace.root, start.line) : undefined;
-  return swapped === undefined ? { start, move: false } : { start, move: false, instructions: swapped };
-}
 
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start): AgentChange {
   // A name the person wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
@@ -66,10 +34,7 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     // place the core applies both. `instructions` is Durable's field on the agent document, not Pivot's name for this text.
     // A workspace adds its line after the directory's and the repository's context files after the host's suffix, the way
     // a project's rules sit below the instance's.
-    instructions: appendPrompt(
-      appendPrompt(appendPrompt(appendPrompt(profilePrompt(profile), workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
-      start.context,
-    ),
+    instructions: instructionsOf(runtime, profile, start),
     cwd: start.cwd,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };
@@ -118,7 +83,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         const assignment: Assignment = assignmentOf(input);
         const profile = executor.extension.agentProfile?.(assignment);
         const made: { lane?: ConversationId; latch?: TaskId } = {};
-        const place = profile ? await placeOf(runtime, input, profile, rt.signal) : undefined;
+        const place = profile ? await placementOf(runtime, input, input.lane as ConversationId | null, profile, rt.signal) : undefined;
 
         await runtime.failpoint("ticket.before-start-commit");
         let refused = false;
@@ -134,8 +99,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
             const resumed = resumeChangeFor(runtime, rt.registry, profile, executor.model);
-            const moved = place?.move && profile ? agentChangeFor(runtime, rt.registry, profile, executor.model, place.start) : undefined;
-            await configure(tx, made.lane, moved ? { ...resumed, cwd: moved.cwd, instructions: moved.instructions } : place?.instructions ? { ...resumed, instructions: place.instructions } : resumed);
+            await configure(tx, made.lane, { ...resumed, ...place?.change });
           } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
