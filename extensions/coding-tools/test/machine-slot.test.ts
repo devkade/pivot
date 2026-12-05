@@ -144,6 +144,24 @@ test("the command sees PIVOT_CHECK_LOCK=held, and its exit code is the run's", {
   assert.equal(after.stderr, "", "a failing command leaves the slot free");
 });
 
+// A test that never ended held the check lock for about 27 minutes on 2026-12-04.
+test("a run that holds the slot past its limit is stopped with everything it started, and the next run goes ahead", { timeout: 60_000 }, async (t) => {
+  const { dir, env } = await scratch(t);
+  const pidFile = join(dir, "pid");
+  const limited = { ...env, PIVOT_CHECK_LOCK_MAX_SECONDS: "1" };
+  const started = Date.now();
+  const stuck = slotted(limited, `sleep 30 & echo $! > ${pidFile}; wait`);
+  await until(() => existsSync(pidFile), "the stuck command to start");
+  const next = slotted(env, "true");
+  const run = await stuck.done;
+  assert.equal(run.code, 124, run.stderr);
+  assert.ok(Date.now() - started < 10_000);
+  assert.match(run.stderr, /stopped the command after holding the lock for 1s \(PIVOT_CHECK_LOCK_MAX_SECONDS\)/);
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  await until(() => !/^\s*[^Z\s]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout), "the command's child to stop");
+  assert.equal((await next.done).code, 0);
+});
+
 test("test suites and checks are heavy; a command that only mentions one is not", () => {
   const heavy = [
     "npm test",
