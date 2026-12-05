@@ -42,6 +42,8 @@ const COLLECT_OUTPUT = `
   const { spawn } = require('node:child_process');
   const { writeFileSync, writeSync } = require('node:fs');
   const [bash, command, exit, notice, cap, seconds] = process.argv.slice(1);
+  // How long the group gets to end after the deadline's SIGTERM before the collector forces it.
+  const FORCE_MS = 2000;
   const limit = Number(cap);
   // The file streams its first half as the command runs, so a call that is waiting sees progress; the rest is held in
   // memory and appended when the command ends. The file is only ever appended to and never grows past the cap, which a
@@ -71,7 +73,12 @@ const COLLECT_OUTPUT = `
     timedOut = true;
     process.on('SIGTERM', () => {});
     try { process.kill(-process.pid, 'SIGTERM'); } catch {}
-    setTimeout(() => { try { process.kill(-process.pid, 'SIGKILL'); } catch {} }, 2000).unref();
+    setTimeout(() => {
+      // The forced kill reaches this collector too, which leads the group it kills. The record goes on disk first, so a
+      // command that outlives the SIGTERM ends with its timeout result (124) instead of a job found gone with no code.
+      finish();
+      try { process.kill(-process.pid, 'SIGKILL'); } catch {}
+    }, FORCE_MS).unref();
   }, Number(seconds) * 1000).unref();
   let code;
   let signal;
@@ -81,12 +88,14 @@ const COLLECT_OUTPUT = `
     if (done) return;
     done = true;
     const killed = timedOut ? '\\n[killed at ' + seconds + ' s, the timeout of the call]\\n' : '';
-    const kept = limit - written - killed.length;
-    if (!dropped && tail.length + killed.length <= kept) {
+    // Every length below is bytes, and the room the killed notice takes is reserved once, here, so the fit check and the
+    // truncation branch both measure against what is really left.
+    const room = limit - written - Buffer.byteLength(killed);
+    if (!dropped && tail.length <= room) {
       if (tail.length > 0) writeSync(1, tail);
     } else {
       // Over the cap: the file keeps what it already streamed, then the notice, then the end of the output, up to the cap.
-      const keepTail = Math.max(0, kept - Buffer.byteLength(notice));
+      const keepTail = Math.max(0, room - Buffer.byteLength(notice));
       writeSync(1, notice);
       if (keepTail > 0) writeSync(1, tail.subarray(tail.length - keepTail));
     }
