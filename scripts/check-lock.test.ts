@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,13 +19,29 @@ interface Run {
   readonly stderr: string;
 }
 
-function locked(lock: string, command: string, env: NodeJS.ProcessEnv = {}): { done: Promise<Run>; pid: number | undefined; stderr: () => string } {
-  const child = spawn(process.execPath, [SCRIPT, command], {
-    env: { ...process.env, PIVOT_CHECK_LOCK: "", PIVOT_CHECK_LOCK_DIR: lock, ...env },
-    stdio: ["ignore", "inherit", "pipe"],
+// A wrapper runs in its own process group, and the test kills the whole group when it ends, however it ends: a command
+// that outlives the wrapper (the SIGKILL test leaves one on purpose) keeps polling for a gate that the scratch removal
+// may delete before it looks. A piped wrapper's stderr closes only when its whole group has exited; after that the group
+// id may belong to someone else, so the kill is skipped.
+function grouped(t: TestContext, command: string, env: NodeJS.ProcessEnv, stdio: "ignore" | ["ignore", "inherit", "pipe"]): ChildProcess {
+  const child = spawn(process.execPath, [SCRIPT, command], { env: { ...process.env, ...env }, stdio, detached: true });
+  let groupGone = false;
+  if (stdio !== "ignore") child.on("close", () => (groupGone = true));
+  t.after(() => {
+    if (groupGone) return;
+    try {
+      process.kill(-(child.pid as number), "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
   });
+  return child;
+}
+
+function locked(t: TestContext, lock: string, command: string, env: NodeJS.ProcessEnv = {}): { done: Promise<Run>; pid: number | undefined; stderr: () => string } {
+  const child = grouped(t, command, { PIVOT_CHECK_LOCK: "", PIVOT_CHECK_LOCK_DIR: lock, ...env }, ["ignore", "inherit", "pipe"]);
   let stderr = "";
-  child.stderr.on("data", (chunk) => {
+  child.stderr?.on("data", (chunk) => {
     stderr += chunk;
   });
   return { pid: child.pid, stderr: () => stderr, done: new Promise((resolve) => child.on("close", (code) => resolve({ code, stderr }))) };
@@ -40,16 +56,16 @@ async function until(holds: () => boolean, what: string): Promise<void> {
 }
 
 // Each command appends "start <name>" and "end <name>" around a wait for a release file, so an overlap shows as two
-// starts in a row.
+// starts in a row. The wait is bounded as a backstop for a runner that is itself killed before its cleanup runs.
 const marked = (log: string, name: string, gate: string) =>
-  `echo start ${name} >> ${log}; while [ ! -e ${gate} ]; do sleep 0.05; done; echo end ${name} >> ${log}`;
+  `echo start ${name} >> ${log}; n=0; while [ ! -e ${gate} ] && [ $n -lt 1200 ]; do n=$((n+1)); sleep 0.05; done; echo end ${name} >> ${log}`;
 
 test("a second run waits for the first, names its holder, and then runs: the two never overlap", { timeout: 60_000 }, async (t) => {
   const { dir, lock } = scratch(t);
   const log = join(dir, "log");
-  const first = locked(lock, marked(log, "first", join(dir, "gate-first")));
+  const first = locked(t, lock, marked(log, "first", join(dir, "gate-first")));
   await until(() => existsSync(log), "the first command to start");
-  const second = locked(lock, marked(log, "second", join(dir, "gate-second")));
+  const second = locked(t, lock, marked(log, "second", join(dir, "gate-second")));
   await until(() => /waiting/.test(second.stderr()), "the second run to say it waits");
   assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["start first"]);
   writeFileSync(join(dir, "gate-first"), "");
@@ -68,16 +84,13 @@ test("a lock left by a killed run is reclaimed and the next run goes ahead", { t
   const log = join(dir, "log");
   const gate = join(dir, "gate");
   // The orphaned shell keeps the pipe open until its gate opens, so wait for the wrapper's own exit.
-  const killed = spawn(process.execPath, [SCRIPT, marked(log, "killed", gate)], {
-    env: { ...process.env, PIVOT_CHECK_LOCK: "", PIVOT_CHECK_LOCK_DIR: lock },
-    stdio: "ignore",
-  });
+  const killed = grouped(t, marked(log, "killed", gate), { PIVOT_CHECK_LOCK: "", PIVOT_CHECK_LOCK_DIR: lock }, "ignore");
   await until(() => existsSync(log), "the first command to start");
   const exited = new Promise((resolve) => killed.on("exit", resolve));
   killed.kill("SIGKILL");
   await exited;
   assert.ok(existsSync(join(lock, "owner.json")), "SIGKILL left the lock in place");
-  const next = await locked(lock, `echo ran >> ${log}`).done;
+  const next = await locked(t, lock, `echo ran >> ${log}`).done;
   writeFileSync(gate, "");
   assert.equal(next.code, 0, next.stderr);
   assert.match(next.stderr, new RegExp(`removed a stale lock left by pid ${killed.pid}`));
@@ -90,7 +103,7 @@ test("a holder pid that now belongs to another program does not hold the lock", 
   t.after(() => other.kill());
   mkdirSync(lock);
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ token: "old", pid: other.pid, command: "npm run check", cwd: "/x", since: Date.now() }));
-  const next = await locked(lock, "true").done;
+  const next = await locked(t, lock, "true").done;
   assert.equal(next.code, 0, next.stderr);
   assert.match(next.stderr, new RegExp(`removed a stale lock left by pid ${other.pid}`));
 });
@@ -99,7 +112,7 @@ test("a lock directory with no owner file is reclaimed after a few polls", { tim
   const { lock } = scratch(t);
   mkdirSync(lock);
   writeFileSync(join(lock, "junk"), "");
-  const next = await locked(lock, "true").done;
+  const next = await locked(t, lock, "true").done;
   assert.equal(next.code, 0, next.stderr);
   assert.match(next.stderr, /removed a lock with no owner file/);
 });
@@ -107,7 +120,7 @@ test("a lock directory with no owner file is reclaimed after a few polls", { tim
 test("PIVOT_CHECK_LOCK=off and a nested run under the lock both run at once, without the lock", { timeout: 60_000 }, async (t) => {
   const { dir, lock } = scratch(t);
   const log = join(dir, "log");
-  const holder = locked(lock, marked(log, "holder", join(dir, "gate")));
+  const holder = locked(t, lock, marked(log, "holder", join(dir, "gate")));
   await until(() => existsSync(log), "the holder to start");
   for (const mode of ["off", "held"]) {
     const result = spawnSync(process.execPath, [SCRIPT, `echo ${mode} >> ${log}`], {
