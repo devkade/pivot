@@ -12,6 +12,11 @@ import type { Runtime } from "./runtime-context.ts";
 /** How often the watch phase looks at the process and the clock. */
 const WATCH_INTERVAL_MS = 1_000;
 
+// How long delivery keeps asking a Ticket that has not reached its Executor's start since this open. Past it the record
+// ends with nobody told: a Ticket whose Executor never comes up must not hold one commit a second for ever, and the
+// result stays in the record for the page and `npm run status`.
+const DELIVER_WAIT_MS = 5 * 60_000;
+
 // `handover` was the phase that moved a Main job to a Ticket of its own; a task a host stopped in it resumes watching.
 type JobCheckpoint = { phase: "watch" } | { phase: "handover" } | { phase: "deliver" };
 
@@ -104,12 +109,14 @@ export function createJobTask(runtimeOf: () => Runtime) {
         } else if (!silent && record.owner.kind === "ticket") {
           const ticketId = record.owner.ticketId;
           // A Ticket that ended has nobody to wake; the record keeps the result for the page and `npm run status`. One
-          // whose Executor has not started since this open (a restart) is asked again until it has.
+          // whose Executor has not started since this open (a restart) is asked again until it has, within DELIVER_WAIT_MS.
+          const giveUpAt = rt.now() + DELIVER_WAIT_MS;
           for (;;) {
             if (rt.signal.aborted) return;
             const outcome = await deliverJobEnd(runtime, ticketId, text, `job:${id}`);
             if (outcome === "delivered") delivered = { kind: "ticket", ticketId };
             if (outcome !== "later") break;
+            if (rt.now() >= giveUpAt) break;
             await sleep(rt, WATCH_INTERVAL_MS);
           }
         }
