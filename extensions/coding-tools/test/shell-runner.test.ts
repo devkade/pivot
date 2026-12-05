@@ -341,12 +341,15 @@ for (const role of ["executor", "main"] as const) {
     await t.waitFor(async () => assert.ok((await readdir(dir)).includes("held")), { timeout: 10_000 });
     const light = await runBash({ role, args: { command: "echo light" }, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
     assert.match(light.text, /^light/, "a command that is not a test run does not wait");
-    setTimeout(() => writeFile(gate, ""), 1500);
+    // Long enough that the run has reached the slot whatever the load: the wrapper polls every 500 ms and says so on its
+    // first poll. A shorter delay raced a pre-push run, where node's start and the spawn took longer than the delay, so
+    // the gate opened before anything waited and the notice never appeared.
+    setTimeout(() => writeFile(gate, ""), 5000);
     const heavy = await runBash({ role, args: { command: "true || node --test; echo heavy" }, extraEnv: ["PIVOT_CHECK_LOCK_PORT"] });
     assert.equal(heavy.isError, false, heavy.text);
     assert.match(heavy.text, /check-lock: waiting 0s so far; pid \d+ has held the lock/);
     assert.match(heavy.text, /got the lock after waiting \d+s\n+heavy/);
-    assert.ok(heavy.ms >= 1400, `ran after ${heavy.ms} ms, before the slot was free`);
+    assert.ok(heavy.ms >= 4900, `ran after ${heavy.ms} ms, before the slot was free`);
     await held;
   });
 }
