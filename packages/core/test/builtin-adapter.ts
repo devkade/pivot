@@ -16,8 +16,10 @@ interface Script {
 // Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
 // takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
 // the Ticket's conversation, as the core does before it calls extension.stop.
-export function makeBuiltinAdapter() {
-  const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+export function makeBuiltinAdapter(options: { readonly jobRunning?: boolean } = {}) {
+  // The core's own answer to "does this Ticket have a job running" (builtin-executor.ts); a test sets it once for all.
+  const jobs = { jobRunning: async () => options.jobRunning === true };
+  const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" }, jobs);
   const executor: BuiltinExecutor = newExecutor();
   const executors: BuiltinExecutor[] = [executor];
   const scripts = new Map<string, Script[]>();

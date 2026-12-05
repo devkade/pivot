@@ -62,7 +62,16 @@ function assignmentInput(assignment: Assignment): string {
   return `${assignment.brief}\n\n${SELF_CHECK_TEXT}`;
 }
 
-export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinExecutor {
+/** What the core tells its own Executor that no ExecutorContext carries. */
+export interface BuiltinExecutorCore {
+  /** Whether a background job of the Ticket is running: the self-check's "waiting, not done" (builtin-self-check.ts). */
+  readonly jobRunning: (ticketId: string) => Promise<boolean>;
+}
+
+// Outside a running core (tests, evals that drive the Executor alone) no job can run.
+const NO_JOBS: BuiltinExecutorCore = { jobRunning: async () => false };
+
+export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: BuiltinExecutorCore = NO_JOBS): BuiltinExecutor {
   // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the object survives)
   // hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
   // A delivery's loop takes over the Ticket's entry (the newest run is the one to watch) and keeps the Assignment number.
@@ -137,6 +146,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         conversation,
         core: context.core,
         isStopped: () => entry.cancelled || stopped.has(ticketId),
+        waitingOnJob: () => core.jobRunning(ticketId),
         nudgeKey: (n) => `nudge:${number}:${n}`,
         continueKey: (n) => `continue:${number}:${n}`,
       });
@@ -157,6 +167,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions): BuiltinE
         conversation,
         core: context.core,
         isStopped: () => entry.cancelled || stopped.has(ticketId),
+        waitingOnJob: () => core.jobRunning(ticketId),
         nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
         continueKey: (n) => `continue:${delivery.key}:${n}`,
       });

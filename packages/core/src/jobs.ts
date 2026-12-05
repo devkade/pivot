@@ -217,26 +217,15 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
   await killGroup(pid);
 }
 
-/** What a Ticket's own jobs say about its liveness: the ones running now, and when the newest one that ended did. */
-export interface TicketJobs {
-  readonly running: readonly { readonly id: string; readonly command: string; readonly startedAtMs: number }[];
-  readonly lastEndedAtMs?: number;
-}
-
-/** Every Ticket that has a running or recently ended job, by ticketId. */
-export async function jobsByTicket(rt: Runtime): Promise<ReadonlyMap<string, TicketJobs>> {
+/** Whether a background job of the Ticket is running now. */
+export async function ticketJobRunning(rt: Runtime, ticketId: string): Promise<boolean> {
   return rt.harness.commit(async (tx) => {
     const index = await tx.doc(JobIndexDoc);
-    const found = new Map<string, { running: TicketJobs["running"][number][]; lastEndedAtMs?: number }>();
-    for (const id of [...index.running, ...index.recent]) {
+    for (const id of index.running) {
       const record = await tx.doc(JobDoc, id, null);
-      if (record.id === "" || record.owner.kind !== "ticket") continue;
-      const entry = found.get(record.owner.ticketId) ?? { running: [] };
-      if (record.state.kind === "running") entry.running.push({ id: record.id, command: record.command, startedAtMs: record.startedAtMs });
-      else if (record.endedAtMs !== undefined) entry.lastEndedAtMs = Math.max(entry.lastEndedAtMs ?? 0, record.endedAtMs);
-      found.set(record.owner.ticketId, entry);
+      if (record.id !== "" && record.owner.kind === "ticket" && record.owner.ticketId === ticketId) return true;
     }
-    return found;
+    return false;
   }, CTX);
 }
 
