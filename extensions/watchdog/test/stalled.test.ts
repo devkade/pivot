@@ -152,6 +152,34 @@ describe("stalled-ticket", () => {
     assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), ["stalled:A:1:none"]);
   });
 
+  it("T8 a command longer than the threshold is not a stall the moment it ends", async () => {
+    const r = rig();
+    const a = addTicket(r, ticket("A"));
+    const { wd } = await r.start();
+    // A progress Report arrived, and then the Executor started a command of its own that outlasts the stall threshold.
+    const reportedAt = r.clock.now();
+    const reported = { ...a, latestReport: { state: "progress", text: "running the suite", receivedAt: reportedAt } };
+    r.reader.tickets[0] = reported;
+    await wd.tick();
+    r.reader.tickets[0] = { ...reported, runningJob: { id: "j1", startedAtMs: r.clock.now() } };
+    r.clock.advance(STALL * 2);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0, "a Ticket waiting on its own job is alive");
+
+    // The command ended and the next run is working, with the old progress Report still the newest one on record. Its
+    // silence starts at the job's end, so an hour of command is not an hour of silence.
+    const endedAt = r.clock.now();
+    r.reader.tickets[0] = { ...reported, lastJobEndedAtMs: endedAt };
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0, "the job's end is the newest thing the Watchdog knows, so nothing has gone quiet yet");
+    r.clock.advance(STALL - 1);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0);
+    r.clock.advance(1);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), [`stalled:A:1:r${reportedAt}:j${endedAt}`], "a real silence after the job still fires, with the interval's own identity");
+  });
+
   it("T7 a stall after a wait is a new notice, not a repeat of the one already received", async () => {
     const r = rig();
     const a = addTicket(r, ticket("A"));
