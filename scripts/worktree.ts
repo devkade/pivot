@@ -37,13 +37,14 @@ export function sameLock(a: string, b: string): boolean {
 /**
  * Whether `root`'s node_modules is a finished install of its lock: npm writes node_modules/.package-lock.json at the end
  * of an install, so it is missing after a failed or partial one and older than package-lock.json after a lock change
- * that was not installed. The same test npm uses before it trusts that file.
+ * that was not installed. The same test npm uses before it trusts that file, at the precision the file system keeps: npm
+ * rounds to whole seconds, which reads a lock written in the same second as the install's end as installed.
  */
 export function installCurrent(root: string): boolean {
   const hidden = join(root, "node_modules", ".package-lock.json");
   const lock = join(root, "package-lock.json");
   if (!existsSync(hidden) || !existsSync(lock)) return false;
-  return Math.floor(statSync(hidden).mtimeMs / 1000) >= Math.floor(statSync(lock).mtimeMs / 1000);
+  return statSync(hidden).mtimeMs >= statSync(lock).mtimeMs;
 }
 
 /** The copy-on-write clone command for this platform; a plain copy where the file system cannot clone. */
