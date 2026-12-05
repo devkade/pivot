@@ -149,9 +149,12 @@ test("the built-in Executor's prompt names its offered coding tools in pi's word
       "- Use write only for new files or complete rewrites.",
   );
   assert.equal(await render("tools", ["report"]), undefined);
-  // pi's own "Use bash for file operations" is left out; the rule bash has is Pivot's, about what happens to a command
-  // that outlives its call, and both roles get it because the runner is one.
-  assert.match(String(await render("rules", ["bash"])), /^- A command that outlives its call keeps running as a background job/);
+  // pi's own "Use bash for file operations" is left out; bash has two Pivot rules, one about what happens to a command
+  // that outlives its call and one about how to search, and both roles get them because the runner is one.
+  const bashRules = String(await render("rules", ["bash"]));
+  assert.match(bashRules, /^- A command that outlives its call keeps running as a background job/);
+  assert.match(bashRules, /\n- Search text with rg, which skips what \.gitignore lists/);
+  assert.doesNotMatch(String(await render("rules", ["read", "write"])), /\brg\b/);
 });
 
 const EXECUTOR_PREAMBLE =

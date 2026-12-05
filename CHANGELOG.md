@@ -20,6 +20,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   per core but one, a 5-minute default per test (`PIVOT_TEST_TIMEOUT_MS`; a test's own `timeout` wins), which cancels a
   test that never ends, and `--test-force-exit`, which ends a file whose finished tests left a handle open instead of
   letting that process keep the slot. A run that passes one of these flags keeps its own (`affected.test.ts`).
+- The bash tool's guidance tells Main and Executors to search text with `rg` and code structure with `ast-grep`, not
+  `grep -r` or `find` over a large tree (`prompt-files.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
 - `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
