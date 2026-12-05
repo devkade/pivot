@@ -26,7 +26,7 @@ const BEFORE = {
   promptSha256: "1d7121959c2749ed20f20c95cf243c2aa9aa50805b6b6d092ef5b3fa69190266",
 };
 
-const DEFAULT_EXECUTOR_TOOLS = ["bash", "wait_for", ...BEFORE.tools.slice(1)];
+const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -114,12 +114,12 @@ async function executorBundle(path: string): Promise<{ profile: readonly string[
   };
 }
 
-test("default entries add wait_for only to the Executor and keep the existing prompt", async () => {
+test("the default entries give Main and the Executor the same tools, and keep the existing prompt", async () => {
   const bundle = await executorBundle(await deployment());
   assert.deepEqual(bundle.tools, DEFAULT_EXECUTOR_TOOLS);
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
-  // Main gets the coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor unless
-  // its settings name another scope, so Main's prompt does not carry one line per skill on every request.
+  // Main gets the same coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor
+  // unless its settings name another scope, so Main's prompt does not carry one line per skill on every request.
   assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode"]);
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
@@ -127,14 +127,14 @@ test("default entries add wait_for only to the Executor and keep the existing pr
     ["codemode", "pivot.skills", ...BEFORE.profile],
     "beyond the tool entries, the profile gained codemode and the skills entry, nothing else",
   );
-  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.wait-for", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile]);
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile]);
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {
-  const bundle = await executorBundle(await deployment({ "tool-wait-for": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
-  assert.deepEqual(bundle.tools, BEFORE.tools);
+  const bundle = await executorBundle(await deployment({ "tool-edit": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
+  assert.deepEqual(bundle.tools, BEFORE.tools.filter((tool) => tool !== "edit"));
   assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
-  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile], "only wait_for went");
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "codemode", "pivot.skills", ...BEFORE.profile], "only edit went");
 });
 
 // Issue 04's "done when", at the boundary the panel writes to: the scope the page sets is what each role gets after the
@@ -163,7 +163,7 @@ test("a coding tool's entry id names its tool, and the scope it differs in is th
     if (entry.package !== "@pivot/coding-tools") continue;
     const tool = entryId.replace(/^tool-/, "");
     assert.ok(entryId.startsWith("tool-"), `${entryId} is a coding-tool entry and must be named tool-<tool>`);
-    assert.deepEqual(entry.settings, { scope: tool === "wait-for" ? "executor" : "both" });
-    assert.ok(["bash", "wait-for", "read", "write", "edit", "codemode"].includes(tool), `${entryId} names a tool the package serves`);
+    assert.deepEqual(entry.settings, { scope: "both" });
+    assert.ok(["bash", "read", "write", "edit", "codemode"].includes(tool), `${entryId} names a tool the package serves`);
   }
 });

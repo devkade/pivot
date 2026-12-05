@@ -81,7 +81,6 @@ describe("host setup", () => {
     assert.deepEqual(loaded.entries.map((e) => [e.entryId, e.packageName, e.settings]), [
       ["chat", "pkg-chat", { room: "r1" }],
       ["tool-bash", "@pivot/coding-tools", { scope: "both" }],
-      ["tool-wait-for", "@pivot/coding-tools", { scope: "executor" }],
       ["tool-read", "@pivot/coding-tools", { scope: "both" }],
       ["tool-write", "@pivot/coding-tools", { scope: "both" }],
       ["tool-edit", "@pivot/coding-tools", { scope: "both" }],

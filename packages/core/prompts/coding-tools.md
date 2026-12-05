@@ -11,6 +11,7 @@ To look at a file's contents, call read, not cat, head, tail or sed -n through b
 
 ## bash
 Execute bash commands (ls, grep, find, etc.)
+A command that outlives its call keeps running as a background job, and its result arrives as your next message: keep working or end your turn, and never poll or sleep waiting for it.
 
 ## edit
 Make precise file edits with exact text replacement, including multiple disjoint edits in one call
