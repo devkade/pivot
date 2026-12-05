@@ -8,7 +8,7 @@ import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { handoverJob, type JobTask } from "./job-task.ts";
+import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
@@ -27,14 +27,14 @@ import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
-/** The tool-only seam the shell tool's Main runner calls when a command outlives its call (`jobs.ts`). */
+/** The tool-only seam the shell runner calls, in either role, when a command outlives its call (`jobs.ts`). */
 export const SHELL_JOB_OPEN = "shell_job_open";
 
 // Raw entries read back for the origin: enough to cover one Main turn's cards, not enough to walk the conversation.
 const ORIGIN_ENTRIES = 40;
 
-// What the run that started the command was answering: the newest Trigger card, else the newest Report relay. It decides
-// what a handover can build a Ticket from, so it is read from Main's own history rather than guessed from the call.
+// What Main's run that started the command was answering: the newest Trigger card, else the newest Report relay. The
+// job's end names the thread the person asked in, so it is read from Main's own history rather than guessed from the call.
 async function originOf(tx: Tx, conversationId: Parameters<Tx["latestEntryId"]>[0]): Promise<JobOrigin> {
   const page = await tx.scanEntries({ conversationId, order: "descending" }, ORIGIN_ENTRIES);
   for (const entry of page.items) {
@@ -367,7 +367,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const shellJobOpenTool = defineTool({
     name: SHELL_JOB_OPEN,
-    description: "Records a shell command that is already running as a background job owned by this conversation.",
+    description: "Records a shell command that is already running as a background job owned by Main, or by the Ticket of the calling Executor.",
     parameters: obj({
       command: str({ description: "The command the process is running" }),
       pid: int({ description: "The process group leader's pid" }),
@@ -375,37 +375,28 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       out: str({ description: "Path of the file the command's output goes to" }),
       exit: str({ description: "Path of the file the command's exit code is written to" }),
       startedAtMs: int({ description: "When the command started, milliseconds since the Unix epoch" }),
-      limitSeconds: int({ minimum: 1, description: "Seconds from the start after which the job becomes a ticket of its own" }),
     }),
     callers: ["tools"],
-    structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
+    structuredOutputSchema: obj({ jobId: str() }),
     async execute(args, api, context) {
       const runtime = runtimeOf();
       const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
       if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
-      const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
-      // Adopt the process and its restart-safe observer atomically, or Main still owns cleanup.
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      // Adopt the process and its restart-safe observer atomically, or the runner still owns cleanup. The observer belongs
+      // to Main's conversation in either role: it outlives any one Executor run, and its end is the core's to announce.
       const jobId = await api.commit(async (tx) => {
         const id = await openJobIn(tx, {
           command: args.command,
           process: job,
-          owner: { kind: "main" },
-          origin: await originOf(tx, api.conversationId),
+          owner: ticketId === undefined ? { kind: "main" } : { kind: "ticket", ticketId },
+          origin: ticketId === undefined ? await originOf(tx, api.conversationId) : { kind: "none" },
           startedAtMs: args.startedAtMs,
-          handoverAtMs,
         });
-        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
+        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, conversationId: runtime.root.id, background: true, abandonOnRestart: false });
         return id;
       }, context);
-      let ticket: string | undefined;
-      try {
-        const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
-        if (handed?.kind === "ticket") ticket = await shownId(runtime, handed.ticketId);
-      } catch (error) {
-        // Adoption already committed; reporting optional work must not send Main down its cleanup path.
-        runtime.reportExtension(error);
-      }
-      return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
+      return { output: [{ type: "text", text: jobId }], structuredOutput: { jobId } };
     },
   });
 
@@ -417,7 +408,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       tasks: [tasks.Ticket, tasks.Latch, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool], tasks: [EndExecutorRound],
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };
 }

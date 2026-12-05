@@ -292,10 +292,10 @@ export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
   checkpointWhen,
 });
 
-/** Who the job's result goes to. A Main job becomes a Ticket job at the handover; a Ticket job never changes owner. */
+/** Who the job's result goes to: Main, or the Executor of the Ticket whose shell started it. A job never changes owner. */
 export type JobOwner = { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: string };
 
-/** What the owning run was answering when the command started: what a handover builds its Ticket from. */
+/** What Main's run was answering when the command started: its end names the thread the person asked in. */
 export type JobOrigin =
   | { readonly kind: "trigger"; readonly triggerRef: string; readonly threadKey: string; readonly text: string }
   | { readonly kind: "report"; readonly ticketId: string }
@@ -319,9 +319,9 @@ export type JobRecordValue = {
   owner: JobOwner;
   origin: JobOrigin;
   startedAtMs: number;
-  // Main only: when the job must become a Ticket. Null once it has an owner no threshold applies to.
-  handoverAtMs: number | null;
   state: JobState;
+  // When the record left `running`; absent while it runs and on a record written before this field existed.
+  endedAtMs?: number;
   // Where the end of the job was announced, so a rerun of the deliver phase never announces it twice.
   deliveredTo?: JobDelivery;
 };
@@ -330,7 +330,7 @@ export type JobRecordValue = {
 export type JobDelivery = { kind: "main" } | { kind: "ticket"; ticketId: string } | { kind: "nobody" };
 
 // One background shell job (`.scratch/main-never-blocks/issues/02`). Session scope, because a job outlives the run and
-// the conversation that started it: Main's jobs move to a Ticket.
+// the conversation that started it.
 export const JobDoc = defineDocFamily<JobRecordValue, null>({
   kind: "pivot.job",
   version: 1,
@@ -343,7 +343,6 @@ export const JobDoc = defineDocFamily<JobRecordValue, null>({
     owner: { kind: "main" },
     origin: { kind: "none" },
     startedAtMs: 0,
-    handoverAtMs: null,
     state: { kind: "running" },
   }),
   checkpointWhen,

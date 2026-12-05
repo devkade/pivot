@@ -50,7 +50,7 @@ for (const phase of ["watch", "handover", "deliver"] as const) {
     assert.ok(startedAt);
     await saveInterruptedKill(storage, phase, {
       id: "j1", command: "sleep 60", process: { pid: child.pid, startedAt, out: "/dev/null", exit: join("/dev/null", "exit") },
-      owner: { kind: "main" }, origin: { kind: "none" }, startedAtMs: 0, handoverAtMs: 0,
+      owner: { kind: "main" }, origin: { kind: "none" }, startedAtMs: 0,
       state: { kind: "killed", reason: "test stop" },
     });
 

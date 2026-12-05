@@ -1,4 +1,4 @@
-// #59: exercise Main's real shell runner and observe the output delivered across the tool API.
+// #59: exercise the real shell runner and observe the output delivered across the tool API.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,15 +7,15 @@ import { test, type TestContext } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
-import { mainShell } from "../src/main-shell.ts";
+import { shellRunner } from "../src/shell-runner.ts";
 
 const CAP = 50 * 1024;
 const burst = "head -c 131072 /dev/zero | tr '\\000' x; printf 'command-finished\\n' > finished";
 
-async function shell(t: TestContext, options: { now?: () => number; limitSeconds?: number; refuse?: boolean } = {}) {
+async function shell(t: TestContext, options: { now?: () => number; backgroundSeconds?: number; refuse?: boolean } = {}) {
   const jobsDir = await mkdtemp(join(tmpdir(), "pivot-main-output-"));
   t.after(() => rm(jobsDir, { recursive: true, force: true }));
-  const tool = mainShell(createBashTool(), { limitSeconds: options.limitSeconds ?? 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
+  const tool = shellRunner(createBashTool(), { backgroundSeconds: options.backgroundSeconds ?? 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
   const chunks: string[] = [];
   const attempts: { pid: number; out: string; exit: string }[] = [];
   const api = {
@@ -45,7 +45,7 @@ async function shell(t: TestContext, options: { now?: () => number; limitSeconds
   };
 }
 
-test("Main bounds a burst in a poll, reports truncation, and lets the command finish", async (t) => {
+test("the runner bounds a burst in a poll, reports truncation, and lets the command finish", async (t) => {
   const { chunks, jobsDir, run } = await shell(t);
   const result = await run({ command: burst });
   const streamedBytes = Buffer.byteLength(chunks.join(""));
@@ -55,9 +55,9 @@ test("Main bounds a burst in a poll, reports truncation, and lets the command fi
   assert.equal(await readFile(join(jobsDir, "finished"), "utf8"), "command-finished\n");
 });
 
-test("a detached Main command caps its actual file even after the call returns", { timeout: 10_000 }, async (t) => {
+test("a detached command caps its actual file even after the call returns", { timeout: 10_000 }, async (t) => {
   let ticks = 0;
-  const { jobsDir, run } = await shell(t, { now: () => ticks++ * 1000, limitSeconds: 1 });
+  const { jobsDir, run } = await shell(t, { now: () => ticks++ * 1000, backgroundSeconds: 1 });
   const result = await run({ command: `until [ -f go ]; do sleep 0.05; done; ${burst}` });
   const info = result.structuredOutput;
   assert.ok(info !== null && typeof info === "object" && !Array.isArray(info));
@@ -71,27 +71,20 @@ test("a detached Main command caps its actual file even after the call returns",
   });
 });
 
-test("Main checks the deadline before reading pending output", async (t) => {
-  const { chunks, run } = await shell(t, { now: () => 0 });
-  const result = await run({ command: "echo pending; sleep 3", timeout: 0 });
-  assert.deepEqual(chunks, []);
-  assert.equal(result.isError, true);
-});
-
-test("Main checks cancellation before reading pending output", async (t) => {
+test("the runner checks cancellation before reading pending output", async (t) => {
   const { chunks, run } = await shell(t);
   await assert.rejects(run({ command: "echo pending; sleep 3" }, { ...BACKGROUND_CONTEXT, abortSignal: AbortSignal.abort() }), /command was aborted/);
   assert.deepEqual(chunks, []);
 });
 
-test("a Main command finishes even if a background descendant still has stdout open", async (t) => {
+test("a command finishes even if a background descendant still has stdout open", async (t) => {
   const { chunks, run } = await shell(t);
   const result = await run({ command: "sleep 2 & echo ready", timeout: 1 });
   assert.equal(result.isError, undefined);
   assert.equal(chunks.join(""), "ready\n");
 });
 
-test("a background descendant can write stdout after Main returns (#101)", async (t) => {
+test("a background descendant can write stdout after the call returns (#101)", async (t) => {
   const { chunks, jobsDir, run } = await shell(t);
   const result = await run({
     command: `(
@@ -111,15 +104,15 @@ test("a background descendant can write stdout after Main returns (#101)", async
   assert.equal(chunks.join(""), "ready\n");
 });
 
-test("Main keeps all output that exactly fits the capture budget", async (t) => {
+test("the runner keeps all output that exactly fits the capture budget", async (t) => {
   const { chunks, run } = await shell(t);
   const result = await run({ command: `head -c ${CAP} /dev/zero | tr '\\000' x` });
   assert.deepEqual(result.structuredOutput, { output: "x".repeat(CAP), truncated: false, exitCode: 0 });
   assert.equal(chunks.join("").length, CAP);
 });
 
-test("#105: Main stops and removes a command when the core refuses adoption", { timeout: 10_000 }, async (t) => {
-  const { attempts, run } = await shell(t, { limitSeconds: 1, refuse: true });
+test("#105: the runner stops and removes a command when the core refuses adoption", { timeout: 10_000 }, async (t) => {
+  const { attempts, run } = await shell(t, { backgroundSeconds: 1, refuse: true });
   const result = await run({ command: "echo not-adopted; sleep 30" });
   assert.equal(result.isError, true);
   assert.match(JSON.stringify(result.output), /so it was stopped: job adoption refused/);

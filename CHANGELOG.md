@@ -103,6 +103,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main and an Executor share one shell runner, so a command never holds the run that started it. A command still
+  running after `extensions.tool-bash.settings.backgroundSeconds` (default 60) moves to the background as a
+  job of that role: Main's, or the Ticket's own for an Executor. A message arriving mid-command frees the call at once,
+  and a command without a timeout is killed at 300 s, counted from its start wherever it runs (a call may raise it, up to
+  3600, or pass 0 for none). The job's result arrives as a message that starts the next run, everywhere: an Executor's job
+  end is handed over by the Executor extension's `deliver`, so the built-in Executor's self-check follows it like any other
+  run. A Main job no longer moves to a Ticket of its own: it belongs to whoever started it (`shell-runner.test.ts`,
+  `jobs.test.ts`).
 - For contributors: the pre-commit hook runs only `npm run check:static` (no tests), so a failing-test-first
   commit needs no `--no-verify`; the pre-push hook runs the static checks and the unit tests the pushed branch reaches,
   under the check lock (`scripts/pre-push.test.ts`). `CHANGELOG.md` merges with Git's union driver, so two pull

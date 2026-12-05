@@ -478,7 +478,7 @@ export interface JobSummary {
   /** `j1`, `j2`, ... unique within one Pivot home. */
   readonly id: string;
   readonly command: string;
-  /** Main until the job's threshold hands it to a Ticket of its own; then that Ticket, for good. */
+  /** Main, or the Ticket of the Executor whose shell started it. A job never changes owner. */
   readonly owner: { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: TicketId };
   /** `lost`: the process group is gone and wrote no exit code. */
   readonly state:

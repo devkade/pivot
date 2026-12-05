@@ -1,6 +1,7 @@
-// Main's shell runner (`.scratch/main-never-blocks/issues/02`): a command Main runs holds Main for at most
-// `mainCommandSeconds`, and one that outlives its call keeps running as a background job instead of being killed. The
-// job's owner and its end are the core's (`packages/core/test/jobs-*.test.ts`); what is checked here is the runner.
+// The shell runner of every Pivot role: a command holds its call for at most `backgroundSeconds`, in Main and
+// in an Executor alike, and one that outlives its call keeps running as a background job, with its timeout, instead of
+// being killed. The job's owner and its end are the core's (`packages/core/test/jobs.test.ts`); what is checked here is
+// the runner.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -13,13 +14,13 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { obj, int, opt, str } from "@earendil-works/pi-schema";
+import { int, obj, str } from "@earendil-works/pi-schema";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { jobsDirOf, MAIN_COMMAND_SECONDS, pivotExtension } from "../src/index.ts";
-import { mainShell } from "../src/main-shell.ts";
+import { BACKGROUND_SECONDS, jobsDirOf, pivotExtension } from "../src/index.ts";
+import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, shellRunner } from "../src/shell-runner.ts";
 
 const ctx = BACKGROUND_CONTEXT;
 // One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
@@ -69,22 +70,23 @@ function exitWritten(path: string): Promise<void> {
   });
 }
 
-function bashExtension(settings: { readonly mainCommandSeconds?: number }, agentHome: string) {
+function bashExtension(settings: { readonly backgroundSeconds?: number }, agentHome: string) {
   return pivotExtension.create({ tool: "bash", ...settings }, createFakeHostServices({ agentHome, instance: INSTANCE })).agent!.durable;
 }
 
 type OpenArgs = { readonly command: string; readonly pid: number; readonly startedAt: string; readonly out: string; readonly exit: string };
 
-// Stands in for the core's own tool-only `shell_job_open`, so this file can check the runner without a running Pivot.
-// `refuse` makes it answer as the core does for a pid it will not record, after running that step first.
+// Stands in for the core's own tool-only `shell_job_open`, in the core extension of either role, so this file can check
+// the runner without a running Pivot. `refuse` makes it answer as the core does for a pid it will not record, after
+// running that step first.
 const opened: OpenArgs[] = [];
-function fakeCore(ticket?: string, refuse?: (args: OpenArgs) => Promise<void>) {
+function fakeCore(role: "main" | "executor", refuse?: (args: OpenArgs) => Promise<void>) {
   const shellJobOpen = defineTool({
     name: "shell_job_open",
     description: "test stand-in",
-    parameters: obj({ command: str(), pid: int(), startedAt: str(), out: str(), exit: str(), startedAtMs: int(), limitSeconds: int() }),
+    parameters: obj({ command: str(), pid: int(), startedAt: str(), out: str(), exit: str(), startedAtMs: int() }),
     callers: ["tools"],
-    structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
+    structuredOutputSchema: obj({ jobId: str() }),
     async execute(args) {
       opened.push({ command: args.command, pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit });
       if (refuse !== undefined) {
@@ -92,10 +94,10 @@ function fakeCore(ticket?: string, refuse?: (args: OpenArgs) => Promise<void>) {
         return { output: [{ type: "text", text: `Refused: pid ${args.pid} is not a running process group the shell runner started.` }], isError: true };
       }
       const jobId = `j${opened.length}`;
-      return { output: [{ type: "text", text: jobId }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
+      return { output: [{ type: "text", text: jobId }], structuredOutput: { jobId } };
     },
   });
-  return defineExtension({ name: CORE_EXTENSION_NAMES.main, tools: [shellJobOpen] });
+  return defineExtension({ name: CORE_EXTENSION_NAMES[role], tools: [shellJobOpen] });
 }
 
 // Runs one bash call in a conversation that selects the core's extension of `role` (none: outside Pivot) and returns
@@ -104,9 +106,8 @@ function fakeCore(ticket?: string, refuse?: (args: OpenArgs) => Promise<void>) {
 async function runBash(options: {
   readonly role: "main" | "executor" | undefined;
   readonly args: { readonly command: string; readonly timeout?: number };
-  readonly mainCommandSeconds?: number;
+  readonly backgroundSeconds?: number;
   readonly queueAfterMs?: number;
-  readonly ticket?: string;
   readonly refuse?: (args: OpenArgs) => Promise<void>;
 }) {
   const work = await mkdtemp(join(tmpdir(), "pivot-main-limit-"));
@@ -131,8 +132,8 @@ async function runBash(options: {
       return fauxAssistantMessage([fauxText("answered the follow-up")]);
     },
   ]);
-  const bash = bashExtension(options.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: options.mainCommandSeconds }, work);
-  const core = options.role === "main" ? [fakeCore(options.ticket, options.refuse)] : options.role === "executor" ? [defineExtension({ name: CORE_EXTENSION_NAMES.executor })] : [];
+  const bash = bashExtension(options.backgroundSeconds === undefined ? {} : { backgroundSeconds: options.backgroundSeconds }, work);
+  const core = options.role === undefined ? [] : [fakeCore(options.role, options.refuse)];
   const registry = createRegistry();
   for (const extension of [...core, bash]) registry.install(extension);
   const harness = await Harness.open(new MemoryStorage(), { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) }, ctx);
@@ -153,79 +154,91 @@ async function runBash(options: {
   }
 }
 
-test("the default limit is 30 seconds and names itself in the schema", () => {
-  assert.equal(MAIN_COMMAND_SECONDS, 30);
+test("the runner's two numbers are its own, and the setting says the new default", () => {
+  assert.equal(BACKGROUND_SECONDS, 60);
+  assert.equal(DEFAULT_TIMEOUT_SECONDS, 300);
+  assert.equal(MAX_TIMEOUT_SECONDS, 3600);
   const schema = pivotExtension.settingsSchema as { properties: Record<string, { description?: string }> };
-  assert.match(schema.properties.mainCommandSeconds?.description ?? "", /Default 30\./);
+  assert.match(schema.properties.backgroundSeconds?.description ?? "", /Default 60\./);
   const apis = pivotExtension.create({ tool: "bash" }, createFakeHostServices({ agentHome: "/agent" }));
   assert.equal(apis.agent?.scope, "both", "one entry still serves both roles");
 });
 
-test("in Main, a command within the limit returns its output and leaves no files", async () => {
+test("either role returns a command's output and leaves no files when it ends in the call", async () => {
+  for (const role of ["main", "executor"] as const) {
+    const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
+    const { text, isError } = await runBash({ role, args: { command: "echo fine" }, backgroundSeconds: 5 });
+    assert.equal(isError, false, `${role}: ${text}`);
+    assert.match(text, /fine/);
+    assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, `${role}: the files of a finished command are deleted`);
+  }
+});
+
+test("either role runs the command in bash, as the tool's name says", async () => {
+  for (const role of ["main", "executor"] as const) {
+    const { text, isError } = await runBash({ role, args: { command: "shopt -oq posix; echo posix-mode=$?" }, backgroundSeconds: 5 });
+    assert.equal(isError, false, text);
+    assert.match(text, /posix-mode=1/, `${role}: bash itself, not bash running as /bin/sh in POSIX mode`);
+  }
+});
+
+test("either role reports a nonzero exit as an error result", async () => {
+  for (const role of ["main", "executor"] as const) {
+    const { text, isError } = await runBash({ role, args: { command: "echo nope; exit 3" }, backgroundSeconds: 5 });
+    assert.equal(isError, true);
+    assert.match(text, /nope/);
+  }
+});
+
+test("either role hands a command past the threshold to the core as a job, and the result says to stop waiting", async () => {
+  for (const role of ["main", "executor"] as const) {
+    opened.length = 0;
+    const { text, isError, ms } = await runBash({ role, args: { command: "echo started; sleep 10" }, backgroundSeconds: 1 });
+    assert.ok(ms < 6000, `${role}: the call let go after ${ms} ms, not 10 s`);
+    assert.equal(isError, false, `${role}: a detached command is not a failure`);
+    assert.match(text, /started/, "the output so far is kept");
+    assert.match(text, /Still running after 1 s, job j1 moved to the background/);
+    assert.match(text, /is killed at 300 s total/, "the job keeps the default timeout");
+    assert.match(text, /arrives as a message that starts your next turn: never poll or sleep for it/);
+    assert.equal(opened.length, 1);
+    const job = opened[0]!;
+    assert.match(job.command, /sleep 10/);
+    assert.notEqual(job.startedAt, "", "the process start time is recorded, which rules out a reused pid");
+    assert.ok(alive(job.pid), `${role}: the process is still running after the call returned`);
+    process.kill(-job.pid, "SIGKILL");
+  }
+});
+
+test("a message queued during the command frees the call at once, in either role", async () => {
+  for (const role of ["main", "executor"] as const) {
+    opened.length = 0;
+    const { text, ms } = await runBash({ role, args: { command: "sleep 20" }, backgroundSeconds: 60, queueAfterMs: 300 });
+    assert.ok(ms < 6000, `${role}: the call let go after ${ms} ms, not 20 s`);
+    assert.match(text, /A message arrived, so job j1 moved to the background/);
+    assert.match(text, /End your turn now and answer the message/, "the result tells the model to stop and take the message");
+    assert.equal(opened.length, 1);
+    assert.ok(alive(opened[0]!.pid), "the process keeps running");
+    process.kill(-opened[0]!.pid, "SIGKILL");
+  }
+});
+
+test("a refused handoff stops the command and says so instead of promising a result", async () => {
+  opened.length = 0;
   const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
-  const { text, isError } = await runBash({ role: "main", args: { command: "echo fine" }, mainCommandSeconds: 5 });
-  assert.equal(isError, false);
-  assert.match(text, /fine/);
-  const after = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
-  assert.deepEqual(after, before, "the output and exit files of a finished command are deleted");
-});
-
-test("in Main, the command runs in bash, as the tool's name says", async () => {
-  const { text, isError } = await runBash({ role: "main", args: { command: "shopt -oq posix; echo posix-mode=$?" }, mainCommandSeconds: 5 });
-  assert.equal(isError, false, text);
-  assert.match(text, /posix-mode=1/, "bash itself, not bash running as /bin/sh in POSIX mode");
-});
-
-test("in Main, a nonzero exit is still an error result", async () => {
-  const { text, isError } = await runBash({ role: "main", args: { command: "echo nope; exit 3" }, mainCommandSeconds: 5 });
-  assert.equal(isError, true);
-  assert.match(text, /nope/);
-});
-
-test("in Main, a command past the limit keeps running as a job and the result names it", async () => {
-  opened.length = 0;
-  const { text, isError, ms } = await runBash({ role: "main", args: { command: "echo started; sleep 10" }, mainCommandSeconds: 1, ticket: "find-ultimate-abc123" });
-  assert.ok(ms < 6000, `the call let go after ${ms} ms, not 10 s`);
-  assert.equal(isError, false, "a detached command is not a failure");
-  assert.match(text, /started/, "the output so far is kept");
-  assert.match(text, /moved to ticket find-ultimate-abc123, which reports the result in its own thread/);
-  assert.doesNotMatch(text, /start notice/, "nothing announces it on Main's behalf: its thread is silent until the result");
-  assert.equal(opened.length, 1);
-  const job = opened[0]!;
-  assert.match(job.command, /sleep 10/);
-  assert.notEqual(job.startedAt, "", "the process start time is recorded, which rules out a reused pid");
-  assert.ok(alive(job.pid), "the process is still running after the call returned");
-  process.kill(-job.pid, "SIGKILL");
-});
-
-test("in Main, a message queued during the command frees the call at once", async () => {
-  opened.length = 0;
-  const { text, ms } = await runBash({ role: "main", args: { command: "sleep 20" }, mainCommandSeconds: 60, queueAfterMs: 300 });
-  assert.ok(ms < 6000, `the call let go after ${ms} ms, not 20 s`);
-  assert.match(text, /keeps running in the background/);
-  assert.match(text, /end your turn now, and answer the next message/, "the result tells Main to stop and take the next message");
-  assert.equal(opened.length, 1);
-  assert.ok(alive(opened[0]!.pid), "the process keeps running");
-  process.kill(-opened[0]!.pid, "SIGKILL");
-});
-
-test("in Main, a refused handoff stops the command and says so instead of promising a result", async () => {
-  opened.length = 0;
-  const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
-  const { text, isError } = await runBash({ role: "main", args: { command: "echo started; sleep 10" }, mainCommandSeconds: 1, refuse: async () => {} });
+  const { text, isError } = await runBash({ role: "executor", args: { command: "echo started; sleep 10" }, backgroundSeconds: 1, refuse: async () => {} });
   assert.equal(isError, true, text);
   assert.match(text, /started/, "the output so far is kept");
   assert.match(text, /could not be handed over as a background job, so it was stopped: Refused: pid \d+/);
-  assert.doesNotMatch(text, /keeps running|arrives as a message/);
+  assert.doesNotMatch(text, /keeps running|arrives as a message|moved to the background/);
   assert.equal(opened.length, 1);
   assert.equal(groupRunning(opened[0]!.pid), false, "no process is left running that no job record names");
   assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
 });
 
-test("in Main, a command that ends just before its handoff returns its own result", async () => {
+test("a command that ends just before its handoff returns its own result", async () => {
   opened.length = 0;
   const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
-  const gate = join(await mkdtemp(join(tmpdir(), "pivot-main-race-")), "go");
+  const gate = join(await mkdtemp(join(tmpdir(), "pivot-shell-race-")), "go");
   // The window between the runner's last poll and the core's check, held open: the command ends only once the handoff
   // has started, and the core answers only after the exit code is written, refusing a pid that is gone as it does.
   const endFirst = async (job: OpenArgs): Promise<void> => {
@@ -234,18 +247,18 @@ test("in Main, a command that ends just before its handoff returns its own resul
     await written;
   };
   const command = `echo started; until [ -e ${gate} ]; do sleep 0.05; done; echo finished`;
-  const { text, isError } = await runBash({ role: "main", args: { command }, mainCommandSeconds: 1, refuse: endFirst });
+  const { text, isError } = await runBash({ role: "main", args: { command }, backgroundSeconds: 1, refuse: endFirst });
   assert.equal(isError, false, text);
   assert.match(text, /started\nfinished/, "the output written after the last poll is there too");
-  assert.doesNotMatch(text, /keeps running|could not be handed over/);
+  assert.doesNotMatch(text, /keeps running|could not be handed over|moved to the background/);
   assert.equal(opened.length, 1);
   assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
 });
 
-test("in Main, a throw before the handoff ends the command with the call", async () => {
-  const jobsDir = await mkdtemp(join(tmpdir(), "pivot-main-throw-"));
+test("a throw before the handoff ends the command with the call", async () => {
+  const jobsDir = await mkdtemp(join(tmpdir(), "pivot-shell-throw-"));
   const { createBashTool } = await import("@earendil-works/pi-durable/tools");
-  const tool = mainShell(createBashTool(), { limitSeconds: 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
+  const tool = shellRunner(createBashTool(), { backgroundSeconds: 5, jobsDir, env: { PATH: process.env.PATH ?? "" } });
   const marker = `sleep 30 # ${randomUUID()}`;
   let group: number | undefined;
   // Durable's inbox watch throws this way for a call whose invocation has ended, as an abort through /api/abort does.
@@ -264,43 +277,46 @@ test("in Main, a throw before the handoff ends the command with the call", async
   assert.deepEqual(await readdir(jobsDir), [], "its output and exit files are deleted");
 });
 
-test("in Main, an explicit timeout above the limit is refused without running", async () => {
-  const { text, isError } = await runBash({ role: "main", args: { command: "echo ran", timeout: 60 }, mainCommandSeconds: 1 });
-  assert.equal(isError, true);
-  assert.match(text, /^Refused: a command Main runs moves to a ticket of its own after 1 s/);
-  assert.doesNotMatch(text, /ran/);
+test("a call's own timeout stops the command, in either role", async () => {
+  for (const role of ["main", "executor"] as const) {
+    const { text, isError, ms } = await runBash({ role, args: { command: "echo going; sleep 20", timeout: 1 }, backgroundSeconds: 5 });
+    assert.equal(isError, true, text);
+    assert.ok(ms < 6000, `${role}: stopped after ${ms} ms`);
+    assert.match(text, /going/);
+    assert.match(text, /killed at 1 s, the timeout of the call/);
+  }
 });
 
-test("in Main, a timeout within the limit stops the command", async () => {
-  const { text, isError, ms } = await runBash({ role: "main", args: { command: "echo going; sleep 20", timeout: 1 }, mainCommandSeconds: 5 });
-  assert.equal(isError, true);
-  assert.ok(ms < 6000, `stopped after ${ms} ms`);
-  assert.match(text, /going/);
-  assert.match(text, /Stopped after 1 s/);
+test("a job keeps its deadline after the call lets go", { timeout: 30_000 }, async () => {
+  opened.length = 0;
+  const { ms } = await runBash({ role: "executor", args: { command: "sleep 60", timeout: 3 }, backgroundSeconds: 1 });
+  assert.ok(ms < 6000, `the call let go after ${ms} ms`);
+  const job = opened[0]!;
+  assert.ok(alive(job.pid), "the job is still running when the call returns");
+  const deadline = Date.now() + 15_000;
+  while (alive(job.pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(alive(job.pid), false, "the collector killed the group at the call's deadline, 3 s after the start");
+  assert.equal((await readFile(job.exit, "utf8")).trim(), "124", "the job ends with timeout(1)'s code");
+  await rm(job.out, { force: true });
+  await rm(job.exit, { force: true });
 });
 
-test("an Executor's command is not limited", async () => {
-  const { text, isError, ms } = await runBash({ role: "executor", args: { command: "sleep 1.5; echo executor-done" }, mainCommandSeconds: 1 });
-  assert.equal(isError, false);
-  assert.match(text, /executor-done/);
-  assert.ok(ms >= 1500);
-});
-
-test("a conversation outside Pivot is not limited", async () => {
-  const { text, isError } = await runBash({ role: undefined, args: { command: "sleep 1.5; echo outside-done" }, mainCommandSeconds: 1 });
-  assert.equal(isError, false);
+test("a conversation outside Pivot runs on the plain tool, as before", async () => {
+  const { text, isError, ms } = await runBash({ role: undefined, args: { command: "sleep 1.5; echo outside-done" }, backgroundSeconds: 1 });
+  assert.equal(isError, false, text);
   assert.match(text, /outside-done/);
+  assert.ok(ms >= 1500, "nothing backgrounds it: no core would own the job");
 });
 
-test("mainCommandSeconds 0 leaves the tool exactly as before", async () => {
-  const off = bashExtension({ mainCommandSeconds: 0 }, "/agent");
+test("backgroundSeconds 0 leaves the tool exactly as before", async () => {
+  const off = bashExtension({ backgroundSeconds: 0 }, "/agent");
   const tool = off.tools![0]!;
   const { createBashTool } = await import("@earendil-works/pi-durable/tools");
   const plain = createBashTool();
   assert.equal(tool.name, plain.name);
   assert.equal(tool.description, plain.description);
   assert.deepEqual(tool.parameters, plain.parameters);
-  const { text, isError } = await runBash({ role: "main", args: { command: "sleep 1.5; echo disabled-done" }, mainCommandSeconds: 0 });
-  assert.equal(isError, false, "Main is not limited when the setting is 0");
+  const { text, isError } = await runBash({ role: "executor", args: { command: "sleep 1.5; echo disabled-done" }, backgroundSeconds: 0 });
+  assert.equal(isError, false, "nothing is limited when the setting is 0");
   assert.match(text, /disabled-done/);
 });
