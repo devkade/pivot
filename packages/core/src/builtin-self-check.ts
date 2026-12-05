@@ -31,6 +31,9 @@ export interface SelfCheckInput {
   readonly core: ExtensionCore;
   // True once the Executor was stopped for this Ticket; the loop then submits and reports nothing more.
   isStopped(): boolean;
+  // True while a background job of this Ticket runs. A run that ends unreported then is waiting for it, as a run with work still going
+  // does: the job's end is delivered as the next run, which a loop of its own follows, so this one ends without a nudge.
+  waitingOnJob(): Promise<boolean>;
   // The fixed submission key of the n-th nudge (n from 1), scoped by the caller: an Assignment uses nudge:<number>:<n>,
   // a delivery nudge:<delivery key>:<n>.
   nudgeKey(n: number): string;
@@ -40,8 +43,9 @@ export interface SelfCheckInput {
 
 // Awaits each run's outcome. Rules in order: a reported run ends the loop; an aborted run ends it; a run the Host cut off
 // (`turn_limit`, `model_error`) is continued, at most MAX_CONTINUES times, and the last one reports failed; a run that
-// ended answered or unanswered without a Report gets a nudge (keys from nudgeKey), and after the last nudge also ending
-// unreported the loop reports failed. The keys are fixed, so after a restart the loop is re-walked from its first
+// ended answered or unanswered without a Report while a job of the Ticket runs ends the loop (the job's end starts the
+// next run); any other such run gets a nudge (keys from nudgeKey), and after the last nudge also ending unreported the
+// loop reports failed. The keys are fixed, so after a restart the loop is re-walked from its first
 // submission: each submit returns the original run and `reported` comes from the core's durable ledger.
 export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
   let run = input.run;
@@ -65,6 +69,7 @@ export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
       run = await input.conversation.submit(CONTINUE_TEXT, input.continueKey(continues));
       continue;
     }
+    if (await input.waitingOnJob()) return;
     if (nudges >= MAX_NUDGES) {
       await input.core.report({
         ticketId: input.ticketId,
