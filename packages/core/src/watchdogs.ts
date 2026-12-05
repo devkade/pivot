@@ -20,13 +20,18 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
     health: () => core.read({ kind: "health" }),
     async openTickets() {
       const tickets = await core.read({ kind: "open-tickets" });
-      // One read of the job index for the whole list: a Ticket's own command is why its Executor may be quiet.
+      // One read of the job index for the whole list: a Ticket's own command is why its Executor may be quiet, and the
+      // end of its newest one is where a silence starts over.
       const jobs = await core.read({ kind: "jobs" });
       const running = new Map<string, { readonly id: string; readonly startedAtMs: number }>();
+      const ended = new Map<string, number>();
       for (const job of jobs) {
-        if (job.state.kind === "running" && job.owner.kind === "ticket") running.set(job.owner.ticketId, { id: job.id, startedAtMs: job.startedAtMs });
+        if (job.owner.kind !== "ticket") continue;
+        const { ticketId } = job.owner;
+        if (job.state.kind === "running") running.set(ticketId, { id: job.id, startedAtMs: job.startedAtMs });
+        else if (job.endedAtMs !== undefined) ended.set(ticketId, Math.max(ended.get(ticketId) ?? 0, job.endedAtMs));
       }
-      return tickets.map((ticket) => ticketSnapshot(ticket, running.get(ticket.ticketId)));
+      return tickets.map((ticket) => ticketSnapshot(ticket, running.get(ticket.ticketId), ended.get(ticket.ticketId)));
     },
     async thread(key) {
       const view = await core.read({ kind: "thread", threadKey: threadKey(key) });
@@ -39,7 +44,7 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   };
 }
 
-function ticketSnapshot(ticket: TicketView, job?: { readonly id: string; readonly startedAtMs: number }): TicketSnapshot {
+function ticketSnapshot(ticket: TicketView, job?: { readonly id: string; readonly startedAtMs: number }, lastJobEndedAtMs?: number): TicketSnapshot {
   const report = ticket.latestReport;
   return {
     ticketId: ticket.ticketId,
@@ -54,6 +59,7 @@ function ticketSnapshot(ticket: TicketView, job?: { readonly id: string; readonl
     ...(ticket.openingFallbackSent === true ? { openingFallbackSent: true } : {}),
     ...(report ? { latestReport: { state: report.state, text: report.text, receivedAt: report.receivedAt } } : {}),
     ...(job === undefined ? {} : { runningJob: job }),
+    ...(lastJobEndedAtMs === undefined ? {} : { lastJobEndedAtMs }),
   };
 }
 

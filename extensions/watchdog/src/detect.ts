@@ -47,6 +47,14 @@ export function firstSeenKey(ticket: TicketSnapshot): string {
   return `${ticket.ticketId}:${ticket.assignments}`;
 }
 
+// What restarts the stall clock inside one Assignment without a new Report: the end of the Ticket's own job. It belongs
+// in the finding's identity, because a stall measured from a later start is a second silence the person has not heard
+// about, and the core drops a Trigger id it already received as a duplicate (receive.ts).
+function intervalOf(ticket: TicketSnapshot, report: TicketSnapshot["latestReport"]): string {
+  const anchor = report === undefined ? "none" : `r${report.receivedAt}`;
+  return ticket.lastJobEndedAtMs === undefined ? anchor : `${anchor}:j${ticket.lastJobEndedAtMs}`;
+}
+
 export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledContext): Finding[] {
   const findings: Finding[] = [];
   for (const ticket of tickets) {
@@ -60,7 +68,6 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
     if (source === undefined) continue;
     const base = Math.max(source, ctx.startedAt);
     if (ctx.now - base < ctx.stalledAfterMs) continue;
-    const anchor = report === undefined ? "none" : `r${report.receivedAt}`;
     const fields: Record<string, string | number> = { ticketId: ticket.ticketId, ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }), assignments: ticket.assignments };
     if (report !== undefined) {
       fields.lastReportState = report.state;
@@ -68,7 +75,7 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
     }
     findings.push({
       kind: "stalled-ticket",
-      id: `stalled:${ticket.ticketId}:${ticket.assignments}:${anchor}`,
+      id: `stalled:${ticket.ticketId}:${ticket.assignments}:${intervalOf(ticket, report)}`,
       threadKey: ticket.startThread,
       ticketId: ticket.ticketId,
       ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),

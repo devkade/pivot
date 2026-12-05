@@ -492,6 +492,8 @@ export interface JobSummary {
     | { readonly kind: "lost" };
   /** Milliseconds since the Unix epoch. */
   readonly startedAtMs: number;
+  /** When the job left `running`; absent while it runs. */
+  readonly endedAtMs?: number;
   /** The file the command's output goes to; it outlives Pivot and is deleted with the record. */
   readonly out: string;
   readonly pid: number;

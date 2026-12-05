@@ -18,6 +18,8 @@ interface JobView {
   readonly owner: JobOwner;
   readonly state: JobState;
   readonly startedAtMs: number;
+  // When the job left `running`; absent while it runs.
+  readonly endedAtMs?: number;
   readonly out: string;
   readonly pid: number;
 }
@@ -181,6 +183,7 @@ export const viewOf = (record: JobRecordValue): JobView => ({
   owner: record.owner,
   state: record.state,
   startedAtMs: record.startedAtMs,
+  ...(record.endedAtMs === undefined ? {} : { endedAtMs: record.endedAtMs }),
   out: record.process.out,
   pid: record.process.pid,
 });
