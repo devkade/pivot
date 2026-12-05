@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ALL, explain, LAUNCHER_FILES, LAUNCHER_TEST, packageOf, PERIOD_FILES, reach, runUnitTests, unitFilesFor, workspaces } from "./affected.ts";
+import { ALL, explain, graphSelection, LAUNCHER_FILES, LAUNCHER_TEST, packageOf, PERIOD_FILES, reach, runUnitTests, unitFilesFor, workspaces } from "./affected.ts";
 import { hookFixture } from "./hook-fixture.ts";
 import { DEFAULT_TEST_CONCURRENCY, DEFAULT_TEST_TIMEOUT_MS, splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
@@ -81,6 +81,15 @@ test("every package a change can break has a test area, or the selector would si
       assert.ok(areas.has(dir), `${path} reaches ${dir}, which has no unit area`);
     }
   }
+});
+
+test("a change with no changed path selects every unit test, as the package rule did", () => {
+  // A push on the same commit, a detached checkout, or a clean-tree rerun: the base is the head, and running nothing
+  // would report a pass for tests that never ran. The package rule read this as ALL; the graph must too.
+  const every = unitFilesFor([]);
+  assert.ok(every.length > 100, `the package rule selects every unit file for no change (${every.length})`);
+  assert.deepEqual([...graphSelection([]).files].sort(), [...every].sort(), "the graph selection selects them all too");
+  assert.equal(graphSelection([]).all.length, 1, "and says why, as a path no test can be narrowed from");
 });
 
 test("the crash and Recovery layer runs only when the Ticket period can have changed", () => {
