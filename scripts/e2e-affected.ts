@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutRepository } from "./git-env.ts";
 import { splitTestArgs } from "./split-test-args.ts";
 
 // Runs only the e2e suites a change can reach, so a session in the development loop does not pay for the whole suite
@@ -127,11 +128,11 @@ function main(all: readonly string[]): number {
   }
   console.log(`e2e-affected: ${selection === ALL ? "all suites" : `${files.length} test file(s)`} ${since}`);
   if (listOnly) return 0;
-  const env = {
+  const env = withoutRepository({
     ...process.env,
     PIVOT_KILL_SET: process.env.PIVOT_KILL_SET ?? "merge",
     NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), "pivot-node-compile-cache"),
-  };
+  });
   return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
 }
 

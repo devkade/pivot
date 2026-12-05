@@ -13,8 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitTestArgs } from "./split-test-args.ts";
-import { withoutRepository } from "./git-env.ts";
-import { unitAreas, runUnitTests } from "./test-unit.ts";
+import { runUnitTests, unitAreas } from "./test-unit.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const ALL = "all" as const;
 
@@ -156,7 +155,8 @@ function union(entries: readonly { readonly packages: ReadonlySet<string> | type
 }
 
 // The unit run and the e2e selection are started for a commit or push hook, so both drop the variables git exports to
-// name the repository being committed (git-env.ts). runUnitTests is test-unit.ts's, so every test door sanitizes once.
+// name the repository being committed (git-env.ts). runUnitTests is test-unit.ts's, so every test door sanitizes at the
+// boundary where it starts the tests, and a runner invoked directly is covered too.
 export { runUnitTests };
 
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
@@ -200,9 +200,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(proc
     const status = runUnitTests(files, passthrough);
     if (status !== 0) process.exit(status);
   }
-  // --dev runs the e2e selection after the unit one, against the same base.
+  // --dev runs the e2e selection after the unit one, against the same base. It keeps the hook's environment here: it
+  // reads the working tree with the index git handed the hook, and strips the variables itself before it runs a test.
   if (args.includes("--dev")) {
-    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT, env: withoutRepository(process.env) });
+    const e2e = spawnSync(process.execPath, [join(ROOT, "scripts", "e2e-affected.ts"), ...(base === undefined ? [] : ["--base", base])], { stdio: "inherit", cwd: ROOT });
     process.exit(e2e.status ?? 1);
   }
 }
