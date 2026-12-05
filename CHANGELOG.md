@@ -292,6 +292,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A test run from a commit or push hook can no longer rewrite the repository being committed: the runners start
+  `node --test` without the repository variables git exports to a hook (`GIT_DIR`, `GIT_INDEX_FILE` and the rest of
+  `git rev-parse --local-env-vars`). A fixture that made its own repository in a temporary directory had acted on the
+  outer one, and from a linked worktree wrote `core.bare=true` into the shared checkout's config, after which
+  `git status` and `git pull` there failed with "must be run in a work tree" (`scripts/affected.test.ts`,
+  `scripts/test-unit.test.ts`).
 - Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
   that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
 - The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,

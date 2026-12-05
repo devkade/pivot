@@ -13,8 +13,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitTestArgs } from "./split-test-args.ts";
-import { unitAreas } from "./test-unit.ts";
-
+import { withoutRepository } from "./git-env.ts";
+import { unitAreas, runUnitTests } from "./test-unit.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const ALL = "all" as const;
 
@@ -155,20 +155,9 @@ function union(entries: readonly { readonly packages: ReadonlySet<string> | type
   return selected;
 }
 
-// A commit hook exports the repository it runs for (GIT_DIR, GIT_INDEX_FILE and the rest of `--local-env-vars`). A test
-// that inherited them and ran `git init` in its own temporary directory re-initialised that repository instead: in a
-// linked worktree, git wrote core.bare=true into the shared checkout's config. Tests run without them.
-function withoutRepository(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const listed = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
-  if (listed.status !== 0) throw new Error(`affected: git rev-parse --local-env-vars failed: ${listed.stderr?.trim()}`);
-  const local = new Set(listed.stdout.split("\n").filter((name) => name !== ""));
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !local.has(key)));
-}
-
-/** `node --test` over `files` from the repository root; its exit status. */
-export function runUnitTests(files: readonly string[], passthrough: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): number {
-  return spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT, env: withoutRepository(env) }).status ?? 1;
-}
+// The unit run and the e2e selection are started for a commit or push hook, so both drop the variables git exports to
+// name the repository being committed (git-env.ts). runUnitTests is test-unit.ts's, so every test door sanitizes once.
+export { runUnitTests };
 
 export function changedPaths(root: string, base: string | undefined): readonly string[] {
   const args = base === undefined ? ["diff", "--name-only", "HEAD"] : ["diff", "--name-only", `${base}...HEAD`];
