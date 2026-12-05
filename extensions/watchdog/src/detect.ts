@@ -64,8 +64,11 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
     if (ticket.runningJob !== undefined) continue;
     const report = ticket.latestReport;
     if (report !== undefined && ctx.quietReportStates.includes(report.state)) continue;
-    const source = report?.receivedAt ?? ctx.firstSeen.get(firstSeenKey(ticket));
-    if (source === undefined) continue;
+    // What the silence is measured from: the newest word or event the Watchdog knows of, whichever came last. A command
+    // that outlives the threshold leaves an older Report behind, so without the job's own end a Ticket would look an hour
+    // silent the moment the command finished, while its next run had only just started.
+    const source = Math.max(report?.receivedAt ?? 0, ticket.lastJobEndedAtMs ?? 0, ctx.firstSeen.get(firstSeenKey(ticket)) ?? 0);
+    if (source === 0) continue;
     const base = Math.max(source, ctx.startedAt);
     if (ctx.now - base < ctx.stalledAfterMs) continue;
     const fields: Record<string, string | number> = { ticketId: ticket.ticketId, ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }), assignments: ticket.assignments };
