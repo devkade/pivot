@@ -113,6 +113,20 @@ test("the runner keeps all output that exactly fits the capture budget", async (
   assert.equal(chunks.join("").length, CAP);
 });
 
+test("a deadline keeps output that exactly fills what its notice leaves", async (t) => {
+  // The command fills everything but the killed notice, so the cap is exact and nothing is due to be dropped. Counting
+  // that notice in the fit check as well as in the budget spends it twice and truncates a result that fits.
+  const killed = "\n[killed at 1 s, the timeout of the call]\n";
+  const budget = CAP - killed.length;
+  const { chunks, run } = await shell(t);
+  const result = await run({ command: `head -c ${budget} /dev/zero | tr '\\000' x; sleep 20`, timeout: 1 });
+  const info = result.structuredOutput as { output: string; truncated: boolean; exitCode: number };
+  assert.equal(result.isError, true);
+  assert.equal(info.truncated, false, "the result fits, so nothing was dropped");
+  assert.equal(info.exitCode, 124);
+  assert.equal(chunks.join(""), "x".repeat(budget) + killed, "no truncation notice, and no retained tail lost behind it");
+});
+
 test("#105: the runner stops and removes a command when the core refuses adoption", { timeout: 10_000 }, async (t) => {
   const { attempts, run } = await shell(t, { backgroundSeconds: 1, refuse: true });
   const result = await run({ command: "echo not-adopted; sleep 30" });

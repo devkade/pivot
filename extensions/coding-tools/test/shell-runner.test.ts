@@ -287,6 +287,19 @@ test("a call's own timeout stops the command, in either role", async () => {
   }
 });
 
+test("a command that ignores the deadline's SIGTERM still reports its timeout result", async () => {
+  opened.length = 0;
+  const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
+  // Only the forced SIGKILL ends this one, and that kill also reaches the collector, which leads the group it kills.
+  const { text, isError, ms } = await runBash({ role: "main", args: { command: "trap '' TERM; echo going; sleep 20", timeout: 1 }, backgroundSeconds: 5 });
+  assert.equal(isError, true, text);
+  assert.ok(ms < 5000, `stopped after ${ms} ms`);
+  assert.match(text, /going/);
+  assert.match(text, /killed at 1 s, the timeout of the call/);
+  assert.equal(opened.length, 0, "the timeout was recorded, so nothing was handed over as a job with no result");
+  assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
+});
+
 test("a job keeps its deadline after the call lets go", { timeout: 30_000 }, async () => {
   opened.length = 0;
   const { ms } = await runBash({ role: "executor", args: { command: "sleep 60", timeout: 3 }, backgroundSeconds: 1 });
