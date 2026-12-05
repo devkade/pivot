@@ -17,6 +17,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineTool, InboxDoc, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { agentRole } from "@pivot/extension-api";
+import { inSlot, isHeavy } from "./machine-slot.ts";
 
 /** The tool-only core tool that records a job and gives it an owner and an end. */
 const SHELL_JOB_OPEN = "shell_job_open";
@@ -175,7 +176,11 @@ type Stop = { readonly kind: "exit"; readonly code: number } | { readonly kind: 
 
 async function run(args: ShellArgs, api: ToolExecutionApi, context: Context, options: ShellRunnerOptions): Promise<ToolExecutionResult> {
   const seconds = args.timeout ?? DEFAULT_TIMEOUT_SECONDS;
-  const job = start(args.command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env, seconds });
+  // A test suite or a check waits for the machine's one slot, whichever role or Ticket runs it (machine-slot.ts); every
+  // other command runs at once. The slot is entered inside the job's own shell, so a command that moves to the
+  // background keeps its place in the queue and its deadline counts from its start, as the description says.
+  const command = isHeavy(args.command) ? inSlot(args.command) : args.command;
+  const job = start(command, { cwd: await cwdOf(api, context), jobsDir: options.jobsDir, env: options.env, seconds });
   // Until the process has ended or the core has recorded it, nothing but this call knows of it: whatever else ends the
   // call (an abort, a throw from the inbox watch or the handoff, a refused handoff) ends the process too.
   let released = false;
