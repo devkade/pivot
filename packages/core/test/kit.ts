@@ -318,8 +318,9 @@ export interface StartConfig {
     readonly tool: "bash" | "read" | "write" | "edit" | "codemode";
     readonly scope?: "main" | "executor" | "both";
     readonly inlineBudget?: number;
-    // bash only: how long a command may hold Main before it keeps running as a background job. Tests use 1 to 2 seconds.
-    readonly mainCommandSeconds?: number;
+    // bash only: how long a command may hold its call before it keeps running as a background job, in either role.
+    // Tests use 1 to 2 seconds.
+    readonly backgroundSeconds?: number;
   }[];
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: PivotTestHooks;
@@ -356,6 +357,9 @@ export interface StartConfig {
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
   // The deployment name, which decides where a background shell job's files live. Default "test".
   readonly instance?: string;
+  // The built-in Executor's `bash` entry: how long a command may hold its call before it keeps running as a job.
+  // Default: the tool's own 60. Tests use 1 to 2 seconds.
+  readonly bashBackgroundSeconds?: number;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -394,23 +398,23 @@ export async function startPivot(config: StartConfig) {
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
-  const toolEntry = (tool: string, scope: string, inlineBudget?: number, mainCommandSeconds?: number): Extension =>
+  const toolEntry = (tool: string, scope: string, inlineBudget?: number, backgroundSeconds?: number): Extension =>
     codingTools.create(
       {
         tool: tool as never,
         scope: scope as never,
         ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
-        ...(mainCommandSeconds === undefined ? {} : { mainCommandSeconds }),
+        ...(backgroundSeconds === undefined ? {} : { backgroundSeconds }),
       },
       createFakeHostServices({ agentHome, instance: config.instance ?? "test", ...(config.images === undefined ? {} : { images: config.images }) }),
     ).agent!.durable;
-  const bashExtension = toolEntry("bash", "executor");
+  const bashExtension = toolEntry("bash", "executor", undefined, config.bashBackgroundSeconds);
   // Every coding-tool entry this test installs, for the bundle that asked for it.
   const toolEntries = (scope: "main" | "executor") =>
     (config.codingTools ?? [])
       .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
       // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
-      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds).name }));
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.backgroundSeconds).name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
@@ -462,7 +466,7 @@ export async function startPivot(config: StartConfig) {
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.codingTools ?? []).map((entry) => ({
         name: `@pivot/coding-tools__tool-${entry.tool}`,
-        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.mainCommandSeconds)),
+        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.backgroundSeconds)),
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),

@@ -129,8 +129,6 @@ interface OpenJobInput {
   readonly owner: JobOwner;
   readonly origin: JobOrigin;
   readonly startedAtMs: number;
-  /** Main only: when the job must become a Ticket. Null for a job no threshold applies to. */
-  readonly handoverAtMs: number | null;
 }
 
 /**
@@ -148,7 +146,6 @@ export async function openJobIn(tx: Parameters<Parameters<Runtime["harness"]["co
   record.owner = input.owner;
   record.origin = input.origin;
   record.startedAtMs = input.startedAtMs;
-  record.handoverAtMs = input.handoverAtMs;
   record.state = { kind: "running" };
   index.running.push(id);
   return id;
@@ -211,12 +208,36 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
     if (record.id === "") throw new CoreError("invalid_input", `killJob: no job ${id}`);
     if (record.state.kind !== "running") return undefined;
     record.state = { kind: "killed", reason };
+    record.endedAtMs = rt.now();
     retire(await tx.doc(JobIndexDoc), id);
     return { ...record.process };
   }, CTX);
   if (pid === undefined) return;
   await rt.failpoint("job.after-kill-commit");
   await killGroup(pid);
+}
+
+/** What a Ticket's own jobs say about its liveness: the ones running now, and when the newest one that ended did. */
+export interface TicketJobs {
+  readonly running: readonly { readonly id: string; readonly command: string; readonly startedAtMs: number }[];
+  readonly lastEndedAtMs?: number;
+}
+
+/** Every Ticket that has a running or recently ended job, by ticketId. */
+export async function jobsByTicket(rt: Runtime): Promise<ReadonlyMap<string, TicketJobs>> {
+  return rt.harness.commit(async (tx) => {
+    const index = await tx.doc(JobIndexDoc);
+    const found = new Map<string, { running: TicketJobs["running"][number][]; lastEndedAtMs?: number }>();
+    for (const id of [...index.running, ...index.recent]) {
+      const record = await tx.doc(JobDoc, id, null);
+      if (record.id === "" || record.owner.kind !== "ticket") continue;
+      const entry = found.get(record.owner.ticketId) ?? { running: [] };
+      if (record.state.kind === "running") entry.running.push({ id: record.id, command: record.command, startedAtMs: record.startedAtMs });
+      else if (record.endedAtMs !== undefined) entry.lastEndedAtMs = Math.max(entry.lastEndedAtMs ?? 0, record.endedAtMs);
+      found.set(record.owner.ticketId, entry);
+    }
+    return found;
+  }, CTX);
 }
 
 /** A Ticket that ends takes its running jobs with it (issue 02, "Ended by its owner"). Idempotent. */
@@ -229,6 +250,7 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
       if (record.id === "" || record.state.kind !== "running") continue;
       if (record.owner.kind !== "ticket" || record.owner.ticketId !== ticketId) continue;
       record.state = { kind: "killed", reason: KILLED_BY_TICKET_END };
+      record.endedAtMs = rt.now();
       retire(index, id);
       killed.push({ ...record.process });
     }

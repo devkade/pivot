@@ -1,8 +1,9 @@
 // Each coding tool is its own entry, so `enabled: false` switches one off without touching the others.
 //
-// One entry serves both roles. What differs between Main and an Executor is not the tool but where it runs: an Executor's
-// conversation has the Ticket's directory as its cwd, Main's has the agent home, and relative paths resolve there. Main's
-// bundle therefore gets the same objects an Executor's does.
+// One entry serves both roles, with one implementation and one behaviour (AGENTS.md). What differs between Main and an
+// Executor is not the tool but where it runs: an Executor's conversation has the Ticket's directory as its cwd, Main's
+// has the agent home, and relative paths resolve there; a job a shell command leaves behind belongs to Main or to the
+// Executor's Ticket. Main's bundle therefore gets the same objects an Executor's does.
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
@@ -12,7 +13,7 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mainShell } from "./main-shell.ts";
+import { shellRunner } from "./shell-runner.ts";
 import { shellEnv } from "./shell-env.ts";
 import { createWaitForTool } from "./wait-for.ts";
 
@@ -26,12 +27,11 @@ export type CodingTool = (typeof CODING_TOOLS)[number];
 // script's result comes back.
 export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 
-// How long one shell command may hold Main (`.scratch/main-never-blocks/issues/02`, the owner, 2026-11-16). On
+// How long one shell command may hold its call before it moves to the background, in either role (60 s). On
 // 2026-11-16 Main ran `find` over the home directory, which never returned, and a person's message and four Reports
-// queued behind it for over ten minutes. Main answers people; a command that needs longer is a Ticket's work, so a
-// command still running then is handed to a Ticket of its own and keeps running there. A wall-clock threshold outside
-// any Ticket period, so a duration is allowed here (AGENTS.md); Executors keep no limit.
-export const MAIN_COMMAND_SECONDS = 30;
+// queued behind it for over ten minutes; on 2026-12-04 an Executor's `grep -r` held its Ticket for 36 minutes. A
+// threshold a person thinks of in wall-clock terms, so a duration is allowed here (AGENTS.md); it never ends a command.
+export const BACKGROUND_SECONDS = 60;
 
 export const codingToolSettings = obj({
   tool: opt(
@@ -46,10 +46,10 @@ export const codingToolSettings = obj({
   ),
   extraEnv: opt(arr(str({ minLength: 1 }), { description: "Environment keys passed to shells beyond PATH, HOME, LANG and TMPDIR. Used by bash and wait_for." })),
   inlineBudget: opt(str({ description: "codemode only: characters of tool declarations inlined into its prompt. Default 0." })),
-  mainCommandSeconds: opt(
+  backgroundSeconds: opt(
     int({
       minimum: 0,
-      description: `bash only: seconds a command Main runs may hold Main; one still running then keeps running as a background job and moves to a ticket of its own. A longer explicit timeout is refused. 0 turns the runner off and leaves Main on the plain tool. Executors are not limited. Default ${MAIN_COMMAND_SECONDS}.`,
+      description: `bash only: seconds a shell command may hold its call, in Main or an Executor; one still running then keeps running as a background job, with its timeout, and its result arrives as a message. 0 turns the runner off and leaves both roles on the plain tool, with no default timeout. Default ${BACKGROUND_SECONDS}.`,
     }),
   ),
 });
@@ -76,8 +76,8 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
       return { extension: defineExtension({ name: "pivot.tool.wait-for", tools: [createWaitForTool(shell)] }) };
     }
     const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
-    const limitSeconds = settings.mainCommandSeconds ?? MAIN_COMMAND_SECONDS;
-    const tools = limitSeconds <= 0 ? [bash] : [mainShell(bash, { limitSeconds, jobsDir: jobsDirOf(instance), env })];
+    const backgroundSeconds = settings.backgroundSeconds ?? BACKGROUND_SECONDS;
+    const tools = backgroundSeconds <= 0 ? [bash] : [shellRunner(bash, { backgroundSeconds, jobsDir: jobsDirOf(instance), env })];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };
   }
   if (tool === "read") {
