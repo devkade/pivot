@@ -7,7 +7,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { PivotCoreOptions } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText } from "../src/messages.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, quiesce, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
 import { deliverInput, periodsSettled, post } from "./follow-kit.ts";
 
@@ -316,6 +316,45 @@ test("a worktree that could not be made is made with the next period, and the co
       assert.equal(calls.prepare.length, 2);
       assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the shell now starts in the worktree");
       assert.match((await pivot.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
+    } finally {
+      await pivot.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// The failure line sends the Executor to a `blocked` Report, and a blocked Report leaves the period open: the person's next
+// message is a live delivery into that period, so no start phase runs again to make the worktree. The delivery is where
+// the card's promise is kept, and it moves the same conversation into the worktree.
+test("a blocked Ticket whose worktree could not be made gets it with the person's next message", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const { workspaces, calls } = fakeWorkspaces({ failures: 1 });
+    const exec = scripted((last, index) => {
+      if (index === 0) return call("report", { state: "blocked", text: "the worktree could not be made: fetching origin failed: no credentials" });
+      if (index === 1) return say("blocked: waiting for the person to fix the fetch");
+      if (index === 2) return call("bash", { command: "pwd" });
+      if (index === 3) return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+      return say("finished");
+    });
+    const telemetry = observedTelemetry();
+    const pivot = await startPivot({ main: scripted(() => say("ok")), exec, builtin, env: workDirEnv, telemetry, workspaces });
+    try {
+      const trigger = await pivot.messenger.emit({ text: "start work", addressed: false });
+      const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } });
+      await quiesce(pivot);
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.status, "blocked", "the Executor blocked on the failed worktree");
+      assert.equal(calls.prepare.length, 1);
+      assert.equal((await pivot.probe.periods(ticketId)).length, 1, "a blocked Report leaves the period open");
+
+      const follow = await post(pivot, startThread, "the credentials are fixed, go on");
+      await pivot.core.deliver(deliverInput(ticketId, follow));
+      await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      assert.equal(calls.prepare.length, 2, "the person's message made the worktree");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the shell starts in the worktree");
+      assert.match((await pivot.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
+      assert.equal((await pivot.probe.periods(ticketId)).length, 1, "the same period: no Resume was needed");
     } finally {
       await pivot.stop();
     }
