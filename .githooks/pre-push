@@ -83,7 +83,7 @@ if ! git cat-file -e "$test_tip:scripts/affected.ts" 2>/dev/null; then
     exit 0
 fi
 # The checks read the working tree, so it must be exactly the pushed commit: a tracked edit or an untracked file
-# would be tested in its place. Checked again inside the lock, since another session may change it while this waits.
+# would be tested in its place. Checked again inside the slot, since another session may change it while this waits.
 same_tree="test \"\$(git rev-parse HEAD)\" = $test_tip && git diff --quiet HEAD -- && untracked=\$(git ls-files --others --exclude-standard) && test -z \"\$untracked\""
 if ! sh -c "$same_tree"; then
     printf 'pre-push: the working tree differs from the pushed commit (edited or untracked files), so its tests cannot run here. Commit, stash (-u) or ignore them and push again.\n' >&2
@@ -95,5 +95,5 @@ else
     printf 'pre-push: %s; running every unit test.\n' "$all_why" >&2
     tests="node scripts/test-unit.ts"
 fi
-# Under the one check lock per machine, like check:changed.
-node scripts/check-lock.ts "{ $same_tree || { echo 'pre-push: the working tree changed while waiting for the check lock; push again.' >&2; exit 1; }; } && npm run check:static && $tests" </dev/null
+# In the one test slot per machine, like check:changed.
+node extensions/coding-tools/src/machine-slot.ts "{ $same_tree || { echo 'pre-push: the working tree changed while waiting for the test slot; push again.' >&2; exit 1; }; } && npm run check:static && $tests" </dev/null

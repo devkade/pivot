@@ -10,11 +10,12 @@ const publicEmail = "contributor@example.com";
 
 // The scripts the hook runs, plus every module they import, copied into the fixture work tree. Read rather than listed:
 // a hand list here silently missed a new module once already, and the fixture then failed on a missing import instead
-// of on what it tests. `check-lock.ts` is seeded too: the hook runs it, and one test starts it directly.
+// of on what it tests. `machine-slot.ts` sits outside `scripts/`, so it is copied on its own path.
+const SLOT = "extensions/coding-tools/src/machine-slot.ts";
 function copyScripts(work: string): void {
   mkdirSync(join(work, "scripts"));
   const seen = new Set<string>();
-  const queue = ["check-lock.ts", "affected.ts", "test-unit.ts"];
+  const queue = ["affected.ts", "test-unit.ts"];
   while (queue.length > 0) {
     const name = queue.pop()!;
     if (seen.has(name)) continue;
@@ -23,10 +24,14 @@ function copyScripts(work: string): void {
     copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
     for (const [, imported] of source.matchAll(/from\s+"\.\/([\w.-]+\.ts)"/g)) queue.push(imported);
   }
+  mkdirSync(join(work, "extensions", "coding-tools", "src"), { recursive: true });
+  copyFileSync(new URL(`../${SLOT}`, import.meta.url), join(work, SLOT));
 }
 
 function repository(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "pivot-pre-push-"));
+  // A port of this fixture's own: the machine's real slot would make these tests wait for other sessions' checks.
+  const slotPort = 41_000 + (process.pid % 10_000);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, "remote.git");
   const work = join(root, "work");
@@ -38,9 +43,9 @@ function repository(t: TestContext) {
       GIT_COMMITTER_NAME: "Contributor",
       GIT_AUTHOR_EMAIL: author,
       GIT_COMMITTER_EMAIL: committer,
-      // The hook runs its tests under the check lock; this repository's own lock keeps them off the machine's.
-      PIVOT_CHECK_LOCK_DIR: join(root, "check.lock"),
-      // A check:changed running this file holds its own lock as `held`; this one must take the fixture's for real.
+      // The hook runs its tests in the machine's test slot; this repository's own port keeps them off the machine's.
+      PIVOT_CHECK_LOCK_PORT: String(slotPort),
+      // A check:changed running this file holds its own slot as `held`; this one must take the fixture's for real.
       PIVOT_CHECK_LOCK: "",
     });
     // node:test marks its children; a hook's own node --test would otherwise skip its files as a nested run.
@@ -221,7 +226,7 @@ test("pre-push to several branches with different old tips runs every unit test"
 });
 
 // The timeout bounds the waits on both children too; t.after then kills them.
-test("pre-push refuses when the working tree changes while it waits for the check lock", { timeout: 120_000 }, async (t) => {
+test("pre-push refuses when the working tree changes while it waits for the machine's test slot", { timeout: 120_000 }, async (t) => {
   const repo = testedRepository(t);
   repo.redTest();
   const release = join(repo.root, "release");
@@ -236,14 +241,20 @@ test("pre-push refuses when the working tree changes while it waits for the chec
       if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
     }
   };
-  // Relative, as the hook runs it: check-lock.ts runs main only when its argv path is its own real path, and the
+  // Relative, as the hook runs it: machine-slot.ts runs main only when its argv path is its own real path, and the
   // temporary directory can sit behind a symlink.
-  const holder = spawn("node", ["scripts/check-lock.ts", 'while [ ! -e "$PIVOT_TEST_RELEASE" ]; do sleep 0.05; done'], { cwd: repo.work, env, stdio: "ignore" });
+  const started = join(repo.root, "holder-started");
+  const holder = spawn(
+    "node",
+    [SLOT, `touch ${started}; while [ ! -e "$PIVOT_TEST_RELEASE" ]; do sleep 0.05; done`],
+    { cwd: repo.work, env, stdio: "ignore" },
+  );
   let held = true;
   const holderDone = exited(holder).finally(() => { held = false; });
   t.after(() => holder.kill());
-  await until("the holder's lock", () => !held || existsSync(join(repo.root, "check.lock")));
-  assert.ok(held, "the holder exited before taking the lock");
+  // It touches the file only once it has the slot.
+  await until("the holder's slot", () => !held || existsSync(started));
+  assert.ok(held, "the holder exited before taking the slot");
   const push = spawn("git", ["-C", repo.work, "push", "origin", "HEAD:refs/heads/topic"], { env });
   t.after(() => push.kill());
   let stderr = "";
@@ -251,14 +262,14 @@ test("pre-push refuses when the working tree changes while it waits for the chec
   push.stdout.resume();
   let pushed = false;
   const pushDone = exited(push).finally(() => { pushed = true; });
-  await until("the push to wait for the lock", () => pushed || /check-lock: waiting/.test(stderr));
+  await until("the push to wait for the slot", () => pushed || /check-lock: waiting/.test(stderr));
   assert.ok(!pushed, stderr);
   // Another session fixes the file while this push waits; the push must not test that fix in place of its commit.
   writeFileSync(join(repo.work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a + b;\n");
   writeFileSync(release, "");
   assert.equal(await holderDone, 0);
   assert.notEqual(await pushDone, 0);
-  assert.match(stderr, /working tree changed while waiting for the check lock/);
+  assert.match(stderr, /working tree changed while waiting for the test slot/);
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
 });
 

@@ -91,13 +91,16 @@ When to run what: `npm run check:static` on each commit (the pre-commit hook; no
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
-`check`, `check:dev`, `check:changed`, `test`, `test:unit` and `test:e2e` run under one lock per machine
-(`scripts/check-lock.ts`, a directory `pivot-check.lock` in the OS temp dir). Several sessions on one host running the
-suite at once pushed the load past 50 and made 3–4 tests per run miss their wall-clock deadlines; run one after another,
-the same code failed none. A second run waits and prints, once a minute, which process holds the lock, for how long,
-and in which directory. A lock whose process is gone (killed, or its PID now another program) is removed by the next
-run. A locked script that calls another locked one does not wait on itself (`PIVOT_CHECK_LOCK=held` is set for the
-command). `PIVOT_CHECK_LOCK=off` skips the lock; the CI workflows set it, since each job has its own machine.
+`check`, `check:dev`, `check:changed`, `test`, `test:unit` and `test:e2e` run in one slot per machine
+(`extensions/coding-tools/src/machine-slot.ts`): the holder listens on a port on 127.0.0.1 (`PIVOT_CHECK_LOCK_PORT`,
+default 47317), which the kernel frees the moment the holder exits, so there is no stale lock to recover. The bash tool
+puts a Main's or an Executor's test run (`npm test`, `npm run test*` or `check*`, `node --test`, `tsx --test`, `vitest`,
+`jest`, `mocha`) in the same slot, so a Ticket's `node --test` waits for another session's check. Several sessions on
+one host running the suite at once pushed the load past 50 and made 3–4 tests per run miss their wall-clock deadlines;
+run one after another, the same code failed none. A second run waits and prints, once a minute, which process holds the
+slot, for how long, and in which directory. A slotted script that calls another slotted one does not wait on itself
+(`PIVOT_CHECK_LOCK=held` is set for the command). `PIVOT_CHECK_LOCK=off` skips the slot; the CI workflows set it,
+since each job has its own machine.
 
 The pre-commit hook skips `check:static` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included

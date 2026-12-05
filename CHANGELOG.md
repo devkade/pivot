@@ -8,8 +8,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
-  for one lock per machine instead of running alongside another session's check, print who holds it and for how long,
-  and remove a lock whose process is gone. `PIVOT_CHECK_LOCK=off` skips it (`scripts/check-lock.test.ts`).
+  for one slot per machine instead of running alongside another session's check, and print who holds it and for how
+  long. The slot is a port on 127.0.0.1 that the kernel frees when its holder exits, so two runs can no longer overlap
+  while a dead holder's lock is recovered (#319). `PIVOT_CHECK_LOCK=off` skips it (`machine-slot.test.ts`).
+- The bash tool puts a test run that Main or an Executor starts (`npm test`, `npm run test*` or `check*`, `node --test`,
+  `tsx --test`, `vitest`, `jest`, `mocha`) in the same slot, so two Tickets' test runs no longer run at once; other
+  commands do not wait (`shell-runner.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
 - `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
