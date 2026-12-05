@@ -25,10 +25,7 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 
 type Step =
   | { readonly kind: "wait"; readonly taskId: number }
-  | { readonly kind: "recorded" | "resumed"; readonly result: DeliverResult }
-  // The message joins a period that is still open: `lane` is the Executor conversation it reaches, and `input` that
-  // period's own, whose workspace the message may be the fix for (place.ts `placeDelivered`).
-  | { readonly kind: "live"; readonly result: DeliverResult; readonly input: TicketInput; readonly lane: number | null };
+  | { readonly kind: "recorded" | "live" | "resumed"; readonly result: DeliverResult };
 
 function validate(input: DeliverInput): void {
   const ok =
@@ -122,9 +119,16 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
 
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
   if (state?.stopping === true || state?.holdsSession === false) return;
-  for (const entry of state?.deliveries ?? []) {
+  const ledger = state?.deliveries ?? [];
+  const pending = ledger.filter((entry) => !rt.driven.has(`${open.taskId}:${entry.key}`));
+  // A pending entry reaches the Executor from wherever it is, and two paths deliver one: the caller that just recorded it,
+  // and Recovery replaying a delivery a crash left. Both come through here, so the place is tried once before any of them,
+  // never per caller. The failure line sends the Executor to a `blocked` Report, which keeps the period open and so keeps
+  // the retry inside it (place.ts `placeDelivered`); a place already reached moves nothing, and a Ticket with no workspace
+  // asks the host for nothing at all.
+  if (pending.length > 0 && open.lane !== null) await placeDelivered(rt, open.input, open.lane as ConversationId);
+  for (const entry of pending) {
     const marker = `${open.taskId}:${entry.key}`;
-    if (rt.driven.has(marker)) continue;
     const executor = rt.executors.of(open.input);
     await rt.telemetry.startSpan({ name: "pivot.deliver.handoff", attributes: { ticketId, taskId: open.taskId } }, async () => {
       try {
@@ -204,10 +208,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const latest = periods.at(-1);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
-          const checkpoint = checkpointOf(latest);
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
-          // A period still open keeps one, and a message joins the conversation in it (place.ts `placeDelivered`).
-          const openLane = checkpoint?.phase === "settle" ? checkpoint.lane : null;
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
@@ -316,9 +317,10 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             if (threads.length === 0) threads.push({ threadKey: inputOf(latest).startThread, kind: "start", at: now });
             threads.push({ threadKey: primary, kind: "attached", at: now });
           }
-          const result: DeliverResult = { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) };
-          if (kind === "live") return { kind, result, input: inputOf(latest), lane: openLane };
-          return { kind, result };
+          return {
+            kind,
+            result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
+          };
         }, CTX));
 
         if (step.kind !== "wait") break;
@@ -345,10 +347,6 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
         await rt.failpoint("deliver.after-commit");
       }
       if (step.result.result === "delivered") {
-        // A period that is still open runs no start phase again, and the failure line sends the Executor to a `blocked`
-        // Report, which keeps it open: the message the card promised makes the worktree the Ticket could not make is what
-        // makes it, and the same conversation moves into it before the message reaches it.
-        if (step.kind === "live" && step.lane !== null) await placeDelivered(rt, step.input, step.lane as ConversationId);
         await driveDeliveries(rt, ticketId);
         await rt.failpoint("deliver.after-handoff");
       }
