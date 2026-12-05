@@ -8,6 +8,23 @@ import { isolatedGitEnv } from "./release-fixture.ts";
 
 const publicEmail = "contributor@example.com";
 
+// The scripts the hook runs, plus every module they import, copied into the fixture work tree. Read rather than listed:
+// a hand list here silently missed a new module once already, and the fixture then failed on a missing import instead
+// of on what it tests. `check-lock.ts` is seeded too: the hook runs it, and one test starts it directly.
+function copyScripts(work: string): void {
+  mkdirSync(join(work, "scripts"));
+  const seen = new Set<string>();
+  const queue = ["check-lock.ts", "affected.ts", "test-unit.ts"];
+  while (queue.length > 0) {
+    const name = queue.pop()!;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const source = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+    copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
+    for (const [, imported] of source.matchAll(/from\s+"\.\/([\w.-]+\.ts)"/g)) queue.push(imported);
+  }
+}
+
 function repository(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "pivot-pre-push-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -109,8 +126,7 @@ for (const [role, suffix, ref] of [
 function testedRepository(t: TestContext) {
   const repo = repository(t);
   const work = repo.git(["rev-parse", "--show-toplevel"]);
-  mkdirSync(join(work, "scripts"));
-  for (const name of ["affected.ts", "test-unit.ts", "split-test-args.ts", "check-lock.ts"]) copyFileSync(new URL(`./${name}`, import.meta.url), join(work, "scripts", name));
+  copyScripts(work);
   // check:static stands in for the whole-tree checks, which have no project to read here; the tests are the real selector.
   writeFileSync(join(work, "package.json"), JSON.stringify({ private: true, type: "module", workspaces: [], scripts: { "check:static": "node -e 0" } }));
   writeFileSync(join(work, "scripts", "sum.ts"), "export const sum = (a: number, b: number): number => a - b;\n");
