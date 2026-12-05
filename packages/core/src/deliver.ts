@@ -146,6 +146,32 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   }
 }
 
+/**
+ * Hands a job's end to the Executor of the Ticket that owns the job, the way a person's follow-up is handed over: the
+ * Executor extension's `deliver`, so the run it starts is followed like any other (the built-in one's self-check). It joins
+ * a run that is still going, else starts the next one. `nobody`: the Ticket ended or is stopping. `later`: its open period
+ * has not reached the Executor's `start` since this open (a restart re-drives it), so the caller asks again.
+ */
+export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string, key: string): Promise<"delivered" | "nobody" | "later"> {
+  return rt.lock(ticketId, async () => {
+    const open = await rt.harness.commit(async (tx) => {
+      const record = await findTicketIn(tx, ticketId);
+      if (!record || isEnded(record)) return undefined;
+      const checkpoint = checkpointOf(record);
+      const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+      if (state.stopping === true) return undefined;
+      return { taskId: record.id as number, input: inputOf(record), settling: checkpoint?.phase === "settle", lane: checkpoint?.phase === "settle" ? checkpoint.lane : null };
+    }, CTX);
+    if (!open) return "nobody";
+    if (!open.settling || !rt.started.has(open.taskId)) return "later";
+    const executor = rt.executors.of(open.input);
+    if (!executor) throw new CoreError("unavailable", `the Executor "${rt.executors.idOf(open.input)}" of ticket ${ticketId} is not available`);
+    const lane = (open.lane ?? undefined) as ConversationId | undefined;
+    await executor.extension.deliver(ticketId, text, executorContextFor(rt, open.input, lane), { key });
+    return "delivered";
+  });
+}
+
 async function settled(rt: Runtime, taskId: number): Promise<void> {
   const waiting = rt.harness.waitForTask(taskId as TaskId, CTX);
   waiting.catch(() => undefined);
