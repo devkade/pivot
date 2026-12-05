@@ -164,7 +164,7 @@ export function graphSelection(paths: readonly string[], all = workspaces(), are
     const files = unitFilesFor([], all, areas);
     return { files, why: ["no changed path: every unit test (a path no test can be narrowed from)"], all: [""] };
   }
-  return selectFiles(
+  const graph = selectFiles(
     paths,
     {
       classify: (path) => explain([path], all)[0]!.packages,
@@ -176,6 +176,14 @@ export function graphSelection(paths: readonly string[], all = workspaces(), are
     },
     ROOT,
   );
+  // A test that copies a file into a fixture instead of importing it is no graph edge, so the imports cannot reach it:
+  // `pivot.test.ts` copies `launchd.ts` this way. The package rule adds that test by path, and the graph must keep the
+  // same policy or a change to a launcher file would run its imports and skip the test that reads it (a review on this
+  // branch's second head).
+  if (paths.some((path) => launcherReached(path)) && !graph.files.includes(LAUNCHER_TEST)) {
+    return { ...graph, files: [...graph.files, LAUNCHER_TEST], why: [...graph.why, `${LAUNCHER_TEST}: the launcher test copies a changed file, so the imports cannot reach it`] };
+  }
+  return graph;
 }
 
 // The packages every entry reaches, or ALL when any entry reaches everything.
