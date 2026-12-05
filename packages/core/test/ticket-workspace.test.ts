@@ -9,7 +9,7 @@ import { ticketIdOf } from "../src/ids.ts";
 import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText } from "../src/messages.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseTrigger, PLAIN_REPORT, quiesce, say, scripted, startPivot, SOURCE, workDirEnv, type Scripted } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
-import { deliverInput, periodsSettled, post } from "./follow-kit.ts";
+import { deliverInput, FOLLOW_MARKER, periodsSettled, post } from "./follow-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 type Workspaces = NonNullable<PivotCoreOptions["workspaces"]>;
@@ -357,6 +357,55 @@ test("a blocked Ticket whose worktree could not be made gets it with the person'
       assert.equal((await pivot.probe.periods(ticketId)).length, 1, "the same period: no Resume was needed");
     } finally {
       await pivot.stop();
+    }
+  } finally {
+    done();
+  }
+});
+
+// The delivery is committed before the place is retried, and Recovery replays a committed delivery after a restart. A
+// restart between the two must still move the Executor before the message reaches it, or the message lands in the
+// Ticket's directory with the failure line still in the prompt.
+test("a restart between recording the follow-up and moving into the worktree still moves the Executor into it", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  try {
+    const { workspaces, calls } = fakeWorkspaces({ failures: 1 });
+    let asked = false;
+    const exec = () =>
+      scripted((last) => {
+        if (last.role === "user" && last.text.includes(FOLLOW_MARKER)) {
+          asked = true;
+          return call("bash", { command: "pwd" });
+        }
+        if (asked && last.role === "toolResult") return call("report", { state: "ready", text: "checked", evidence: last.text.trim() });
+        if (last.role === "user") return call("report", { state: "blocked", text: "the worktree could not be made: fetching origin failed: no credentials" });
+        return say("waiting for the person");
+      });
+    const storage = new MemoryStorage();
+    const crash = crashAt("deliver.after-commit");
+    const first = await startPivot({ main: scripted(() => say("ok")), exec: exec(), builtin, env: workDirEnv, storage: crash.wrap(storage), testHooks: crash.hooks, workspaces });
+    const trigger = await first.messenger.emit({ text: "start work", addressed: false });
+    const { ticketId, startThread } = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } });
+    await quiesce(first);
+    assert.equal((await first.core.read({ kind: "ticket", ticketId }))?.status, "blocked");
+    assert.equal(calls.prepare.length, 1, "the worktree could not be made before the crash");
+
+    // The follow-up is delivered and recorded, then the process dies before the place is tried.
+    const follow = await post(first, startThread, "the credentials are fixed, go on");
+    void first.core.deliver(deliverInput(ticketId, follow)).catch(() => undefined);
+    await fell(first, crash);
+    assert.equal(calls.prepare.length, 1, "the crash came before the worktree was tried again");
+
+    const telemetry = observedTelemetry();
+    const reopened = await startPivot({ main: scripted(() => say("ok")), exec: exec(), builtin, env: workDirEnv, storage: shield(storage), telemetry, workspaces });
+    try {
+      await telemetry.waitFor(async () => (await reopened.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      assert.equal(calls.prepare.length, 2, "Recovery's replay made the worktree before the message reached the Executor");
+      assert.equal((await reopened.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the message was answered in the worktree");
+      assert.match((await reopened.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
+      assert.equal((await reopened.probe.periods(ticketId)).length, 1, "the same period throughout");
+    } finally {
+      await reopened.stop();
     }
   } finally {
     done();
