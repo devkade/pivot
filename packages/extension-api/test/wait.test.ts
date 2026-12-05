@@ -17,8 +17,19 @@ test("waitForValue returns the first defined reading, sync or async, and fails a
 });
 
 test("a read that never settles still fails at the deadline, and no read starts after it", async () => {
+  // The second read starts from a poke inside the first, not from the poll timer, so the count below never depends on
+  // the poll landing before the deadline: one timer, the deadline alone, decides when this wait fails.
+  const signal = changeSignal();
   let reads = 0;
-  await assert.rejects(waitForValue(() => (++reads === 2 ? new Promise<undefined>(() => {}) : undefined), "a hung read", { ms: 50, pollMs: 1 }), /timed out waiting for a hung read \(50 ms\)/);
+  const hangsOnTheSecondRead = (): undefined | Promise<undefined> => {
+    reads += 1;
+    if (reads === 1) {
+      signal.poke();
+      return undefined;
+    }
+    return new Promise<undefined>(() => {});
+  };
+  await assert.rejects(waitForValue(hangsOnTheSecondRead, "a hung read", { ms: 50, pollMs: Number.POSITIVE_INFINITY, wake: signal.wake }), /timed out waiting for a hung read \(50 ms\)/);
   assert.equal(reads, 2);
   let after = 0;
   const counted = (): boolean => {
