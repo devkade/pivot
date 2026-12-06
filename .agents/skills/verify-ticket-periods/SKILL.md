@@ -116,7 +116,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 2. For a removed guard: set its constant to `FALSE` in a temp copy of `base.cfg` (or run `./run.sh` and read the matching `no-*` check) and see which property fails. That is the harm your change causes. If the removal is intended, the promise changed: say so to the user before editing the model.
 3. For other edits: find the action in the table above, and change `TicketPeriods.tla` so each step still matches one commit or one non-commit step of the code. Add an `anchor` line to `sync-check.sh` for every new guard, and a `no-*` check in `run.sh` that removes it.
 4. Run `run.sh`. A failing `safety-current-code` is either a real bug in your change or a modelling error: replay the counterexample on the real code with a failpoint test (see `packages/core/test/stop-kit.ts` `holdAt`) before you decide. Never weaken a property to turn a check green.
-5. Only after `run.sh` and `sync-check.sh` pass with the model describing the new code, set the sync commit below to that commit. Run `/maintain-formal-verification-skill` for drift that built up across commits made without this skill.
+5. Only after `run.sh` and `sync-check.sh` pass with the model describing the new code, set the sync commit below to that commit. A rebase merge rewrites every SHA on the branch, so the recorded commit can stop being on `dev`; `sync-check.sh` then finds the commit carrying the same patch and says `REWRITTEN`, and the line needs no edit — only set it by hand when the check says `UNRESOLVED`. Run `/maintain-formal-verification-skill` for drift that built up across commits made without this skill.
 
 ## Sync record
 
