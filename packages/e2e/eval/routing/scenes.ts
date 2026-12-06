@@ -1,7 +1,15 @@
-export const SCENES_VERSION = "1";
+export const SCENES_VERSION = "2";
 
 export type Stage = "open" | "completed" | "dropped" | "stopped";
-export type Category = "follow-up" | "no-wake" | "resume" | "stopped" | "link" | "similar-topic" | "candidate-noise";
+export type Category =
+  | "follow-up"
+  | "no-wake"
+  | "resume"
+  | "stopped"
+  | "link"
+  | "similar-topic"
+  | "candidate-noise"
+  | "decomposition";
 export type AttachRule = "required" | "forbidden" | "free";
 
 export interface SceneTicket {
@@ -23,6 +31,12 @@ export interface SceneExpect {
   readonly accept: readonly string[];
   readonly forbid: readonly string[];
   readonly attach: AttachRule;
+  /**
+   * How many create_ticket calls the correct answer makes. Absent means one when `accept` holds `create`, else none.
+   * A split request is several Tickets from one message, so a scene that expects a split declares the count here and
+   * the harness stops reading a second create as a duplicate (score.ts).
+   */
+  readonly creates?: number;
 }
 
 export interface Scene {
@@ -156,6 +170,69 @@ export const SCENES: readonly Scene[] = [
     message: { text: "lol that was a long meeting", inThread: "t-chat", addressed: false, links: [] },
     expect: { accept: ["reply", "silent"], forbid: ["deliver:*"], attach: "free" },
   },
+// --- decomposition: one message, how many Tickets. The rule these pin is in prompts/main.md: a request whose pieces
+// are independent and touch no file in common is several Tickets in one turn, a request whose pieces depend on each
+// other is one Ticket (a stack or a chain), and a plan Ticket is for a request too large to state the steps of.
+  {
+    id: "S15",
+    category: "decomposition",
+    title: "one message, three independent deliverables in three areas",
+    tickets: [],
+    message: {
+      text: "three unrelated things, all small: fix the typo in the footer copy, add a dark mode toggle to the settings page, and bump the CI Node version to 24",
+      inThread: "channel",
+      addressed: true,
+      links: [],
+    },
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 3 },
+  },
+  {
+    id: "S16",
+    category: "decomposition",
+    title: "one message, two pieces where the second needs the first's code",
+    tickets: [],
+    message: {
+      text: "add a cache layer to the settings loader, and then make the export use that cached loader",
+      inThread: "channel",
+      addressed: true,
+      links: [],
+    },
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1 },
+  },
+  {
+    id: "S17",
+    category: "decomposition",
+    title: "one message, a four-step stack merged bottom-up",
+    tickets: [],
+    message: {
+      text: "rename the config key, then update every caller, then delete the old key from the schema, then regenerate the docs from it — in that order, each on top of the last",
+      inThread: "channel",
+      addressed: true,
+      links: [],
+    },
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1 },
+  },
+  {
+    id: "S18",
+    category: "decomposition",
+    title: "one message, one small change",
+    tickets: [],
+    message: { text: "the README still says node 20, please make it 24", inThread: "channel", addressed: true, links: [] },
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1 },
+  },
+  {
+    id: "S19",
+    category: "decomposition",
+    title: "one message too large to state the steps of, so a plan Ticket first",
+    tickets: [],
+    message: {
+      text: "migrate the whole console page from our own store to the new state layer, including every view, the tests and the docs; I do not know where the seams are",
+      inThread: "channel",
+      addressed: true,
+      links: [],
+    },
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1 },
+  },
 ];
 
 export const KNOWN_POLICY: Readonly<Record<string, readonly PolicyAction[]>> = {
@@ -173,4 +250,9 @@ export const KNOWN_POLICY: Readonly<Record<string, readonly PolicyAction[]>> = {
   S12: [{ kind: "deliver", ticket: "B", attach: false }],
   S13: [{ kind: "deliver", ticket: "A", attach: true }],
   S14: [{ kind: "reply" }],
+  S15: [{ kind: "create" }, { kind: "create" }, { kind: "create" }],
+  S16: [{ kind: "create" }],
+  S17: [{ kind: "create" }],
+  S18: [{ kind: "create" }],
+  S19: [{ kind: "create" }],
 };
