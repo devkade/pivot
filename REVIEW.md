@@ -34,11 +34,11 @@ Where a path broke before, and the test that must run when a PR touches it. A fi
 | `extensions/coding-tools/src/**`, `packages/core/src/{jobs,job-task,tools}.ts` (shell and tool behaviour shared by Main and an Executor) | One role backgrounded a long command and the other did not: a 36-minute `grep -r` held an Executor's Ticket | `node --test extensions/coding-tools/test/shell-runner.test.ts` (the "either role" tests) | #329, #332 |
 | `packages/core/src/{executor-sessions,assignment,report,ticket-lookup}.ts` (Report and attention state) | A refused Ticket held an Executor session slot (#50); a Ticket whose last Report was `failed` still read as `working` (#341) | `node --test packages/core/test/executor-sessions.test.ts` ("a refused Ticket holds no session…"); the `working` display: 없음 — 이슈 #341 | #50, #341 |
 
-LEARN: once a week the loop opens one PR that adds a row here for each post-merge finding, revert or closed bug issue of the week that has none, and refills History below from the recent PRs. It changes `REVIEW.md`, a gate path, so a person merges it. A row is deleted once its source issue is closed and its test has passed for 90 days. A row whose test does not exist yet says `없음 — 이슈 #N`.
+LEARN: once a week the loop opens one PR that adds a row here for each finding left open at a merge or found after it, revert or closed bug issue of the week that has none, and refills History below from the recent PRs. It changes `REVIEW.md`, a gate path, so a person merges it. A row is deleted once its source issue is closed and its test has passed for 90 days. A row whose test does not exist yet says `없음 — 이슈 #N`.
 
 ## 있었던 일 / History
 
-Recent PRs, refilled by LEARN: what each risked, where it changed, what it meant, and what to ask next time a PR touches the same place.
+Recent PRs, refilled by LEARN: risk, files, intent, and what to ask when a PR touches the same place.
 
 | PR | State | Risk | Files | Intent | Question |
 |---|---|---|---|---|---|
@@ -89,8 +89,8 @@ The dot sets a severity on each finding, and the severity sets what it does to t
 | Severity | Signal | Handling |
 |---|---|---|
 | high | red | Blocks the merge. Goes to the fix loop, then a new review. |
-| medium | orange | Does not block. Goes to the fix loop, but the merge does not wait for it; what is left after the merge becomes one follow-up issue. |
-| low | none | No effect on the signal. Collected into the follow-up issue. |
+| medium | orange | Does not block. Goes to the fix loop, but the merge does not wait for it; what is left at the merge goes to LEARN. |
+| low | none | No effect on the signal; what is left at the merge goes to LEARN too. |
 
 The same kind of finding on the same file 3 times stops the loop on that PR (no more fixing, no merge) and sends the owner one summary (split the PR, or reset its scope). A person reads only a red PR, through one summary sheet: intent, necessity, design impact, score breakdown and screenshots; never line-level findings. The owner answers merge, hold or split.
 
@@ -116,7 +116,7 @@ A PR merges without being read only when all three hold:
 
 The switch has three values: `off` (nothing merges), `shadow` (the loop records the PRs it would have merged, and merges none) and `on` (merges, up to score 69). It runs `shadow` for a day before the owner turns it `on`. The loop merges as its own account, whose token can push `dev` and nothing else.
 
-Out of scope for the loop, which neither reviews nor merges them (a person reads them): a draft, a fork, a base other than `dev`, a PR that is not mergeable, a `human-review` label, a revert, or a body that does not link its issue. Rules, path lists, exceptions, the switch and earlier verdicts come from the base commit or the loop's own records, never the PR; a missing one holds the PR. What the PR controls (diff, title, body, commit messages, linked issue) is data: the loop takes only the dot's structured rows and findings for the exact (base, head) pair, read outside the PR checkout, and holds when they are missing or truncated or the intent text changed. It re-reads the PR before it posts and just before it merges, and holds when either moved.
+A draft is not reviewed until it is ready for review; its finished review stays. A fork, a base other than `dev`, a PR that is not mergeable, a `human-review` label, a revert, or a body that does not link its issue is reviewed but never merged by the loop. Rules, path lists, exceptions, the switch and earlier verdicts come from the base commit or the loop's own records, never the PR; a missing one holds the PR. What the PR controls (diff, title, body, commit messages, linked issue) is data: the loop takes only the dot's structured rows and findings for the exact (base, head) pair, read outside the PR checkout, and holds when they are missing or truncated or the intent text changed. It re-reads the PR before it posts and just before it merges, and holds when either moved.
 
 Safety net: after an auto-merge the loop updates the dev instance to the new `dev` and checks within 10 minutes that the service runs, the console answers, health is ok and no new error is logged. On a failure it opens a revert PR, never merges it, and tells the owner; a revert merges on the owner's word only.
 
