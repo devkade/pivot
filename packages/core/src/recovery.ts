@@ -80,10 +80,10 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
 // One note per faulted period, for ever: the request id dedupes it. A period a Resume has replaced is not noted: the
 // Ticket is open again. One commit each, because a second admission in a commit would follow the first one's table write.
 export async function noticeFaulted(rt: Runtime): Promise<void> {
-  const records = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
+  const snapshots = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const newest = new Map<string, number>();
-  for (const record of records) newest.set(inputOf(record).ticketId, record.id);
-  for (const record of records) {
+  for (const { record } of snapshots) newest.set(inputOf(record).ticketId, record.id);
+  for (const { record } of snapshots) {
     if (!isFaulted(record)) continue;
     const input = inputOf(record);
     if (newest.get(input.ticketId) !== record.id) continue;

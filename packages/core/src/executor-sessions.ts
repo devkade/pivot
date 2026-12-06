@@ -19,7 +19,7 @@ export async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLim
   if (executor.maxSessions === Number.POSITIVE_INFINITY) return { kind: "admitted" };
   let live = 0;
   let own: TicketRecord | undefined;
-  for (const record of await allTicketsIn(tx)) {
+  for (const { record } of await allTicketsIn(tx)) {
     if (isEnded(record)) continue;
     const input = inputOf(record);
     if (input.ticketId === ticketId) own = record;
@@ -63,7 +63,7 @@ export async function finishReservation(rt: Runtime, taskId: TaskId | undefined,
 export async function reconcileExecutors(rt: Runtime, onError: (error: unknown) => void): Promise<void> {
   const records = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const openTickets: string[] = [];
-  for (const record of records) if (!isEnded(record)) openTickets.push(inputOf(record).ticketId);
+  for (const { record } of records) if (!isEnded(record)) openTickets.push(inputOf(record).ticketId);
   const workRoot = workRootOf(rt);
   for (const executor of rt.executors.available()) {
     const reconcile = executor.extension.reconcile;

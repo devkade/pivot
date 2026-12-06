@@ -25,44 +25,56 @@ export async function periodsIn(tx: Tx, ticketId: string): Promise<TicketRecord[
 // Every Ticket the session holds a record for. One document read and one task read per Ticket, where the old read walked
 // every task the store ever held. The list is written in the same commit as each record, so it cannot name a Ticket that
 // has none.
-export async function allTicketsIn(tx: Tx): Promise<TicketRecord[]> {
+export async function allTicketsIn(tx: Tx): Promise<TicketPair[]> {
   const index = await tx.doc(TicketIndexDoc);
-  const tickets: TicketRecord[] = [];
+  const tickets: TicketPair[] = [];
   for (const ticketId of index.ticketIds) {
-    const record = await findTicketIn(tx, ticketId);
-    if (record !== undefined) tickets.push(record);
+    const snapshot = await ticketPairIn(tx, ticketId);
+    if (snapshot !== undefined) tickets.push(snapshot);
   }
   return tickets;
 }
 
 // The same list where the caller may not write: a family document read creates its seed, so a read-only pass uses the
 // Harness snapshots, which report absence instead.
-export async function allTicketsRead(harness: Harness): Promise<TicketRecord[]> {
+export async function allTicketsRead(harness: Harness): Promise<TicketPair[]> {
   const index = await harness.snapshot(TicketIndexDoc, CTX);
   if (index === undefined) return [];
-  const tickets: TicketRecord[] = [];
+  const tickets: TicketPair[] = [];
   for (const ticketId of index.ticketIds) {
-    const record = await findTicketRead(harness, ticketId);
-    if (record !== undefined) tickets.push(record);
+    const snapshot = await ticketPairRead(harness, ticketId);
+    if (snapshot !== undefined) tickets.push(snapshot);
   }
   return tickets;
 }
 
-// The newest generation's task: the one that says whether the Ticket is open, ended or stopped now. Read through the
-// Ticket's record (`TicketRecordDoc.latestTaskId`), so the cost is one document read and one task read rather than a scan
-// of every task the store holds. A Ticket with no record reads as unknown, which is what a repeating createTicket needs.
+// The newest generation's task and the record that named it, read as one pair. A view needs both, and reading them apart
+// can pair an ended task with a count a concurrent retry has already moved: a combination that never existed. A Ticket
+// with no record reads as unknown, which is what a repeating createTicket needs.
+export type TicketPair = { readonly record: TicketRecord; readonly generations: number };
+
 export async function findTicketIn(tx: Tx, ticketId: string): Promise<TicketRecord | undefined> {
-  const record = await tx.doc(TicketRecordDoc, ticketId, null);
-  if (record.latestTaskId === 0) return undefined;
-  return (await tx.task(record.latestTaskId as TaskId)) as TicketRecord | undefined;
+  return (await ticketPairIn(tx, ticketId))?.record;
 }
 
-// The same read where the caller may not write: a family document read creates its seed, so a read-only commit uses the
+export async function ticketPairIn(tx: Tx, ticketId: string): Promise<TicketPair | undefined> {
+  const doc = await tx.doc(TicketRecordDoc, ticketId, null);
+  if (doc.latestTaskId === 0) return undefined;
+  const record = (await tx.task(doc.latestTaskId as TaskId)) as TicketRecord | undefined;
+  return record === undefined ? undefined : { record, generations: doc.generations };
+}
+
+// The same pair where the caller may not write: a family document read creates its seed, so a read-only pass uses the
 // Harness snapshot, which reports absence instead.
 export async function findTicketRead(harness: Harness, ticketId: string): Promise<TicketRecord | undefined> {
-  const record = await harness.snapshot(TicketRecordDoc, ticketId, CTX);
-  if (record === undefined || record.latestTaskId === 0) return undefined;
-  return (await harness.getTask(record.latestTaskId as TaskId, CTX)) as TicketRecord | undefined;
+  return (await ticketPairRead(harness, ticketId))?.record;
+}
+
+export async function ticketPairRead(harness: Harness, ticketId: string): Promise<TicketPair | undefined> {
+  const doc = await harness.snapshot(TicketRecordDoc, ticketId, CTX);
+  if (doc === undefined || doc.latestTaskId === 0) return undefined;
+  const record = (await harness.getTask(doc.latestTaskId as TaskId, CTX)) as TicketRecord | undefined;
+  return record === undefined ? undefined : { record, generations: doc.generations };
 }
 
 export function isEnded(record: TicketRecord): boolean {

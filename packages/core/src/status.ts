@@ -6,6 +6,7 @@ import type { TicketStatus, TicketSummary } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobOwner, OutboxDoc, ReceiptDoc, SOURCE_DOC_KIND, SourceDoc, THREAD_DOC_KIND, ThreadDoc, threadChannelOf, TriggerDoc } from "./docs.ts";
 import { triggerKeyOf } from "./ids.ts";
+import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, searchTickets } from "./search.ts";
 
@@ -186,6 +187,10 @@ async function lastTriggers(rt: ReadRuntime, storage: Storage, limit: number): P
 // runs and a commit with writes is refused. `storage` is closed when this returns.
 export async function readStatus(storage: Storage, models: Models, options: StatusOptions = {}): Promise<PivotStatus> {
   const now = options.now ?? Date.now;
+  // The same upgrade `Pivot.open` runs, before the read-only Harness: a store written before every Ticket had a record
+  // and a list would otherwise read as empty, and this build's status would claim a working Pivot has no Tickets. It is
+  // safe to write because the host hands this a copy (`withSnapshot`).
+  await migrateTicketRecords(storage);
   const harness = await Harness.open(storage, { models, registry: createRegistry(), now, readOnly: true }, CTX);
   try {
     const rt: ReadRuntime = { harness, now };
