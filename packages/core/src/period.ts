@@ -1,18 +1,17 @@
-// Creating a Ticket's Durable task and its state document: the one place that decides how a period begins, so a Resume
-// (`deliver.ts`), a retry (`retry.ts`) and the first start (`create-ticket.ts`) cannot drift apart on the parts they
-// share — the ownership a Ticket task is created with, the Assignment number it continues from, and the report-relay
-// counter's range. What the callers differ on stays theirs: why the period began and what its Assignment reads.
+// Creating a Ticket's Durable task and its record: the one place that decides how a generation begins, so a Resume
+// (`deliver.ts`), a retry (`retry.ts`) and the first start (`create-ticket.ts`) cannot drift apart on the parts they share
+// — the ownership a Ticket task is created with, the Assignment number it continues from, and the record every generation
+// keeps up to date. What the callers differ on stays theirs: why the generation began and what its Assignment reads.
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { resultOf, type TicketRecord } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-// A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
-// period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.
+// A Report is relayed under `report:<ticketId>:<reportSeq>`, and `TicketRecordDoc.reportSeq` carries the count across
+// generations, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
 export const REPORT_SEQ_STRIDE = 1_000_000;
 
-// The first period of a new Ticket: the task and its state document, before anything has run.
+// The first generation of a new Ticket: the record that outlives it, the task, and the task's own document.
 export async function createFirstPeriod(rt: Runtime, tx: Tx, ticket: TicketInput): Promise<TaskId> {
   const taskId = await tx.createTask(rt.ticketTask, ticket, {
     ownership: { kind: "conversation" },
@@ -20,43 +19,42 @@ export async function createFirstPeriod(rt: Runtime, tx: Tx, ticket: TicketInput
     background: true,
   });
   await tx.doc(TicketStateDoc, taskId);
+  const record = await tx.doc(TicketRecordDoc, ticket.ticketId, null);
+  record.ticketId = ticket.ticketId;
+  record.latestTaskId = taskId as number;
+  record.generations = 1;
+  record.lane = ticket.lane;
   return taskId;
 }
 
-// What a caller decides about the period it asks for; everything else is derived here.
+// What a caller decides about the generation it asks for; everything else is derived here.
 export type NextPeriod = {
-  // The period this one follows.
-  readonly latest: TicketRecord;
-  // That period's input: the facts a new period copies rather than re-derives.
+  // The generation this one follows, as a task id: the record names it, so a caller does not have to.
+  readonly latestTaskId: TaskId;
+  // That generation's input: the facts a new generation copies rather than re-derives.
   readonly previous: TicketInput;
-  // How many periods the Ticket had before this one, `periodsIn(tx).length`: where this period's report range starts.
-  readonly periods: number;
-  // The Executor conversation the new period reuses; null when it must create one (a first period, or a retry that
-  // switched Executor, whose old conversation was set up for the other profile).
+  // The Executor conversation the new generation reuses; null when it must create one (a retry that switched Executor,
+  // whose old conversation was set up for the other profile).
   readonly lane: number | null;
   // Only a retry may switch: the Executor the next generation runs on.
   readonly executor?: string;
-  // Exactly one of these says why the period began; the other stays null, which is what older records mean by absent.
+  // Exactly one of these says why the generation began; the other stays null, which is what older records mean by absent.
   readonly resume?: TicketInput["resume"];
   readonly retry?: TicketInput["retry"];
 };
 
-// The Assignment number a new period continues from. `previous.base` counts the earlier periods; a faulted one has no
-// result to count, so the durable counter (`AssignmentCountDoc`) covers it, and the larger of the two wins.
-export async function baseOf(tx: Tx, previous: TicketInput, latest: TicketRecord): Promise<{ readonly base: number; readonly counter: { latest: number } }> {
-  const counter = await tx.doc(AssignmentCountDoc, previous.ticketId, null);
-  const earlier = resultOf(latest)?.assignments ?? 1;
-  return { base: Math.max(previous.base + earlier, counter.latest), counter };
-}
-
+// The Assignment number a new generation continues from. `record.generations` is the count every generation already
+// started, so it is the base; the new generation's Assignment is that plus one. Reading it from the record, rather than
+// from the newest task's result, is what makes a faulted generation (whose result records no count) safe to follow.
 export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): Promise<{ readonly taskId: TaskId; readonly number: number }> {
-  // Read before the first write: a transaction's table reads must all come first, and the counter is a document read
-  // that also stages the family seed.
-  const { base, counter } = await baseOf(tx, next.previous, next.latest);
+  // Read before the first write: a transaction's table reads must all come first.
+  const record = await tx.doc(TicketRecordDoc, next.previous.ticketId, null);
+  const base = record.generations;
+  const number = base + 1;
   const input: TicketInput = {
     ...next.previous,
     ...(next.executor === undefined ? {} : { executor: next.executor }),
-    prev: next.latest.id as number,
+    prev: next.latestTaskId as number,
     lane: next.lane,
     base,
     resume: next.resume ?? null,
@@ -67,9 +65,25 @@ export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): P
     conversationId: rt.root.id,
     background: true,
   });
-  (await tx.doc(TicketStateDoc, taskId)).reportSeq = next.periods * REPORT_SEQ_STRIDE;
-  // The number this period started is the newest this Ticket ever assigned, so the counter moves here, inside the commit
-  // that creates the period: a caller cannot forget it, and a crash cannot leave it behind.
-  counter.latest = base + 1;
-  return { taskId, number: base + 1 };
+  (await tx.doc(TicketStateDoc, taskId)).reportSeq = base * REPORT_SEQ_STRIDE;
+  // The generation counts as started the moment its task exists: the record is what a second retry reads for its base, so
+  // a number assigned here can never be assigned again, even if the start phase crashes before it runs.
+  record.ticketId = next.previous.ticketId;
+  record.latestTaskId = taskId as number;
+  record.generations = number;
+  record.lane = next.lane;
+  record.reportSeq = base * REPORT_SEQ_STRIDE;
+  return { taskId, number };
+}
+
+// Where a Report relay's count has reached: the record is the Ticket's one counter, so a generation continues it.
+export async function reportSeqOf(tx: Tx, ticketId: string): Promise<number> {
+  return (await tx.doc(TicketRecordDoc, ticketId, null)).reportSeq;
+}
+
+// The count a Report at `seq` leaves behind, written in the commit that records it.
+export async function setReportSeq(tx: Tx, ticketId: string, seq: number): Promise<void> {
+  const record = await tx.doc(TicketRecordDoc, ticketId, null);
+  record.ticketId = ticketId;
+  record.reportSeq = seq;
 }

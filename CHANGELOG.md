@@ -125,6 +125,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- A Ticket's follow-up or retry no longer walks every task the store ever held. Each Ticket keeps one record of its own
+  (`pivot.ticket-record`): the newest generation's task, the Assignment count, the Executor conversation and the Report
+  relay counter. A follow-up, a retry, a stop and a read resolve a Ticket through that record, and the separate Assignment
+  counter is gone. A Ticket's work still runs in one Durable task per generation, so a task's terminal state is still what
+  says whether the Ticket is open; an upgrade writes a record for every Ticket already in the store before Durable opens
+  it, so an existing Ticket is found and still takes a follow-up (`recovery/recovery-ticket-record.test.ts`).
 - A Ticket's period no longer waits on a child task that exists only to be aborted. It sleeps on its own
   settle-signal key, and an ending Report (or Recovery, after a crash between the commit and the signal) delivers that
   signal. The wait has no deadline, so a Ticket waiting on a person's answer stays open as long as it takes. Nothing a

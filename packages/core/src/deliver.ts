@@ -13,7 +13,7 @@ import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
 import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn } from "./ticket-lookup.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn } from "./ticket-lookup.ts";
 
 const RESUME_WAIT_MS = 30_000;
 
@@ -232,8 +232,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
       for (;;) {
         step = await rt.telemetry.startSpan({ name: "pivot.deliver.commit", attributes: { ticketId } }, () => rt.harness.commit(async (tx): Promise<Step> => {
           // Read phase: every table read comes before the first write.
-          const periods = await periodsIn(tx, ticketId);
-          const latest = periods.at(-1);
+          const latest = await findTicketIn(tx, ticketId);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
@@ -303,9 +302,8 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             const previous = inputOf(latest);
             const after = ended as ResumedAfter;
             await createNextPeriod(rt, tx, {
-              latest,
+              latestTaskId: latest.id,
               previous,
-              periods: periods.length,
               lane,
               resume: {
                 source: { entry: trigger.source.entry },
