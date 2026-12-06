@@ -7,7 +7,6 @@ import {
   ReceiptDoc,
   SourceDoc,
   ThreadDoc,
-  TicketStateDoc,
   TicketThreadsDoc,
   TriggerDoc,
 } from "./docs.ts";
@@ -16,6 +15,7 @@ import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { openingText, titleOf } from "./messages.ts";
 import { openingBoundary, threadSendLock } from "./outbox.ts";
+import { createFirstPeriod } from "./period.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
@@ -74,12 +74,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     }, { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true });
     if (plan.open && thread.opening !== "ready") thread.opening = "pending";
   }
-  const taskId = await tx.createTask(rt.ticketTask, ticket, {
-    ownership: { kind: "conversation" },
-    conversationId: rt.root.id,
-    background: true,
-  });
-  await tx.doc(TicketStateDoc, taskId);
+  await createFirstPeriod(rt, tx, ticket);
 
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;

@@ -4,22 +4,18 @@ import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
-import { AssignmentCountDoc, OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
+import { createNextPeriod } from "./period.ts";
 import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
-import type { TicketInput } from "./ticket-types.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn } from "./ticket-lookup.ts";
 
 const RESUME_WAIT_MS = 30_000;
-
-// A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
-// period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.
-export const REPORT_SEQ_STRIDE = 1_000_000;
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -306,13 +302,11 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           } else {
             const previous = inputOf(latest);
             const after = ended as ResumedAfter;
-            const earlier = resultOf(latest)?.assignments ?? 1;
-            const next: TicketInput = {
-              ...previous,
-              prev: latest.id as number,
-              lane: lane as number | null,
-              base: Math.max(previous.base + earlier, (await tx.doc(AssignmentCountDoc, ticketId, null)).latest),
-              retry: null,
+            await createNextPeriod(rt, tx, {
+              latest,
+              previous,
+              periods: periods.length,
+              lane,
               resume: {
                 source: { entry: trigger.source.entry },
                 triggerId: trigger.triggerId,
@@ -321,13 +315,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
                 after,
                 ...record,
               },
-            };
-            const taskId = await tx.createTask(rt.ticketTask, next, {
-              ownership: { kind: "conversation" },
-              conversationId: rt.root.id,
-              background: true,
             });
-            (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
             kind = "resumed";
           }
 

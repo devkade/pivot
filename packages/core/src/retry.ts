@@ -2,8 +2,9 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { RetryInput, RetryResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { REPORT_SEQ_STRIDE, settled } from "./deliver.ts";
+import { settled } from "./deliver.ts";
 import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
+import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -45,23 +46,24 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
 
           if (ended === "faulted" || ended === "failed") {
             const switching = requested !== undefined && requested !== rt.executors.idOf(previous);
-            const executorField = requested === undefined ? {} : { executor: requested };
             const previousLane = await laneIn(tx, latest);
             // A switch starts a fresh Executor conversation: the old one was set up for the other Executor's profile.
             const lane = switching ? null : previousLane;
-            const counter = await tx.doc(AssignmentCountDoc, ticketId, null);
             const result = resultOf(latest);
-            const base = Math.max(previous.base + (result?.assignments ?? 1), counter.latest);
             const text = switching ? retrySwitchText(previous.brief, result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
-            const taskId = await tx.createTask(
-              rt.ticketTask,
-              { ...previous, ...executorField, prev: latest.id as number, lane, base, resume: null, retry: { text, after: ended } },
-              { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true },
-            );
-            (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
-            counter.latest = base + 1;
+            const { number } = await createNextPeriod(rt, tx, {
+              latest,
+              previous,
+              periods: periods.length,
+              lane,
+              ...(requested === undefined ? {} : { executor: requested }),
+              retry: { text, after: ended },
+            });
+            // The counter is what keeps a faulted period's Assignment numbers from repeating; the new period's is the
+            // newest number this Ticket ever started.
+            (await tx.doc(AssignmentCountDoc, ticketId, null)).latest = number;
             const left = switching ? { taskId: latest.id as number, input: previous, lane: previousLane as number | null } : undefined;
-            return { kind: "period", number: base + 1, ...(left ? { left } : {}) };
+            return { kind: "period", number, ...(left ? { left } : {}) };
           }
           if (ended !== undefined) return { kind: "refused", status: ended };
 
