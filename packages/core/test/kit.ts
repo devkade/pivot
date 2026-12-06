@@ -392,7 +392,8 @@ export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
+  const mainWindow = config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 };
+  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2", ...mainWindow }, { id: "main-1", ...mainWindow }] });
   const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1", ...(config.execContextWindow === undefined ? {} : { contextWindow: config.execContextWindow, maxTokens: 512 }) }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);

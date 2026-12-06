@@ -7,6 +7,7 @@ import type { AgentChangeInput, AgentSettings, ConversationRef } from "./api.ts"
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
+import { mainCompactionOf } from "./harness-settings.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 // Durable stores a thinking level verbatim, so the value is checked here, at the api boundary.
@@ -43,12 +44,18 @@ export async function readAgentSettings(rt: Runtime, ref: ConversationRef): Prom
 // Writes only the fields the call names; `null` clears one, an absent one changes nothing.
 export async function setAgent(rt: Runtime, input: AgentChangeInput): Promise<AgentSettings> {
   validate(input);
-  const conversation = await conversationOf(rt, validConversationRef(input.conversation, "setAgent"), "setAgent");
+  const ref = validConversationRef(input.conversation, "setAgent");
+  const conversation = await conversationOf(rt, ref, "setAgent");
   // A Ticket's Executor conversation exists from its first period's start phase; until then there is nothing to configure.
   if (conversation === undefined) throw new CoreError("unavailable", "setAgent: the Ticket's Executor conversation does not exist yet");
+  const model = input.model === undefined || input.model === null ? input.model : { provider: input.model.provider, modelId: input.model.model };
+  // Main's compaction override is stored promoted to Main's model (`mainCompactionOf`): a new model needs it again, or the
+  // Harness's profile for that model would outrank what the person set. An Executor conversation holds no override.
+  const promoted = ref === "main" && model ? mainCompactionOf((await conversation.agent(CTX)).compaction, model) : undefined;
   const change: AgentChange = {
-    ...(input.model === undefined ? {} : { model: input.model === null ? null : { provider: input.model.provider, modelId: input.model.model } }),
+    ...(model === undefined ? {} : { model }),
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
+    ...(promoted === undefined ? {} : { compaction: promoted }),
   };
   if (Object.keys(change).length > 0) await rt.harness.commit((tx) => configure(tx, conversation.id, change), CTX);
   return settingsOf(conversation);
