@@ -22,7 +22,6 @@ const fresh = (): TicketStateValue => ({
   latestReport: null,
   reportSeq: 0,
   result: null,
-  assignments: 0,
   attention: null,
   idle: false,
   deliveries: [],

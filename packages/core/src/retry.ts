@@ -3,7 +3,7 @@ import type { RetryInput, RetryResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { settled } from "./deliver.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
@@ -66,8 +66,12 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           if (state.stopping === true) return { kind: "stopped" };
           // The failed Report is recorded and the period is on its way to the seal: a retry waits for it, as a deliver does.
           if (state.result?.state === "failed") return { kind: "wait", taskId: latest.id };
-          // A retry period that has not reported yet: the same call again starts nothing.
-          if (previous.retry && state.result === null && state.latestReport === null) return { kind: "repeat", number: previous.base + 1 };
+          // A retry period that has not reported yet: the same call again starts nothing. Its number is the Ticket's newest
+          // generation, which is the count the record holds.
+          if (previous.retry && state.result === null && state.latestReport === null) {
+            const recordValue = await tx.doc(TicketRecordDoc, ticketId, null);
+            return { kind: "repeat", number: recordValue.generations };
+          }
           return { kind: "refused", status: statusOf(undefined, state) };
         }, CTX);
         if (outcome.kind === "wait") {
