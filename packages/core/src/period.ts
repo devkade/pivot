@@ -43,16 +43,16 @@ export type NextPeriod = {
 
 // The Assignment number a new period continues from. `previous.base` counts the earlier periods; a faulted one has no
 // result to count, so the durable counter (`AssignmentCountDoc`) covers it, and the larger of the two wins.
-export async function baseOf(tx: Tx, previous: TicketInput, latest: TicketRecord): Promise<number> {
+export async function baseOf(tx: Tx, previous: TicketInput, latest: TicketRecord): Promise<{ readonly base: number; readonly counter: { latest: number } }> {
   const counter = await tx.doc(AssignmentCountDoc, previous.ticketId, null);
   const earlier = resultOf(latest)?.assignments ?? 1;
-  return Math.max(previous.base + earlier, counter.latest);
+  return { base: Math.max(previous.base + earlier, counter.latest), counter };
 }
 
 export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): Promise<{ readonly taskId: TaskId; readonly number: number }> {
   // Read before the first write: a transaction's table reads must all come first, and the counter is a document read
   // that also stages the family seed.
-  const base = await baseOf(tx, next.previous, next.latest);
+  const { base, counter } = await baseOf(tx, next.previous, next.latest);
   const input: TicketInput = {
     ...next.previous,
     ...(next.executor === undefined ? {} : { executor: next.executor }),
@@ -68,5 +68,8 @@ export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): P
     background: true,
   });
   (await tx.doc(TicketStateDoc, taskId)).reportSeq = next.periods * REPORT_SEQ_STRIDE;
+  // The number this period started is the newest this Ticket ever assigned, so the counter moves here, inside the commit
+  // that creates the period: a caller cannot forget it, and a crash cannot leave it behind.
+  counter.latest = base + 1;
   return { taskId, number: base + 1 };
 }
