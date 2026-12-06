@@ -6,7 +6,7 @@ import { CoreError } from "./errors.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { allTicketsRead, inputOf, type TicketRecord } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
@@ -101,7 +101,7 @@ export async function searchTickets(
     subscribed = new Set(doc?.subscriptions.map((subscription) => subscription.ticketId) ?? []);
   }
 
-  const records = newestPeriods(await rt.harness.commit((tx) => scanTickets(tx), CTX)).filter(
+  const records = newestPeriods(await allTicketsRead(rt.harness)).filter(
     (record) => subscribed === undefined || subscribed.has(inputOf(record).ticketId),
   );
   const views = await Promise.all(records.map((record) => ticketView(rt, record)));

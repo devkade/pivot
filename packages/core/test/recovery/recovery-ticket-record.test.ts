@@ -30,12 +30,26 @@ async function ticketRecord(storage: Storage, ticketId: string): Promise<RecordS
   return undefined;
 }
 
+// The list every aggregate read (a search, the Health board, the open-Tickets read) walks instead of scanning tasks. A
+// migration that wrote records but not this list would leave every upgraded Ticket invisible to those reads.
+async function ticketIndex(storage: Storage): Promise<string[]> {
+  const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.ticket-index" }, 50, undefined, ctx);
+  const stored = page.items.length === 0 ? undefined : await storage.document(page.items[0].id, "current", ctx);
+  const value = stored?.value as { readonly ticketIds?: unknown } | undefined;
+  return Array.isArray(value?.ticketIds) ? (value.ticketIds as string[]) : [];
+}
+
 // A store written before the record existed: the current build creates the Ticket, then every record it wrote for it is
 // removed, which is exactly what the old build left behind.
 async function withoutRecords(storage: Storage): Promise<void> {
-  const found = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.ticket-record" }, 50, undefined, ctx);
-  if (found.items.length === 0) return;
-  const writes: StorageWrite[] = found.items.map((record) => ({ type: "document.retire", id: record.id }));
+  const writes: StorageWrite[] = [];
+  // The list too: the old build wrote no index either, and leaving one behind would let an aggregate read pass without
+  // the migration ever writing what it needs.
+  for (const kind of ["pivot.ticket-record", "pivot.ticket-index"]) {
+    const found = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind }, 50, undefined, ctx);
+    writes.push(...found.items.map((record) => ({ type: "document.retire" as const, id: record.id })));
+  }
+  if (writes.length === 0) return;
   const result = await storage.commit([writes], () => {}, ctx);
   assert.equal(result.kind, "stored", "the records were removed");
 }
@@ -70,6 +84,11 @@ test("an upgraded store: every Ticket gets a record, so it is still found and st
     // The read still resolves the Ticket written before the upgrade.
     const read = await second.core.read({ kind: "ticket", ticketId: ticketId });
     assert.ok(read !== undefined, "the Ticket written before the upgrade is still readable");
+
+    // And the aggregate reads still find it: they walk the Ticket list, not the tasks.
+    assert.deepEqual(await ticketIndex(base), [ticketId], "the upgrade lists the Ticket for the aggregate reads");
+    const open = await second.core.read({ kind: "open-tickets" });
+    assert.deepEqual(open.map((view) => view.ticketId), [ticketId], "an aggregate read still returns it");
   } finally {
     await second.stop();
   }

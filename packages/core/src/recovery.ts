@@ -11,7 +11,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
-import { checkpointOf, inputOf, isEnded, isFaulted, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { allTicketsIn, checkpointOf, inputOf, isEnded, isFaulted, type TicketRecord } from "./ticket-lookup.ts";
 
 const OUTBOX_SWEEP_MS = 30_000;
 const OUTBOX_MAX_ATTEMPTS = 8;
@@ -22,6 +22,13 @@ const backoffMs = (attempts: number): number => Math.min(OUTBOX_BACKOFF_MAX_MS, 
 
 // Open Tickets are re-driven from where they were cut off. Everything here is idempotent, so a crash inside the pass is
 // just another crash.
+//
+// What Durable's own resume does not do, and why this pass stays: `harness.resume()` makes a phase cut off mid-run
+// runnable again, and the start phase carries on by itself. But a period whose start phase already committed `sleeping`
+// has nothing left to resume — it waits for its settle signal, and the crash it is recovering from happened after the
+// Assignment was handed to the Executor. Only this pass knows to wake it (a Report's result committed without its signal)
+// or to carry out a stop decided before the crash. Removing the start branch below leaves the attention Tickets stuck: eight
+// tests in `recovery/` fail, because nothing else delivers the settle signal or re-drives the delivery.
 export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
   return rt.telemetry.startSpan({ name: "pivot.recovery" }, async (span) => {
     let assignments = 0;
@@ -73,7 +80,7 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
 // One note per faulted period, for ever: the request id dedupes it. A period a Resume has replaced is not noted: the
 // Ticket is open again. One commit each, because a second admission in a commit would follow the first one's table write.
 export async function noticeFaulted(rt: Runtime): Promise<void> {
-  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const records = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const newest = new Map<string, number>();
   for (const record of records) newest.set(inputOf(record).ticketId, record.id);
   for (const record of records) {

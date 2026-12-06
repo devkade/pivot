@@ -1,31 +1,51 @@
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { TicketStage } from "./api.ts";
-import { TicketRecordDoc, type EndingState } from "./docs.ts";
+import { TicketIndexDoc, TicketRecordDoc, type EndingState } from "./docs.ts";
 import type { Harness } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { endedAs, type Ended, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
 
-const PAGE = 100;
-
 export const inputOf = (record: TicketRecord): TicketInput => record.input as unknown as TicketInput;
 
-export async function scanTickets(tx: Tx): Promise<TicketRecord[]> {
+// Every period of the Ticket, oldest first. Only the probe asks for the whole history: it walks back from the newest task
+// through each generation's `prev`, so a Ticket costs its own generations rather than every task in the store.
+export async function periodsIn(tx: Tx, ticketId: string): Promise<TicketRecord[]> {
   const found: TicketRecord[] = [];
-  let cursor: Awaited<ReturnType<Tx["scanTasks"]>>["next"];
-  do {
-    const page = await tx.scanTasks({ kind: "pivot.ticket", order: "ascending" }, PAGE, cursor);
-    found.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined);
+  let next: TicketRecord | undefined = await findTicketIn(tx, ticketId);
+  while (next !== undefined) {
+    found.unshift(next);
+    const prev = inputOf(next).prev;
+    next = typeof prev === "number" && prev > 0 ? ((await tx.task(prev as TaskId)) as TicketRecord | undefined) : undefined;
+  }
   return found;
 }
 
-// Every period of the Ticket, oldest first. Readings that need the whole history (a probe, a search that groups by
-// Ticket) still walk the tasks; the hot paths go through `findTicketIn`, which reads the Ticket's own record instead.
-export async function periodsIn(tx: Tx, ticketId: string): Promise<TicketRecord[]> {
-  return (await scanTickets(tx)).filter((record) => inputOf(record).ticketId === ticketId);
+// Every Ticket the session holds a record for. One document read and one task read per Ticket, where the old read walked
+// every task the store ever held. The list is written in the same commit as each record, so it cannot name a Ticket that
+// has none.
+export async function allTicketsIn(tx: Tx): Promise<TicketRecord[]> {
+  const index = await tx.doc(TicketIndexDoc);
+  const tickets: TicketRecord[] = [];
+  for (const ticketId of index.ticketIds) {
+    const record = await findTicketIn(tx, ticketId);
+    if (record !== undefined) tickets.push(record);
+  }
+  return tickets;
+}
+
+// The same list where the caller may not write: a family document read creates its seed, so a read-only pass uses the
+// Harness snapshots, which report absence instead.
+export async function allTicketsRead(harness: Harness): Promise<TicketRecord[]> {
+  const index = await harness.snapshot(TicketIndexDoc, CTX);
+  if (index === undefined) return [];
+  const tickets: TicketRecord[] = [];
+  for (const ticketId of index.ticketIds) {
+    const record = await findTicketRead(harness, ticketId);
+    if (record !== undefined) tickets.push(record);
+  }
+  return tickets;
 }
 
 // The newest generation's task: the one that says whether the Ticket is open, ended or stopped now. Read through the

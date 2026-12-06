@@ -303,6 +303,22 @@ export type TicketRecordValue = {
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";
 
+// The ids of every Ticket with a record. A document family cannot be scanned (see OutboxDoc above), so every reader that
+// asks "which Tickets exist" — a search, the Health board, the session count — reads this list instead of walking tasks.
+// A Ticket is added in the commit that writes its record and removed in the commit that deletes it, so the list and the
+// records cannot drift.
+export const TICKET_INDEX_KIND = "pivot.ticket-index";
+
+type TicketIndexState = { ticketIds: string[] };
+
+export const TicketIndexDoc = defineDoc<TicketIndexState>({
+  kind: TICKET_INDEX_KIND,
+  version: 1,
+  scope: "session",
+  initial: () => ({ ticketIds: [] }),
+  checkpointWhen,
+});
+
 export const TicketRecordDoc = defineDocFamily<TicketRecordValue, null>({
   kind: TICKET_RECORD_KIND,
   version: 1,
