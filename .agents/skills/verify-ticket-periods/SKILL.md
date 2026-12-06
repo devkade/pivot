@@ -120,14 +120,14 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `eb1a7b65` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
+Sync commit: `162e9ddc` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
 family cannot be scanned, so the aggregate reads used to walk every `pivot.ticket` task; they now read one list of
 Ticket ids, written in the same commit as each record. This touches covered files and moves no modelled step: the
 generation is still one `pivot.ticket` task, its start, settle and stop steps are the same, and `run.sh` passes every
 check unchanged. `candidatesIn` resolves only the Tickets a Trigger named, `periodsIn` walks back through each
 generation's `prev`, and `recoverAssignments` keeps its start branch because a period already committed to `sleeping`
-has nothing for Durable's resume to re-run. Earlier syncs: `8f097937` put the Assignment count in the record alone,
-`aebd0bb3` resolved a Ticket through it, and `e17bab3b` moved the period onto a Durable signal.
+has nothing for Durable's resume to re-run. Earlier syncs: `5962b791` put the Assignment count in the record alone,
+`8560e32f` resolved a Ticket through it, and `e17bab3b` moved the period onto a Durable signal.
 
 The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both
 files. Compare the two revisions with
