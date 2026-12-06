@@ -12,6 +12,7 @@ import type { StartConfig, Started } from "./kit.ts";
 import { CONSOLE_SOURCE, call, consoleTrigger, deferred, mainThatAnswersInText, parseReport, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Last } from "./kit.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 import { waitUntil } from "@pivot/extension-api/testing";
 
 const TEST_OPTIONS = { timeout: 60_000 };
@@ -184,6 +185,40 @@ test("JB4: a Ticket that ends kills the job it owns", TEST_OPTIONS, async () => 
     const [record] = await pivot.core.jobs();
     assert.equal(record?.state.kind, "killed");
   } finally {
+    await rm(dir, { recursive: true, force: true });
+    await pivot.stop();
+  }
+});
+
+// A failed Report ends the period, and a retry may start a successor under the same ticketId as soon as the seal lands. The
+// jobs of the period that ended must already be gone by then, or a Ticket-wide kill after the seal could take the
+// successor's.
+test("JB13: the jobs of a period that ends on a Report are killed before its seal, not after", TEST_OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-seal-"));
+  const sealed = holdAt("settle.after-seal");
+  const exec = scripted((last, index) =>
+    index === 0
+      ? call("bash", { command: "sleep 120" })
+      : last.role === "toolResult"
+        ? call("report", { state: "failed", text: "gave up with the job running" })
+        : say("finished"));
+  const pivot = await startPivot({
+    main: mainThatAnswersInText(),
+    exec,
+    builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    bashBackgroundSeconds: LIMIT_SECONDS,
+    env: workDirEnv,
+    messengerless: true,
+    testHooks: hooksOf(sealed),
+  });
+  try {
+    await pivot.core.receive(consoleTrigger("m1", "run a slow command"));
+    await withTimeout(sealed.reached, "the period's seal");
+    const [record] = await pivot.core.jobs();
+    assert.equal(record?.state.kind, "killed", "the job was ended before the seal let a successor in");
+    await until(async () => !alive(record!.pid), "its process group to be gone");
+  } finally {
+    sealed.release();
     await rm(dir, { recursive: true, force: true });
     await pivot.stop();
   }

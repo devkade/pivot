@@ -146,6 +146,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         const lane = task.state.checkpoint.lane as ConversationId | null;
         if (lane !== null) await (await rt.conversation(lane, context))?.waitForIdle(context);
         await runtime.failpoint("settle.before-seal");
+        // A Ticket that ends owns nothing any more: its running jobs would have no one to report to (issue 02). Before the
+        // seal, because once the period is terminal a retry or a Resume can start a successor under the same ticketId, whose
+        // jobs a later Ticket-wide kill would take too. Idempotent: a settle that reruns after a crash kills nothing twice.
+        await killJobsOfTicket(runtime, task.input.ticketId);
 
         let finished: Finished | undefined;
         await rt.commit(async (tx) => {
@@ -163,8 +167,6 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           };
         }, context);
         await runtime.failpoint("settle.after-seal");
-        // A Ticket that ended owns nothing any more: its running jobs would have no one to report to (issue 02).
-        await killJobsOfTicket(runtime, task.input.ticketId);
         await runtime.spans.close(task.input.ticketId, finished !== undefined ? "completed" : "aborted");
         if (finished !== undefined) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: finished });
       },
