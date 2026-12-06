@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- `verification/ticket-periods/sync-check.sh` finds the commit a rebase merge rewrote, by the patch it carries (`git patch-id`), instead of asking for a follow-up change that only renames the SHA. A merge used to invalidate the `Sync commit` line on every branch, and #356, #359, #362 and #364 existed only to repair it. The check now prints `REWRITTEN` and the commit it used; `UNRESOLVED` remains for a commit whose patch is not in the checkout (`scripts/sync-check.test.ts`).
 - A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
   `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's
   record, so a read costs one document and one task per Ticket whatever its history. An upgrade writes the list for the

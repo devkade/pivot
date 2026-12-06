@@ -46,14 +46,43 @@ anchor StartRechecksStop               packages/core/src/assignment.ts  1 'no aw
 
 echo
 echo "Covered files changed since the sync commit $SYNC:"
-# A rebase merge rewrites every SHA on the branch, so the recorded commit can stop resolving. Say that, rather than dying
-# with git's own 128 before this check runs at all: the answer is the same (the model has to be re-synced), but the reason
-# has to be readable.
-if ! git rev-parse --verify --quiet "$SYNC^{commit}" >/dev/null; then
-  echo "  UNRESOLVED  $SYNC is not a commit in this checkout: a rebase merge rewrote it."
+
+# A rebase merge rewrites every SHA on the branch, so a recorded commit can stop resolving even though its change is on
+# the branch. Find the commit that carries the same patch instead of asking for a follow-up change on every merge:
+# `git patch-id` hashes the diff's text and not its parents, so a rewritten commit keeps its id. Same subject first (one
+# commit to try), then the whole first-parent history.
+# The commit a rebase merge left behind. It is gone from a fresh clone, so this finds it by the patch it carries: a
+# rewritten commit has the same patch text under a different parent, and `git patch-id` hashes the text, not the parents.
+# That needs the old object, which a rebase leaves reachable through its reflog; when the clone never had it, there is
+# nothing to match and the check says so instead of guessing.
+resolve_sync() {
+  local sha="$1" wanted candidate
+  # On the history, not merely in the object store: a rebase leaves the old commit dangling, which `rev-parse --verify`
+  # still answers for, but nothing on the branch is that commit any more.
+  if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then printf '%s' "$sha"; return 0; fi
+  git cat-file commit "$sha" >/dev/null 2>&1 || return 1
+  wanted="$(git diff "$sha^" "$sha" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)"
+  [ -n "$wanted" ] || return 1
+  while read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if [ "$(git diff "$candidate^" "$candidate" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)" = "$wanted" ]; then
+      printf '%s' "$candidate"; return 0
+    fi
+  done <<EOF
+$(git rev-list HEAD)
+EOF
+  return 1
+}
+
+target="$(resolve_sync "$SYNC" || true)"
+if [ -z "$target" ]; then
+  echo "  UNRESOLVED  $SYNC is not a commit in this checkout, and no commit here carries its patch."
   echo "              Set the Sync commit line to the commit that carries this change on the base branch."
   exit 1
 fi
-CHANGED="$(git diff --name-only "$SYNC" -- $COVERED)"
+if [ "$target" != "$SYNC" ]; then
+  echo "  REWRITTEN   $SYNC was rewritten; using $target, which carries the same patch."
+fi
+CHANGED="$(git diff --name-only "$target" -- $COVERED)"
 if [ -z "$CHANGED" ]; then echo "  none"; else echo "$CHANGED" | sed 's/^/  CHANGED  /'; STATUS=1; fi
 exit "$STATUS"
