@@ -20,7 +20,6 @@ import { CoreError } from "../src/errors.ts";
 
 const fresh = (): TicketStateValue => ({
   latestReport: null,
-  reportSeq: 0,
   result: null,
   attention: null,
   idle: false,
@@ -60,10 +59,12 @@ interface Oracle {
 const oracleStatus = (model: Oracle): TicketStatus =>
   model.open.some((item) => item.blocking) ? "blocked" : model.open.length > 0 ? "attention" : model.idle ? "idle" : "working";
 
+let nextSeq = 1;
+
 function step(state: TicketStateValue, model: Oracle, event: Event, index: number): void {
   const before = JSON.stringify(openQuestions(state));
   if (event.kind === "report") {
-    const seq = state.reportSeq + 1;
+    const seq = nextSeq++;
     const withdraw = event.withdrawAll ? openQuestions(state).map((item) => item.id) : undefined;
     const input = report({
       state: event.state,
@@ -73,7 +74,6 @@ function step(state: TicketStateValue, model: Oracle, event: Event, index: numbe
       ...(withdraw ? { withdraw } : {}),
     });
     applyReport(state, input, seq, index);
-    state.reportSeq = seq;
     if (withdraw) model.open = [];
     if (event.question) model.open.push({ id: `q${seq}`, blocking: event.blocking === true || event.state === "blocked" });
     if (event.state === "blocked") {
@@ -277,7 +277,6 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const state = fresh();
   for (let seq = 1; seq <= MAX_OPEN_QUESTIONS; seq++) {
     applyReport(state, report({ state: "progress", text: `p${seq}`, question: `question ${seq}` }), seq, seq);
-    state.reportSeq = seq;
   }
   const snapshot = JSON.stringify(state);
   assert.throws(() => applyReport(state, report({ state: "progress", question: "one too many" }), 9, 9), isInvalid);

@@ -8,7 +8,8 @@ import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 // A Report is relayed under `report:<ticketId>:<reportSeq>`, and `TicketRecordDoc.reportSeq` carries the count across
-// generations, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
+// generations, so a resumed generation's first Report must not dedupe onto an earlier one's relay. Each generation opens a
+// fresh range, which is why the record's value steps by this stride rather than by one.
 export const REPORT_SEQ_STRIDE = 1_000_000;
 
 // The first generation of a new Ticket: the record that outlives it, the task, and the task's own document.
@@ -68,7 +69,6 @@ export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): P
     conversationId: rt.root.id,
     background: true,
   });
-  (await tx.doc(TicketStateDoc, taskId)).reportSeq = base * REPORT_SEQ_STRIDE;
   // The generation counts as started the moment its task exists: the record is what a second retry reads for its base, so
   // a number assigned here can never be assigned again, even if the start phase crashes before it runs.
   record.ticketId = next.previous.ticketId;

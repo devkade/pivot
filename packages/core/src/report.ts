@@ -70,11 +70,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
-    // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; the task's own
-    // field mirrors it so a restarted generation still sees where its count began.
+    // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     const effect = applyReport(state, input, seq, now);
-    state.reportSeq = seq;
     await setReportSeq(tx, input.ticketId, seq);
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
