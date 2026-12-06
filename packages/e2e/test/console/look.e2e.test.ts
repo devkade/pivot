@@ -61,7 +61,7 @@ after(async () => {
   await server?.close();
 });
 
-const DESKTOP_RULES: LookRules = { scale: [12, 13.5, 15, 18, 22], target: 24 };
+const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
 const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 const SIZES: readonly [Viewport, LookRules][] = [
   [{ width: 1440, height: 900 }, DESKTOP_RULES],

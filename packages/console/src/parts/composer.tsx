@@ -249,7 +249,7 @@ function Destination({ view, inputId, input, actions, state }: {
         </button>
         <button
           type="submit"
-          className={cx("composer-send ml-auto size-8 flex-none rounded-sm bg-ink text-base text-paper disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className={cx("composer-send ml-auto size-8 flex-none rounded-sm bg-brand text-base text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
           title="보내기"
           aria-label="보내기"
           disabled={sending}

@@ -63,7 +63,7 @@ function ExtensionRow({ item, busy, change }: { readonly item: Entry; readonly b
             aria-label={`${item.id} 켜기`}
             onChange={(event) => void change(item.id, { enabled: event.currentTarget.checked })}
           />
-          <span className="ext-switch pointer-events-none absolute inset-x-1 top-1/2 -mt-2.5 h-5 rounded-lg bg-soft transition-[background-color] duration-150 ease-[ease] after:absolute after:top-1 after:left-1 after:size-3 after:rounded-full after:bg-paper after:transition-transform after:duration-150 after:ease-[ease] after:content-[''] peer-checked:bg-ink peer-checked:after:transform-[translateX(calc(max(40px,var(--target))_-_28px))] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus" />
+          <span className="ext-switch pointer-events-none absolute inset-x-1 top-1/2 -mt-2.5 h-5 rounded-lg bg-soft transition-[background-color] duration-150 ease-[ease] after:absolute after:top-1 after:left-1 after:size-3 after:rounded-full after:bg-paper after:transition-transform after:duration-150 after:ease-[ease] after:content-[''] peer-checked:bg-brand peer-checked:after:transform-[translateX(calc(max(40px,var(--target))_-_28px))] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus" />
         </label>
       </div>
     </div>
