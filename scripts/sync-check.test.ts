@@ -37,6 +37,7 @@ function repo(): string {
   mkdirSync(join(dir, "packages/core/src"), { recursive: true });
   mkdirSync(join(dir, "verification/ticket-periods"), { recursive: true });
   writeFileSync(join(dir, "packages/core/src/ticket-task.ts"), "export const one = 1;\n");
+  writeFileSync(join(dir, "packages/core/src/recovery.ts"), "export const base = 0;\n");
   writeFileSync(join(dir, ".agents/skills/verify-ticket-periods/SKILL.md"), "## Sync record\n\nSync commit: `deadbeef`\n");
   // Only the covered-file half of the check runs here: the guards half anchors lines of real source, and this fixture is
   // about what happens to a recorded SHA. Same code, anchors dropped, so a failure is about the SHA and nothing else.
@@ -85,6 +86,28 @@ function rewritten(dir: string): { readonly original: string; readonly rebased: 
   return { original, rebased };
 }
 
+// A pair of commits carrying the same patch, whose bases differ in a covered file. A rebase merge can do this: the patch
+// text is the one being merged, and everything it did not touch comes from whatever base it landed on.
+function rewrittenOntoOtherCovered(dir: string): { readonly original: string; readonly rebased: string } {
+  git(dir, ["checkout", "--quiet", "-b", "feature", "HEAD"]);
+  writeFileSync(join(dir, "packages/core/src/ticket-task.ts"), "export const one = 1;\nexport const two = 2;\n");
+  git(dir, ["commit", "--quiet", "-am", "a covered change"]);
+  const original = head(dir);
+  // The same patch, on a base whose other covered file differs — a conflict resolution that kept the other side.
+  git(dir, ["checkout", "--quiet", "-B", "rewritten", "feature~1"]);
+  writeFileSync(join(dir, "packages/core/src/recovery.ts"), "export const base = 1;\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "--quiet", "-m", "a different base"]);
+  writeFileSync(join(dir, "packages/core/src/ticket-task.ts"), "export const one = 1;\nexport const two = 2;\n");
+  git(dir, ["commit", "--quiet", "-am", "a covered change"]);
+  const rebased = head(dir);
+  const patchOf = (sha: string): string => execFileSync("git", ["diff", `${sha}^`, sha], { cwd: dir, env: GIT_ENV, encoding: "utf8" });
+  assert.equal(patchOf(original), patchOf(rebased), "the two commits carry the same patch");
+  const blob = (sha: string, file: string): string => git(dir, ["rev-parse", `${sha}:${file}`]).trim();
+  assert.notEqual(blob(original, "packages/core/src/recovery.ts"), blob(rebased, "packages/core/src/recovery.ts"), "but not the same covered state");
+  return { original, rebased };
+}
+
 test("a recorded commit that is still here reports the covered files changed since it, and exits 1 when one changed", () => {
   const dir = repo();
   try {
@@ -118,6 +141,22 @@ test("a recorded commit a rebase rewrote is found by its patch, so no follow-up 
     assert.equal(resolved.status, 0, `the rewritten commit is found by its patch:\n${resolved.output}`);
     assert.match(resolved.output, /REWRITTEN\s/, `the output says the SHA was rewritten\n${resolved.output}`);
     assert.ok(resolved.output.includes(`using ${rebased}`), "naming the commit that carries the patch");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The medium finding on the first push: an equal patch is one commit's change, not an equal baseline. Accepting it would
+// measure drift from a covered state the model was never synced to.
+test("a rewritten commit whose covered state differs is refused, not accepted by patch alone", () => {
+  const dir = repo();
+  try {
+    const { original } = rewrittenOntoOtherCovered(dir);
+    record(dir, original);
+    const resolved = check(dir);
+    assert.equal(resolved.status, 1, `a different covered baseline is not a valid stand-in:\n${resolved.output}`);
+    assert.match(resolved.output, /UNRESOLVED/, "it says the commit cannot be resolved rather than using it");
+    assert.doesNotMatch(resolved.output, /REWRITTEN/, "and does not claim it found the rewrite");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

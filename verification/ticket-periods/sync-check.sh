@@ -55,6 +55,21 @@ echo "Covered files changed since the sync commit $SYNC:"
 # rewritten commit has the same patch text under a different parent, and `git patch-id` hashes the text, not the parents.
 # That needs the old object, which a rebase leaves reachable through its reflog; when the clone never had it, there is
 # nothing to match and the check says so instead of guessing.
+#
+# A patch is only one commit's change, so an equal patch does not make the candidate a safe stand-in for the record: a
+# rebase can land that patch on a base whose covered files differ, and then the drift this check reports is measured from
+# a state the model was never synced to. The candidate is accepted only when every covered file has the same blob at both
+# commits, which is what makes the baseline the same one the record names.
+same_covered() {
+  local a="$1" b="$2" file left right
+  for file in $COVERED; do
+    left="$(git rev-parse --verify --quiet "$a:$file" 2>/dev/null || true)"
+    right="$(git rev-parse --verify --quiet "$b:$file" 2>/dev/null || true)"
+    [ "$left" = "$right" ] || return 1
+  done
+  return 0
+}
+
 resolve_sync() {
   local sha="$1" wanted candidate
   # On the history, not merely in the object store: a rebase leaves the old commit dangling, which `rev-parse --verify`
@@ -65,9 +80,9 @@ resolve_sync() {
   [ -n "$wanted" ] || return 1
   while read -r candidate; do
     [ -n "$candidate" ] || continue
-    if [ "$(git diff "$candidate^" "$candidate" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)" = "$wanted" ]; then
-      printf '%s' "$candidate"; return 0
-    fi
+    [ "$(git diff "$candidate^" "$candidate" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)" = "$wanted" ] || continue
+    same_covered "$sha" "$candidate" || continue
+    printf '%s' "$candidate"; return 0
   done <<EOF
 $(git rev-list HEAD)
 EOF
