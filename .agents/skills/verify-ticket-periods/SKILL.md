@@ -120,18 +120,17 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `01f6aa7f` (2026-12-07; the Assignment counter is written by the one module that creates a period). The
-previous sync, `8bf6ad07`, moved a period's wait onto a Durable signal instead of a `pivot.latch` child. The counter change
-touches `deliver.ts` but moves no modelled step: a Resume's commit, its `UseLock` guard and its delivery stay the same, and
-`run.sh` passes every check as it did.
-A later refactor moves no modelled step and is recorded because it touches a covered file: `deliver.ts` builds its Resume
-through `period.ts`'s `createNextPeriod`, so the Assignment base, the counter write and the report-relay range happen in
-one place instead of in the caller. The commit, its guard (`UseLock`, the one commit per delivery) and its steps are
-unchanged, and `run.sh` passes every check as it did. Six covered files moved since `a1d071e1`, and the model moved with them: `latch` became `signalled` (the settle key's value, which the start phase sleeps on and an ending Report delivers), `abortPending` became `settlePending` (a result committed and its delivery not yet run), and `RecoveryAbortsLatch` became `RecoverySignalsSettle` (`recovery.ts` re-delivers the same key instead of aborting a child). Finding F1's harm is restated as `NoLateResult`: with the signal, a stale result no longer leaves a period open for ever, it wakes at once on the key the start phase is about to sleep on and ends the person's follow-up with the previous Assignment's text, so the guard `ReportNeedsStartCommit` stays pinned to `report.ts` and `f1-guard-removed` still fails on that property. `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`, and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a period parked on one with no result becomes the sleep `PhStart` commits (`settle` checkpoint plus the key), and one whose result is already recorded is left `waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no invariant reads the upgrade itself.
+Sync commit: `08577b9e` (2026-12-07; a Ticket is resolved through its own record, `TicketRecordDoc`, instead of by
+scanning its tasks). The previous sync, `e17bab3b`, moved the period onto a Durable signal instead of a `pivot.latch`
+child. The record change touches covered files but moves no modelled step: the generation is still one `pivot.ticket`
+task, its start, settle and stop steps are the same, the Assignment number now comes from the record instead of a separate
+counter document, and `run.sh` passes every check unchanged. A follow-up or a retry reads the record to build the next
+generation's task; `deliver.ts`, `report.ts` and `ticket-lookup.ts` reach the newest task that way, and `runtime.ts` runs
+the migration that writes a record for every Ticket already in the store. Six covered files moved since `a1d071e1`, and the model moved with them: `latch` became `signalled` (the settle key's value, which the start phase sleeps on and an ending Report delivers), `abortPending` became `settlePending` (a result committed and its delivery not yet run), and `RecoveryAbortsLatch` became `RecoverySignalsSettle` (`recovery.ts` re-delivers the same key instead of aborting a child). Finding F1's harm is restated as `NoLateResult`: with the signal, a stale result no longer leaves a period open for ever, it wakes at once on the key the start phase is about to sleep on and ends the person's follow-up with the previous Assignment's text, so the guard `ReportNeedsStartCommit` stays pinned to `report.ts` and `f1-guard-removed` still fails on that property. `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`, and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a period parked on one with no result becomes the sleep `PhStart` commits (`settle` checkpoint plus the key), and one whose result is already recorded is left `waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no invariant reads the upgrade itself.
 
 The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both
 files. Compare the two revisions with
-`git diff a1d071e1 8bf6ad07 -- verification/ticket-periods/TicketPeriods.tla`.
+`git diff a1d071e1 e17bab3b -- verification/ticket-periods/TicketPeriods.tla`.
 
 **The state mapping.** This is not a rename-only diff, and the mapping is not "every old state to one new value". Two
 variables changed meaning, and they are independent:
