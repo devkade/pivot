@@ -59,6 +59,4 @@ export type TicketResult = {
   text: string;
   evidence: string | null;
   endedAt: number;
-  // This period's Assignments; a Ticket's total is `input.base` plus this.
-  assignments: number;
 };

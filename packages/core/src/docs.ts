@@ -238,7 +238,6 @@ export type TicketStateValue = {
   reportSeq: number;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`).
   result: { state: EndingState; text: string; evidence: string | null; at: number } | null;
-  assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
@@ -276,7 +275,7 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
   checkpointWhen: () => false,
 });
 

@@ -105,7 +105,6 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             const main = await tx.doc(AgentDoc, runtime.root.id);
             await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
           }
-          state.assignments = 1;
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();
           // The period is decided from here: it sleeps on the settle signal a Report (or Recovery) delivers. Durable owns
@@ -156,7 +155,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             status: "terminal",
             outcome: {
               status: "completed",
-              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments },
+              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now() },
             },
           };
         }, context);

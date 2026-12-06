@@ -3,7 +3,7 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
@@ -25,6 +25,8 @@ function latestToldOf(deliveries: readonly { readonly context?: string; readonly
 
 export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise<TicketView> {
   const input = inputOf(record);
+  // The Ticket's record is the one place its Assignment count lives; the task no longer repeats it.
+  const generations = (await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX))?.generations ?? 0;
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
@@ -49,7 +51,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
   if (isEnded(record)) {
     const result = resultOf(record);
     const status = statusOf(endedOf(record), null);
-    if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: input.base };
+    if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: generations };
     const evidence = result.evidence === null ? {} : { evidence: result.evidence };
     return {
       ...base,
@@ -58,7 +60,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
       stage: stageOf(record, null),
       status,
       questions: [],
-      assignments: input.base + result.assignments,
+      assignments: generations,
       latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
@@ -82,7 +84,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     stage: stageOf(record, result ?? null),
     status: statusOf(undefined, doc),
     questions: result ? [] : questionViews(doc),
-    assignments: input.base + (doc?.assignments ?? 0),
+    assignments: generations,
     ...(latest
       ? {
           latestReport: {

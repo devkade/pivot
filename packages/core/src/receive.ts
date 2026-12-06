@@ -10,7 +10,7 @@ import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
-import { endedOf, periodsIn } from "./ticket-lookup.ts";
+import { endedOf, findTicketIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -126,7 +126,7 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
 // Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
 // commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
 async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
-  const latest = (await periodsIn(tx, ticketId)).at(-1);
+  const latest = await findTicketIn(tx, ticketId);
   if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
   const ended = endedOf(latest);
   if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
