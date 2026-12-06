@@ -14,7 +14,7 @@ import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
 // At 721 px, the 48 px activity bar, 288 px sidebar and 380 px Main leave the body no room to read and write.
 const NARROW_QUERY = "(max-width: 1099px)";
-const TB = "tb inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-1 text-xs text-mute hover:bg-block hover:text-ink aria-pressed:text-ink";
+const TB = "tb inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-1 text-xs text-mute hover:bg-block hover:text-ink aria-pressed:bg-block aria-pressed:text-ink";
 const REGION_TITLE = "m-0 text-xs font-semibold text-mute";
 const CONVERSATION = "center-conversation flex min-h-0 flex-1 flex-col";
 const COMPOSER = "center-composer flex-none";
@@ -31,7 +31,7 @@ type ToggleProps = {
   expanded?: boolean;
 };
 
-/** A title-bar toggle: a pressed button for a region that is shown. */
+/** A title-bar toggle: a pressed button for a region that is shown, and the pressed background is what says so. */
 function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleProps) {
   return (
     <button
@@ -161,7 +161,10 @@ export function Desktop() {
             onClick={() => actions.setPanelOpen(!store.state.panelOpen)}
           />
           <Toggle name="toggle-side" label={sideLabel} icon="swap" onClick={() => actions.setSidebarSide(right ? "left" : "right")} />
-          <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" text="Main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
+          {/* One control, one icon, in both states (v24p): the glyph never changes and `aria-pressed` plus its background
+              say whether Main is open, the way the sidebar's button does. Main's own header used to carry a second
+              control on the close glyph for the same state, so it read as two different actions. */}
+          <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
         </div>
       </header>
       <nav aria-label="활동 표시줄" className={cx("activitybar flex flex-col items-center gap-1 border-hair bg-chrome pt-1 [grid-area:act]", right ? "border-l" : "border-r")}>
@@ -236,9 +239,6 @@ export function Desktop() {
           >
             <span className="mainbar-wide-icon inline-flex"><Icon name={wide ? "shrink" : "expand"} /></span>
             <span>크게 보기</span>
-          </button>
-          <button type="button" className={cx(TB, "mainbar-hide")} title="Main 숨기기 (Alt+M)" aria-label="Main 숨기기" onClick={() => actions.setMainHidden(true)}>
-            <Icon name="close" />
           </button>
         </header>
         <div className={CONVERSATION}><Conversation view={MAIN} /></div>
