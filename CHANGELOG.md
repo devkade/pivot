@@ -5,6 +5,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
+  `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's
+  record, so a read costs one document and one task per Ticket whatever its history. An upgrade writes the list for the
+  Tickets a store already holds, in the same migration that writes their records (`recovery-ticket-record.test.ts`).
+- A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
+  is the only counter, and a relay key stays unique across generations because the record carries the count
+  (`report.ts`, `period.ts`).
+
 ### Added
 
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
