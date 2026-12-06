@@ -7,6 +7,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
+  "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
+  two deliverables are independent only when neither needs the other's result and they share no file, a chain or a
+  stack of branches merged bottom-up is one Ticket, and a dependent waits for its prerequisite to **merge** rather than
+  for a `ready` report. Nothing in Pivot watches for a merge, so the rule also says what ends the wait: a `ready` report
+  tells the person the branch is ready and what it unblocks, and the dependent is opened once a person says the merge is
+  done. A request too large, or one whose deliverables cannot be named, becomes one plan Ticket whose only deliverable
+  is a table of step, branch, scope, depends on and done when, which Main dispatches from. `create_ticket`'s description
+  carries the same ceiling, and an Executor's prompt says what a plan brief's report is
+  (`prompt-files.test.ts`, `main-decomposition.test.ts`; the `decomposition` scenes in
+  `packages/e2e/eval/routing/scenes.ts`).
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one slot per machine instead of running alongside another session's check, and print who holds it and for how
   long. The slot is a port on 127.0.0.1 that the kernel frees when its holder exits, so two runs can no longer overlap

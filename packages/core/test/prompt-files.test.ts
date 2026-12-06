@@ -22,8 +22,16 @@ const PINNED = {
   // read_tickets: find_tickets and read_ticket merged into one tool; the status bullet adds that a quiet ticket's activity,
   // not the age of its last report, says whether anything is still running.
   // 14: the core no longer posts a start notice; after create_ticket Main says one short line in the new thread itself.
-  main: "87c8124eed936b080cc4e78157060e08b6439d028761e8e277e6b06a39520527",
-  executor: "1d7121959c2749ed20f20c95cf243c2aa9aa50805b6b6d092ef5b3fa69190266",
+  // 15: four bullets after the "several separate pieces" one say what that sentence left out: a deliverable is one
+  // mergeable change and one pull request, independence is no shared result and no shared file, a chain or a stack is
+  // one Ticket, a dependent waits for a merge rather than a ready report (and the ready report tells the person what it
+  // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
+  // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
+  // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
+  main: "44ffabaa60558834feb45b3503a5d1e9c707298a8144b99975fed3e65f575f60",
+  // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
+  // Main's text names rather than a tool.
+  executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -42,7 +50,9 @@ const TOOL_PINS: Record<string, string> = {
   // 14: creating a ticket posts nothing in its thread; Main's own reply there is what the person sees.
   // The workspace paragraph: Main names the repository from the request's evidence, asks once when it is ambiguous, and
   // never carries the last one over.
-  create_ticket: "13c32fbb323c2955dfc51963d2bc7ac37bbaf1cdcc65d9421504e063ee6dd9b8",
+  // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
+  // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
+  create_ticket: "1ddcc66f069475d885fe81e37e9f8f095cb1b6900f9195be30e8f3a9e35f0d10",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
