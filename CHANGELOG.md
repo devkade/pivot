@@ -353,8 +353,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - An Executor run that ends on a provider failure is no longer sent the same prompt again at once. A rate limit, a server
   error or a dropped connection is resumed after 1, 5, 15 and 30 minutes (four times at most); a refusal a resume cannot
-  cure, a context overflow above all, ends the Ticket's run with one `failed` Report that quotes the provider (#341;
-  `builtin-self-check.test.ts`, `341-executor-model-error.test.ts`).
+  cure, a context overflow above all, ends the Ticket's run with one `failed` Report that quotes the provider. A job's
+  end handed to an Executor is now a delivery of the Ticket's open period, recorded under the job's key, so a restart
+  hands it over again and the resumed run is not lost with the process (#341; `builtin-self-check.test.ts`,
+  `341-executor-model-error.test.ts`, `346-job-end-restart.test.ts`).
 - A retried or resumed Ticket whose Executor conversation was compacted past the Ticket's first brief gets that brief
   again with the new Assignment; before, the model saw only the retry or the person's new message and the original
   request survived only as the summary's paraphrase. The built-in Executor asks the conversation whether it still reads
