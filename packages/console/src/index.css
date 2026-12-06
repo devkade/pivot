@@ -17,10 +17,10 @@
 @custom-variant phone ([data-shell="phone"] &);
 @custom-variant desktop ([data-shell="desktop"] &);
 
-/* The palette is the console's own set of colour roles, in oklch at hue 270 with a chroma of .003–.012: one hue for every
-   surface and every neutral, so light and dark are the same design and not two. `--brand` is the only colour that is a
-   hue at all, and it appears where a person acts or where a region is chosen: the send button, the chosen row, the
-   focus ring, a running control. Errors, warnings and successes are the other three, and each carries its own fill.
+/* The palette is the console's own set of colour roles, in oklch at hue 270 with a chroma of .002–.012: one hue for every
+   surface and every neutral, so light and dark are the same design and not two. The neutrals are that one hue; the only
+   other hues are the brand and the three states. `--brand` (violet) appears where a person acts or where a region is
+   chosen, and nowhere else: the send button, a switched-on control, the selected body tab, the focus ring.
    These values come from prototype v24p (research/pivot-console-plannotator-ui), measured for contrast: every pair the
    page draws is at least 4.5:1, which `look.e2e.test.ts` checks at 1440, 1280, 390 and 320 in both schemes. */
 :root {
@@ -49,15 +49,12 @@
   /* The one brand colour, and what reads on top of it. */
   --brand: oklch(0.52 0.18 300);
   --on-brand: oklch(0.98 0.01 300);
-  --brand-fill: oklch(0.52 0.18 300 / 0.1);
   --focus: oklch(0.52 0.18 300);
   /* States. */
   --error: oklch(0.48 0.18 25);
   --error-bg: oklch(0.48 0.18 25 / 0.09);
   --ok: oklch(0.45 0.13 155);
-  --ok-bg: oklch(0.45 0.13 155 / 0.1);
   --warn: oklch(0.45 0.11 70);
-  --warn-bg: oklch(0.75 0.14 80 / 0.16);
   --selection: oklch(0.93 0.005 270);
   --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -76,14 +73,11 @@
     --faint: oklch(0.64 0.01 270);
     --brand: oklch(0.75 0.13 300);
     --on-brand: oklch(0.2 0.03 300);
-    --brand-fill: oklch(0.75 0.13 300 / 0.13);
     --focus: oklch(0.75 0.13 300);
     --error: oklch(0.74 0.17 25);
     --error-bg: oklch(0.74 0.17 25 / 0.14);
     --ok: oklch(0.8 0.14 155);
-    --ok-bg: oklch(0.8 0.14 155 / 0.14);
     --warn: oklch(0.84 0.13 80);
-    --warn-bg: oklch(0.84 0.13 80 / 0.14);
     --selection: oklch(0.255 0.006 270);
   }
 }
@@ -105,14 +99,11 @@
   --color-faint: var(--faint);
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
-  --color-brand-fill: var(--brand-fill);
   --color-focus: var(--focus);
   --color-error: var(--error);
   --color-error-bg: var(--error-bg);
   --color-ok: var(--ok);
-  --color-ok-bg: var(--ok-bg);
   --color-warn: var(--warn);
-  --color-warn-bg: var(--warn-bg);
   --font-sans: var(--sans);
   --font-mono: var(--mono);
   --text-xs: var(--fs-1);
