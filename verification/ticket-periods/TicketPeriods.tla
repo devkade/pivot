@@ -103,7 +103,7 @@ Create ==
     /\ ~needRecovery /\ np = 0
     /\ np' = 1
     /\ pst' = [pst EXCEPT ![1] = "start"]
-    /\ UNCHANGED <<abortInFlight, lateResult, signalled, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
@@ -224,7 +224,7 @@ DeliverResume ==
     /\ pst[np] \in {"completed", "dropped", "failed"} /\ np < MaxP
     /\ np' = np + 1
     /\ pst' = [pst EXCEPT ![np + 1] = "start"]
-    /\ UNCHANGED <<abortInFlight, lateResult, signalled, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 

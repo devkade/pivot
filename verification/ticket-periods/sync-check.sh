@@ -46,6 +46,14 @@ anchor StartRechecksStop               packages/core/src/assignment.ts  1 'no aw
 
 echo
 echo "Covered files changed since the sync commit $SYNC:"
+# A rebase merge rewrites every SHA on the branch, so the recorded commit can stop resolving. Say that, rather than dying
+# with git's own 128 before this check runs at all: the answer is the same (the model has to be re-synced), but the reason
+# has to be readable.
+if ! git rev-parse --verify --quiet "$SYNC^{commit}" >/dev/null; then
+  echo "  UNRESOLVED  $SYNC is not a commit in this checkout: a rebase merge rewrote it."
+  echo "              Set the Sync commit line to the commit that carries this change on the base branch."
+  exit 1
+fi
 CHANGED="$(git diff --name-only "$SYNC" -- $COVERED)"
 if [ -z "$CHANGED" ]; then echo "  none"; else echo "$CHANGED" | sed 's/^/  CHANGED  /'; STATUS=1; fi
 exit "$STATUS"
