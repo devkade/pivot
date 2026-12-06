@@ -214,4 +214,9 @@ test("a later Assignment sends the Ticket's first brief again only when the conv
   assert.match(third, /the original request[\s\S]*retry 3/, "the brief is gone from what the model reads: the first brief, then what is new");
   const fourth = await start(4, "the original request");
   assert.equal(fourth.startsWith("retry 4\n\n"), true, "the third Assignment restored it: not told again");
+  // A retry that moves the Ticket to this Executor starts a fresh conversation, and its text already carries the brief.
+  context = [];
+  await executor.start({ ticketId: "t1", reason: "retry", number: 5, brief: "A first attempt failed.\n\nthe original request", firstBrief: "the original request" }, handle);
+  await executor.whenIdle();
+  assert.equal(sent.at(-1)!.split("the original request").length - 1, 1, "the brief the retry text carries is not sent a second time");
 });

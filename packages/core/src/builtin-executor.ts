@@ -140,7 +140,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
         // has folded the message that carried the brief into a summary. The fixed key dedupes in the core: starting again
         // after Recovery returns the original run, whatever this text would have been. Asked before the submit, so a
         // compaction this input itself starts is not seen: the summary then stands for the brief.
-        const briefLost = assignment.firstBrief !== undefined && !(await conversation.reads(assignment.firstBrief));
+        // An Assignment whose own text carries the brief (a retry on another Executor does) needs no second copy.
+        const briefLost = assignment.firstBrief !== undefined && !assignment.brief.includes(assignment.firstBrief) && !(await conversation.reads(assignment.firstBrief));
         run = await conversation.submit(assignmentInput(assignment, briefLost), `assign:${number}`);
       } catch (error) {
         release();
