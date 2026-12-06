@@ -23,7 +23,6 @@ import { CTX } from "./ctx.ts";
 import { TICKET_RECORD_KIND } from "./docs.ts";
 
 const PAGE = 200;
-const REPORT_SEQ_STRIDE = 1_000_000;
 
 type AnyTask = TaskRecord<JsonValue, JsonValue, JsonValue>;
 type TicketInputShape = {
@@ -36,7 +35,8 @@ type NewestTaskShape = {
   readonly state?: { readonly outcome?: { readonly status?: string; readonly result?: { readonly assignments?: number } } };
 };
 
-// The tasks a store can hold, whatever they are doing: an ended Ticket's newest task is terminal, an open one is not.
+// The tasks a store can hold, whatever they are doing. The groups are concatenated, so their order says nothing about which
+// task is newer: that comes from the id, which storage mints in increasing order.
 const STATUSES = ["pending", "running", "waiting", "sleeping", "completing", "terminal"] as const;
 
 async function allTickets(storage: Storage): Promise<AnyTask[]> {
@@ -52,27 +52,32 @@ async function allTickets(storage: Storage): Promise<AnyTask[]> {
   return found;
 }
 
+// Every page, not the first: a record past it reads as absent, and creating it again collides with the incumbent at the
+// same session/kind/key address, which storage refuses — before `Harness.open`, so the store would not start at all.
 async function recorded(storage: Storage, ticketId: string): Promise<boolean> {
-  const found = await storage.scanDocuments(
-    { scope: { kind: "session" }, at: "current", kind: TICKET_RECORD_KIND },
-    PAGE,
-    undefined,
-    CTX,
-  );
-  return found.items.some((record) => record.key === ticketId);
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: TICKET_RECORD_KIND }, PAGE, cursor, CTX);
+    if (page.items.some((record) => record.key === ticketId)) return true;
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return false;
 }
 
 export async function migrateTicketRecords(storage: Storage): Promise<void> {
   const tickets = await allTickets(storage);
   if (tickets.length === 0) return;
-  // Oldest first, so the newest task per id is the last one seen.
+  // Newest by id, never by the order the scans returned: an older ended generation is terminal, which sorts last, and
+  // picking the last match would point the record at a generation that has already finished.
   const newest = new Map<string, AnyTask>();
   const first = new Map<string, AnyTask>();
   for (const task of tickets) {
     const id = (task.input as unknown as TicketInputShape | undefined)?.ticketId;
     if (typeof id !== "string" || id === "") continue;
-    if (!first.has(id)) first.set(id, task);
-    newest.set(id, task);
+    const seen = newest.get(id);
+    if (seen === undefined || task.id > seen.id) newest.set(id, task);
+    const earliest = first.get(id);
+    if (earliest === undefined || task.id < earliest.id) first.set(id, task);
   }
 
   const writes: StorageWrite[] = [];
@@ -84,7 +89,9 @@ export async function migrateTicketRecords(storage: Storage): Promise<void> {
     const base = input.base ?? 0;
     const generations = Math.max(base + reported, base + 1);
     const lane = input.lane ?? (await firstLane(storage, first.get(ticketId) ?? task));
-    const reportSeq = Math.floor(((await currentReportSeq(storage, task.id)) || 0) / REPORT_SEQ_STRIDE) * REPORT_SEQ_STRIDE;
+    // The count this generation reached, not its range's start: a Report relayed under `report:<ticketId>:<seq>` must not
+    // be relayed again under the same key, and Durable answers a repeated request key with the first submission.
+    const reportSeq = await currentReportSeq(storage, task.id);
     const id = (await storage.mintId()) as DocumentId;
     writes.push({
       type: "document.create",
