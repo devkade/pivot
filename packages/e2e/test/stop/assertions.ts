@@ -124,7 +124,11 @@ export function assertRetry(ctx: StopContext, expectation: RetryExpectation = {}
   assert.equal(ticket.seal?.status, "unanswered", "a sealed conversation does not answer");
   assert.equal(ticket.seal?.execCallsUnchanged, true);
   assert.equal(follow.sealed[ticketId], true);
-  assert.deepEqual(follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status]), [["start", false, "completed"]], "the retry stays inside the open period");
+  assert.deepEqual(
+    follow.periods[ticketId]?.map((p) => [p.reason, p.hasPrev, p.status]),
+    [["start", false, "failed"], ["retry", true, "completed"]],
+    "the failed period ended and the retry is a new one",
+  );
 
   const where = botTexts(ctx, askId);
   assert.equal(count(where, isStartLine), 1, `one start line; thread holds ${JSON.stringify(where)}`);

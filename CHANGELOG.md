@@ -129,8 +129,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   status reads `failed` (the console lists it in flight, with a ✗ and "실패"); the Report closes the open questions and
   cannot carry one; a `deliver` or a `retry` on it starts a new period on the same Executor conversation, as they do
   on a faulted one. A retry no longer starts inside an open period: the retry that a full Executor refuses ends in one
-  `failed` Report, and a stop on a failed Ticket answers `already_ended`. A Ticket that held a `failed` Report with no
-  result when it was upgraded can no longer be retried in that period; delivering to it or stopping it still works
+  `failed` Report, and a stop on a failed Ticket answers `already_ended`. Upgrading a store that still holds an open
+  period with a `failed` Report and no result, or a retry recorded inside a period but not yet started, is not
+  covered: such a period stays open as it was, `retry` refuses it (and no longer replays the recorded retry), and only
+  a stop or the Executor's own Report ends it; drain such Tickets before upgrading
   (`attention-report.test.ts` QS6, `recovery/retry-core.test.ts`, `recovery/stop-core.test.ts`,
   `verification/ticket-periods`).
 - Every conversation, Main's and each Executor's, now follows one run policy set in one place (`harness-settings.ts`),
