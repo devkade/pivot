@@ -120,15 +120,14 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `8f097937` (2026-12-07; the Assignment count lives only in `TicketRecordDoc.generations`). The change
-before it resolved a Ticket through its own record, `TicketRecordDoc`, instead of by scanning its tasks. The previous sync, `e17bab3b`, moved the period onto a Durable signal instead of a `pivot.latch`
-child. The record change touches covered files but moves no modelled step: the generation is still one `pivot.ticket`
-task, its start, settle and stop steps are the same, the Assignment number now comes from the record instead of a separate
-counter document, and `run.sh` passes every check unchanged. A generation's mutable copy went too: `state.assignments` and `TicketResult.assignments` are gone, so `ticketView`
-reads `generations` and a failed period can still be followed. `input.base` stays because it is not a copy of a mutable
-count: it is the number that generation started with, fixed once so a replayed start cannot read a newer one. A follow-up or a retry reads the record to build the next
-generation's task; `deliver.ts`, `report.ts` and `ticket-lookup.ts` reach the newest task that way, and `runtime.ts` runs
-the migration that writes a record for every Ticket already in the store. Six covered files moved since `a1d071e1`, and the model moved with them: `latch` became `signalled` (the settle key's value, which the start phase sleeps on and an ending Report delivers), `abortPending` became `settlePending` (a result committed and its delivery not yet run), and `RecoveryAbortsLatch` became `RecoverySignalsSettle` (`recovery.ts` re-delivers the same key instead of aborting a child). Finding F1's harm is restated as `NoLateResult`: with the signal, a stale result no longer leaves a period open for ever, it wakes at once on the key the start phase is about to sleep on and ends the person's follow-up with the previous Assignment's text, so the guard `ReportNeedsStartCommit` stays pinned to `report.ts` and `f1-guard-removed` still fails on that property. `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`, and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a period parked on one with no result becomes the sleep `PhStart` commits (`settle` checkpoint plus the key), and one whose result is already recorded is left `waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no invariant reads the upgrade itself.
+Sync commit: `e8adf356` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
+family cannot be scanned, so the aggregate reads used to walk every `pivot.ticket` task; they now read one list of
+Ticket ids, written in the same commit as each record. This touches covered files and moves no modelled step: the
+generation is still one `pivot.ticket` task, its start, settle and stop steps are the same, and `run.sh` passes every
+check unchanged. `candidatesIn` resolves only the Tickets a Trigger named, `periodsIn` walks back through each
+generation's `prev`, and `recoverAssignments` keeps its start branch because a period already committed to `sleeping`
+has nothing for Durable's resume to re-run. Earlier syncs: `8f097937` put the Assignment count in the record alone,
+`aebd0bb3` resolved a Ticket through it, and `e17bab3b` moved the period onto a Durable signal.
 
 The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both
 files. Compare the two revisions with
