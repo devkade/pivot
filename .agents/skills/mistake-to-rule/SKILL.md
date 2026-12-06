@@ -19,8 +19,14 @@ Open it with `gh issue create --title "<What went wrong, in one line>" --label a
 ## Symptom
 What failed or was wrong, as observed.
 
+## Behaviour
+The scenario once, as Given / When / Then: what should have happened, then `But` what happened instead.
+
 ## Cause
 The assumption, missing step or missing check that let it happen. Name the structure, not the person.
+
+## Design sketch
+A Mermaid diagram of the modules involved and how they relate (dependency, call or data flow), marking where it goes wrong, and a line on the coupling that let it happen. One line saying so when a single module is involved.
 
 ## Impact
 What it cost: a broken main, a revert, a wrong reply posted, a review round, hours.

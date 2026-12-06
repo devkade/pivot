@@ -5,9 +5,13 @@ Closes #
 
 <!-- The problem and who sees it, in a short paragraph. -->
 
-## Change outline
+## Behaviour
 
-<!-- Required. One or two show-me views of the change's shape, in fenced blocks: a `diff` of the call tree, control flow, state or file layout it changes, pseudocode, or a Mermaid sequence diagram for data flow. Only the calls, files and states a reviewer needs. A docs-only change may use a short file tree or the before/after rule text. -->
+<!-- Required. What the change makes true, one Given / When / Then scenario per behaviour, in a fenced `gherkin` block, including the failure or restart path when the change has one. A scenario a test pins names that test in the Test plan. A change with no behaviour change (docs, rename, move) says "no behaviour change". -->
+
+## Design
+
+<!-- Required. The smallest Mermaid diagram (`flowchart` for modules and their dependencies, `sequenceDiagram` for a call or data flow across them) of the modules or packages the change touches and how they relate. Mark what is new, changed or removed (a `classDef`, or `new:`, `changed:`, `removed:` in the node text). Then one or two lines on cohesion and coupling: what now depends on what, and what got decoupled or newly coupled. A docs-only change may use a short file tree or the before/after rule text instead of a diagram. -->
 
 ## Change
 
