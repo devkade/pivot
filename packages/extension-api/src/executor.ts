@@ -32,6 +32,9 @@ export interface ExecutorConversation {
   // submitting the same key again after Recovery runs nothing twice and returns the original run.
   // `whenBusy`: when a run is going, "steer" joins it at its next request, "followUp" (default) runs after it.
   submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
+  // Whether the messages the model reads at its next request still hold `text`: false once a compaction has folded the
+  // message that carried it into a summary, and for a text never there.
+  reads(text: string): Promise<boolean>;
 }
 
 // pi-ai's ModelThinkingLevel, spelled here because the extension API has no dependency on pi-ai (models belong

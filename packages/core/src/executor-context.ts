@@ -134,6 +134,18 @@ export async function submitToExecutor(
   return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
 }
 
+// Whether the messages the model would read next hold `text`. A compaction replaces the entries before its cut with a
+// summary, so a text that only they carried is gone from what the model reads, whichever Assignment first sent it.
+async function readsText(rt: Runtime, lane: ConversationId, text: string): Promise<boolean> {
+  const conversation = await rt.harness.conversation(lane, CTX);
+  if (!conversation) throw new CoreError("unavailable", "the Executor conversation does not exist");
+  const { messages } = await conversation.context(CTX);
+  return messages.some((message) => {
+    const content = message.content as string | readonly { readonly type: string; readonly text?: string }[];
+    return (typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("")).includes(text);
+  });
+}
+
 // P7 gives every Executor, profile or not, a work directory created before `start`. A profile-less Executor used
 // to get no work directory at all. `ticketPath` is the only way an Executor should name a file inside it.
 //
@@ -159,5 +171,11 @@ export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: Conve
   };
   const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir) };
   if (lane === undefined) return base;
-  return { ...base, conversation: { submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options) } };
+  return {
+    ...base,
+    conversation: {
+      submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options),
+      reads: (text) => readsText(rt, lane, text),
+    },
+  };
 }

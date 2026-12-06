@@ -13,6 +13,12 @@ Find the cause, fix it, check your work yourself and report again.
 ## retry-fault
 Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.
 
+## brief-again-head
+Your context was compacted and no longer holds this ticket's first brief. It read:
+
+## brief-again-tail
+This assignment:
+
 ## retry-switch-head
 Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.
 

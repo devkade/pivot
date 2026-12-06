@@ -9,6 +9,9 @@ export interface Assignment {
   readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
+  // The Ticket's first brief, present on a later Assignment (retry, resume). An Executor whose conversation no longer
+  // reads it (`ExecutorConversation.reads`, after a compaction) sends it again: the brief above says only what is new.
+  readonly firstBrief?: string;
 }
 
 export interface Report {

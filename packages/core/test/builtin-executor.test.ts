@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { openingMessageId, ticketIdOf } from "../src/ids.ts";
-import { builtinExecutorExtension, builtinExecutorPrompt } from "../src/builtin-executor.ts";
+import { createMemoryClaimStore } from "@pivot/extension-api/testing";
+import { builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
 
 // Pinned literally: the built-in Executor's prompt is what it is today, byte for byte. A change to this string,
@@ -174,4 +175,43 @@ test("Main's prompt names its offered coding tools in the same words, under Main
   assert.equal(await render("preamble", []), MAIN_PREAMBLE);
   assert.equal(await render("tools", ["reply", "edit", "bash"]), "- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call");
   assert.match(String(await render("rules", ["read"])), /^- Use read to examine files instead of cat or sed\./);
+});
+
+// A later Assignment says only what is new, unless a compaction folded away the message that carried the brief: then the
+// brief comes back with it (re0 §4-3, after dsh-superagent's `sessions.holds`), and it is asked of what the model reads, so
+// an Assignment that restored it counts and a Ticket moved to another Executor, whose retry text carries it, is not told twice.
+test("a later Assignment sends the Ticket's first brief again only when the conversation no longer reads it", OPTIONS, async () => {
+  const executor = createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" });
+  let context: string[] = [];
+  const sent: string[] = [];
+  const handle = {
+    core: { report: async () => {}, progress: async () => ({}) as never },
+    workDir: "/tmp/pivot-work/t1",
+    ticketId: "t1",
+    claim: createMemoryClaimStore(),
+    conversation: {
+      async submit(input: string) {
+        sent.push(input);
+        context.push(input);
+        return { outcome: Promise.resolve({ status: "aborted" as const, reported: false }) };
+      },
+      async reads(text: string) {
+        return context.some((message) => message.includes(text));
+      },
+    },
+  };
+  const start = async (number: number, firstBrief?: string): Promise<string> => {
+    await executor.start({ ticketId: "t1", reason: number === 1 ? "start" : "retry", number, brief: number === 1 ? "the original request" : `retry ${number}`, ...(firstBrief === undefined ? {} : { firstBrief }) }, handle);
+    await executor.whenIdle();
+    return sent.at(-1)!;
+  };
+  assert.equal((await start(1)).startsWith("the original request\n\n"), true, "the first Assignment is just its brief");
+  const second = await start(2, "the original request");
+  assert.equal(second.startsWith("retry 2\n\n"), true, "the brief is still read: only what is new");
+  assert.equal(second.includes("the original request"), false);
+  context = ["SUMMARY"];
+  const third = await start(3, "the original request");
+  assert.match(third, /the original request[\s\S]*retry 3/, "the brief is gone from what the model reads: the first brief, then what is new");
+  const fourth = await start(4, "the original request");
+  assert.equal(fourth.startsWith("retry 4\n\n"), true, "the third Assignment restored it: not told again");
 });

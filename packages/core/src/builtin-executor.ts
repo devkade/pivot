@@ -8,6 +8,7 @@ import type {
   ExecutorConversation,
   ExecutorRun,
 } from "@pivot/extension-api";
+import { briefAgainText } from "./messages.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { toolSections } from "./tool-sections.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
@@ -58,8 +59,9 @@ export function builtinExecutorExtensions(): Extension[] {
   return [builtinExecutorExtension()];
 }
 
-function assignmentInput(assignment: Assignment): string {
-  return `${assignment.brief}\n\n${SELF_CHECK_TEXT}`;
+function assignmentInput(assignment: Assignment, briefLost: boolean): string {
+  const brief = briefLost && assignment.firstBrief !== undefined ? briefAgainText(assignment.firstBrief, assignment.brief) : assignment.brief;
+  return `${brief}\n\n${SELF_CHECK_TEXT}`;
 }
 
 /** What the core tells its own Executor that no ExecutorContext carries. */
@@ -134,8 +136,12 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       };
       let run: ExecutorRun;
       try {
-        // The fixed key dedupes in the core: starting again after Recovery returns the original run.
-        run = await conversation.submit(assignmentInput(assignment), `assign:${number}`);
+        // The first brief is the first Assignment's input; a later Assignment says only what is new, unless a compaction
+        // has folded the message that carried the brief into a summary. The fixed key dedupes in the core: starting again
+        // after Recovery returns the original run, whatever this text would have been. Asked before the submit, so a
+        // compaction this input itself starts is not seen: the summary then stands for the brief.
+        const briefLost = assignment.firstBrief !== undefined && !(await conversation.reads(assignment.firstBrief));
+        run = await conversation.submit(assignmentInput(assignment, briefLost), `assign:${number}`);
       } catch (error) {
         release();
         throw error;

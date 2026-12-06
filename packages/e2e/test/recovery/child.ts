@@ -289,6 +289,7 @@ function tracked(context: ExecutorContext): ExecutorContext {
         void run.outcome.then(ended, ended);
         return run;
       },
+      reads: (text) => conversation.reads(text),
     },
   };
 }
