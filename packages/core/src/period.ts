@@ -3,7 +3,7 @@
 // — the ownership a Ticket task is created with, the Assignment number it continues from, and the record every generation
 // keeps up to date. What the callers differ on stays theirs: why the generation began and what its Assignment reads.
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
+import { TicketIndexDoc, TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
@@ -24,6 +24,9 @@ export async function createFirstPeriod(rt: Runtime, tx: Tx, ticket: TicketInput
   record.latestTaskId = taskId as number;
   record.generations = 1;
   record.lane = ticket.lane;
+  // In the same commit as the record, so a reader that lists Tickets can never see one without its record.
+  const index = await tx.doc(TicketIndexDoc);
+  if (!index.ticketIds.includes(ticket.ticketId)) index.ticketIds = [...index.ticketIds, ticket.ticketId];
   return taskId;
 }
 

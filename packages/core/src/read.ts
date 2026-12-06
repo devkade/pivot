@@ -11,7 +11,7 @@ import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
 import { readCompaction } from "./manual-compaction.ts";
-import { findTicketRead, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
+import { allTicketsRead, findTicketRead, inputOf, isEnded } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
@@ -33,7 +33,7 @@ export function mainCompactionEntry(live: Readonly<LiveState> | undefined, now: 
 
 // One entry per Executor that open Tickets are stored on but that is not available now: those Tickets wait for it.
 async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
-  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const records = await allTicketsRead(rt.harness);
   const waiting = new Map<string, string[]>();
   for (const record of records) {
     if (isEnded(record)) continue;
@@ -95,7 +95,7 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;
     }
     case "open-tickets": {
-      const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+      const records = await allTicketsRead(rt.harness);
       const views = await Promise.all(records.filter((record) => !isEnded(record)).map((record) => ticketView(rt, record)));
       return views.filter((view) => view.stage === "open");
     }

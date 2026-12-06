@@ -33,7 +33,7 @@ import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
-import { scanTickets } from "./ticket-lookup.ts";
+import { allTicketsIn } from "./ticket-lookup.ts";
 import { closeWatchdogs, closeWithWatchdogs, startWatchdogs } from "./watchdogs.ts";
 import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
@@ -366,7 +366,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     options.testHooks?.onOpen?.(createProbe(runtime));
     try {
       // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
-      const recoveryRecords = await harness.commit((tx) => scanTickets(tx), CTX);
+      const recoveryRecords = await harness.commit((tx) => allTicketsIn(tx), CTX);
       harness.resume();
       await runtime.failpoint("recovery.before-assignments");
       await recoverAssignments(runtime, recoveryRecords);

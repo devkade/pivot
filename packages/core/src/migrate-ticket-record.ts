@@ -20,7 +20,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Cursor, DocumentId, Storage, StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
-import { TICKET_RECORD_KIND } from "./docs.ts";
+import { TICKET_INDEX_KIND, TICKET_RECORD_KIND } from "./docs.ts";
 
 const PAGE = 200;
 
@@ -108,9 +108,38 @@ export async function migrateTicketRecords(storage: Storage): Promise<void> {
       },
     });
   }
+  // The list every reader that asks "which Tickets exist" consults. Written in the same commit as the records, so it
+  // names exactly the Tickets that now have one.
+  const index = await ticketIndex(storage);
+  const merged = [...index];
+  for (const ticketId of newest.keys()) if (!merged.includes(ticketId)) merged.push(ticketId);
+  if (merged.length !== index.length) {
+    writes.push({
+      type: "document.create",
+      record: { id: (await storage.mintId()) as DocumentId, kind: TICKET_INDEX_KIND, scope: { kind: "session" } },
+      content: { version: 1, kind: "base", value: { ticketIds: merged } },
+    });
+  }
   if (writes.length === 0) return;
   const result = await storage.commit([writes], () => {}, CTX);
   if (result.kind === "refused") throw new Error(`the Ticket-record migration was refused: ${String(result.refused)}`);
+}
+
+// The list as it stands, or empty when no index was ever written. Every page, because a Ticket past the first page would
+// otherwise be dropped from the list it is about to rewrite.
+async function ticketIndex(storage: Storage): Promise<string[]> {
+  let cursor: Cursor | undefined;
+  const ids: string[] = [];
+  do {
+    const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: TICKET_INDEX_KIND }, PAGE, cursor, CTX);
+    for (const record of page.items) {
+      const stored = await storage.document(record.id as DocumentId, "current", CTX);
+      const value = stored?.value as { readonly ticketIds?: unknown } | undefined;
+      if (Array.isArray(value?.ticketIds)) ids.push(...(value.ticketIds as string[]));
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return ids;
 }
 
 async function firstLane(storage: Storage, task: AnyTask): Promise<number | null> {

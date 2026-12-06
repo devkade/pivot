@@ -4,7 +4,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { workRootOf } from "./executor-context.ts";
-import { inputOf, isEnded, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { allTicketsIn, inputOf, isEnded, type TicketRecord } from "./ticket-lookup.ts";
 
 export function mayStart(live: number, limit: number): boolean {
   return live < limit;
@@ -19,7 +19,7 @@ export async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLim
   if (executor.maxSessions === Number.POSITIVE_INFINITY) return { kind: "admitted" };
   let live = 0;
   let own: TicketRecord | undefined;
-  for (const record of await scanTickets(tx)) {
+  for (const record of await allTicketsIn(tx)) {
     if (isEnded(record)) continue;
     const input = inputOf(record);
     if (input.ticketId === ticketId) own = record;
@@ -61,7 +61,7 @@ export async function finishReservation(rt: Runtime, taskId: TaskId | undefined,
 // matches its own naming for Tickets that are no longer open, and leaves the open ones to Recovery. An Executor with no
 // reconcile runs nothing, and a failure reaches the host's error reporter instead of stopping the open.
 export async function reconcileExecutors(rt: Runtime, onError: (error: unknown) => void): Promise<void> {
-  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const records = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const openTickets: string[] = [];
   for (const record of records) if (!isEnded(record)) openTickets.push(inputOf(record).ticketId);
   const workRoot = workRootOf(rt);
