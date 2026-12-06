@@ -22,8 +22,9 @@ const BEFORE = {
   sections: ["codemode", "skills", "preamble", "tools", "rules", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
-  // Since then it gained the line sending file work to read, write and edit.
-  promptSha256: "1d7121959c2749ed20f20c95cf243c2aa9aa50805b6b6d092ef5b3fa69190266",
+  // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
+  // reports (one table, no code).
+  promptSha256: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

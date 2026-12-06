@@ -18,6 +18,7 @@ const PROMPT =
   "Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.\n" +
   "At each milestone call progress with its evidence: the command you ran and its result.\n" +
   "Read, create and change files with the read, write and edit tools, wherever the file is, inside or outside the Ticket directory. Use bash for commands (git, builds, tests, searches), not to print or rewrite a file with cat, sed, printf or a heredoc.\n" +
+  "When a brief asks for a plan instead of the work, report the plan as one table and write no code: step, branch, scope (files or areas), depends on, done when.\n" +
   "\n" +
   "You are working on one Ticket. When you believe the work is done, run your own checks first: run the commands,\n" +
   "read the files, or run the tests that show the result is right.\n" +
