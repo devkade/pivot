@@ -120,7 +120,10 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `8bf6ad07` (2026-12-07; the period waits on a Durable signal instead of a `pivot.latch` child).
+Sync commit: `01f6aa7f` (2026-12-07; the Assignment counter is written by the one module that creates a period). The
+previous sync, `8bf6ad07`, moved a period's wait onto a Durable signal instead of a `pivot.latch` child. The counter change
+touches `deliver.ts` but moves no modelled step: a Resume's commit, its `UseLock` guard and its delivery stay the same, and
+`run.sh` passes every check as it did.
 A later refactor moves no modelled step and is recorded because it touches a covered file: `deliver.ts` builds its Resume
 through `period.ts`'s `createNextPeriod`, so the Assignment base, the counter write and the report-relay range happen in
 one place instead of in the caller. The commit, its guard (`UseLock`, the one commit per delivery) and its steps are
