@@ -280,14 +280,36 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   checkpointWhen: () => false,
 });
 
-// The newest Assignment number a Ticket ever started, across periods (S6). A faulted period has no result, so its count of
-// Assignments is unknown; this counter keeps numbers from repeating. Tickets without a retry have no record (reads 0).
-export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
-  kind: "pivot.ticket-assignments",
+// One Ticket's life, in one record of its own (re0 step 4, option B). A Ticket's work still runs in one Durable task per
+// generation, so a task's terminal state stays the answer to "is this generation over?" (`isEnded`); this record is what a
+// follow-up, a retry and a reader consult without scanning every task the store ever held for the Ticket.
+//
+// It holds the facts that outlive a generation. `generations` is the Assignment counter (S6): a faulted generation has no
+// result to count, so the count cannot be re-derived from records, and a monotonic counter is what keeps numbers from
+// repeating. `lane` is the Executor conversation, which a generation reuses instead of reaching the earlier tasks for it.
+export type TicketRecordValue = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  ticketId: string;
+  // The newest generation's task; 0 before the first one is created.
+  latestTaskId: number;
+  // Assignments the Ticket has ever started, across generations.
+  generations: number;
+  // The Executor conversation a new generation reuses; null when it must create one (a first generation, or a retry that
+  // switched Executor, whose old conversation was set up for the other profile).
+  lane: number | null;
+  // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
+  // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
+  reportSeq: number;
+};
+
+export const TICKET_RECORD_KIND = "pivot.ticket-record";
+
+export const TicketRecordDoc = defineDocFamily<TicketRecordValue, null>({
+  kind: TICKET_RECORD_KIND,
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ latest: 0 }),
+  initial: () => ({ ticketId: "", latestTaskId: 0, generations: 0, lane: null, reportSeq: 0 }),
   checkpointWhen,
 });
 

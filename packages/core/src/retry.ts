@@ -9,7 +9,7 @@ import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
-import { endedOf, inputOf, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
+import { endedOf, findTicketIn, inputOf, laneIn, resultOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 type Outcome =
@@ -37,8 +37,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
 
       for (;;) {
         const outcome = await rt.harness.commit(async (tx): Promise<Outcome> => {
-          const periods = await periodsIn(tx, ticketId);
-          const latest = periods.at(-1);
+          const latest = await findTicketIn(tx, ticketId);
           if (!latest) return { kind: "unknown" };
           const ended = endedOf(latest);
           if (ended === "stopped") return { kind: "stopped" };
@@ -52,9 +51,8 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             const result = resultOf(latest);
             const text = switching ? retrySwitchText(previous.brief, result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
-              latest,
+              latestTaskId: latest.id,
               previous,
-              periods: periods.length,
               lane,
               ...(requested === undefined ? {} : { executor: requested }),
               retry: { text, after: ended },
