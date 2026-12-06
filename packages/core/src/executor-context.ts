@@ -10,6 +10,7 @@ import { TicketStateDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
+import { reportSeqOf } from "./period.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 // The one shared root every Executor's Tickets work under (P7), the same one the built-in Executor's agentProfile
@@ -46,7 +47,7 @@ async function recordSubmission(rt: Runtime, ticketId: string, key: string): Pro
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     if (state.stopping === true) return "stopped";
     state.submissions ??= {};
-    if (state.submissions[key] === undefined) state.submissions[key] = state.reportSeq;
+    if (state.submissions[key] === undefined) state.submissions[key] = await reportSeqOf(tx, ticketId);
     return "open";
   }, CTX);
 }
@@ -81,7 +82,9 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const first = state.submissions?.[key];
     const latest = state.latestReport;
-    return first !== undefined && state.reportSeq > first && latest !== null && endsRun(latest);
+    // The Ticket's counter, not the task's mirror: a Report this generation sends moves the record's count, and that is
+    // what says whether a run has answered since its submission.
+    return first !== undefined && (await reportSeqOf(tx, ticketId)) > first && latest !== null && endsRun(latest);
   }, CTX);
 }
 

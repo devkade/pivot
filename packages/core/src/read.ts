@@ -11,7 +11,7 @@ import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
 import { readCompaction } from "./manual-compaction.ts";
-import { findTicketIn, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
+import { findTicketRead, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
@@ -89,7 +89,7 @@ export async function read<Q extends ReadQuery>(rt: Runtime, query: Q): Promise<
 async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
   switch (query.kind) {
     case "ticket": {
-      const record = await rt.harness.commit((tx) => findTicketIn(tx, query.ticketId), CTX);
+      const record = await findTicketRead(rt.harness, query.ticketId);
       if (record === undefined) return undefined;
       const view = await ticketView(rt, record);
       return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;

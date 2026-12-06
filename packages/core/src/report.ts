@@ -11,6 +11,7 @@ import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
+import { reportSeqOf, setReportSeq } from "./period.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
@@ -69,9 +70,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
-    const seq = state.reportSeq + 1;
+    // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; the task's own
+    // field mirrors it so a restarted generation still sees where its count began.
+    const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     const effect = applyReport(state, input, seq, now);
     state.reportSeq = seq;
+    await setReportSeq(tx, input.ticketId, seq);
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {

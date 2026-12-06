@@ -1,6 +1,8 @@
-import type { Tx } from "@earendil-works/pi-durable";
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { TicketStage } from "./api.ts";
-import type { EndingState } from "./docs.ts";
+import { TicketRecordDoc, type EndingState } from "./docs.ts";
+import type { Harness } from "@earendil-works/pi-durable";
+import { CTX } from "./ctx.ts";
 import { endedAs, type Ended, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
@@ -20,14 +22,27 @@ export async function scanTickets(tx: Tx): Promise<TicketRecord[]> {
   return found;
 }
 
-// Every period of the Ticket, oldest first: one Ticket task per period, all with the same ticketId.
+// Every period of the Ticket, oldest first. Readings that need the whole history (a probe, a search that groups by
+// Ticket) still walk the tasks; the hot paths go through `findTicketIn`, which reads the Ticket's own record instead.
 export async function periodsIn(tx: Tx, ticketId: string): Promise<TicketRecord[]> {
   return (await scanTickets(tx)).filter((record) => inputOf(record).ticketId === ticketId);
 }
 
-// The newest period's task: the one that says whether the Ticket is open, ended or stopped now.
+// The newest generation's task: the one that says whether the Ticket is open, ended or stopped now. Read through the
+// Ticket's record (`TicketRecordDoc.latestTaskId`), so the cost is one document read and one task read rather than a scan
+// of every task the store holds. A Ticket with no record reads as unknown, which is what a repeating createTicket needs.
 export async function findTicketIn(tx: Tx, ticketId: string): Promise<TicketRecord | undefined> {
-  return (await periodsIn(tx, ticketId)).at(-1);
+  const record = await tx.doc(TicketRecordDoc, ticketId, null);
+  if (record.latestTaskId === 0) return undefined;
+  return (await tx.task(record.latestTaskId as TaskId)) as TicketRecord | undefined;
+}
+
+// The same read where the caller may not write: a family document read creates its seed, so a read-only commit uses the
+// Harness snapshot, which reports absence instead.
+export async function findTicketRead(harness: Harness, ticketId: string): Promise<TicketRecord | undefined> {
+  const record = await harness.snapshot(TicketRecordDoc, ticketId, CTX);
+  if (record === undefined || record.latestTaskId === 0) return undefined;
+  return (await harness.getTask(record.latestTaskId as TaskId, CTX)) as TicketRecord | undefined;
 }
 
 export function isEnded(record: TicketRecord): boolean {

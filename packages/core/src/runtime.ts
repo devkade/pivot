@@ -29,6 +29,7 @@ import { reconcileExecutors } from "./executor-sessions.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { migrateIdentity } from "./migrate-identity.ts";
 import { migrateLatchWaits } from "./migrate-latch.ts";
+import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
@@ -192,6 +193,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
     await migrateLatchWaits(input.storage);
+    // A Ticket read goes through its own record now, so a store written before that record existed needs one per Ticket.
+    await migrateTicketRecords(input.storage);
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     const harness = await Harness.open(
       input.storage,
