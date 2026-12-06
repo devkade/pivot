@@ -147,30 +147,34 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
 }
 
 /**
- * Hands a job's end to the Executor of the Ticket that owns the job, the way a person's follow-up is handed over: the
- * Executor extension's `deliver`, so the run it starts is followed like any other (the built-in one's self-check). It joins
- * a run that is still going, else starts the next one. `nobody`: the Ticket ended or is stopping. `later`: its open period
- * has not reached the Executor's `start` since this open (a restart re-drives it), so the caller asks again.
+ * Hands a job's end to the Executor of the Ticket that owns the job, the way a person's follow-up is handed over: it is
+ * recorded in the open period's delivery ledger under the job's key, then driven like any entry, so a restart that cuts the
+ * Executor's run short re-drives it with the same key (the built-in Executor's self-check, and its waits, are in memory).
+ * The Executor extension's `deliver` joins a run that is still going, else starts the next one. `nobody`: the Ticket
+ * ended or is stopping. `later`: its open period has not reached the Executor's `start` since this open (a restart
+ * re-drives it), so the caller asks again.
  */
 export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string, key: string): Promise<"delivered" | "nobody" | "later"> {
   return rt.lock(ticketId, async () => {
-    const open = await rt.harness.commit(async (tx) => {
+    const recorded = await rt.harness.commit(async (tx) => {
       const record = await findTicketIn(tx, ticketId);
-      if (!record || isEnded(record)) return undefined;
-      const checkpoint = checkpointOf(record);
+      if (!record || isEnded(record)) return "nobody" as const;
       const state = await tx.doc(TicketStateDoc, record.id as TaskId);
-      if (state.stopping === true) return undefined;
-      return { taskId: record.id as number, input: inputOf(record), settling: checkpoint?.phase === "settle", lane: checkpoint?.phase === "settle" ? checkpoint.lane : null };
+      if (state.stopping === true) return "nobody" as const;
+      const input = inputOf(record);
+      // An Executor entry that is not available right now (disabled, or still loading) is "later", not a fault: the caller
+      // asks again within its own limit, and a Ticket nobody can wake keeps the result in its job record.
+      if (checkpointOf(record)?.phase !== "settle" || !rt.started.has(record.id) || !rt.executors.of(input)) return "later" as const;
+      state.deliveries ??= [];
+      // The thread of the newest delivery, so a Report the job's end brings goes where the Ticket was last spoken to.
+      if (!state.deliveries.some((entry) => entry.key === key)) {
+        state.deliveries.push({ key, threadKey: state.deliveries.at(-1)?.threadKey ?? input.resume?.threadKey ?? input.startThread, text, at: rt.now() });
+      }
+      return record.id as number;
     }, CTX);
-    if (!open) return "nobody";
-    if (!open.settling || !rt.started.has(open.taskId)) return "later";
-    // An Executor entry that is not available right now (disabled, or still loading) is "later", not a fault: the caller
-    // asks again within its own limit, and a Ticket nobody can wake keeps the result in its job record.
-    const executor = rt.executors.of(open.input);
-    if (!executor) return "later";
-    const lane = (open.lane ?? undefined) as ConversationId | undefined;
-    await executor.extension.deliver(ticketId, text, executorContextFor(rt, open.input, lane), { key });
-    return "delivered";
+    if (typeof recorded === "string") return recorded;
+    await driveDeliveries(rt, ticketId, recorded as TaskId);
+    return rt.driven.has(`${recorded}:${key}`) ? "delivered" : "nobody";
   });
 }
 
