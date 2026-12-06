@@ -73,7 +73,7 @@ async function executorCompactionCount(storage: Storage): Promise<number> {
 
 type Compaction = Parameters<typeof withCompaction>[0]["compaction"];
 
-async function compactionsAfter(role: "executor" | "main", text: string, compaction?: Compaction): Promise<number> {
+async function compactionsAfter(role: "executor" | "main", text: string, compaction?: Compaction, mainModel?: "main-2"): Promise<number> {
   const parts = compactionParts();
   let requests = 0;
   const exec = {
@@ -87,6 +87,7 @@ async function compactionsAfter(role: "executor" | "main", text: string, compact
   };
   let count = 0;
   await withCompaction({ parts: { ...parts, exec }, execContextWindow: WINDOW, mainContextWindow: WINDOW, ...(compaction === undefined ? {} : { compaction }) }, async (world) => {
+    if (mainModel !== undefined) await world.pivot.core.setAgent({ conversation: "main", model: { provider: "faux-main", model: mainModel } });
     if (role === "executor") {
       await world.ticket("first input", "idle");
       const lane = world.executor.conversations[0]!;
@@ -119,4 +120,11 @@ test("Main's compaction override applies to Main alone: the same input and the s
   assert.equal(await compactionsAfter("main", SMALL), 0, "below the common threshold, Main does not compact");
   assert.ok((await compactionsAfter("main", SMALL, MAIN_OVERRIDE)) >= 1, "the override puts Main's threshold lower than the profile's, though the profile names its model");
   assert.equal(await compactionsAfter("executor", SMALL, MAIN_OVERRIDE), 0, "an Executor keeps the common policy");
+});
+
+// The override is stored for Main's model; a live change of that model through setAgent must carry it over, or the
+// profile of the new model (500k: reserve 32,768) would outrank it.
+test("Main's compaction override still applies after setAgent moves Main to another model", TEST_OPTIONS, async () => {
+  assert.equal(await compactionsAfter("main", SMALL, undefined, "main-2"), 0, "without an override the new model compacts at the profile's threshold");
+  assert.ok((await compactionsAfter("main", SMALL, MAIN_OVERRIDE, "main-2")) >= 1, "the override follows Main to the new model");
 });
