@@ -26,7 +26,6 @@ export const FAILPOINTS = [
   "stop.after-task-abort",
   "retry.before-commit",
   "retry.after-commit",
-  "retry.after-handoff",
   "settle.before-seal",
   "settle.after-seal",
   "reply.after-receipt-commit",
@@ -100,7 +99,7 @@ export interface PivotProbe {
 interface PeriodView {
   readonly reason: "start" | "resume" | "retry";
   readonly hasPrev: boolean;
-  readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted";
+  readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 }
 
 export function createFailpoint(hooks?: PivotTestHooks): (name: FailpointName) => Promise<void> {

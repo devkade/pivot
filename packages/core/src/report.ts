@@ -1,9 +1,9 @@
 import type { TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
-import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
+import { applyReport, checkReportFields, endingOf, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, type TicketStateValue } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
@@ -23,7 +23,8 @@ type Committed = {
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
+// An ended period reads `open` when it failed: the Ticket stays retryable.
+const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
 // A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
 // report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
@@ -43,7 +44,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
   checkReportFields(input);
   const evidence = input.evidence ?? null;
-  const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
+  const ending = endingOf(input.state);
 
   await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
@@ -128,7 +129,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     };
   }, CTX);
 
-  if (committed.kind === "accepted" && input.state === "failed") rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
   if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);

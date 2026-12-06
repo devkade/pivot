@@ -1,8 +1,11 @@
 import type { Report } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
-import type { AttentionState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
+import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import type { Ended } from "./ticket-types.ts";
+import { endedAs, type Ended } from "./ticket-types.ts";
+
+// The ending Report a state is, if it is one. Every other state leaves the period open.
+export const endingOf = (state: Report["state"]): EndingState | undefined => (state === "ready" || state === "dropped" || state === "failed" ? state : undefined);
 
 // The pure model of S5: open questions, the idle flag, and the person-visible status. Nothing here touches storage; the
 // callers (report, deliver, read, candidates) apply it inside their own commits.
@@ -26,7 +29,7 @@ function checkIds(name: string, ids: unknown): void {
 
 // The Report fields of S5 that need no state to judge (the open-question cap is checked by applyReport).
 export function checkReportFields(input: Report): void {
-  const ending = input.state === "ready" || input.state === "dropped";
+  const ending = endingOf(input.state) !== undefined;
   if (input.question !== undefined) {
     if (typeof input.question !== "string" || input.question.trim() === "") throw invalid("report: question must be a non-empty string");
     if (input.question.trim().length > QUESTION_MAX) throw invalid(`report: question is longer than ${QUESTION_MAX} characters`);
@@ -93,7 +96,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   }
 
   let changed = withdrawn.length > 0;
-  const ending = input.state === "ready" || input.state === "dropped";
+  const ending = endingOf(input.state) !== undefined;
   if (ending) {
     changed ||= work.open.length > 0;
     for (const item of [...work.open]) close(item, "withdrawn");
@@ -170,7 +173,7 @@ export const questionViews = (state: TicketStateValue | null | undefined): Quest
 // the open period's document; null or undefined before it exists, which counts as `working`.
 export function statusOf(ended: Ended | undefined, state: TicketStateValue | null | undefined): TicketStatus {
   if (ended !== undefined) return ended;
-  if (state?.result) return state.result.state === "dropped" ? "dropped" : "completed";
+  if (state?.result) return endedAs(state.result.state);
   const open = openQuestions(state);
   if (open.some((item) => item.blocking)) return "blocked";
   if (open.length > 0) return "attention";

@@ -32,7 +32,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 ALL_INVARIANTS="TypeOK StoppedNeverResumes NoExecutorCallAfterStopIntent NoRelayAfterStop StopLeavesQuiet StopSealsLane ResultRelayedOnce OnePeriodOpen EndedLaneSealed DecidedPeriodCanEnd"
-PROBES="ProbeLimitedStartRefused ProbeRetryStart ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoveryAbortsLatch ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered ProbeStopBetweenStartCheckAndCall"
+PROBES="ProbeLimitedStartRefused ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoveryAbortsLatch ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered ProbeStopBetweenStartCheckAndCall"
 
 # cfg NAME "Const=VALUE ..." "Inv1 Inv2"   writes $WORK/NAME.cfg
 cfg() {
@@ -73,7 +73,6 @@ run_all() {
   check f1-guard-removed fail:DecidedPeriodCanEnd "ReportNeedsStartCommit=FALSE" "DecidedPeriodCanEnd"
   check f1-needs-late-reports pass "ReportNeedsStartCommit=FALSE LateReports=FALSE" "$ALL_INVARIANTS"
   echo "-- each guard of the code removed in turn: the property it protects must fail"
-  check no-retry-stop-check fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE" "NoExecutorCallAfterStopIntent"
   check no-start-commit-check fail:StopSealsLane "StartCommitChecksStop=FALSE StopConverges=FALSE" "$ALL_INVARIANTS"
   check no-start-assign-check fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE StartRechecksStop=FALSE" "$ALL_INVARIANTS"
   check no-report-stopping-check fail:NoRelayAfterStop "ReportChecksStopping=FALSE" "$ALL_INVARIANTS"

@@ -8,8 +8,11 @@
 (*                                                                         *)
 (* Period    = one Ticket task (packages/core/src/ticket-task.ts).         *)
 (* pst[p]    = "start" | "settle" (the task's open phases)                 *)
-(*             | "completed" | "dropped" | "stopped" (terminal outcomes).  *)
-(* "faulted" periods and retry are NOT modelled (see the skill).           *)
+(*             | "completed" | "dropped" | "failed" | "stopped" (terminal   *)
+(*             outcomes).  "faulted" periods are NOT modelled (see the     *)
+(*             skill).  A retry of a failed period is a new period, as a   *)
+(*             Resume of a completed one: there is no retry inside a       *)
+(*             period to model.                                            *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -24,7 +27,7 @@ CONSTANTS
     \* Each flag below is TRUE in the real code.  Setting it FALSE removes that guard (a mutation).
     ReportNeedsStartCommit,  \* report.ts: `checkpoint?.phase !== "settle"` => ignored (the F1 fix)
     StartCommitChecksStop,   \* ticket-task.ts start phase: `stopping === true` => refuse, create nothing
-    StartAssignChecksStop,   \* assignment.ts isStopping() before the limit check, and the same guard on the retry path
+    StartAssignChecksStop,   \* assignment.ts isStopping() before the limit check
     ReportChecksStopping,    \* report.ts: `state.stopping === true` => ignored
     DeliverChecksStopping,   \* deliver.ts: `state.stopping === true` => ticket_stopped
     DriveChecksStop,         \* deliver.ts driveDeliveries: `state?.stopping === true` => return
@@ -147,8 +150,8 @@ StartCall(p) ==
                    resultRelays, stopReturned>>
 
 \* Code: assignment.ts reportSessionLimit, on the start path after the first stop check: an Executor already running its
-\* limit of other Tickets gets a failed Report for this one and no start.  The failed Report ends the period (report.ts
-\* ticket-finished outcome failed), so trips below must accept "failed" as an end.
+\* limit of other Tickets gets a failed Report for this one and no start.  The failed Report ends the period (ticket-task.ts
+\* settle seals it as the failed end), so trips below must accept "failed" as an end.
 \* The other Tickets are not modelled: OverLimit is an unconstrained flag for the situation.
 StartRefuse(p) ==
     /\ chk[p] /\ OverLimit
@@ -162,18 +165,6 @@ StartRefuse(p) ==
     /\ UNCHANGED <<abortInFlight, np, pst, stopping, latch, ledger, driven, started, cont, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, stopReturned>>
-
-\* Code: assignment.ts startRetry, whose stop check and executor.start are one step for the same reason as StartCall.
-\* A retry starts inside an open period; the period and its result are unchanged.
-\* Admission, the retry ledger, and reservation cleanup after the call do not affect this start/stop safety step.
-RetryStart(p) ==
-    /\ np > 0 /\ p = np /\ pst[p] = "settle" /\ ~needRecovery
-    /\ ~(StartAssignChecksStop /\ stopping[p])
-    /\ execRunning' = TRUE
-    /\ execAfterStop' = (execAfterStop \/ stopping[p])
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
-                   laneExists, laneSealed, lk, stopPc, drv, delPending, needRecovery, crashes, stops, relayAfterStop,
-                   resultRelays, stopReturned>>
 
 \* ---------------------------------------------------------------- Report
 \* Code: report.ts, one commit; then harness.abortTask(latch).  Only the ending states matter here.
@@ -387,7 +378,7 @@ Recover ==
 
 Next ==
     \/ Create \/ Crash \/ Recover
-    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ StartRefuse(p) \/ RetryStart(p) \/ AbortLatch(p) \/ Settle(p)
+    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ StartRefuse(p) \/ AbortLatch(p) \/ Settle(p)
     \/ \E p \in P, s \in {"ready", "dropped"} : ReportCommit(p, s)
     \/ DeliverResume \/ DeliverLive \/ DriveCheck \/ DriveCall \/ DeliverRelease
     \/ StopIntent \/ StopExtension \/ StopTaskLands \/ StopTimesOut \/ AbortLandsLate \/ StopConverge
@@ -450,7 +441,6 @@ ProbeStopWhileStartPending == ~(np > 0 /\ stopping[np] /\ pst[np] = "start")
 ProbeDeliverLockedOutByStop == ~(np > 0 /\ lk = "stop" /\ ledger[np])
 ProbeStopBetweenStartCheckAndCall == ~(\E p \in P : chk[p] /\ stopping[p])
 ProbeLimitedStartRefused  == ~(\E p \in P : result[p] = "failed")
-ProbeRetryStart           == ~(pst[1] = "settle" /\ execRunning)
 ProbeStopTimedOutThenDelivered == ~(np > 0 /\ stopping[np] /\ pst[np] \in Open /\ lk = "none" /\ ~needRecovery /\ abortInFlight /\ ledger[np])
 
 =============================================================================

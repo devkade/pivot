@@ -9,7 +9,7 @@ import { killJobsOfTicket } from "./jobs.ts";
 import { instructionsOf, placementOf, type Start } from "./place.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
 import { createOpeningTask } from "./thread-opening.ts";
-import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
+import { endedAs, type Finished, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
 const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
@@ -147,15 +147,13 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         if (lane !== null) await (await rt.conversation(lane, context))?.waitForIdle(context);
         await runtime.failpoint("settle.before-seal");
 
-        let completed = false;
-        let dropped = false;
+        let finished: Finished | undefined;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           const result = state.result;
           if (lane !== null) await configure(tx, lane, { model: null });
           if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
-          completed = true;
-          dropped = result.state === "dropped";
+          finished = endedAs(result.state);
           return {
             status: "terminal",
             outcome: {
@@ -167,8 +165,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await runtime.failpoint("settle.after-seal");
         // A Ticket that ended owns nothing any more: its running jobs would have no one to report to (issue 02).
         await killJobsOfTicket(runtime, task.input.ticketId);
-        await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
-        if (completed) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: dropped ? "dropped" : "completed" });
+        await runtime.spans.close(task.input.ticketId, finished !== undefined ? "completed" : "aborted");
+        if (finished !== undefined) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: finished });
       },
     },
     abort: async (task, rt, context) => {

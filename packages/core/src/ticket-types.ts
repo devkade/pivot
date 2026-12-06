@@ -1,7 +1,15 @@
 import type { EntryId } from "@pivot/extension-api";
+import type { EndingState } from "./docs.ts";
 import type { TicketWorkspace } from "./options.ts";
 
-export type Ended = "completed" | "dropped" | "stopped" | "faulted";
+// How a period ended. `failed` and `faulted` leave the Ticket retryable: the Executor reported it could not do the work, or
+// the host's restart limit was hit.
+export type Ended = "completed" | "dropped" | "stopped" | "faulted" | "failed";
+
+// What an ending Report makes the period: the Ticket's finished outcome.
+export type Finished = Extract<Ended, "completed" | "dropped" | "failed">;
+
+export const endedAs = (state: EndingState | undefined): Finished => (state === "dropped" ? "dropped" : state === "failed" ? "failed" : "completed");
 
 export type TicketInput = {
   ticketId: string;
@@ -46,7 +54,7 @@ export type TicketInput = {
 export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };
 
 export type TicketResult = {
-  state: "ready" | "dropped";
+  state: EndingState;
   text: string;
   evidence: string | null;
   endedAt: number;

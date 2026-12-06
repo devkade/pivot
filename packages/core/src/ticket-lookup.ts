@@ -1,6 +1,7 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { TicketStage } from "./api.ts";
-import type { Ended, TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
+import type { EndingState } from "./docs.ts";
+import { endedAs, type Ended, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
 
@@ -54,7 +55,7 @@ export function endedOf(record: TicketRecord): Ended | undefined {
   const state = record.state;
   if (state.status !== "terminal" && state.status !== "completing") return undefined;
   const result = resultOf(record);
-  if (result !== undefined) return result.state === "dropped" ? "dropped" : "completed";
+  if (result !== undefined) return endedAs(result.state);
   return state.outcome.status === "aborted" ? "stopped" : "faulted";
 }
 
@@ -65,11 +66,8 @@ export function checkpointOf(record: TicketRecord): TicketCheckpoint | undefined
 }
 
 // An open task whose result is already recorded counts as ended: the Ticket's fate is decided, only the seal is left.
-// A faulted period reads `open`, as before (the Candidate cards are the only place that tell it apart).
-export function stageOf(record: TicketRecord, result: { readonly state: "ready" | "dropped" } | null): TicketStage {
-  const ended = endedOf(record);
-  if (ended === "completed" || ended === "dropped" || ended === "stopped") return ended;
-  if (ended === "faulted") return "open";
-  if (result === null) return "open";
-  return result.state === "dropped" ? "dropped" : "completed";
+// A failed or faulted period reads `open`: the Ticket can be retried (the status and the Candidate cards tell it apart).
+export function stageOf(record: TicketRecord, result: { readonly state: EndingState } | null): TicketStage {
+  const ended = endedOf(record) ?? (result === null ? undefined : endedAs(result.state));
+  return ended === undefined || ended === "faulted" || ended === "failed" ? "open" : ended;
 }

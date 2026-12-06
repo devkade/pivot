@@ -8,7 +8,7 @@ import { AssignmentCountDoc, OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, T
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { type DeliveryContext, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
+import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -178,13 +178,13 @@ export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string,
   });
 }
 
-async function settled(rt: Runtime, taskId: number): Promise<void> {
+export async function settled(rt: Runtime, taskId: number, verb: "deliver" | "retry"): Promise<void> {
   const waiting = rt.harness.waitForTask(taskId as TaskId, CTX);
   waiting.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new CoreError("unavailable", "deliver: the previous period is still settling; repeat the call")),
+      () => reject(new CoreError("unavailable", `${verb}: the previous period is still settling; repeat the call`)),
       rt.options.resumeWaitMs ?? RESUME_WAIT_MS,
     );
   });
@@ -305,7 +305,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             kind = "live";
           } else {
             const previous = inputOf(latest);
-            const after = ended as "completed" | "dropped" | "faulted";
+            const after = ended as ResumedAfter;
             const earlier = resultOf(latest)?.assignments ?? 1;
             const next: TicketInput = {
               ...previous,
@@ -360,7 +360,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
         // Ticket lock through settlement so a queued stop targets the new period, not the already-decided predecessor.
         const { taskId } = step;
         await rt.telemetry.startSpan({ name: "pivot.deliver.wait", attributes: { ticketId, taskId } }, async () => {
-          await settled(rt, taskId);
+          await settled(rt, taskId, "deliver");
           await rt.failpoint("deliver.after-wait");
         });
       }

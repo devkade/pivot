@@ -8,7 +8,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 type Via = "start-thread" | "attached-thread" | "reference";
-type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 type DeliveryHint = "continue" | "resume" | "refused";
 
 export interface Candidate {

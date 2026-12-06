@@ -26,13 +26,13 @@ const retryStarts = (world: Pick<StopWorld, "executor">) => world.executor.start
 
 test("RT1: a failed Report, then retry: a retry Assignment on the same conversation, and the Ticket completes", TEST_OPTIONS, async () => {
   await withStop({ plan: failThenReady() }, async (world) => {
-    const { pivot, executor } = world;
+    const { pivot } = world;
     const { ticketId } = await openTicket(world);
     await latestReportIs(world, ticketId, "failed");
     const conversations = await conversationCount(pivot.storage);
 
     assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
-    const started = executor.starts.at(-1)!;
+    const started = await world.executor.whenAssignment((assignment) => assignment.reason === "retry");
     assert.equal(started.reason, "retry");
     assert.equal(started.number, 2);
     assert.ok(started.brief.length > 0);
@@ -45,29 +45,6 @@ test("RT1: a failed Report, then retry: a retry Assignment on the same conversat
     assert.equal(view.stage, "completed");
     assert.equal(view.outcome?.text, RETRY_RESULT);
     assert.equal(view.assignments, 2);
-  });
-});
-
-test("V4: retry does not start after a ready result is recorded", TEST_OPTIONS, async () => {
-  const retry = holdAt("retry.after-commit");
-  const seal = holdAt("settle.before-seal");
-  await withStop({ plan: failThenReady(), holds: [retry, seal] }, async (world) => {
-    const { pivot } = world;
-    const { ticketId } = await openTicket(world);
-    await latestReportIs(world, ticketId, "failed");
-    const pending = pivot.core.retry({ ticketId });
-    try {
-      await withTimeout(retry.reached, "the retry commit");
-      await pivot.core.report({ ticketId, state: "ready", text: "the original run finished", evidence: "done" });
-      await withTimeout(seal.reached, "the recorded result to reach settle");
-      retry.release();
-      await pending;
-      assert.deepEqual(retryStarts(world), [], "a decided period must not start another Assignment");
-    } finally {
-      retry.release();
-      seal.release();
-      await pending;
-    }
   });
 });
 
@@ -122,11 +99,13 @@ test("RT3: retry is idempotent until something is reported; numbers only grow (I
     assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
     const both = await Promise.all([pivot.core.retry({ ticketId }), pivot.core.retry({ ticketId })]);
     assert.deepEqual(both.map((result) => (result.result === "retried" ? result.assignment : undefined)), [2, 2]);
+    await world.executor.whenAssignment((assignment) => assignment.reason === "retry");
     assert.equal(retryStarts(world).length, 1, "one extension.start for the retry");
 
     gate.resolve();
     await telemetry.waitFor(async () => (await viewOf(pivot, ticketId)).latestReport?.text === "second failure", "the second failure");
     assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 3 });
+    await world.executor.whenAssignment((assignment) => assignment.number === 3);
     assert.deepEqual(retryStarts(world).map((assignment) => assignment.number), [2, 3]);
   });
 });
@@ -139,6 +118,7 @@ test("RT4: a start that throws becomes a failed Report, and retry then starts it
     await latestReportIs(world, ticketId, "failed");
 
     assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
+    await executor.whenAssignment((assignment) => assignment.reason === "retry");
     assert.deepEqual(executor.starts.map((assignment) => [assignment.reason, assignment.number]), [["retry", 2]]);
     await periodIs(world, ticketId, "completed");
     await telemetry.waitFor(async () => {
@@ -184,7 +164,7 @@ test("RT6: a faulted period that had a retry numbers its retry after the counter
     assert.ok(number >= 3, `the new Assignment is ${number}`);
     assert.notEqual(number, 2);
     await executor.whenAssignment((assignment) => assignment.reason === "retry" && assignment.number === number);
-    await exec.whenCalls(4);
+    await exec.whenCalls(3);
     assert.ok(executor.submissions.includes(`assign:${number}`), "the extension started a run under a new key");
   } finally {
     hold.resolve();
@@ -192,24 +172,21 @@ test("RT6: a faulted period that had a retry numbers its retry after the counter
   }
 });
 
-test("RT7: a retry closes no question and leaves the status as the table says", TEST_OPTIONS, async () => {
+test("RT7: a failed Report withdraws the open question; the retry period starts with none and is working", TEST_OPTIONS, async () => {
   const gate = deferred();
   await withStop(
     { plan: reportsPlan(round({ state: "progress", text: "halfway", question: QUESTION }, { state: "failed", text: "gave up" })), from: { index: 2, until: gate.promise } },
     async (world) => {
-      const { pivot, telemetry } = world;
+      const { pivot } = world;
       const { ticketId } = await openTicket(world);
       await latestReportIs(world, ticketId, "failed");
-      await waitStatus(pivot, telemetry, ticketId, "attention");
-      const questions = (await viewOf(pivot, ticketId)).questions;
-      assert.equal(questions.length, 1);
+      assert.deepEqual((await viewOf(pivot, ticketId)).questions, [], "the failed Report closed the question");
 
       assert.deepEqual(await pivot.core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
       const after = await viewOf(pivot, ticketId);
-      assert.deepEqual(after.questions, questions, "the open question is still open");
-      assert.equal(after.status, "attention");
+      assert.deepEqual(after.questions, []);
+      assert.equal(after.status, "working");
       gate.resolve();
     },
   );
-
 });

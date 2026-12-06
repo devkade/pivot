@@ -125,6 +125,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- A `failed` Report now ends the Ticket's period, as `ready` and `dropped` do, instead of leaving it open. The Ticket's
+  status reads `failed` (the console lists it in flight, with a ✗ and "실패"); the Report closes the open questions and
+  cannot carry one; a `deliver` or a `retry` on it starts a new period on the same Executor conversation, as they do
+  on a faulted one. A retry no longer starts inside an open period: the retry that a full Executor refuses ends in one
+  `failed` Report, and a stop on a failed Ticket answers `already_ended`. A Ticket that held a `failed` Report with no
+  result when it was upgraded can no longer be retried in that period; delivering to it or stopping it still works
+  (`attention-report.test.ts` QS6, `recovery/retry-core.test.ts`, `recovery/stop-core.test.ts`,
+  `verification/ticket-periods`).
 - Every conversation, Main's and each Executor's, now follows one run policy set in one place (`harness-settings.ts`),
   and compacts at thresholds chosen by the window of the model that reads it: from a 500k-token window, 32768 reserve,
   40000 kept verbatim and background compaction 65536 below the blocking threshold; from 1M, 60000 kept and 131072

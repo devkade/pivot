@@ -3,7 +3,7 @@ import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { finishReservation, reserveSession, type SessionAdmission, type SessionLimit } from "./executor-sessions.ts";
+import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
@@ -21,11 +21,6 @@ export function assignmentOf(input: TicketInput): Assignment {
   };
 }
 
-// A retry recorded inside an open period (TicketStateValue.retries).
-function retryAssignmentOf(input: TicketInput, entry: { readonly number: number; readonly text: string }): Assignment {
-  return { ticketId: input.ticketId, number: entry.number, reason: "retry", brief: entry.text, firstBrief: input.brief };
-}
-
 // Neither a stop nor an ending Report needs to wait for the start continuation.
 async function startBlocked(runtime: Runtime, ticketId: string): Promise<boolean> {
   return runtime.harness.commit(async (tx) => {
@@ -36,8 +31,8 @@ async function startBlocked(runtime: Runtime, ticketId: string): Promise<boolean
   }, CTX);
 }
 
-// A refusal is a failed Report, so the person hears why no Assignment started.
-export async function reportSessionLimit(runtime: Runtime, ticketId: string, executor: SessionLimit): Promise<void> {
+// A refusal is a failed Report: it ends the period, and the person hears why no Assignment started.
+async function reportSessionLimit(runtime: Runtime, ticketId: string, executor: SessionLimit): Promise<void> {
   await report(runtime, {
     ticketId,
     state: "failed",
@@ -55,42 +50,6 @@ async function reportStartFailure(runtime: Runtime, ticketId: string, reserved: 
   });
 }
 
-// Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`. A Ticket whose
-// Executor is not available starts nothing: it waits, and Recovery starts it after the Executor is back.
-export async function startRetry(
-  runtime: Runtime,
-  input: TicketInput,
-  entry: { readonly number: number; readonly text: string },
-  lane: ConversationId | undefined,
-  onError: (error: unknown) => void,
-  admitted?: Extract<SessionAdmission, { kind: "admitted" }>,
-): Promise<void> {
-  const executor = runtime.executors.of(input);
-  if (!executor) {
-    await finishReservation(runtime, admitted?.reserved, false);
-    return;
-  }
-  // Build the context only for a start that will happen (verify-ticket-periods).
-  if (await startBlocked(runtime, input.ticketId)) {
-    await finishReservation(runtime, admitted?.reserved, false);
-    return;
-  }
-  const session = admitted ?? await reserveSession(runtime, executor, input.ticketId);
-  if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
-  // The capacity check can await a scan commit; re-check with no await before calling `executor.start`.
-  if (await startBlocked(runtime, input.ticketId)) {
-    await finishReservation(runtime, session.reserved, false);
-    return;
-  }
-  try {
-    const context = executorContextFor(runtime, input, lane);
-    await executor.extension.start(retryAssignmentOf(input, entry), context);
-  } catch (error) {
-    return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
-  }
-  await finishReservation(runtime, session.reserved, true);
-}
-
 // Used by the start phase and by Recovery. The extension must treat a repeated start of the same Assignment as one.
 export async function startAssignment(
   runtime: Runtime,
@@ -104,6 +63,7 @@ export async function startAssignment(
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
   await runtime.failpoint("ticket.after-session-admission");
+  // The capacity check can await a scan commit; re-check with no await before calling `executor.start`.
   if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, session.reserved, false);
     return;

@@ -47,7 +47,6 @@ const ALPHABET: readonly Event[] = [
   { name: "blocked+q", kind: "report", state: "blocked", question: true },
   { name: "idle", kind: "report", state: "idle" },
   { name: "idle+q", kind: "report", state: "idle", question: true },
-  { name: "failed", kind: "report", state: "failed" },
   { name: "withdraw-all", kind: "report", state: "progress", withdrawAll: true },
   { name: "plain delivery", kind: "delivery" },
   { name: "answer-first", kind: "answer", which: "first" },
@@ -129,7 +128,7 @@ test("PM1: every sequence of up to 4 events agrees with an independent oracle", 
     for (const event of ALPHABET) walk(depth - 1, [...trail, event]);
   };
   walk(4, []);
-  assert.equal(sequences, 1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
+  assert.equal(sequences, 1 + 11 + 11 ** 2 + 11 ** 3 + 11 ** 4);
 });
 
 test("PM2: the stage table as data", () => {
@@ -139,6 +138,7 @@ test("PM2: the stage table as data", () => {
   });
   const ready = { state: "ready" as const, text: "done", evidence: null, at: 0 };
   const dropped = { state: "dropped" as const, text: "no", evidence: null, at: 0 };
+  const failed = { state: "failed" as const, text: "cannot", evidence: null, at: 0 };
   const old = { ...fresh() } as Partial<TicketStateValue>;
   delete old.idle;
   delete old.attention;
@@ -149,8 +149,10 @@ test("PM2: the stage table as data", () => {
     ["row 2 faulted", ["faulted", withOpen({ blocking: true })], "faulted"],
     ["row 3 completed", ["completed", withOpen({ blocking: true })], "completed"],
     ["row 4 dropped", ["dropped", fresh()], "dropped"],
+    ["row 4 failed", ["failed", fresh()], "failed"],
     ["row 5 result ready on an open task", [undefined, { ...fresh(), result: ready }], "completed"],
     ["row 6 result dropped on an open task", [undefined, { ...fresh(), result: dropped }], "dropped"],
+    ["row 6 result failed on an open task", [undefined, { ...fresh(), result: failed }], "failed"],
     ["row 5 result wins over open items", [undefined, { ...withOpen({ blocking: true }), result: ready }], "completed"],
     ["row 7 one blocking item", [undefined, withOpen({ blocking: true })], "blocked"],
     ["row 7 blocking among others", [undefined, withOpen({ blocking: false }, { blocking: true })], "blocked"],
