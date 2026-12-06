@@ -5,6 +5,10 @@ Closes #
 
 <!-- The problem and who sees it, in a short paragraph. -->
 
+## Change outline
+
+<!-- Required. One or two show-me views of the change's shape, in fenced blocks: a `diff` of the call tree, control flow, state or file layout it changes, pseudocode, or a Mermaid sequence diagram for data flow. Only the calls, files and states a reviewer needs. A docs-only change may use a short file tree or the before/after rule text. -->
+
 ## Change
 
 <!-- What changed, by behaviour or by file. Say what you left alone when a reader would expect it changed. -->
