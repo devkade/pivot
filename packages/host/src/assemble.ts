@@ -50,7 +50,7 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
-  // Durable's compaction policy for the Main Session, from `runtime.compaction`. Absent: Durable's defaults.
+  // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;

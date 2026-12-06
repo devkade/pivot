@@ -112,7 +112,8 @@ export interface PivotCoreOptions {
   // host sets it from `main.loopRounds`.
   mainLoopRounds?: number;
   restartLimit?: number;
-  // Main's per-conversation compaction policy. Omitted fields and Executor conversations use Durable's defaults. @slice S8
+  // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
+  // fields and Executor conversations take the common policy. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
   // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts

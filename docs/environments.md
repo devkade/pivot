@@ -103,9 +103,9 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `main.loopRounds` | Opt-in loop stop: rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, what queued behind it reaches Main, and a person the run still owed an answer is asked for once more. 0 turns it off | 0 | automatic swap |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | automatic swap |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | automatic swap |
-| `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
-| `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | automatic swap |
-| `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
+| `runtime.compaction.reserveTokens` | Room kept free for the answer | by Main's model window: 16384 below 500k tokens, 32768 from 500k | automatic swap |
+| `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | by the window: 20000 below 500k tokens, 40000 from 500k, 60000 from 1M | automatic swap |
+| `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | by the window: 32768 below 500k tokens, 65536 from 500k, 131072 from 1M | automatic swap |
 | `logs.maxBytes` | Size in bytes past which the supervisor copies `pivot.out.log` / `pivot.err.log` to `<name>.1` and empties it (checked at start and hourly) | 10485760 | read at each check |
 | `logs.keep` | Rotated copies kept per log file | 5 | read at each check |
 | `telemetry.retentionDays` | Days raw telemetry (spans and 10 s metric rows in `telemetry.sqlite`) is kept before it is pruned | 90 | automatic swap |
@@ -126,8 +126,11 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `PIVOT_CHECK_LOCK_MAX_SECONDS` (environment, not `config.json`) | Seconds one run may hold the machine's test slot; a run still going then is stopped with everything it started and ends with 124. Raise it for a release's run of every kill test if that takes longer | 3600 | each run |
 | `PIVOT_CHECK_LOCK_PORT` (environment, not `config.json`) | Port on 127.0.0.1 of the machine's one slot for test runs and checks, which the check scripts and the bash tool share (see `docs/ci.md`) | 47317 | each run |
 
-`runtime.compaction` applies only to Main. Omit it or any of its fields to use Durable's defaults.
-Executor conversations use Durable's defaults regardless of Main's settings.
+Every conversation, Main's and each Ticket's Executor, follows one common policy from the Harness: automatic compaction with the
+thresholds above, chosen by the context window of the model that reads it, Durable's own retry of a failed model request, and
+a failed run leaving the inputs behind it queued. `runtime.compaction` overrides the compaction part for Main alone: the fields
+it sets win over the common policy, the fields it omits stay on it, and an Executor conversation never takes them
+(`packages/core/test/harness-policy.test.ts`).
 
 ### Compacting on request
 
