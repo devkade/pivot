@@ -125,6 +125,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console takes the decided v24p look: one palette in oklch at hue 270 for both schemes with a single violet
+  accent on the things a person acts with, and a type scale of 11 / 13 / 15 / 19 / 22 px instead of 12 / 13.5 / 15 /
+  18 / 22. The page keeps following the system's light or dark setting and its four rules the look test measures:
+  contrast at 4.5:1 on every pair, spacing on the 4 px grid, 24 px targets (44 px on a phone) and no sideways
+  overflow (`look.e2e.test.ts`).
 - A `failed` Report now ends the Ticket's period, as `ready` and `dropped` do, instead of leaving it open. The Ticket's
   status reads `failed` (the console lists it in flight, with a ✗ and "실패"); the Report closes the open questions and
   cannot carry one; a `deliver` or a `retry` on it starts a new period on the same Executor conversation, as they do
