@@ -137,8 +137,9 @@ variables changed meaning, and they are independent:
 | `abortPending[p]` | `settlePending[p]` | Same meaning, renamed: a result is committed and its delivery has not run yet. |
 
 `"none"` and `"live"` are both `FALSE` because the only question the model asks of the wait is "can this period end yet",
-and in both states it cannot. `PhStart` is the only action that ever wrote `"live"`, and the new `PhStart` writes nothing:
-the sleep it returns is the same wait, now part of the checkpoint it already commits.
+and in both states it cannot. `PhStart` is the only action that ever *assigned* `"live"` — a stop, `AbortLandsLate` and
+Recovery's stopping branch only rewrite `"live"` to `"aborted"` — and the new `PhStart` writes nothing: the sleep it
+returns is the same wait, now part of the checkpoint it already commits.
 
 `signalled` and `settlePending` are **not** one fact, and `DecidedPeriodCanEnd` reads their disjunction. An ending Report
 sets the result and `settlePending` in one commit, leaving `signalled` alone (`ReportCommit`:
