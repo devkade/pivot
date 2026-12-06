@@ -286,7 +286,7 @@ export function compactionParts(hold?: (users: readonly string[]) => boolean): C
   return { ...base, exec, main: mainForStatus() } as CompactionParts;
 }
 
-export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "compaction"> {
+export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "execContextWindow" | "compaction"> {
   readonly parts?: CompactionParts;
   // Wraps the shared storage (a crash point arms it); the default only ignores close.
   readonly wrap?: (base: Storage) => Storage;
@@ -336,6 +336,7 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
     ...(options.onReport ? { onReport: options.onReport } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.mainContextWindow === undefined ? {} : { mainContextWindow: options.mainContextWindow }),
+    ...(options.execContextWindow === undefined ? {} : { execContextWindow: options.execContextWindow }),
     ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
   });
   let posted = 0;

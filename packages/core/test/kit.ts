@@ -329,6 +329,8 @@ export interface StartConfig {
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
   readonly mainContextWindow?: number;
+  // The faux Executor model's context window (default 128000).
+  readonly execContextWindow?: number;
   readonly compaction?: CompactionSettings;
   readonly outboxSweepMs?: number;
   // How long a new Ticket's thread may stay silent before the core's held opening line goes out (outbox.ts).
@@ -391,7 +393,7 @@ export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
   const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
-  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1", ...(config.execContextWindow === undefined ? {} : { contextWindow: config.execContextWindow, maxTokens: 512 }) }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(repeat(config.main.factory));

@@ -125,6 +125,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Every conversation, Main's and each Executor's, now follows one run policy set in one place (`harness-settings.ts`),
+  and compacts at thresholds chosen by the window of the model that reads it: from a 500k-token window, 32768 reserve,
+  40000 kept verbatim and background compaction 65536 below the blocking threshold; from 1M, 60000 kept and 131072
+  background; below 500k, Durable's defaults as before. A Main or Executor on a model of 500k tokens or more compacts
+  earlier than it did. `runtime.compaction` overrides this for Main alone, field by field, and an Executor never takes
+  it; a field it omits stays on the window's thresholds (`harness-policy.test.ts`,
+  `136-compaction-policy.test.ts`).
 - `extensions.tool-bash.settings.mainCommandSeconds` is now `backgroundSeconds`, because it is no longer Main's alone:
   the same number bounds how long a command may hold its call in either role. A settings file that still names
   `mainCommandSeconds` stops at start naming it; rename the key, or delete it for the default of 60 s.

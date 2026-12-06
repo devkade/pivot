@@ -184,17 +184,19 @@ interface ServerConfig {
   readonly maxPending?: number;
 }
 
-// Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
-// 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
+// Runtime tuning. Every key is optional and omitted means the common policy (restartLimit 5; compaction enabled, with its
+// thresholds by the window of the model that reads the conversation: reserveTokens 16384, keepRecentTokens 20000,
+// backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
+// Counts and token sizes only: no durations.
 const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
   compaction: opt(
     obj({
       enabled: opt(bool({ description: "Compact the Main Session's context when it nears the model's window. Default true." })),
-      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default 16384." })),
-      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default 20000." })),
-      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default 32768." })),
-    }, { description: "Compaction policy for the Main Session only. Executor conversations use Durable's defaults." }),
+      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default by the window of Main's model: 16384 below 500k tokens, 32768 from 500k." })),
+      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default by the window: 20000 below 500k tokens, 40000 from 500k, 60000 from 1M." })),
+      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default by the window: 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
+    }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
   ),
 });
 

@@ -15,6 +15,7 @@ import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
 import { mainExtensionOf } from "./main-extension.ts";
 import { CTX } from "./ctx.ts";
+import { commonPolicy, composeHarnessSettings, mainCompactionOf } from "./harness-settings.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
@@ -102,9 +103,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   async function applyMainSettings(root: Runtime["root"]): Promise<void> {
     const stored = await root.agent(CTX);
     const thinkingLevel = options.thinkingLevel ?? "medium";
+    // Compare with Durable's stored shape, which omits undefined properties, even in model overrides. It is written for
+    // Main's model, so a live change of that model moves it too.
+    const compaction = mainCompactionOf(options.compaction, options.mainModel);
+    const policy = compaction === undefined ? undefined : copyJson(compaction, { omitUndefinedProperties: true });
     const change = {
       ...(sameModel(stored.model, options.mainModel) ? {} : { model: options.mainModel }),
       ...(stored.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
+      ...(isDeepStrictEqual(stored.compaction, policy) ? {} : { compaction: compaction ?? null }),
     };
     if (Object.keys(change).length > 0) await root.configure(change, CTX);
   }
@@ -130,15 +136,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
     // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
     // exists reaches Main only here. Written only when the selection actually differs.
-    const { extensions: storedExtensions, compaction } = await root.agent(CTX);
+    const { extensions: storedExtensions } = await root.agent(CTX);
     const bundleNames = mainBundle.map((extension) => extension.name);
     if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
       await root.configure({ extensions: mainBundle }, CTX);
     }
     await applyMainSettings(root);
-    // Compare with Durable's stored shape, which omits undefined properties, even in model overrides.
-    const policy = options.compaction === undefined ? undefined : copyJson(options.compaction, { omitUndefinedProperties: true });
-    if (!isDeepStrictEqual(compaction, policy)) await root.configure({ compaction: options.compaction ?? null }, CTX);
   }
 
   async function reconfigure(live: LiveSettings): Promise<void> {
@@ -197,7 +200,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         now,
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
-        ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
+        settings: composeHarnessSettings({
+          core: commonPolicy(() => (typeof options.models === "function" ? options.models() : options.models)),
+          host: options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit },
+        }),
       },
       CTX,
     );
@@ -209,7 +215,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         extensions: mainBundle,
         instructions: mainPrompt,
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
-        ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
+        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel) }),
       },
     });
     await reconcileRoot(root, mainBundle);

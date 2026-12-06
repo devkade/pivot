@@ -1,5 +1,5 @@
-import { configure, defineTask } from "@earendil-works/pi-durable";
-import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
+import type { AgentChange, AgentState, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
 import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
@@ -15,21 +15,30 @@ const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
 const EXECUTOR_RECHECK_MS = 30_000;
 
-function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start): AgentChange {
-  // A name the person wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
-  // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
-  const extensions = [CORE_EXTENSION_NAMES.executor, ...profile.extensions].flatMap((name) => {
+// The Durable extensions an Executor's profile names, in order. A name the person wrote in config but nothing registered (a
+// disabled extension, a typo) is skipped with a warning: refusing here would take down every Ticket, and the missing
+// capability is a state the Health board can show (B2).
+function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile) {
+  return [CORE_EXTENSION_NAMES.executor, ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);
     if (extension) return [extension];
     console.warn(`pivot: Executor extension "${name}" is not installed; the Ticket runs without it`);
     return [];
   });
+}
+
+// What differs from Main's agent. Durable made the conversation a copy of it (it is owned by a Ticket task on Main), so the
+// model and the thinking level are written only when they are not the ones Main has; the extensions, the prompt, the
+// directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
+// reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
+// Main alone, so the copy is cleared.
+function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start, main: AgentState): AgentChange {
+  const thinkingLevel = profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
   return {
-    model,
-    // This lane is owned by a Ticket task on Main and would otherwise copy Main's policy.
+    ...(main.model?.provider === model.provider && main.model.modelId === model.modelId ? {} : { model }),
+    ...(main.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
     compaction: null,
-    thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
-    extensions,
+    extensions: extensionsFor(registry, profile),
     // Every Executor with an agentProfile gets its Ticket's own directory named here, then the host's suffix: the one
     // place the core applies both. `instructions` is Durable's field on the agent document, not Pivot's name for this text.
     // A workspace adds its line after the directory's and the repository's context files after the host's suffix, the way
@@ -43,8 +52,8 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
 // Durable keeps the extensions a conversation was created with; a resumed period re-selects them from the current
 // profile, as Main's root does its bundle on every open, so an agent entry whose scope changed since reaches it. Only
 // the extensions: instructions, workDir, thinking level and maxTurns stay as the conversation was created.
-function resumeChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile | undefined, model: ModelRef): AgentChange {
-  return profile ? { model, extensions: agentChangeFor(runtime, registry, profile, model, { cwd: profile.workDir }).extensions } : { model };
+function resumeChangeFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile | undefined, model: ModelRef): AgentChange {
+  return profile ? { model, extensions: extensionsFor(registry, profile) } : { model };
 }
 
 export function createTicketTasks(runtimeOf: () => Runtime) {
@@ -98,12 +107,13 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
-            const resumed = resumeChangeFor(runtime, rt.registry, profile, executor.model);
+            const resumed = resumeChangeFor(rt.registry, profile, executor.model);
             await configure(tx, made.lane, { ...resumed, ...place?.change });
           } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
-            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }));
+            const main = await tx.doc(AgentDoc, runtime.root.id);
+            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
           }
           const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
           made.latch = latch;
