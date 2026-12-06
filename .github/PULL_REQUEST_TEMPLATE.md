@@ -9,9 +9,13 @@ Closes #
 
 <!-- What changed, by behaviour or by file. Say what you left alone when a reader would expect it changed. -->
 
-## Tests
+## Test plan
 
-<!-- Name the test or run behind each claim and whether it fails on the base. A test that passes on the base proves nothing. Paste the result of `npm run check:changed -- --base origin/dev`. -->
+<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. Paste the result of `npm run check:changed -- --base origin/dev`. -->
+
+## Screenshots
+
+<!-- Required when the diff touches `packages/console/**`: the page before and after, at the widths the change reaches. Write "not a page change" otherwise. -->
 
 ## Not run
 
