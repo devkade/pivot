@@ -106,6 +106,9 @@ function durableBacking(play: (key: string) => Promise<RunOutcome>) {
           }
           return run;
         },
+        async reads() {
+          return true;
+        },
       };
     },
   };
@@ -269,6 +272,9 @@ test("98d98d1e: unanswered cutoffs continue within their own budget unless the r
         const outcome = outcomes[inputs.length] ?? { status: "aborted", reported: false };
         inputs.push(input);
         return { outcome: Promise.resolve(outcome) };
+      },
+      async reads() {
+        return true;
       },
     };
     const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });

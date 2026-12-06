@@ -224,6 +224,12 @@ export function retryText(report: { readonly text: string } | null | undefined):
   ].join("\n");
 }
 
+// The first input of an Assignment whose conversation was compacted past the Ticket's first brief: that brief again, then
+// what this Assignment adds (builtin-executor.ts).
+export function briefAgainText(firstBrief: string, brief: string): string {
+  return [card("brief-again-head"), "", firstBrief, "", card("brief-again-tail"), brief].join("\n");
+}
+
 // The Ticket's own worktree of the repository Main named (ticket-task.ts `startOf`), and the line that replaces it when
 // the worktree could not be made.
 export function workspaceText(root: string, branch: string, base: string): string {

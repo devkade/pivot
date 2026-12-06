@@ -115,6 +115,8 @@ const CARD_PINS: Record<string, string> = {
   retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
   retrySwitch: "bbb718665251c1772bd78d885d455b1cb08f62fb508ac9291b5ad1a333457712",
   retrySwitchNone: "0faa2f57b91cc453fb6d57893042662ded25383648b699de275ecfedc007d52a",
+  // A compaction folded the Ticket's first brief out of an Executor's context; a later Assignment brings it back.
+  briefAgain: "ede5cd1219e62f56c0b5aa19501d7427522299a7dece17587a220c293265ef36",
   // 11: executors-choice no longer mentions retry_ticket.
   executorsLine: "a153deba4a6425015e0894a82aeb31b5b6d6cb2876dba433d05b88c3f7ac3647",
   openQuestions: "94d263ab939f8d3351d38e17d5b7b35e5dc29ffdd7ada0aa2cbf3853eeac4a3b",
@@ -164,6 +166,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     retryFault: messages.retryFaultText(),
     retrySwitch: messages.retrySwitchText("do x", "it failed"),
     retrySwitchNone: messages.retrySwitchText("do x", undefined),
+    briefAgain: messages.briefAgainText("the original request", "fix it"),
     executorsLine: messages.executorsLine([{ id: "a", description: "first" }, { id: "b", description: "second" }], "b"),
     openQuestions: messages.openQuestionsLine(questions),
     resumeCompleted: messages.resumeText(trigger, "completed"),
@@ -196,7 +199,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twenty-one sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 21);
+test("cards.md loads with the twenty-three sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 23);
   assert.throws(() => readSections("no-such-file.md"));
 });

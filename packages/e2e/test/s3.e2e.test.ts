@@ -93,6 +93,7 @@ async function startS3(contents: readonly string[]) {
           keys.push(key);
           return inner.submit(input, key);
         },
+        reads: (text) => inner.reads(text),
       };
       conversations.set(assignment.ticketId, conversation);
       return builtin.start(assignment, { ...context, conversation });

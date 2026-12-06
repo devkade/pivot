@@ -11,17 +11,19 @@ import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
   const resume = input.resume;
+  const reason = input.retry ? "retry" : resume ? "resume" : "start";
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
-    reason: input.retry ? "retry" : resume ? "resume" : "start",
+    reason,
     brief: input.retry?.text ?? resume?.text ?? input.brief,
+    ...(reason === "start" ? {} : { firstBrief: input.brief }),
   };
 }
 
 // A retry recorded inside an open period (TicketStateValue.retries).
-function retryAssignmentOf(ticketId: string, entry: { readonly number: number; readonly text: string }): Assignment {
-  return { ticketId, number: entry.number, reason: "retry", brief: entry.text };
+function retryAssignmentOf(input: TicketInput, entry: { readonly number: number; readonly text: string }): Assignment {
+  return { ticketId: input.ticketId, number: entry.number, reason: "retry", brief: entry.text, firstBrief: input.brief };
 }
 
 // Neither a stop nor an ending Report needs to wait for the start continuation.
@@ -82,7 +84,7 @@ export async function startRetry(
   }
   try {
     const context = executorContextFor(runtime, input, lane);
-    await executor.extension.start(retryAssignmentOf(input.ticketId, entry), context);
+    await executor.extension.start(retryAssignmentOf(input, entry), context);
   } catch (error) {
     return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
   }

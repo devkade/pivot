@@ -194,6 +194,7 @@ export function stopExecutor(): StopExecutor {
           runs.push(run);
           return run;
         },
+        reads: (text) => conversation.reads(text),
       },
     };
   };

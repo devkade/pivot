@@ -344,6 +344,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A retried or resumed Ticket whose Executor conversation was compacted past the Ticket's first brief gets that brief
+  again with the new Assignment; before, the model saw only the retry or the person's new message and the original
+  request survived only as the summary's paraphrase. The built-in Executor asks the conversation whether it still reads
+  the brief (`ExecutorConversation.reads`) before it sends a later Assignment (`136-compaction-policy.test.ts`,
+  `builtin-executor.test.ts`).
 - A test run from a commit or push hook can no longer rewrite the repository being committed: the runners start
   `node --test` without the repository variables git exports to a hook (`GIT_DIR`, `GIT_INDEX_FILE` and the rest of
   `git rev-parse --local-env-vars`). A fixture that made its own repository in a temporary directory had acted on the
