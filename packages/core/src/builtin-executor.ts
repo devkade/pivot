@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { defineExtension, section, type Extension } from "@earendil-works/pi-durable";
 import type {
@@ -68,18 +69,32 @@ function assignmentInput(assignment: Assignment, briefLost: boolean): string {
 export interface BuiltinExecutorCore {
   /** Whether a background job of the Ticket is running: the self-check's "waiting, not done" (builtin-self-check.ts). */
   readonly jobRunning: (ticketId: string) => Promise<boolean>;
+  /** Resolves after `ms`, or at once when `signal` aborts (the loop was stopped or replaced). Absent: wall-clock time, which is what a running core wants; a test passes its own. */
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 // Outside a running core (tests, evals that drive the Executor alone) no job can run.
 const NO_JOBS: BuiltinExecutorCore = { jobRunning: async () => false };
 
+// The wait a resume after a passing provider failure sits through (builtin-self-check.ts); `ref: false` so a wait alone does not
+// keep the process alive. An aborted wait ends at once and quietly: the loop's `isStopped` says why.
+const wallClockSleep = (ms: number, signal?: AbortSignal): Promise<void> => delay(ms, undefined, { ref: false, ...(signal === undefined ? {} : { signal }) }).catch(() => {});
+
 export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: BuiltinExecutorCore = NO_JOBS): BuiltinExecutor {
+  const sleep = core.sleep ?? wallClockSleep;
   // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the object survives)
   // hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
   // A delivery's loop takes over the Ticket's entry (the newest run is the one to watch) and keeps the Assignment number.
-  const running = new Map<string, { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean }>();
+  type Entry = { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean; readonly wake: AbortController };
+  const running = new Map<string, Entry>();
   const stopped = new Set<string>();
   const loops = new Set<Promise<void>>();
+
+  // A loop that lost the Ticket stops waiting too: a sleeping resume must not hold `whenIdle()` for its full wait.
+  function cancel(entry: Entry): void {
+    entry.cancelled = true;
+    entry.wake.abort();
+  }
 
   function watch(ticketId: string, entry: { cancelled: boolean }, loop: Promise<void>): void {
     loops.add(loop);
@@ -127,8 +142,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       const current = running.get(ticketId);
       // Same handle and same Assignment: already running. A higher number on the same handle is a Resume: a new Assignment.
       if (current?.conversation === conversation && current.number === number) return;
-      if (current) current.cancelled = true;
-      const entry = { conversation, number, cancelled: false };
+      if (current) cancel(current);
+      const entry = { conversation, number, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       stopped.delete(ticketId);
       const release = () => {
@@ -156,6 +171,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
         waitingOnJob: () => core.jobRunning(ticketId),
         nudgeKey: (n) => `nudge:${number}:${n}`,
         continueKey: (n) => `continue:${number}:${n}`,
+        resumeKey: (n) => `resume:${number}:${n}`,
+        sleep: (ms) => sleep(ms, entry.wake.signal),
       });
       watch(ticketId, entry, loop);
     },
@@ -165,8 +182,8 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       // Steer: the follow-up joins a run that is still going. The key dedupes in the core across restarts.
       const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
       const current = running.get(ticketId);
-      if (current) current.cancelled = true;
-      const entry = { conversation, number: current?.number ?? 0, cancelled: false };
+      if (current) cancel(current);
+      const entry = { conversation, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       const loop = runSelfCheck({
         ticketId,
@@ -177,12 +194,16 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
         waitingOnJob: () => core.jobRunning(ticketId),
         nudgeKey: (n) => `nudge:${delivery.key}:${n}`,
         continueKey: (n) => `continue:${delivery.key}:${n}`,
+        resumeKey: (n) => `resume:${delivery.key}:${n}`,
+        sleep: (ms) => sleep(ms, entry.wake.signal),
       });
       watch(ticketId, entry, loop);
     },
 
     async stop(ticketId) {
       stopped.add(ticketId);
+      const current = running.get(ticketId);
+      if (current) current.wake.abort();
     },
 
     async whenIdle() {
