@@ -122,42 +122,56 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 Sync commit: `8bf6ad07` (2026-12-07; the period waits on a Durable signal instead of a `pivot.latch` child). Six covered files moved since `a1d071e1`, and the model moved with them: `latch` became `signalled` (the settle key's value, which the start phase sleeps on and an ending Report delivers), `abortPending` became `settlePending` (a result committed and its delivery not yet run), and `RecoveryAbortsLatch` became `RecoverySignalsSettle` (`recovery.ts` re-delivers the same key instead of aborting a child). Finding F1's harm is restated as `NoLateResult`: with the signal, a stale result no longer leaves a period open for ever, it wakes at once on the key the start phase is about to sleep on and ends the person's follow-up with the previous Assignment's text, so the guard `ReportNeedsStartCommit` stays pinned to `report.ts` and `f1-guard-removed` still fails on that property. `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`, and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a period parked on one with no result becomes the sleep `PhStart` commits (`settle` checkpoint plus the key), and one whose result is already recorded is left `waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no invariant reads the upgrade itself.
 
-The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both files.
+The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both
+files. Compare the two revisions with
+`git diff a1d071e1 8bf6ad07 -- verification/ticket-periods/TicketPeriods.tla`.
 
-**The state mapping.** One variable changed meaning, and most of the diff follows from it: `latch`, which held `"none"`,
-`"live"` or `"aborted"`, became `signalled`, a boolean. `"live"` and `"aborted"` both meant "no value can wake this wait
-any more", and the only thing the model ever asked was whether the wait could be woken, so both are `TRUE`. A delivered
-signal is that same state, and the signal has no deadline, which is why no other wait status is needed: `settle:<task id>`
-is either delivered (`TRUE`) or still to come (`FALSE`). `abortPending` was renamed `settlePending` with unchanged meaning
-("a result is committed and its delivery has not run yet").
+**The state mapping.** This is not a rename-only diff, and the mapping is not "every old state to one new value". Two
+variables changed meaning, and they are independent:
 
-**What this is not.** It is not a rename-only diff. `a1d071e1..8bf6ad07` changes every definition that enumerates the
-model's variables, because a new `lateResult` variable was added for finding F1, and it changes the guards and transitions
-listed below. Compare the two revisions with `git diff a1d071e1 8bf6ad07 -- verification/ticket-periods/TicketPeriods.tla`.
+| Old | New | Meaning |
+|---|---|---|
+| `latch[p] = "none"` | `signalled[p] = FALSE` | No wait was created: the start phase has not committed it. |
+| `latch[p] = "live"` | `signalled[p] = FALSE` | The period waits on its settle key. Nothing released it. |
+| `latch[p] = "aborted"` | `signalled[p] = TRUE` | The wait was released: an ending Report delivered the key, or Recovery re-delivered it. A stop also used to write `"aborted"`; the new model leaves `signalled` alone there, because a stopped period is read from `pst`, never from the wait. |
+| `abortPending[p]` | `settlePending[p]` | Same meaning, renamed: a result is committed and its delivery has not run yet. |
 
-Actions and definitions whose guards or transitions changed beyond the state mapping:
+`"none"` and `"live"` are both `FALSE` because the only question the model asks of the wait is "can this period end yet",
+and in both states it cannot. `PhStart` is the only action that ever wrote `"live"`, and the new `PhStart` writes nothing:
+the sleep it returns is the same wait, now part of the checkpoint it already commits.
+
+`signalled` and `settlePending` are **not** one fact, and `DecidedPeriodCanEnd` reads their disjunction. An ending Report
+sets the result and `settlePending` in one commit, leaving `signalled` alone (`ReportCommit`:
+`settlePending' = ~signalled[p]`, `UNCHANGED ... signalled ...`). The delivery that follows sets `signalled` and clears
+`settlePending` (`SignalSettle`: both, in one step). A period whose result is recorded can end because either its key was
+delivered or the delivery is still to run.
+
+**Actions whose guards or transitions changed**, beyond the mapping above:
 
 | Definition | What changed | Why the promise holds |
 |---|---|---|
-| `AbortLatch` → `SignalSettle` | The step that releases the wait: `abortTask` of the latch child became a delivery of the settle key. | An ending `ReportCommit` still sets the result before it, so the wake always finds a result to seal. |
-| `PhStart` | No longer sets `latch[p] = "live"`; the sleep on the key is part of the checkpoint it already commits. | Nothing reads the wait's state to decide an outcome, so dropping the second record removes a step, not a promise. |
-| `ReportCommit` | `settlePending[p] = ~signalled[p]` replaces the `"none"` comparison, and it records `lateResult` when an ending Report lands in phase `start`. | `settlePending` keeps its meaning, so `DecidedPeriodCanEnd` reads the same fact; `lateResult` only feeds `NoLateResult`, the property added for F1. |
-| `StartRefuse` | Same `settlePending` expression change as `ReportCommit` (a refused start ends the period with a `failed` Report). | Same reasoning: same fact, new encoding. |
-| `Settle`, `StopTaskLands`, `AbortLandsLate`, `Recover` | Drop the `latch → "aborted"` write (a latch that is gone cannot be marked); `Settle`'s guard reads `signalled[p]` instead of `= "aborted"`. | Stopping still sets `pst = "stopped"`, which `StoppedNeverResumes` reads; `DecidedPeriodCanEnd` reads the boolean, which is `TRUE` exactly when the old state was `"aborted"` or the delivery is pending. |
-| `Init`, `vars`, `Open`, `Next`, `TypeOK` | Enumerate the renamed variable and the new `lateResult`. | Structural: the same state, renamed, plus one flag that only `NoLateResult` reads. |
+| `AbortLatch` → `SignalSettle` | The step that releases the wait: `abortTask` of the latch child became a delivery of the settle key, adding `signalled[p] = TRUE` and `settlePending[p] = FALSE` under the guard `settlePending[p]`. `Next` names it in place of `AbortLatch`. | An ending `ReportCommit` still sets the result and `settlePending` before it, so the wake always finds a result to seal. |
+| `PhStart` | Dropped `latch[p] = "live"`; the sleep on the settle key is part of the checkpoint it commits. | Nothing reads the wait's state to decide an outcome, so removing the second record removes a step, not a promise. |
+| `ReportCommit` | `settlePending[p] = ~signalled[p]` replaces the `latch[p] # "none"` comparison, and it records `lateResult` when an ending Report lands while `pst = "start"`. | `settlePending` keeps its meaning (a delivery is outstanding), so `DecidedPeriodCanEnd` reads the same fact; `lateResult` only feeds `NoLateResult`, the property added for F1. |
+| `StartRefuse` | Same `settlePending` expression change as `ReportCommit` (a refused start ends the period with a `failed` Report). | Same fact, new encoding. |
+| `Settle` | Its guard reads `signalled[p]` instead of `latch[p] = "aborted"`. It never wrote the latch: the old definition listed it in `UNCHANGED`, and the new one lists `signalled` there. | `TRUE` is exactly the old `"aborted"`, so the same periods can end. |
+| `StopTaskLands`, `AbortLandsLate`, `Recover` (stopping branch) | Drop the `"live" → "aborted"` write; the latch is gone, so a stop marks nothing on the wait. | A stopped period is `pst = "stopped"`, which `StoppedNeverResumes` reads; the wait's state is not consulted. |
+| `Recover` (settle branch) | Delivers the settle key under the `RecoverySignalsSettle` guard instead of marking the latch aborted. | Same guard, same effect on the wait, so `DecidedPeriodCanEnd` is preserved. |
+| `Init`, `vars`, `Next`, `TypeOK` | Enumerate the renamed variable and the new `lateResult`; `Next` names `SignalSettle`. | Structural. `Open` is **not** among them: `Open == {"start", "settle"}` is identical in both revisions. |
 | `NoLateResult` (new) | F1's harm, restated. | With a latch a stale result left the period open for ever; with the signal it wakes at once and seals the person's follow-up with the previous Assignment's text. The guard (`ReportNeedsStartCommit`) and `f1-guard-removed` are unchanged; only the property they protect changed. |
+| `ProbeRecoveryAbortsLatch` → `ProbeRecoverySignalsSettle` | The reachability probe reads the new guard. | Same situation, new expression. |
 
-Definitions that changed **only** by the new `lateResult` in their `UNCHANGED` tuple, with no change to their guard or their
-transition: `Create`, `DeliverLive`, `DeliverRelease`, `DeliverResume`, `DriveCall`, `DriveCheck`, `StartCall`,
-`StartCheck`, `StopConverge`, `StopExtension`, `StopIntent`, `StopTimesOut`.
+Definitions that changed **only** by the new `lateResult` in their `UNCHANGED` tuple, with no change to a guard or a
+transition: `Create`, `DeliverLive`, `DeliverRelease`, `DeliverResume`, `DriveCall`, `DriveCheck`, `StartCall`, `StartCheck`,
+`StopConverge`, `StopExtension`, `StopIntent`, `StopTimesOut`.
 
-**Properties.** Eight are unchanged after the mapping above: `StoppedNeverResumes`, `NoExecutorCallAfterStopIntent`,
-`NoRelayAfterStop`, `StopLeavesQuiet`, `StopSealsLane`, `ResultRelayedOnce`, `OnePeriodOpen`, `EndedLaneSealed`. Exactly two
-changed:
+**Properties.** Eight are unchanged once the mapping above is applied: `StoppedNeverResumes`,
+`NoExecutorCallAfterStopIntent`, `NoRelayAfterStop`, `StopLeavesQuiet`, `StopSealsLane`, `ResultRelayedOnce`, `OnePeriodOpen`,
+`EndedLaneSealed`. Two changed:
 
 | Property | Change | Why it still means what it did |
 |---|---|---|
-| `DecidedPeriodCanEnd` | `latch[/p] = "aborted" \/ abortPending[p]` became `signalled[p] \/ settlePending[p]`. | A literal read of the mapping: `"aborted"` was exactly "this wait cannot be woken", which is now `TRUE`. The property still says a decided period's wait can always be released. |
+| `DecidedPeriodCanEnd` | `latch[p] = "aborted" \/ abortPending[p]` became `signalled[p] \/ settlePending[p]`. | A literal read of the mapping: `"aborted"` was exactly "the wait was released", which is `TRUE`. The property still says a decided period's wait can always be released, by delivery or by the delivery still to run. |
 | `TypeOK` | Adds `signalled[p] \in BOOLEAN`, `settlePending[p] \in BOOLEAN` and `lateResult \in BOOLEAN`. | The type of the renamed and added variables. |
 
 `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`,
