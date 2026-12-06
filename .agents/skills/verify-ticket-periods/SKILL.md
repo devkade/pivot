@@ -120,7 +120,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `08577b9e` (2026-12-07; a Ticket is resolved through its own record, `TicketRecordDoc`, instead of by
+Sync commit: `86ef0c3d` (2026-12-07; a Ticket is resolved through its own record, `TicketRecordDoc`, instead of by
 scanning its tasks). The previous sync, `e17bab3b`, moved the period onto a Durable signal instead of a `pivot.latch`
 child. The record change touches covered files but moves no modelled step: the generation is still one `pivot.ticket`
 task, its start, settle and stop steps are the same, the Assignment number now comes from the record instead of a separate
