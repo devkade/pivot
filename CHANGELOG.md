@@ -18,6 +18,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   carries the same ceiling, and an Executor's prompt says what a plan brief's report is
   (`prompt-files.test.ts`, `main-decomposition.test.ts`; the `decomposition` scenes in
   `packages/e2e/eval/routing/scenes.ts`).
+- The routing eval can score a request whose right answer is several Tickets. A scene declares how many
+  `create_ticket` calls the correct answer makes, and `duplicate` goes back to meaning the same decision made twice
+  (the same Ticket delivered to twice, or two delivery targets for one message) rather than more than one action, so a
+  scene that expects a split is no longer failed for splitting. A scene that accepts `reply` as well as `create` does
+  not score a count, since either answer is right (`packages/e2e/eval/routing/{scenes,classify,score,run}.ts`).
 - `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one slot per machine instead of running alongside another session's check, and print who holds it and for how
   long. The slot is a port on 127.0.0.1 that the kernel frees when its holder exits, so two runs can no longer overlap

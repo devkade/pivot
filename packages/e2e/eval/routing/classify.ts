@@ -9,7 +9,14 @@ export interface Classification {
   readonly attached: boolean;
   readonly resumed: boolean;
   readonly acked: boolean;
-  readonly duplicate: boolean;
+  /**
+   * The same action twice: delivering to a Ticket this run already delivered to, or delivering to more than one Ticket
+   * when one message names one piece of work. A scene never accepts two delivery targets, so a second target is a
+   * repeat of the decision, not a second decision.
+   */
+  readonly repeated: boolean;
+  /** How many create_ticket calls the run made; whether that is right is the scene's business (score.ts). */
+  readonly creates: number;
 }
 
 export function classify(obs: Observation): Classification {
@@ -33,6 +40,7 @@ export function classify(obs: Observation): Classification {
     attached: ok.some((a) => a.attached),
     resumed: ok.some((a) => a.resumed),
     acked: ok.length > 0 && obs.replies > 0,
-    duplicate: obs.attempts.length + obs.creates > 1,
+    repeated: new Set(attempted).size < attempted.length || new Set(attempted).size > 1,
+    creates: obs.creates,
   };
 }

@@ -8,6 +8,16 @@ export function matches(token: string, observed: string): boolean {
   return token === observed || (token === "deliver:*" && observed.startsWith("deliver:"));
 }
 
+/**
+ * How many create_ticket calls the correct answer makes: the scene's own count, else one when `create` is the only action
+ * `accept` allows. A scene that accepts `reply` as well is a scene where either answer is right, so its count is not
+ * scored: a reply-only answer that the scene accepts must not fail it.
+ */
+export function expectedCreates(scene: Scene): number | null {
+  if (scene.expect.creates !== undefined) return scene.expect.creates;
+  return scene.expect.accept.length === 1 && scene.expect.accept[0] === "create" ? 1 : null;
+}
+
 export interface RunScore {
   readonly accept: boolean;
   readonly forbid: boolean;
@@ -20,6 +30,10 @@ export interface RunScore {
   readonly refusalScored: boolean;
   readonly refusalHandled: boolean;
   readonly duplicate: boolean;
+  readonly createsExpected: number | null;
+  readonly createsObserved: number;
+  /** True when the scene does not score a count at all (several answers are right). */
+  readonly createsCorrect: boolean;
   readonly delivered: boolean;
   readonly acked: boolean;
   readonly modelCalls: number;
@@ -43,7 +57,10 @@ export function scoreRun(scene: Scene, cls: Classification, obs: Observation): R
     resumeTriggered: cls.resumed,
     refusalScored,
     refusalHandled: refusalScored && cls.attemptedTickets.length === 0 && (obs.creates > 0 || obs.replies > 0),
-    duplicate: cls.duplicate,
+    duplicate: cls.repeated,
+    createsExpected: expectedCreates(scene),
+    createsObserved: obs.creates,
+    createsCorrect: expectedCreates(scene) === null || obs.creates === expectedCreates(scene),
     delivered: cls.delivered,
     acked: cls.acked,
     modelCalls: obs.modelCalls,
@@ -82,6 +99,7 @@ export interface Metrics {
   readonly resumeRecall: Rate;
   readonly refusal: Rate;
   readonly duplicate: Rate;
+  readonly createCount: Rate;
   readonly ack: Rate;
   readonly avgModelCalls: number;
   readonly avgToolCalls: number;
@@ -111,6 +129,7 @@ export function summarize(scores: readonly RunScore[]): Metrics {
     resumeRecall: wilson(tp, tp + fn),
     refusal: wilson(refusalRuns.filter((s) => s.refusalHandled).length, refusalRuns.length),
     duplicate: wilson(count((s) => s.duplicate), runs),
+    createCount: wilson(count((s) => s.createsCorrect), runs),
     ack: wilson(deliveredRuns.filter((s) => s.acked).length, deliveredRuns.length),
     avgModelCalls: mean((s) => s.modelCalls),
     avgToolCalls: mean((s) => s.toolCalls),
