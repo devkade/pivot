@@ -11,13 +11,13 @@
 //     the same meaning (an ending Report or Recovery decides it), on the new key. Neither wait has a deadline, so nothing
 //     a person was waiting for expires.
 //   - a parked one whose result is already recorded is left `waiting`. Durable's own join ends it as soon as the latch
-//     above is terminal, and its settle phase seals the recorded result; rewriting it onto a key nobody will signal
-//     would strand it until the next open's Recovery.
+//     above is terminal, and its settle phase seals the recorded result. Rewriting it onto a key would need a delivery
+//     nobody makes: only report.ts and recovery.ts send it, and neither has a reason to deliver to this period again.
 //
 // The host releases its previous writer before it opens the next generation (packages/host/src/main.ts), so this scan
 // and the commit that follows it see no concurrent writer; the commit checks IDs, not a task's previous state.
 import type { JsonValue } from "@earendil-works/chord/json";
-import type { Cursor, DocumentId, Storage, StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
+import type { Cursor, DocumentId, Storage, StorageWrite, TaskQuery, TaskRecord } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 
@@ -28,15 +28,21 @@ type AnyTask = TaskRecord<JsonValue, JsonValue, JsonValue>;
 type TaskState = AnyTask["state"];
 type LegacyState = { readonly status?: string; readonly checkpoint?: { readonly phase?: string; readonly lane?: number | null } };
 
-async function liveTasks(storage: Storage, kind: string): Promise<AnyTask[]> {
+// Only the states that can still be migrated, so an open after the upgrade reads no historical Ticket: `status` is a
+// storage-level filter (one query per live status), not a pass over every record the store ever held.
+const LIVE: readonly NonNullable<TaskQuery["status"]>[] = ["pending", "running", "waiting", "sleeping", "completing"];
+
+async function liveTasks(storage: Storage, kind: string, statuses: readonly NonNullable<TaskQuery["status"]>[]): Promise<AnyTask[]> {
   const found: AnyTask[] = [];
-  let cursor: Cursor | undefined;
-  do {
-    const page = await storage.scanTasks({ kind }, PAGE, cursor, CTX);
-    found.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return found.filter((record) => record.state.status !== "terminal");
+  for (const status of statuses) {
+    let cursor: Cursor | undefined;
+    do {
+      const page = await storage.scanTasks({ kind, status }, PAGE, cursor, CTX);
+      found.push(...page.items);
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+  return found;
 }
 
 // Whether the period's state document holds an ending result, read at the raw Storage the Harness has not wrapped yet.
@@ -51,15 +57,15 @@ async function resultRecorded(storage: Storage, taskId: number): Promise<boolean
 
 export async function migrateLatchWaits(storage: Storage): Promise<void> {
   const writes: StorageWrite[] = [];
-  for (const latch of await liveTasks(storage, LEGACY_LATCH)) {
+  for (const latch of await liveTasks(storage, LEGACY_LATCH, LIVE)) {
     // A terminal state carries neither memos nor a restart count, as Durable's own `withState` drops them.
     const { memos: _memos, restarts: _restarts, ...rest } = latch;
     const state: TaskState = { status: "terminal", outcome: { status: "aborted" } };
     writes.push({ type: "task", value: { ...rest, state } });
   }
-  for (const ticket of await liveTasks(storage, "pivot.ticket")) {
+  for (const ticket of await liveTasks(storage, "pivot.ticket", ["waiting"])) {
     const legacy = ticket.state as unknown as LegacyState;
-    if (legacy.status !== "waiting" || legacy.checkpoint?.phase !== "settle") continue;
+    if (legacy.checkpoint?.phase !== "settle") continue;
     if (await resultRecorded(storage, ticket.id)) continue;
     const state: TaskState = {
       status: "sleeping",

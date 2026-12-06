@@ -134,8 +134,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
 
   if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
-  // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit so a Report the
-  // commit ignored sends nothing, and a rerun of the delivery is the same key (a duplicate the period already has).
+  // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit, so a Report
+  // that recorded nothing sends nothing. A Report the commit ignored because the result was already recorded still sends
+  // it: the key holds one value, so a second delivery is a duplicate the period wakes on once.
   if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
   return { result: committed.kind, stage: committed.stage };
 }

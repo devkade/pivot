@@ -4,6 +4,7 @@ import type { Cursor, Storage, StorageWrite, TaskId } from "@earendil-works/pi-d
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ctx, observedTelemetry, scripted, say, SOURCE, startPivot } from "../kit.ts";
+import { migrateLatchWaits } from "../../src/migrate-latch.ts";
 import { profileExecutor, shield, TEST_OPTIONS, ticketTerminal } from "../recovery-kit.ts";
 
 // An upgrade from a build whose decided period waited on a `pivot.latch` child to one that sleeps on the settle signal.
@@ -155,7 +156,8 @@ test("an upgraded store: a period parked on a live latch is moved onto the settl
 });
 
 // A Report that committed before the crash already recorded its result: the old build's join ends the period by itself
-// once the latch is terminal, so the migration must leave that period `waiting` rather than strand it on a new key.
+// once the latch is terminal, so the migration must leave that period `waiting` rather than strand it on a new key. The
+// migration is called directly, so its own decision is observed before Recovery's signal could cover for it.
 test("an upgraded store: a period whose result is recorded wakes through its old join and completes (re0 step 4)", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const exec = scripted(() => say("unused"));
@@ -167,9 +169,25 @@ test("an upgraded store: a period whose result is recorded wakes through its old
   const trigger = await messenger.emit({ text: "please write hello.txt" });
   const ticket = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
   await whenStarted(1);
-  await first.core.report({ ticketId: ticket.ticketId, state: "ready", text: "done", evidence: "wrote it" });
   await first.stop();
-  await asLegacyWait(base, { settled: true });
+
+  // The result is written straight into the period's document, with no signal: the old build recorded it in the commit
+  // and the crash took the abort that followed, so only the join on a terminal latch can finish this period.
+  const [period] = await records(base, "pivot.ticket");
+  assert.ok(period, "the period exists");
+  const stateDoc = (await base.scanDocuments({ scope: { kind: "task", taskId: period.id as never }, at: "current", kind: "pivot.ticket-state" }, 1, undefined, ctx)).items[0];
+  assert.ok(stateDoc, "the period's state document exists");
+  const storedDoc = await base.document(stateDoc.id, "current", ctx);
+  assert.ok(storedDoc, "and has content");
+  await base.commit([[{ type: "document.change", id: stateDoc.id, content: { kind: "base", version: storedDoc.version, value: { ...storedDoc.value, result: { state: "ready", text: "done", evidence: "wrote it" } } } }]], () => {}, ctx);
+  await asLegacyWait(base);
+
+  await migrateLatchWaits(base);
+
+  const [latch] = await records(base, "pivot.latch");
+  assert.equal(latch?.state.status, "terminal", "the migration ended the old child");
+  const [parked] = await records(base, "pivot.ticket");
+  assert.deepEqual([parked?.state.status, parked?.state.signals, parked?.memos], ["waiting", undefined, undefined], "and left the period on its join, with no signal to send");
 
   const telemetry = observedTelemetry();
   const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry });

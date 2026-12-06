@@ -109,7 +109,7 @@ Create ==
 
 \* ------------------------------------------------------------ Start phase
 \* Code: ticket-task.ts phases.start, the one rt.commit: refuse when stopping; else unseal or create the lane, set
-\* `assignments`, move the checkpoint to "settle" and return the sleep on the settle key (signal or deadline).
+\* `assignments`, move the checkpoint to "settle" and return the sleep on the settle key (a signal, no deadline).
 PhStart(p) ==
     /\ p = np /\ pst[p] = "start"
     /\ IF StartCommitChecksStop /\ stopping[p]
@@ -193,8 +193,9 @@ ReportCommit(p, s) ==
                    execAfterStop, stopReturned>>
 
 \* Code: report.ts `if (committed.settle !== undefined) await rt.harness.signal(committed.settle, TicketSettled, key, ...)`.
-\* The period's sleep wakes on that key; the deadline is the backstop. Nothing has to be aborted to wake it, which is why
-\* the model no longer has a wait status to reach: `signalled[p]` is enough for Settle's guard.
+\* The period's sleep wakes on that key, and nothing else ends the wait: no deadline exists, so a period waiting on a
+\* person stays open however long the person takes. Nothing has to be aborted to wake it, which is why the model has no
+\* wait status: `signalled[p]` is enough for Settle's guard.
 SignalSettle(p) ==
     /\ settlePending[p]
     /\ signalled' = [signalled EXCEPT ![p] = TRUE]
@@ -434,7 +435,8 @@ EndedLaneSealed == np > 0 /\ pst[np] \in Ended => (laneExists => laneSealed)
 NoLateResult == ~lateResult
 
 \* P8. A period whose result is recorded can end: its settle key holds a value, or the delivery is still to run, or
-\*     Recovery has not run yet.  (Otherwise the Ticket task sleeps until its 7-day deadline and ends with no result.)
+\*     Recovery has not run yet.  (Otherwise a recorded result never seals the period: the Ticket reads ended, its task
+\*     stays asleep for ever.)
 DecidedPeriodCanEnd ==
     \A p \in P : (pst[p] = "settle" /\ result[p] # "none" /\ ~needRecovery)
                     => (signalled[p] \/ settlePending[p])

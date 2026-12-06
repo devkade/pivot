@@ -35,7 +35,7 @@ verification/ticket-periods/sync-check.sh # does the model still describe the co
 
 - `safety-current-code`: every invariant above holds on the code as it is.
 - `no-start-recheck`: with the re-check that sits with no await before `executor.start` removed, `NoExecutorCallAfterStopIntent` fails. That is finding F2, and this is its regression proof.
-- `f1-guard-removed`: with the F1 guard of `report.ts` removed, `DecidedPeriodCanEnd` **fails**; `f1-needs-late-reports` shows it passes again when no late Report can happen.
+- `f1-guard-removed`: with the F1 guard of `report.ts` removed, `NoLateResult` **fails**; `f1-needs-late-reports` shows it passes again when no late Report can happen.
 - `no-*` checks: one guard of the code removed at a time; the property it protects must fail, and `no-start-assign-check` removes both start checks at once. This is what shows the checks can fail.
 - `reach-Probe*`: each situation the invariants must have seen (a stop of a Resume period, a crash right after the stop intent, a timed-out stop followed by a deliver, and so on) must be reachable. If a probe passes, the safety result says nothing about that situation.
 
