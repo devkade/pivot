@@ -90,7 +90,7 @@ async function outcomeOf(
   ticketId: string,
   key: string,
   openAtSubmit: boolean,
-  wait: () => Promise<{ status: string; reason?: string; answer?: unknown }>,
+  wait: () => Promise<{ status: string; reason?: string; detail?: unknown; answer?: unknown }>,
 ): Promise<RunOutcome> {
   try {
     const settled = await wait();
@@ -103,10 +103,13 @@ async function outcomeOf(
     // `reason` is for an `unanswered` run only: `aborted` is the status itself, and a run that never reached one has no
     // word for why.
     const reason = settled.reason === "aborted" ? undefined : settled.reason;
+    // `detail` rides with a `model_error` only: it is the provider's error text, which the self-check classifies.
+    const detail = reason === "model_error" && typeof settled.detail === "string" ? settled.detail : undefined;
     return {
       status: settled.reason === "aborted" ? "aborted" : "unanswered",
       reported,
       ...(reason === undefined ? {} : { reason }),
+      ...(detail === undefined ? {} : { detail }),
     };
   } catch {
     return { status: "aborted", reported: false };

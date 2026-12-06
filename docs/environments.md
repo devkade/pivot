@@ -132,6 +132,13 @@ a failed run leaving the inputs behind it queued. `runtime.compaction` overrides
 it sets win over the common policy, the fields it omits stay on it, and an Executor conversation never takes them
 (`packages/core/test/harness-policy.test.ts`).
 
+A built-in Executor run that ends on a provider failure after Durable's own retries is resumed only when the failure may pass: a
+rate limit, a server error or a dropped connection, as pi-ai's retry classifier reads the provider's text. The resumes wait 1, 5,
+15 and 30 minutes, then the Ticket's run ends with a `failed` Report. Any other failure, a context overflow above all, ends it at
+once with a `failed` Report that quotes the provider, because the same conversation would get the same refusal
+(`packages/core/test/builtin-self-check.test.ts`, `341-executor-model-error.test.ts`). A model whose `contextWindow` in
+`models.json` is larger than what its provider accepts is not compacted in time and ends this way; set the real window.
+
 ### Compacting on request
 
 A person can compact one conversation now instead of waiting for the threshold: type `/compact` in the console's
