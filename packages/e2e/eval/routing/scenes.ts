@@ -37,6 +37,8 @@ export interface SceneExpect {
    * the harness stops reading a second create as a duplicate (score.ts).
    */
   readonly creates?: number;
+  /** How many of those creates are plan Tickets: the deliverable is a plan table rather than the work (main.md). */
+  readonly plans?: number;
 }
 
 export interface Scene {
@@ -50,7 +52,7 @@ export interface Scene {
 
 export type PolicyAction =
   | { readonly kind: "deliver"; readonly ticket: string; readonly attach: boolean }
-  | { readonly kind: "create" }
+  | { readonly kind: "create"; readonly plan?: boolean }
   | { readonly kind: "reply" }
   | { readonly kind: "silent" };
 
@@ -231,7 +233,9 @@ export const SCENES: readonly Scene[] = [
       addressed: true,
       links: [],
     },
-    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1 },
+    // Without the plan marker this scene could not tell the plan Ticket from the "put all of it into one ticket" answer
+    // main.md forbids: both are one create.
+    expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1, plans: 1 },
   },
 ];
 
@@ -254,5 +258,5 @@ export const KNOWN_POLICY: Readonly<Record<string, readonly PolicyAction[]>> = {
   S16: [{ kind: "create" }],
   S17: [{ kind: "create" }],
   S18: [{ kind: "create" }],
-  S19: [{ kind: "create" }],
+  S19: [{ kind: "create", plan: true }],
 };

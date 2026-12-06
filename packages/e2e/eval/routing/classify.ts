@@ -17,6 +17,8 @@ export interface Classification {
   readonly repeated: boolean;
   /** How many create_ticket calls the run made; whether that is right is the scene's business (score.ts). */
   readonly creates: number;
+  /** How many of those creates were plan Tickets. */
+  readonly plans: number;
 }
 
 export function classify(obs: Observation): Classification {
@@ -42,5 +44,6 @@ export function classify(obs: Observation): Classification {
     acked: ok.length > 0 && obs.replies > 0,
     repeated: new Set(attempted).size < attempted.length || new Set(attempted).size > 1,
     creates: obs.creates,
+    plans: obs.plans,
   };
 }

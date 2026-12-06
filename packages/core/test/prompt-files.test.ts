@@ -28,7 +28,7 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  main: "44ffabaa60558834feb45b3503a5d1e9c707298a8144b99975fed3e65f575f60",
+  main: "f1efe44739e63934ed4804a8bd89edcd09fdfba8ce4b6261c3ebcfecfd3af00a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
@@ -52,7 +52,7 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  create_ticket: "1ddcc66f069475d885fe81e37e9f8f095cb1b6900f9195be30e8f3a9e35f0d10",
+  create_ticket: "bf238144e89168531ba18f2abcef61a33a946ce52fcb3d27945f4e5a3a4be747",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
