@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Cursor, Storage, StorageWrite } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ctx, scripted, say, SOURCE, startPivot } from "../kit.ts";
 import { migrateTicketRecords } from "../../src/migrate-ticket-record.ts";
+import { readStatus } from "../../src/status.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 import { migrateLatchWaits } from "../../src/migrate-latch.ts";
 import { ticketIdOf } from "../../src/ids.ts";
@@ -250,4 +253,66 @@ test("the migration checks every record page before creating one (re0 step 4)", 
   // Re-making the record would collide with the incumbent at the same address, which the storage refuses.
   await migrateTicketRecords(base);
   assert.ok(await ticketRecord(base, later), "and a second run leaves it in place");
+});
+
+test("the migration updates an index that already exists instead of colliding with it (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  await first.core.createTicket({ source: SOURCE, triggerId: (await messenger.emit({ text: "one" })).triggerId, brief: "one" });
+  await first.stop();
+  // A store that ran this build, went back to one without the list, created a Ticket, and came forward again: the list is
+  // there but does not name the second Ticket. Creating a second list at the same address is refused, so the migration has
+  // to change the one it found.
+  await withoutRecords(base);
+  const writes: StorageWrite[] = [];
+  const existing = (await base.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.ticket-index" }, 10, undefined, ctx)).items;
+  assert.equal(existing.length, 0, "the fixture removed the list too");
+  const stale = await base.mintId();
+  const created = await base.commit([[{
+    type: "document.create",
+    record: { id: stale as never, kind: "pivot.ticket-index", scope: { kind: "session" } },
+    content: { version: 1, kind: "base", value: { ticketIds: [] } },
+  }]], () => {}, ctx);
+  assert.equal(created.kind, "stored");
+
+  const probe = new Proxy(base, {
+    get(target, property) {
+      if (property === "commit") {
+        return (batches: readonly (readonly StorageWrite[])[], receive: never, context: never) => {
+          writes.push(...batches.flat());
+          return target.commit(batches as never, receive, context);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Storage;
+  await migrateTicketRecords(probe);
+
+  assert.ok(writes.some((write) => write.type === "document.change"), "the existing list was changed, not duplicated");
+  assert.ok(!writes.some((write) => write.type === "document.create" && write.record.kind === "pivot.ticket-index"), "and no second list was created");
+  assert.ok((await ticketIndex(base)).length >= 1, "the list names the Ticket again");
+});
+
+test("the status read sees Tickets in a store the migration has not touched (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  await first.core.createTicket({ source: SOURCE, triggerId: (await messenger.emit({ text: "status" })).triggerId, brief: "status" });
+  await first.stop();
+  await withoutRecords(base);
+
+  // The host hands `readStatus` a copy of the store, so it can upgrade that copy; without doing so every aggregate read
+  // would be empty and a working Pivot would report no Tickets.
+  const status = await readStatus(base, createModels({ credentials: new InMemoryCredentialStore() }));
+  assert.ok(status.open.length + status.recent.length > 0, "the status read still lists the Ticket");
 });

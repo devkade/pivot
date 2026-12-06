@@ -3,7 +3,7 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
@@ -23,10 +23,10 @@ function latestToldOf(deliveries: readonly { readonly context?: string; readonly
   return told ? toldOf(told, told.at) : undefined;
 }
 
-export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise<TicketView> {
+// `generations` comes from the same record read that named `record`, so a view never pairs an ended generation with a
+// count a later one moved.
+export async function ticketView(rt: ReadRuntime, record: TicketRecord, generations: number): Promise<TicketView> {
   const input = inputOf(record);
-  // The Ticket's record is the one place its Assignment count lives; the task no longer repeats it.
-  const generations = (await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX))?.generations ?? 0;
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
