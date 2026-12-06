@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Storage, StorageWrite } from "@earendil-works/pi-durable";
+import type { Cursor, Storage, StorageWrite } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { ctx, scripted, say, SOURCE, startPivot } from "../kit.ts";
@@ -16,12 +16,18 @@ import { ticketIdOf } from "../../src/ids.ts";
 type RecordShape = { readonly key?: string; readonly value: { readonly ticketId: string; readonly latestTaskId: number; readonly generations: number; readonly lane: number | null; readonly reportSeq: number } };
 
 async function ticketRecord(storage: Storage, ticketId: string): Promise<RecordShape | undefined> {
-  // `scanDocuments` returns identities; the value is a second read.
-  const found = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.ticket-record" }, 50, undefined, ctx);
-  const match = found.items.find((record) => record.key === ticketId);
-  if (match === undefined) return undefined;
-  const stored = await storage.document(match.id, "current", ctx);
-  return { key: match.key, value: stored?.value as unknown as RecordShape["value"] };
+  // `scanDocuments` returns identities, and only one page at a time; the value is a second read.
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.ticket-record" }, 50, cursor, ctx);
+    const match = page.items.find((record) => record.key === ticketId);
+    if (match !== undefined) {
+      const stored = await storage.document(match.id, "current", ctx);
+      return { key: match.key, value: stored?.value as unknown as RecordShape["value"] };
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return undefined;
 }
 
 // A store written before the record existed: the current build creates the Ticket, then every record it wrote for it is
@@ -99,4 +105,130 @@ test("the record migration writes nothing on a second open (re0 step 4)", TEST_O
   await migrateTicketRecords(counting);
   await migrateLatchWaits(counting);
   assert.deepEqual(writes, [], "a second open writes nothing");
+});
+
+// The three cases the review of the first push named. Each writes the store the old build could leave and checks what the
+// migration derives, so a regression shows up as a wrong record rather than as a missing one.
+
+type LegacyTask = {
+  kind: string;
+  version: number;
+  id: number;
+  input: unknown;
+  owner?: number;
+  conversationId: number;
+  background: boolean;
+  state: Record<string, unknown>;
+  memos?: unknown;
+  restarts?: number;
+};
+
+async function ticketTasks(storage: Storage): Promise<LegacyTask[]> {
+  const found: LegacyTask[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanTasks({ kind: "pivot.ticket" }, 50, cursor, ctx);
+    found.push(...(page.items as unknown as readonly LegacyTask[]));
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+}
+
+// Rewrites a Ticket's single task into two generations: an ended one and a newer active one with the larger id. The
+// status-grouped scan returned terminal last, so picking the last match would land on the ended generation.
+async function twoGenerations(storage: Storage): Promise<{ readonly ended: number; readonly active: number }> {
+  const [task] = await ticketTasks(storage);
+  assert.ok(task, "the Ticket's task exists");
+  const ended = { ...task, id: task.id, state: { status: "terminal", outcome: { status: "completed", result: { state: "ready", text: "done", evidence: null, endedAt: 1, assignments: 1 } } } } as LegacyTask;
+  const active = { ...task, id: (await storage.mintId()) as unknown as number, input: { ...(task.input as object), base: 1, lane: null }, state: { status: "sleeping", signals: [], checkpoint: { phase: "settle", lane: null } } } as LegacyTask;
+  const writes: StorageWrite[] = [
+    { type: "task", value: ended as never },
+    { type: "task", value: active as never },
+  ];
+  const result = await storage.commit([writes], () => {}, ctx);
+  assert.equal(result.kind, "stored");
+  return { ended: ended.id, active: active.id };
+}
+
+test("the migration selects the newest generation whatever its status (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const triggerId = (await messenger.emit({ text: "please write hello.txt" })).triggerId;
+  await first.core.createTicket({ source: SOURCE, triggerId, brief: "write hello.txt" });
+  await first.stop();
+  const ticketId = ticketIdOf(SOURCE, triggerId, 0);
+  await withoutRecords(base);
+
+  // The active generation is newer, but its status sorts before "terminal": a scan grouped by status ends on the ended one.
+  const { active, ended } = await twoGenerations(base);
+  await migrateTicketRecords(base);
+
+  const record = await ticketRecord(base, ticketId);
+  assert.equal(record?.value.latestTaskId, active, "the record names the active generation, not the ended one");
+  assert.notEqual(record?.value.latestTaskId, ended, "and never the older ended generation");
+  assert.equal(record?.value.generations, 2, "both generations are counted");
+});
+
+test("the migration keeps the report sequence a generation had reached (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const triggerId = (await messenger.emit({ text: "please write hello.txt" })).triggerId;
+  await first.core.createTicket({ source: SOURCE, triggerId, brief: "write hello.txt" });
+  await first.stop();
+  const ticketId = ticketIdOf(SOURCE, triggerId, 0);
+  await withoutRecords(base);
+
+  // Three Reports were already relayed in this generation: a counter reset to the range's start would reuse those keys.
+  const [task] = await ticketTasks(base);
+  const sent = 3;
+  const result = await base.commit(
+    [[{ type: "task", value: { ...task, input: { ...(task.input as object), base: 0 }, state: { ...task.state } } as never }]],
+    () => {},
+    ctx,
+  );
+  assert.equal(result.kind, "stored");
+  const state = (await base.scanDocuments({ scope: { kind: "task", taskId: task.id as never }, at: "current", kind: "pivot.ticket-state" }, 1, undefined, ctx)).items[0];
+  assert.ok(state, "the generation has a state document");
+  const stored = (await base.document(state.id, "current", ctx))!;
+  await base.commit([[{ type: "document.change", id: state.id, content: { version: 1, kind: "base", value: { ...stored.value, reportSeq: sent } } }]], () => {}, ctx);
+
+  await migrateTicketRecords(base);
+  const record = await ticketRecord(base, ticketId);
+  assert.equal(record?.value.reportSeq, sent, "the count the generation reached is kept, not rounded down");
+});
+
+test("the migration checks every record page before creating one (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const created: string[] = [];
+  for (let i = 0; i < 205; i++) {
+    const triggerId = (await messenger.emit({ text: `ticket ${i}` })).triggerId;
+    await first.core.createTicket({ source: SOURCE, triggerId, brief: `work ${i}` });
+    created.push(ticketIdOf(SOURCE, triggerId, 0));
+  }
+  await first.stop();
+  await withoutRecords(base);
+
+  // The migration writes one record per Ticket in a single commit; a second run must find the later ones as well.
+  await migrateTicketRecords(base);
+  const later = created.at(-1) as string;
+  assert.ok(await ticketRecord(base, later), "a Ticket past the first page has its record");
+  // Re-making the record would collide with the incumbent at the same address, which the storage refuses.
+  await migrateTicketRecords(base);
+  assert.ok(await ticketRecord(base, later), "and a second run leaves it in place");
 });
