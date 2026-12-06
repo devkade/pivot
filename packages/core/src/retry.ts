@@ -3,7 +3,7 @@ import type { RetryInput, RetryResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { settled } from "./deliver.ts";
-import { AssignmentCountDoc, TicketStateDoc } from "./docs.ts";
+import { TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
@@ -59,9 +59,6 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
               ...(requested === undefined ? {} : { executor: requested }),
               retry: { text, after: ended },
             });
-            // The counter is what keeps a faulted period's Assignment numbers from repeating; the new period's is the
-            // newest number this Ticket ever started.
-            (await tx.doc(AssignmentCountDoc, ticketId, null)).latest = number;
             const left = switching ? { taskId: latest.id as number, input: previous, lane: previousLane as number | null } : undefined;
             return { kind: "period", number, ...(left ? { left } : {}) };
           }
