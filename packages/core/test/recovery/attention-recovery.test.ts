@@ -192,7 +192,7 @@ for (const [id, variant, status] of [
   });
 }
 
-test("QR9: crash after a ready Report with a question still open: the pass aborts the latch, Completed, no open item", TEST_OPTIONS, async () => {
+test("QR9: crash after a ready Report with a question still open: the pass sends the settle signal, Completed, no open item", TEST_OPTIONS, async () => {
   await crashed(
     "report.after-commit",
     1,

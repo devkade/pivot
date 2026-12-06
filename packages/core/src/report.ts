@@ -7,6 +7,7 @@ import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateVal
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
@@ -16,7 +17,8 @@ const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "r
 type Committed = {
   readonly kind: "accepted" | "ignored";
   readonly stage: TicketStage;
-  readonly latch?: number;
+  // The period task an ending Report decides: its settle phase is woken with `TicketSettled` under this task's key.
+  readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
 };
@@ -56,12 +58,13 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     // A stop was decided: nothing new reaches the Main Session, and no RESULT is ever posted for this period.
     if (state.stopping === true) return { kind: "ignored", stage: "stopped" };
-    // The start phase has not committed, so the period has no latch yet and no Assignment of its own: this Report is a late
-    // one from an earlier Assignment. Recording a result now would leave the latch the start phase creates next without an abort.
+    // The start phase has not committed, so the period has no settle sleep yet and no Assignment of its own: this Report is
+    // a late one from an earlier Assignment. Recording a result now would leave the settle phase it sleeps into next
+    // waiting for a signal nobody sends.
     if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };
-    const latch = checkpoint.latch;
+    const settle = record.id as number;
     const recorded = state.result;
-    if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), latch };
+    if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
     if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
@@ -124,14 +127,16 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     return {
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
-      latch: ending === undefined ? undefined : latch,
+      settle: ending === undefined ? undefined : settle,
       attention: ending === undefined && effect.changed,
     };
   }, CTX);
 
-  if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
+  if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
-  if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
+  // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit so a Report the
+  // commit ignored sends nothing, and a rerun of the delivery is the same key (a duplicate the period already has).
+  if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
   return { result: committed.kind, stage: committed.stage };
 }
 

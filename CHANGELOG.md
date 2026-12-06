@@ -125,6 +125,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- A Ticket's period no longer waits on a child task that exists only to be aborted. It sleeps on its own
+  settle-signal key, and an ending Report (or Recovery, after a crash between the commit and the signal) delivers that
+  signal. The wait has no deadline, so a Ticket waiting on a person's answer stays open as long as it takes. Nothing a
+  person does changes, and an upgrade moves every in-flight period onto the new wait before Durable opens it, ending the
+  old latch records, so a Ticket open during the upgrade still finishes (`follow-lifecycle.test.ts` DR1, `recovery/recovery-report.test.ts`,
+  `recovery/recovery-latch.test.ts`, `verification/ticket-periods`).
 - A `failed` Report now ends the Ticket's period, as `ready` and `dropped` do, instead of leaving it open. The Ticket's
   status reads `failed` (the console lists it in flight, with a ✗ and "실패"); the Report closes the open questions and
   cannot carry one; a `deliver` or a `retry` on it starts a new period on the same Executor conversation, as they do

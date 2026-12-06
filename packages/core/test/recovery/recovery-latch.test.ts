@@ -1,81 +1,182 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Storage } from "@earendil-works/pi-durable";
+import type { Cursor, Storage, StorageWrite, TaskId } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
-import { ctx, deferred, observedTelemetry, startPivot } from "../kit.ts";
-import {
-  assertRecovered,
-  execThatReports,
-  fell,
-  mainThatRelays,
-  profileExecutor,
-  shield,
-  TEST_OPTIONS,
-  type Crash,
-} from "../recovery-kit.ts";
+import { ctx, observedTelemetry, scripted, say, SOURCE, startPivot } from "../kit.ts";
+import { profileExecutor, shield, TEST_OPTIONS, ticketTerminal } from "../recovery-kit.ts";
 
-// Lets the commit that settles the latch through and rejects every commit after it: the Ticket stays "waiting" on a latch
-// that is already terminal, which is the window section 6 point 1 of the S2 contract asks to prove.
-function crashAfterLatchSettled(): Crash {
-  const reached = deferred();
-  let armed = false;
-  return {
-    hit: reached.promise,
-    hooks: {},
-    wrap(base: Storage): Storage {
-      return new Proxy(shield(base), {
-        get(target, property) {
-          if (property === "commit") {
-            return (batches: readonly (readonly { type: string; value?: { kind?: string; state?: { status?: string } } }[])[], receive: never, context: never) => {
-              if (armed) throw new Error("storage lost (injected crash)");
-              const settlesLatch = batches.flat().some((write) => write.type === "task" && write.value?.kind === "pivot.latch" && write.value.state?.status === "terminal");
-              const done = target.commit(batches as never, receive, context);
-              if (settlesLatch) {
-                armed = true;
-                reached.resolve();
-              }
-              return done;
-            };
-          }
-          const value = Reflect.get(target, property, target);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      }) as Storage;
-    },
+// An upgrade from a build whose decided period waited on a `pivot.latch` child to one that sleeps on the settle signal.
+// The record shape below is the old build's own: a `pivot.ticket` parked in `waiting` on a live latch. Nothing in the
+// current code can commit it, so a test writes it straight to storage, as the old build did.
+type TaskShape = {
+  readonly id: number;
+  readonly input: { readonly lane: number | null };
+  readonly conversationId: number;
+  readonly background: boolean;
+  readonly memos?: Readonly<Record<string, unknown>>;
+  readonly restarts?: number;
+  readonly state: {
+    readonly status: string;
+    readonly outcome?: { readonly status: string };
+    readonly checkpoint?: { readonly phase?: string; readonly lane?: number | null; readonly latch?: number };
+    readonly signals?: readonly { readonly signal: string }[];
+    readonly on?: readonly number[];
+    readonly until?: number;
   };
+};
+
+async function records(storage: Storage, kind: string): Promise<readonly TaskShape[]> {
+  const found: TaskShape[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanTasks({ kind }, 50, cursor, ctx);
+    found.push(...(page.items as unknown as readonly TaskShape[]));
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
 }
 
-test("a Ticket waiting on a latch that settled before the crash wakes after the reopen and completes (contract section 6, point 1)", TEST_OPTIONS, async () => {
-  const main = mainThatRelays();
-  const exec = execThatReports();
-  const { extension, conversations } = profileExecutor({ submit: true });
+// Rewrites the settled period into the old build's wait: a latch child, and the Ticket parked on it. `settled` ends the
+// child first, the way a Report that committed before the crash did.
+async function asLegacyWait(storage: Storage, options: { readonly settled?: boolean } = {}): Promise<void> {
+  const [ticket] = await records(storage, "pivot.ticket");
+  assert.equal(ticket?.state.checkpoint?.phase, "settle", "the open period is the decided one");
+  const stored = (await storage.task(ticket.id as TaskId, ctx)) as unknown as TaskShape;
+  const latch = (await storage.mintId<TaskId>()) as unknown as number;
+  // The old build created the child from a Ticket task, so Durable copied `background` and the conversation; the latch
+  // itself was never a background boundary. Its own record: `input` null, the Ticket as owner.
+  const child: TaskShape = {
+    ...stored,
+    id: latch,
+    kind: "pivot.latch",
+    version: 1,
+    input: null,
+    owner: ticket.id,
+    background: false,
+    state: { status: "sleeping", until: Date.now() + 7 * 24 * 3600_000, checkpoint: { phase: "wait" } },
+    memos: { seeded: { version: 1, value: ticket.id } },
+    restarts: 1,
+  } as never;
+  const ended: TaskShape = { ...child, state: { status: "terminal", outcome: { status: "aborted" } }, memos: undefined, restarts: undefined };
+  const writes: StorageWrite[] = [
+    { type: "task", value: (options.settled === true ? ended : child) as never },
+    {
+      type: "task",
+      value: {
+        ...stored,
+        state: {
+          status: "waiting",
+          on: [latch],
+          policy: "allSettled",
+          checkpoint: { phase: "settle", lane: ticket.state.checkpoint?.lane ?? null, latch },
+        },
+      } as never,
+    },
+  ];
+  const result = await storage.commit([writes], () => {}, ctx);
+  assert.equal(result.kind, "stored", "the legacy records were stored");
+}
+
+// Counts task writes per kind, so a second open can be shown to migrate nothing.
+function counting(base: Storage): { readonly storage: Storage; readonly writes: Map<string, number> } {
+  const writes = new Map<string, number>();
+  const storage = new Proxy(shield(base), {
+    get(target, property) {
+      if (property === "commit") {
+        return (batches: readonly (readonly StorageWrite[])[], receive: never, context: never) => {
+          for (const write of batches.flat()) {
+            if (write.type !== "task") continue;
+            const kind = write.value.kind;
+            writes.set(kind, (writes.get(kind) ?? 0) + 1);
+          }
+          return target.commit(batches as never, receive, context);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as Storage;
+  return { storage, writes };
+}
+
+test("an upgraded store: a period parked on a live latch is moved onto the settle signal and completes (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension, whenStarted } = profileExecutor({ submit: false });
   const messenger = createFakeMessenger();
   const base = new MemoryStorage();
-  const crash = crashAfterLatchSettled();
 
-  const first = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base) });
-  void messenger.emit({ text: "please write hello.txt" }).catch(() => undefined);
-  await fell(first, crash);
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const trigger = await messenger.emit({ text: "please write hello.txt" });
+  const ticket = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+  await whenStarted(1);
+  await first.stop();
+  await asLegacyWait(base);
+  const [legacy] = await records(base, "pivot.ticket");
+  assert.equal(legacy?.state.status, "waiting", "the old build's period waits on its latch");
 
-  const tasks = async (kind: string) => (await base.scanTasks({ kind }, 10, undefined, ctx)).items;
-  assert.equal((await tasks("pivot.latch"))[0]?.state.status, "terminal", "the latch settled before the crash");
-  assert.equal((await tasks("pivot.ticket"))[0]?.state.status, "waiting", "and the Ticket was still parked on it");
+  const counted = counting(base);
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: counted.storage });
+  try {
+    // The migration runs before `Harness.open`: the latch is terminal (nothing can ever end a record whose definition is
+    // gone) and the period sleeps on the signal instead of joining a task that will not end.
+    const [latch] = await records(base, "pivot.latch");
+    assert.deepEqual([latch?.state.status, latch?.state.outcome?.status], ["terminal", "aborted"], "the legacy latch ended aborted");
+    assert.deepEqual([latch?.memos, latch?.restarts], [undefined, undefined], "and carries no memo or restart count, as Durable's own terminal transition drops them");
+    assert.equal(counted.writes.get("pivot.latch"), 1, "the migration wrote it");
+    const [moved] = await records(base, "pivot.ticket");
+    assert.deepEqual([moved?.state.status, moved?.state.signals?.map((one) => one.signal)], ["sleeping", ["pivot.ticket-settled"]], "the period waits on the settle signal");
+    assert.equal(moved?.state.until, undefined, "with no deadline, as the latch had none");
+  } finally {
+    await second.stop();
+  }
+
+  // A second open finds nothing to move, and leaving the period asleep proves the wait has no clock of its own.
+  const clean = counting(base);
+  const third = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: clean.storage });
+  try {
+    assert.deepEqual([clean.writes.get("pivot.latch") ?? 0, clean.writes.get("pivot.ticket") ?? 0], [0, 0], "a second open moves no task");
+    assert.equal((await records(base, "pivot.ticket"))[0]?.state.status, "sleeping", "the period is still asleep");
+  } finally {
+    await third.stop();
+  }
 
   const telemetry = observedTelemetry();
-  const platform = messenger.restart();
-  const second = await startPivot({ main, exec, executor: extension, messenger: platform, storage: shield(base), telemetry });
+  const fourth = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry });
   try {
-    await assertRecovered({
-      pivot: second,
-      messenger: platform,
-      telemetry,
-      storage: base,
-      conversations,
-      main,
-      exec,
-      reopen: () => Promise.reject(new Error("not used")),
-    });
+    await fourth.core.report({ ticketId: ticket.ticketId, state: "ready", text: "done", evidence: "wrote it" });
+    await telemetry.waitFor(() => ticketTerminal(base), "the upgraded Ticket to complete");
+    const view = await fourth.core.read({ kind: "ticket", ticketId: ticket.ticketId });
+    assert.deepEqual([view?.stage, view?.outcome?.text], ["completed", "done"]);
+  } finally {
+    await fourth.stop();
+  }
+});
+
+// A Report that committed before the crash already recorded its result: the old build's join ends the period by itself
+// once the latch is terminal, so the migration must leave that period `waiting` rather than strand it on a new key.
+test("an upgraded store: a period whose result is recorded wakes through its old join and completes (re0 step 4)", TEST_OPTIONS, async () => {
+  const main = scripted(() => say("ok"));
+  const exec = scripted(() => say("unused"));
+  const { extension, whenStarted } = profileExecutor({ submit: false });
+  const messenger = createFakeMessenger();
+  const base = new MemoryStorage();
+
+  const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base) });
+  const trigger = await messenger.emit({ text: "please write hello.txt" });
+  const ticket = await first.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "write hello.txt" });
+  await whenStarted(1);
+  await first.core.report({ ticketId: ticket.ticketId, state: "ready", text: "done", evidence: "wrote it" });
+  await first.stop();
+  await asLegacyWait(base, { settled: true });
+
+  const telemetry = observedTelemetry();
+  const second = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), telemetry });
+  try {
+    await telemetry.waitFor(() => ticketTerminal(base), "the upgraded Ticket to complete");
+    const view = await second.core.read({ kind: "ticket", ticketId: ticket.ticketId });
+    assert.deepEqual([view?.stage, view?.outcome?.text], ["completed", "done"], "the recorded result sealed the period");
   } finally {
     await second.stop();
   }

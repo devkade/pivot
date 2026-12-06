@@ -1,6 +1,6 @@
 // The public interface of the Pivot core: its entry points, only glossary terms.
 //
-// Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
+// Nothing here names a Durable task or signal id, request id, conversation id, or document layout. Those stay inside the
 // core implementation, so a Durable API change edits the core only.
 //
 // This file is types only: no runtime code, no stubs. Each entry point carries `@slice`, the first slice that implements it.

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ctx, deferred, observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, withTimeout, type Started, subscriptionsOf } from "./kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
-// A Ticket started from an unaddressed post, once its Assignment reached the Executor (only then can a Report reach the latch).
+// A Ticket started from an unaddressed post, once its Assignment reached the Executor (only then can a Report decide the period).
 async function newTicket(pivot: Started, assignmentStarted: () => Promise<void>) {
   const trigger = await pivot.messenger.emit({ text: "start work", addressed: false });
   const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
@@ -13,7 +13,7 @@ async function newTicket(pivot: Started, assignmentStarted: () => Promise<void>)
 
 type Outcome = { status: string; result?: { state: string } };
 
-test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals the conversation and is relayed", TEST_OPTIONS, async () => {
+test("DR1: a dropped Report ends the Ticket as Dropped, wakes its settle sleep, seals the conversation and is relayed", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));
   const exec = scripted(() => say("unused"));
   const { extension, whenStarted } = profileExecutor({ submit: false });
@@ -21,6 +21,10 @@ test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals 
   await withPivot({ main, exec, executor: extension, telemetry }, async (pivot) => {
     const { core } = pivot;
     const { ticketId, startThread } = await newTicket(pivot, () => whenStarted(1));
+
+    const parked = (await pivot.storage.scanTasks({ kind: "pivot.ticket" }, 20, undefined, ctx)).items[0]!.state as { status: string; signals?: readonly { signal: string; key: string }[] };
+    assert.deepEqual([parked.status, parked.signals?.map((one) => one.signal)], ["sleeping", ["pivot.ticket-settled"]], "the decided period sleeps on the settle signal, not on a child task");
+    assert.deepEqual(await pivot.storage.scanTasks({ kind: "pivot.latch" }, 20, undefined, ctx).then((page) => page.items.length), 0, "and no latch child was created");
 
     assert.deepEqual(await core.report({ ticketId, state: "dropped", text: "nothing to do" }), { result: "accepted", stage: "dropped" });
     await telemetry.waitEnded("pivot.ticket");
@@ -42,8 +46,6 @@ test("DR1: a dropped Report ends the Ticket as Dropped, aborts the latch, seals 
     assert.equal(tickets.items.length, 1);
     const ended = tickets.items[0]!.state as { status: string; outcome: Outcome };
     assert.deepEqual([ended.status, ended.outcome.status, ended.outcome.result?.state], ["terminal", "completed", "dropped"]);
-    const latches = await pivot.storage.scanTasks({ kind: "pivot.latch" }, 20, undefined, ctx);
-    assert.deepEqual(latches.items.map((latch) => (latch.state as { outcome: Outcome }).outcome.status), ["aborted"]);
 
     const calls = pivot.execFaux.state.callCount;
     assert.deepEqual(await pivot.probe.submitLate(ticketId, "one more thing"), { status: "unanswered", reported: false, reason: "no_model" }, "the conversation is sealed");

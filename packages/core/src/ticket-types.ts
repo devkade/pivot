@@ -51,7 +51,8 @@ export type TicketInput = {
   retry?: null | { text: string; after: "faulted" | "failed" };
 };
 
-export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };
+// `settle`: the period is decided; it waits for the settle signal (or its deadline) and then seals its outcome.
+export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null };
 
 export type TicketResult = {
   state: EndingState;
