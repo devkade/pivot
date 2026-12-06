@@ -46,13 +46,13 @@ Recent PRs, refilled by LEARN: risk, files, intent, and what to ask when a PR to
 
 ## 검사 / Checks
 
-Names are the `package.json` scripts; `docs/ci.md` has what each runs and when.
+Names are `package.json` scripts; `docs/ci.md` says what each runs.
 
 - `npm run check:static`: typecheck, lint, `check:deps`, `check:stale-paths`, `check:internal-config`, `check:tests`. No tests. The pre-commit hook runs it.
 - `npm run check:changed -- --base origin/dev`: the static checks plus the unit tests the branch reaches (`node scripts/affected.ts --list --base origin/dev` shows why). Run it for each pull request.
 - `npm run check:dev -- --base origin/dev`: adds the e2e suites the change reaches (`scripts/e2e-affected.json`). Add `--with-console` for a change to the page.
 - `npm run check`: every unit test and the merge set of SIGKILL tests. A person runs it once on `dev` after a batch of merges; the review loop runs it on each head it may merge. `PIVOT_KILL_SET=all npm run check` before tagging a release.
-- Local only: CI minutes can run out, so a local `check:changed` result in the PR text is the evidence when GitHub shows no check.
+- CI minutes can run out: a local `check:changed` result in the PR text is the evidence when GitHub shows no check.
 
 ## 위험 경로 / Risky paths
 
@@ -106,11 +106,11 @@ Each PR gets one review table, as in pr-review-lite: a signal per row, and the o
 | Tests | the checks passed on the head and base, and the tests the rules ask for are there | only known failures (below) | a required test missing, removed, skipped or weakened; any other failure |
 | Findings | none, or low only | a medium | a high |
 
-The dot grades Intent, Architecture and Tests on exactly the head to merge and cites rule IDs; Findings come from its findings file, never from an answer. A missing row, a verdict on another (base, head) pair, or a diff it could not read whole holds the PR. The overall signal is also set as a label, `review:green`, `review:orange` or `review:red`, which is output, never authorization. Posted text says the words, not circles (R-20).
+The dot grades Intent, Architecture and Tests on exactly the head to merge and cites rule IDs; Findings come from its findings file, never from an answer. A missing row, a verdict on another (base, head) pair, or a diff it could not read whole holds the PR. The overall signal is also set as a label, `review:green`, `review:orange` or `review:red`, which is output, never authorization. Posted text says the words, not circles (R-20), and opens with a show-me view of the PR's shape (fenced `diff`, call tree or Mermaid).
 
 A PR merges without being read only when all three hold:
 
-1. **Signal.** The overall signal is green or orange, so the score is at most 69. A gate path scores 100, so it is red and a person reads it.
+1. **Signal.** The overall signal is green or orange, so the score is at most 69.
 2. **Checks.** `npm run check` passes on the reviewed head. A failure listed under Known failures counts as a pass; any other failure does not.
 3. **Base.** The base is the one that was reviewed and the head sits directly on it. The loop pushes with `git push origin <head>:dev --force-with-lease=dev:<reviewed base>`, which fails when the base moved. A head not on the reviewed base goes back for review.
 
