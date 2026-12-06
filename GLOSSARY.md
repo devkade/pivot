@@ -120,7 +120,7 @@ The git repository a Ticket works in, named by the Main Session in `create_ticke
 _Avoid_: lane, project (for this)
 
 **Plan Ticket**:
-A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md`, `prompts/tools/create_ticket.md` and `prompts/executor.md`.
+A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md` and `prompts/executor.md`.
 _Avoid_: plan mode, DAG, task graph
 
 **Assignment**:
