@@ -54,7 +54,7 @@ export function TabStrip() {
         return (
           <div
             key={viewKey(view)}
-            className={cx("tab flex max-w-64 flex-none items-center border-r border-hair", selected ? "active bg-paper text-ink [box-shadow:inset_0_2px_0_var(--ink)]" : "text-mute")}
+            className={cx("tab flex max-w-64 flex-none items-center border-r border-hair", selected ? "active bg-paper text-ink [box-shadow:inset_0_2px_0_var(--brand)]" : "text-mute")}
             role="presentation"
           >
             <button

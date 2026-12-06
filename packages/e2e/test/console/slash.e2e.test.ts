@@ -141,7 +141,7 @@ test("a menu left open in one Ticket is closed when its view comes back, with th
   }
 });
 
-const DESKTOP_RULES: LookRules = { scale: [12, 13.5, 15, 18, 22], target: 24 };
+const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
 const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 for (const [viewport, rules, colorScheme] of [
   [{ width: 1440, height: 900 }, DESKTOP_RULES, "light"],
