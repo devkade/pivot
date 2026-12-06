@@ -94,8 +94,12 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.ok(await page.isVisible('aside[aria-label="Main"]'), "the title bar's toggle shows it again");
       assert.equal(await page.inputValue(MAIN_INPUT), "a note for Main");
       assert.equal(await mainReadingRow(page), "main.21");
-      await page.click(".mainbar-hide");
+      // Main's own header carries no second hide control: the title bar's toggle is the one button for the state, so the
+      // only way to hide from inside Main is the shortcut, and the same button brings it back.
+      assert.equal(await page.locator(".mainbar-hide").count(), 0, "Main's header has no second hide button");
       await page.keyboard.press("Alt+KeyM");
+      assert.equal(await page.isVisible('aside[aria-label="Main"]'), false, "Alt+M hides Main again");
+      await page.click(".toggle-main");
       assert.ok(await page.isVisible('aside[aria-label="Main"]'));
       assert.equal(await page.inputValue(MAIN_INPUT), "a note for Main");
     } finally {
