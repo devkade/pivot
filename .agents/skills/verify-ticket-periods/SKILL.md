@@ -25,13 +25,13 @@ The model is `verification/ticket-periods/TicketPeriods.tla`. It checks every or
 ## Run it
 
 ```bash
-verification/ticket-periods/run.sh        # 27 TLC runs: minutes, not seconds (6 m 48 s at load 21 on 2026-11-16);
+verification/ticket-periods/run.sh        # 25 TLC runs: minutes, not seconds (6 m 48 s at load 21 on 2026-11-16);
                                           # needs a Java runtime (brew install openjdk@21; if `java` is not on PATH,
                                           # PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH)
 verification/ticket-periods/sync-check.sh # does the model still describe the code?
 ```
 
-`run.sh` downloads `tla2tools.jar` 1.7.4 once into `~/.cache/pivot-verification/` and checks its SHA-256. It runs 27 checks (15 named ones and 12 probes), each against an expected result, and exits 0 only when every one matches:
+`run.sh` downloads `tla2tools.jar` 1.7.4 once into `~/.cache/pivot-verification/` and checks its SHA-256. It runs 25 checks (14 named ones and 11 probes), each against an expected result, and exits 0 only when every one matches:
 
 - `safety-current-code`: every invariant above holds on the code as it is.
 - `no-start-recheck`: with the re-check that sits with no await before `executor.start` removed, `NoExecutorCallAfterStopIntent` fails. That is finding F2, and this is its regression proof.
@@ -122,17 +122,49 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 Sync commit: `8bf6ad07` (2026-12-07; the period waits on a Durable signal instead of a `pivot.latch` child). Six covered files moved since `a1d071e1`, and the model moved with them: `latch` became `signalled` (the settle key's value, which the start phase sleeps on and an ending Report delivers), `abortPending` became `settlePending` (a result committed and its delivery not yet run), and `RecoveryAbortsLatch` became `RecoverySignalsSettle` (`recovery.ts` re-delivers the same key instead of aborting a child). Finding F1's harm is restated as `NoLateResult`: with the signal, a stale result no longer leaves a period open for ever, it wakes at once on the key the start phase is about to sleep on and ends the person's follow-up with the previous Assignment's text, so the guard `ReportNeedsStartCommit` stays pinned to `report.ts` and `f1-guard-removed` still fails on that property. `migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`, and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a period parked on one with no result becomes the sleep `PhStart` commits (`settle` checkpoint plus the key), and one whose result is already recorded is left `waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no invariant reads the upgrade itself.
 
-The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both files:
+The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both files.
 
-| `a1d071e1` | `8bf6ad07` | Why |
+**The state mapping.** One variable changed meaning, and most of the diff follows from it: `latch`, which held `"none"`,
+`"live"` or `"aborted"`, became `signalled`, a boolean. `"live"` and `"aborted"` both meant "no value can wake this wait
+any more", and the only thing the model ever asked was whether the wait could be woken, so both are `TRUE`. A delivered
+signal is that same state, and the signal has no deadline, which is why no other wait status is needed: `settle:<task id>`
+is either delivered (`TRUE`) or still to come (`FALSE`). `abortPending` was renamed `settlePending` with unchanged meaning
+("a result is committed and its delivery has not run yet").
+
+**What this is not.** It is not a rename-only diff. `a1d071e1..8bf6ad07` changes every definition that enumerates the
+model's variables, because a new `lateResult` variable was added for finding F1, and it changes the guards and transitions
+listed below. Compare the two revisions with `git diff a1d071e1 8bf6ad07 -- verification/ticket-periods/TicketPeriods.tla`.
+
+Actions and definitions whose guards or transitions changed beyond the state mapping:
+
+| Definition | What changed | Why the promise holds |
 |---|---|---|
-| `AbortLatch` | `SignalSettle` | `report.ts` no longer aborts a child; it records the result, then `harness.signal(TicketSettled, settleKeyOf(task))`. The step is still "the wait is released", but it now names a key value. |
-| `PhStart` sets `latch[p] = "live"` | `PhStart` returns the sleep | The latch was a record the start phase created; the sleep on `settle:<task id>` is part of the same checkpoint, so the action no longer writes a second document. |
-| `abortPending` | `settlePending` | Renamed with the mechanism: a committed result whose delivery has not run yet. `Recover` re-sends the key instead of `abortTask`. |
-| `RecoveryAbortsLatch` | `RecoverySignalsSettle` | `recovery.ts`'s guard. `no-recovery-signal` still fails `DecidedPeriodCanEnd`, so the guard is still what keeps a decided period endable. |
-| — | `NoLateResult` | F1's harm restated. With a latch, a stale result left the period open for ever; with the signal it wakes at once and seals the person's follow-up with the previous Assignment's text. The guard (`ReportNeedsStartCommit`) and its `no-*` check are unchanged, only the property they are shown to protect. |
+| `AbortLatch` → `SignalSettle` | The step that releases the wait: `abortTask` of the latch child became a delivery of the settle key. | An ending `ReportCommit` still sets the result before it, so the wake always finds a result to seal. |
+| `PhStart` | No longer sets `latch[p] = "live"`; the sleep on the key is part of the checkpoint it already commits. | Nothing reads the wait's state to decide an outcome, so dropping the second record removes a step, not a promise. |
+| `ReportCommit` | `settlePending[p] = ~signalled[p]` replaces the `"none"` comparison, and it records `lateResult` when an ending Report lands in phase `start`. | `settlePending` keeps its meaning, so `DecidedPeriodCanEnd` reads the same fact; `lateResult` only feeds `NoLateResult`, the property added for F1. |
+| `StartRefuse` | Same `settlePending` expression change as `ReportCommit` (a refused start ends the period with a `failed` Report). | Same reasoning: same fact, new encoding. |
+| `Settle`, `StopTaskLands`, `AbortLandsLate`, `Recover` | Drop the `latch → "aborted"` write (a latch that is gone cannot be marked); `Settle`'s guard reads `signalled[p]` instead of `= "aborted"`. | Stopping still sets `pst = "stopped"`, which `StoppedNeverResumes` reads; `DecidedPeriodCanEnd` reads the boolean, which is `TRUE` exactly when the old state was `"aborted"` or the delivery is pending. |
+| `Init`, `vars`, `Open`, `Next`, `TypeOK` | Enumerate the renamed variable and the new `lateResult`. | Structural: the same state, renamed, plus one flag that only `NoLateResult` reads. |
+| `NoLateResult` (new) | F1's harm, restated. | With a latch a stale result left the period open for ever; with the signal it wakes at once and seals the person's follow-up with the previous Assignment's text. The guard (`ReportNeedsStartCommit`) and `f1-guard-removed` are unchanged; only the property they protect changed. |
 
-No other action, variable or invariant moved: `Create`, `StartCheck`, `StartCall`, `StartRefuse`, `ReportCommit`, `Settle`, `DeliverResume`, `DeliverLive`, `DriveCheck`, `DriveCall`, `DeliverRelease`, `StopIntent`, `StopExtension`, `StopTaskLands`, `StopTimesOut`, `AbortLandsLate`, `StopConverge`, `Crash` and `Recover` are byte-identical, and so are the other nine properties.
+Definitions that changed **only** by the new `lateResult` in their `UNCHANGED` tuple, with no change to their guard or their
+transition: `Create`, `DeliverLive`, `DeliverRelease`, `DeliverResume`, `DriveCall`, `DriveCheck`, `StartCall`,
+`StartCheck`, `StopConverge`, `StopExtension`, `StopIntent`, `StopTimesOut`.
+
+**Properties.** Eight are unchanged after the mapping above: `StoppedNeverResumes`, `NoExecutorCallAfterStopIntent`,
+`NoRelayAfterStop`, `StopLeavesQuiet`, `StopSealsLane`, `ResultRelayedOnce`, `OnePeriodOpen`, `EndedLaneSealed`. Exactly two
+changed:
+
+| Property | Change | Why it still means what it did |
+|---|---|---|
+| `DecidedPeriodCanEnd` | `latch[/p] = "aborted" \/ abortPending[p]` became `signalled[p] \/ settlePending[p]`. | A literal read of the mapping: `"aborted"` was exactly "this wait cannot be woken", which is now `TRUE`. The property still says a decided period's wait can always be released. |
+| `TypeOK` | Adds `signalled[p] \in BOOLEAN`, `settlePending[p] \in BOOLEAN` and `lateResult \in BOOLEAN`. | The type of the renamed and added variables. |
+
+`migrate-latch.ts` (new) is not a modelled action: it runs once per open, directly against Storage before `Harness.open`,
+and only rewrites a store the model can no longer start from — a live `pivot.latch` record becomes terminal `aborted`, a
+period parked on one with no result becomes the sleep `PhStart` commits, and one whose result is already recorded is left
+`waiting` so Durable's own join runs `Settle`. Both branches are covered by `recovery/recovery-latch.test.ts`; no
+invariant reads the upgrade itself.
 
 Earlier sync: `35a39d7d` (2026-12-06; the commit that ends a Ticket's period on a `failed` Report and starts a retry as a new period, with `run.sh` and `sync-check.sh` both green on it). The model moved with that change: `RetryStart` and `ProbeRetryStart` are gone, because `startRetry` and the in-period retry are deleted, and the `no-retry-stop-check` check went with them (`StartAssignChecksStop` alone is now redundant with the re-check; `no-start-assign-check` removes both); the `assignment.ts` anchor counts two `startBlocked` re-reads, and the re-check comment moved onto `startAssignment`'s. `failed` was already a terminal state of the model (`StartRefuse`, `Settle`, `DeliverResume`). The model asks no more of the retry path than of `deliver`'s Resume: a new period runs `startAssignment` like any other. `deliverJobEnd` (`deliver.ts`) records a job's end in the open period's ledger and drives it with `driveDeliveries` under `rt.lock`, as `deliver` does for a person's message, so `DeliverLive`, `DriveCheck` and `DriveCall` already describe it; it no longer calls the extension's `deliver` on its own. What this pass did NOT do: read the 51 commits that touched a covered file between `b0c3477` and the base of this change (`sync-check.sh` listed nine files as `CHANGED` before this change touched any of them), one by one. Their anchors all pass and every property holds, which is what the model can say; the read is still owed (`/maintain-formal-verification-skill`).
 
