@@ -45,7 +45,7 @@ function watchedMain() {
   };
 }
 
-// The fake Executor plus a way to wait until it was handed a Ticket's Assignment: only then can a Report reach the latch.
+// The fake Executor plus a way to wait until it was handed a Ticket's Assignment: only then can a Report decide the period.
 function trackedExecutor() {
   const executor = createFakeExecutor();
   const waiting = new Map<string, ReturnType<typeof deferred<void>>>();

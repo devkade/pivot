@@ -31,8 +31,8 @@ echo "$TLA_SHA256  $JAR" | shasum -a 256 -c - >/dev/null || { echo "tla2tools.ja
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-ALL_INVARIANTS="TypeOK StoppedNeverResumes NoExecutorCallAfterStopIntent NoRelayAfterStop StopLeavesQuiet StopSealsLane ResultRelayedOnce OnePeriodOpen EndedLaneSealed DecidedPeriodCanEnd"
-PROBES="ProbeLimitedStartRefused ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoveryAbortsLatch ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered ProbeStopBetweenStartCheckAndCall"
+ALL_INVARIANTS="TypeOK StoppedNeverResumes NoExecutorCallAfterStopIntent NoRelayAfterStop StopLeavesQuiet StopSealsLane ResultRelayedOnce OnePeriodOpen EndedLaneSealed DecidedPeriodCanEnd NoLateResult"
+PROBES="ProbeLimitedStartRefused ProbeStoppedResumedPeriod ProbeCrashAfterStopIntent ProbeRecoveryFinishedStop ProbeLiveDeliveryDriven ProbeResumedPeriodCompleted ProbeRecoverySignalsSettle ProbeStopWhileStartPending ProbeDeliverLockedOutByStop ProbeStopTimedOutThenDelivered ProbeStopBetweenStartCheckAndCall"
 
 # cfg NAME "Const=VALUE ..." "Inv1 Inv2"   writes $WORK/NAME.cfg
 cfg() {
@@ -69,8 +69,8 @@ run_all() {
   echo "-- finding F2: without the re-check that sits with no await before executor.start, a stop lands between them"
   check no-start-recheck fail:NoExecutorCallAfterStopIntent "StartRechecksStop=FALSE" "$ALL_INVARIANTS"
   check no-both-start-checks fail:NoExecutorCallAfterStopIntent "StartAssignChecksStop=FALSE StartRechecksStop=FALSE" "$ALL_INVARIANTS"
-  echo "-- finding F1 (fixed): without the start-commit guard in report.ts, a late Report leaves a period that can never end"
-  check f1-guard-removed fail:DecidedPeriodCanEnd "ReportNeedsStartCommit=FALSE" "DecidedPeriodCanEnd"
+  echo "-- finding F1 (fixed): without the start-commit guard in report.ts, a Resume period records the previous Assignment's result"
+  check f1-guard-removed fail:NoLateResult "ReportNeedsStartCommit=FALSE" "NoLateResult"
   check f1-needs-late-reports pass "ReportNeedsStartCommit=FALSE LateReports=FALSE" "$ALL_INVARIANTS"
   echo "-- each guard of the code removed in turn: the property it protects must fail"
   check no-start-commit-check fail:StopSealsLane "StartCommitChecksStop=FALSE StopConverges=FALSE" "$ALL_INVARIANTS"
@@ -82,7 +82,7 @@ run_all() {
   check no-deliver-stopping-check-alone pass "DeliverChecksStopping=FALSE" "$ALL_INVARIANTS"
   check no-rt-lock fail:NoExecutorCallAfterStopIntent "UseLock=FALSE" "$ALL_INVARIANTS"
   check no-seal-at-intent fail:StopSealsLane "StopSealsLaneAtIntent=FALSE" "$ALL_INVARIANTS"
-  check no-recovery-abort-latch fail:DecidedPeriodCanEnd "RecoveryAbortsLatch=FALSE ReportNeedsStartCommit=FALSE" "DecidedPeriodCanEnd"
+  check no-recovery-signal fail:DecidedPeriodCanEnd "RecoverySignalsSettle=FALSE" "DecidedPeriodCanEnd"
   echo "-- reachability: every probe must be violated (the situation is reachable)"
   local p
   for p in $PROBES; do check "reach-$p" "fail:$p" "" "$p"; done

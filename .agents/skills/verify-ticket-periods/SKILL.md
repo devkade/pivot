@@ -19,7 +19,8 @@ The model is `verification/ticket-periods/TicketPeriods.tla`. It checks every or
 | `ResultRelayedOnce` | A period's result is relayed at most once. | The same RESULT is posted twice. |
 | `OnePeriodOpen` | Every period before the newest ended as Completed or Dropped. | Two live runs for one Ticket. |
 | `EndedLaneSealed` | A newest period that ended has its lane sealed. | A finished Ticket's run can still be fed work. |
-| `DecidedPeriodCanEnd` | A period whose result is recorded can end (its latch is aborted or about to be). | The Ticket reads Completed but its task never ends; every follow-up answers "still settling". (Finding F1, fixed; see below.) |
+| `DecidedPeriodCanEnd` | A period whose result is recorded can end (its settle key holds a value, or the delivery is still to run). | The Ticket reads Completed but its task never ends; every follow-up answers "still settling". (Finding F1, fixed; see below.) |
+| `NoLateResult` | A period's ending result is recorded only after its start phase committed the sleep it will wake on. | A Resume period is answered with the previous Assignment's text, and the Executor never starts. (Finding F1's shape; see below.) |
 
 ## Run it
 
@@ -55,7 +56,7 @@ The runner compares each check with its expected result. V1–V7, L2 and L3 pass
 
 Introduced by `314afe4` (structure 07), which put P7's session limit (`refuseOverLimit`) between `startAssignment`'s `isStopping` check and `executor.extension.start` (`assignment.ts`). Its comment said the two "stay one step apart"; they did not: `refuseOverLimit` awaits `overLimit`, which for an Executor with a finite `maxSessions` runs a whole `harness.commit` scan of every Ticket, and the start path takes no `rt.lock`. Sequence, in the code's words (the model's `safety-current-code` counterexample of that day, 6 states; today `./run.sh trace no-start-recheck`):
 
-1. A Ticket is created and its start phase commits (lane, latch, checkpoint `settle`).
+1. A Ticket is created and its start phase commits (lane, checkpoint `settle`, the sleep on the settle signal).
 2. `startAssignment` reads `isStopping`: false.
 3. While `refuseOverLimit` awaits its scan, a person's stop takes `rt.lock` and commits its intent (`stopping`, lane sealed).
 4. `executor.extension.start` is called for the Ticket the person stopped.
@@ -72,10 +73,10 @@ Sequence, in the code's words (`./run.sh trace f1-guard-removed`, 10 states):
 
 1. A Ticket completes. Period 1 ends Completed.
 2. A person writes in its Thread. `deliver` creates period 2; its Ticket task has not run its `start` phase yet.
-3. A Report ready/dropped for the Ticket arrives (`core.report` takes only a `ticketId`). `report.ts` used to refuse only a task that already ended, so it recorded `state.result` on period 2. `checkpointOf` is undefined in phase `start`, so there was no latch to abort.
-4. Period 2's `start` phase commits: it creates the latch and moves to `settle`. Nothing aborted that latch.
+3. A Report ready/dropped for the Ticket arrives (`core.report` takes only a `ticketId`). `report.ts` used to refuse only a task that already ended, so it recorded `state.result` on period 2. `checkpointOf` is undefined in phase `start`, so there was no wait to wake.
+4. Period 2's `start` phase commits and decides whether to start the Executor from that same recorded result (`assignment.ts` `startBlocked`), so the Executor is never started for work the Ticket already decided.
 
-The period stayed open, read Completed, and every later `deliver` rejected `unavailable` ("the previous period is still settling") until a restart. The Executor was also started for a Ticket that was already decided.
+Before the latch became a signal, the period stayed open for ever (`DecidedPeriodCanEnd` caught it). With the signal the shape is still refused, and the harm it protects against is now the other half: a period that reached its sleep with a stale result would wake at once and seal the person's follow-up as the previous Assignment's text, so `NoLateResult` is the property that watch the guard.
 
 Fix: `report.ts` ignores a Report (`stage: "open"`) while the period's checkpoint is not `settle`, i.e. before its start phase committed. Regression test: `packages/core/test/report-before-start.test.ts` (RB1). The model needs `LateReports=TRUE` to reach it: it assumes an extension can call `core.report` outside a started Assignment, which today only a non-durable Executor can.
 
@@ -86,10 +87,10 @@ Each model action is one `harness.commit` or one non-commit step. Code as of the
 | Model action | Code |
 |---|---|
 | `Create` | `create-ticket.ts` `createTicketIn` |
-| `PhStart` | `ticket-task.ts` `phases.start`, the one `rt.commit` (refuse when `stopping`, else lane + latch + checkpoint) |
+| `PhStart` | `ticket-task.ts` `phases.start`, the one `rt.commit` (refuse when `stopping`; else lane creation or unseal, `assignments`, checkpoint `settle`, and the sleep on the settle signal) |
 | `StartCheck`, `StartCall` | `ticket-task.ts` after that commit: `startAssignment` (`assignment.ts`): the `isStopping` commit, then (after `refuseOverLimit`'s awaits) the second `isStopping` commit and `executor.start` as one step, then `runtime.started.add`. Takes no `rt.lock` |
 | `StartRefuse` | `assignment.ts` `refuseOverLimit`: a `failed` Report instead of a start when the Executor already runs `maxSessions` other Tickets (`executor-sessions.ts` `overLimit`) |
-| `ReportCommit`, `AbortLatch` | `report.ts` `report`: the commit, then `abortTask(latch)` |
+| `ReportCommit`, `SignalSettle` | `report.ts` `report`: the commit, then `harness.signal(TicketSettled, settleKeyOf(task))` |
 | `Settle` | `ticket-task.ts` `phases.settle` |
 | `DeliverResume`, `DeliverLive`, `DriveCheck`, `DriveCall`, `DeliverRelease` | `deliver.ts` `deliver`, `driveDeliveries`, under `rt.lock` |
 | `StopIntent`, `StopExtension`, `StopTaskLands`, `StopTimesOut`, `AbortLandsLate`, `StopConverge` | `stop.ts` `stop`, `carryOutStop`, `abortAndWait` (incl. the `STOP_WAIT_MS` timeout), `converge` |
@@ -103,6 +104,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 - `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartCheck`, `StartCall` and `StartRefuse` do not take it. The first `isStopping` and the call are two steps (F2's shape); the re-check and the call are one.
 - `OverLimit` is an unconstrained flag: the model holds one Ticket, and `overLimit` counts *other* open Tickets of the same Executor, so the situation is external to the model. The refusal's `failed` Report ends the period (`ticket-task.ts` settle seals it as the failed end), which the model carries as a fourth terminal state.
 - A period cannot end while its start continuation is pending (`Settle` needs `~cont[p] /\ ~chk[p]`): the Ticket task is sequential, so its settle phase runs after the start phase returned. Without that, a stale continuation of an earlier period could start the Executor during a later period's stop and read as a false `StopLeavesQuiet` violation (found while modelling F2).
+- The settle wait is Durable's own sleep on a signal key (`settle-signal.ts`): `signalled[p]` says whether the key holds a value. A key that already woke a wait cannot be listed again, and each period is a task of its own, so one key per period (`settle:<task id>`) is enough; the model needs no wait status beyond that.
 - `Recover` is one atomic step, run before any API call. In the code it is several steps under the lock, and it runs after `harness.resume()`, so Durable phases can overlap it.
 - The Executor extension is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled. `StartCheck` (assignment.ts) and `Recover` (recovery.ts) can also skip the call outright when `rt.executors.of(input)` resolves to nothing (a Ticket's configured executor id is not available in this process). The model still forces `execRunning' = TRUE` on those branches. Checked against the nine properties below: none requires `execRunning` to ever become `TRUE`, and the skip does not unlock any new path to a committed result, a relay or a lane change, so this is a liveness gap (a period can wait forever for its executor) accepted uncovered rather than modelled as a safety one.
 - Not covered: `retry.ts` (a retry of a failed or faulted period creates a new period, as `deliver`'s Resume does on a completed one; the model has no retry action), faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
@@ -130,6 +132,6 @@ Earlier sync: `1bc5aee` (finding F2's fix, 2026-11-13). F2 was found in the same
 
 Earlier sync: `e7d78c7` (main's console work merged into the fan-out-free core; `run.sh` and `sync-check.sh` both pass with every anchor unchanged). Since `1501745` the covered files moved by that merge only, and each hunk sits outside the model's tracked state: comment-only edits dropping ADR citations (`assignment.ts`, `recovery.ts`, `report.ts`, `stop.ts`); `deliverLanded` answering the recorded `delivered`/`resumed` result instead of a boolean, and a `trigger_owned` refusal before `deliver`'s first commit when another Ticket holds the Trigger (`deliver.ts`, a read and a throw, no commit of their own); `report` carrying a `progress` Report's `heartbeat` into `latestReport` (`report.ts`, a Report that records no result and ends no period, an assumption the bounds already name); an unregistered Executor extension skipped with a warning and instructions appended at Assignment setup (`ticket-task.ts`); registry building, `applyMainSettings`, `reconfigure` and `setAgent` (`runtime.ts`, settings, not the lock or a period step). `receive`'s `deliverTo` drives the named Ticket through `deliver` itself, so it adds no step the model's deliver action does not already cover. Earlier: `9f2bf80` deleted every branch that only ran with `routing.fanout` on; fan-out was never in the model, so no action changed.
 
-Covered files: `packages/core/src/ticket-task.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `executor-sessions.ts` (`overLimit`, on the start path), `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
+Covered files: `packages/core/src/ticket-task.ts`, `settle-signal.ts`, `migrate-latch.ts`, `report.ts`, `deliver.ts`, `stop.ts`, `recovery.ts`, `assignment.ts`, `executor-sessions.ts` (`overLimit`, on the start path), `ticket-lookup.ts`, `runtime.ts` (the `lock` function only).
 
 Tool: TLC 2.19 from `tla2tools.jar` 1.7.4, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.

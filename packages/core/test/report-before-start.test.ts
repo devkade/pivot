@@ -6,7 +6,7 @@ import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { holdAt, lastPeriod, openTicket, resume, withStop } from "./stop-kit.ts";
 
 // Finding F1 of verification/ticket-periods: a Report that reaches a Resume period before its start phase committed must
-// not record a result. The start phase creates the latch afterwards, and nothing would abort it.
+// not record a result. The start phase commits the settle sleep afterwards, and nothing would signal it.
 test("RB1: a Report that reaches a Resume period before its start phase committed is ignored; the period runs and ends", TEST_OPTIONS, async () => {
   const start = holdAt("ticket.before-start-commit", 2);
   await withStop({ holds: [start] }, async (world) => {

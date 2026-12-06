@@ -81,7 +81,7 @@ All input goes through the Router in the 1st milestone. The deterministic part f
 
 ![Ticket lifecycle](figures/09-ticket-lifecycle.svg)
 
-A Ticket's open period is one Durable task waiting on a latch. Its ID is deterministic. Tickets link to Threads by structure only: their Start Thread and Attached Threads.
+A Ticket's open period is one Durable task. Once its Assignment has started, it sleeps on that period's settle-signal key, and an ending Report delivers the signal; the period may then wait on a person for as long as it takes. Its ID is deterministic. Tickets link to Threads by structure only: their Start Thread and Attached Threads.
 
 ## Ownership and cancellation
 

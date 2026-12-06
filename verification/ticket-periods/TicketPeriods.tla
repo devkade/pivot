@@ -33,7 +33,7 @@ CONSTANTS
     DriveChecksStop,         \* deliver.ts driveDeliveries: `state?.stopping === true` => return
     StopSealsLaneAtIntent,   \* stop.ts S1: configure(lane, {model: null}) in the intent commit
     StopConverges,           \* stop.ts converge(): re-seal and re-stop a lane that is still configured
-    RecoveryAbortsLatch      \* recovery.ts: result recorded => abortTask(latch)
+    RecoverySignalsSettle    \* recovery.ts: result recorded => harness.signal(TicketSettled) again
 
 P == 1..MaxP
 Ended == {"completed", "dropped", "stopped", "failed"}
@@ -41,8 +41,8 @@ Open == {"start", "settle"}
 
 VARIABLES
     np,            \* number of periods; the newest is np (Code: periodsIn(tx).at(-1))
-    pst, stopping, result, latch,
-    abortPending,  \* a Report committed and report() has not yet run abortTask(latch) (volatile)
+    pst, stopping, result, signalled,
+    settlePending, \* a Report committed a result and its settle signal is not delivered yet (volatile)
     ledger,        \* a delivery entry exists in the period's TicketStateDoc.deliveries
     driven,        \* rt.driven marker (volatile)
     started,       \* rt.started marker (volatile)
@@ -55,19 +55,23 @@ VARIABLES
     abortInFlight, \* stop's abortTask(ticket task) was issued and the stop gave up waiting for it (unavailable)
     needRecovery, crashes, stops,
     \* history flags: set when something forbidden happens; invariants say they stay FALSE
-    execAfterStop, relayAfterStop, resultRelays, stopReturned
+    execAfterStop, relayAfterStop, resultRelays, stopReturned,
+    \* A Report recorded a period's result while that period was still in phase "start" (finding F1's shape). Finding F1's
+    \* harm changed with the latch: the period is no longer left open, it wakes at once on the key it will sleep on and
+    \* ends with the previous Assignment's text, so the person's follow-up is answered by work it never asked for.
+    lateResult
 
-vars == <<np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+vars == <<np, pst, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk,
           laneExists, laneSealed, execRunning, lk, stopPc, drv, delPending, abortInFlight,
-          needRecovery, crashes, stops, execAfterStop, relayAfterStop, resultRelays, stopReturned>>
+          needRecovery, crashes, stops, execAfterStop, relayAfterStop, resultRelays, stopReturned, lateResult>>
 
 Init ==
     /\ np = 0
     /\ pst = [p \in P |-> "none"]
     /\ stopping = [p \in P |-> FALSE]
     /\ result = [p \in P |-> "none"]
-    /\ latch = [p \in P |-> "none"]
-    /\ abortPending = [p \in P |-> FALSE]
+    /\ signalled = [p \in P |-> FALSE]
+    /\ settlePending = [p \in P |-> FALSE]
     /\ ledger = [p \in P |-> FALSE]
     /\ driven = [p \in P |-> FALSE]
     /\ started = [p \in P |-> FALSE]
@@ -88,6 +92,7 @@ Init ==
     /\ relayAfterStop = FALSE
     /\ resultRelays = [p \in P |-> 0]
     /\ stopReturned = FALSE
+    /\ lateResult = FALSE
 
 Free == ~UseLock \/ lk = "none"
 Take(h) == IF UseLock THEN lk' = h ELSE lk' = lk
@@ -98,24 +103,23 @@ Create ==
     /\ ~needRecovery /\ np = 0
     /\ np' = 1
     /\ pst' = [pst EXCEPT ![1] = "start"]
-    /\ UNCHANGED <<abortInFlight, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, signalled, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
 \* ------------------------------------------------------------ Start phase
-\* Code: ticket-task.ts phases.start, the one rt.commit: refuse when stopping, else unseal/create the lane,
-\* create the latch, move the checkpoint to "settle".
+\* Code: ticket-task.ts phases.start, the one rt.commit: refuse when stopping; else unseal or create the lane, set
+\* `assignments`, move the checkpoint to "settle" and return the sleep on the settle key (signal or deadline).
 PhStart(p) ==
     /\ p = np /\ pst[p] = "start"
     /\ IF StartCommitChecksStop /\ stopping[p]
          THEN /\ pst' = [pst EXCEPT ![p] = "stopped"]
-              /\ UNCHANGED <<latch, laneExists, laneSealed, cont>>
+              /\ UNCHANGED <<laneExists, laneSealed, cont>>
          ELSE /\ pst' = [pst EXCEPT ![p] = "settle"]
-              /\ latch' = [latch EXCEPT ![p] = "live"]
               /\ laneExists' = TRUE
               /\ laneSealed' = FALSE
               /\ cont' = [cont EXCEPT ![p] = TRUE]
-    /\ UNCHANGED <<abortInFlight, np, stopping, result, abortPending, ledger, driven, started, chk, execRunning, lk, stopPc,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, stopping, result, signalled, settlePending, ledger, driven, started, chk, execRunning, lk, stopPc,
                    drv, delPending, needRecovery, crashes, stops, execAfterStop, relayAfterStop,
                    resultRelays, stopReturned>>
 
@@ -132,7 +136,7 @@ StartCheck(p) ==
               /\ UNCHANGED chk
          ELSE /\ chk' = [chk EXCEPT ![p] = TRUE]
               /\ UNCHANGED started
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, laneExists, laneSealed,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -145,7 +149,7 @@ StartCall(p) ==
     /\ started' = [started EXCEPT ![p] = TRUE]
     /\ execRunning' = TRUE
     /\ execAfterStop' = (execAfterStop \/ stopping[p])
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, cont, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, cont, laneExists,
                    laneSealed, lk, stopPc, drv, delPending, needRecovery, crashes, stops, relayAfterStop,
                    resultRelays, stopReturned>>
 
@@ -160,18 +164,19 @@ StartRefuse(p) ==
     /\ result' = [result EXCEPT ![p] = "failed"]
     /\ resultRelays' = [resultRelays EXCEPT ![p] = @ + 1]
     /\ relayAfterStop' = (relayAfterStop \/ stopping[p])
-    /\ abortPending' = [abortPending EXCEPT ![p] = (latch[p] # "none")]
+    /\ settlePending' = [settlePending EXCEPT ![p] = ~signalled[p]]
     /\ chk' = [chk EXCEPT ![p] = FALSE]
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, latch, ledger, driven, started, cont, laneExists, laneSealed,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, signalled, ledger, driven, started, cont, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, stopReturned>>
 
 \* ---------------------------------------------------------------- Report
-\* Code: report.ts, one commit; then harness.abortTask(latch).  Only the ending states matter here.
+\* Code: report.ts, one commit; then harness.signal(TicketSettled, settleKeyOf(task)).  Only the ending states matter here.
 \* Who may call: a running Executor in phase "settle"; with LateReports also an Executor that is not tied to a
 \* started Assignment (core.report takes only a ticketId), which can reach a Resume period still in phase "start".
 \* With ReportNeedsStartCommit (the code since the F1 fix) such a Report is ignored; without it, it records a result
-\* while no latch exists yet (finding F1).
+\* while its start phase has not committed the sleep yet (finding F1). A sleep has no deadline: `signalled[p]` is the
+\* only way the period's wait ends, so a period waiting on a person stays open however long the person takes.
 ReportCommit(p, s) ==
     /\ ~needRecovery /\ p = np /\ pst[p] \in Open
     /\ \/ pst[p] = "settle" /\ execRunning
@@ -181,30 +186,33 @@ ReportCommit(p, s) ==
     /\ result' = [result EXCEPT ![p] = s]
     /\ resultRelays' = [resultRelays EXCEPT ![p] = @ + 1]
     /\ relayAfterStop' = (relayAfterStop \/ stopping[p])
-    /\ abortPending' = [abortPending EXCEPT ![p] = (latch[p] # "none")]
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, latch, ledger, driven, started, cont, chk, laneExists, laneSealed,
+    /\ settlePending' = [settlePending EXCEPT ![p] = ~signalled[p]]
+    /\ lateResult' = (lateResult \/ pst[p] = "start")
+    /\ UNCHANGED <<abortInFlight, np, pst, stopping, signalled, ledger, driven, started, cont, chk, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, stopReturned>>
 
-\* Code: report.ts `if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch)`.
-AbortLatch(p) ==
-    /\ abortPending[p]
-    /\ latch' = [latch EXCEPT ![p] = "aborted"]
-    /\ abortPending' = [abortPending EXCEPT ![p] = FALSE]
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, ledger, driven, started, cont, chk, laneExists, laneSealed,
+\* Code: report.ts `if (committed.settle !== undefined) await rt.harness.signal(committed.settle, TicketSettled, key, ...)`.
+\* The period's sleep wakes on that key; the deadline is the backstop. Nothing has to be aborted to wake it, which is why
+\* the model no longer has a wait status to reach: `signalled[p]` is enough for Settle's guard.
+SignalSettle(p) ==
+    /\ settlePending[p]
+    /\ signalled' = [signalled EXCEPT ![p] = TRUE]
+    /\ settlePending' = [settlePending EXCEPT ![p] = FALSE]
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, ledger, driven, started, cont, chk, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
 \* Code: ticket-task.ts phases.settle commit: seal the lane, end the task with the recorded result.
 Settle(p) ==
-    /\ pst[p] = "settle" /\ latch[p] = "aborted" /\ result[p] # "none"
+    /\ pst[p] = "settle" /\ signalled[p] /\ result[p] # "none"
     \* The Ticket task is sequential: its settle phase runs after its start phase returned, so a period cannot end
     \* while the start continuation is still pending (StartCheck before StartCall, or a check that has not run yet).
     /\ ~cont[p] /\ ~chk[p]
     /\ pst' = [pst EXCEPT ![p] = IF result[p] = "dropped" THEN "dropped" ELSE IF result[p] = "failed" THEN "failed" ELSE "completed"]
     /\ laneSealed' = TRUE
     /\ execRunning' = FALSE
-    /\ UNCHANGED <<abortInFlight, np, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    lk, stopPc, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -215,7 +223,7 @@ DeliverResume ==
     /\ pst[np] \in {"completed", "dropped", "failed"} /\ np < MaxP
     /\ np' = np + 1
     /\ pst' = [pst EXCEPT ![np + 1] = "start"]
-    /\ UNCHANGED <<abortInFlight, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, signalled, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
@@ -228,7 +236,7 @@ DeliverLive ==
     /\ ledger' = [ledger EXCEPT ![np] = TRUE]
     /\ Take("deliver")
     /\ delPending' = TRUE
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, stopPc, drv, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -244,7 +252,7 @@ DriveCheck ==
     /\ \/ ~UseLock \/ lk = "none" \/ (lk = "deliver" /\ delPending)
     /\ drv' = np
     /\ IF UseLock /\ lk = "none" THEN lk' = "drive" ELSE lk' = lk
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk,
                    laneExists, laneSealed, execRunning, stopPc, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
@@ -255,7 +263,7 @@ DriveCall ==
     /\ drv' = 0
     /\ delPending' = FALSE
     /\ IF lk \in {"drive", "deliver"} THEN lk' = "none" ELSE lk' = lk
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, started, cont, chk, laneExists,
                    laneSealed, execRunning, stopPc, needRecovery, crashes, stops, relayAfterStop,
                    resultRelays, stopReturned>>
 
@@ -264,7 +272,7 @@ DeliverRelease ==
     /\ delPending /\ drv = 0 /\ ~DriveWouldFire
     /\ delPending' = FALSE
     /\ IF lk = "deliver" THEN lk' = "none" ELSE lk' = lk
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk,
                    laneExists, laneSealed, execRunning, stopPc, drv, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
@@ -278,7 +286,7 @@ StopIntent ==
     /\ Take("stop")
     /\ stopPc' = "extension"
     /\ stops' = stops + 1
-    /\ UNCHANGED <<abortInFlight, np, pst, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    execRunning, drv, delPending, needRecovery, crashes, execAfterStop, relayAfterStop,
                    resultRelays, stopReturned>>
 
@@ -287,20 +295,19 @@ StopExtension ==
     /\ stopPc = "extension"
     /\ execRunning' = FALSE
     /\ stopPc' = "task"
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk,
                    laneExists, laneSealed, lk, drv, delPending, needRecovery, crashes, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
 \* Code: abortAndWait(): harness.abortTask(ticket task) joins a phase that is still running, then waits for the end.
-\* The abort lands (the task is terminal, its latch aborted with it) or, after STOP_WAIT_MS, stop() rejects
+\* The abort lands (the task is terminal) or, after STOP_WAIT_MS, stop() rejects
 \* `unavailable` and releases the lock while the Ticket is still ending.
 StopTaskLands ==
     /\ stopPc = "task"
     /\ pst' = [pst EXCEPT ![np] = "stopped"]
-    /\ latch' = [latch EXCEPT ![np] = IF @ = "live" THEN "aborted" ELSE @]
-    /\ abortPending' = [abortPending EXCEPT ![np] = FALSE]
+    /\ settlePending' = [settlePending EXCEPT ![np] = FALSE]
     /\ stopPc' = "converge"
-    /\ UNCHANGED <<abortInFlight, np, stopping, result, ledger, driven, started, cont, chk, laneExists, laneSealed,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, stopping, result, signalled, ledger, driven, started, cont, chk, laneExists, laneSealed,
                    execRunning, lk, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -309,7 +316,7 @@ StopTimesOut ==
     /\ abortInFlight' = TRUE
     /\ IF UseLock THEN lk' = "none" ELSE lk' = lk
     /\ stopPc' = "idle"
-    /\ UNCHANGED <<np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk, laneExists,
+    /\ UNCHANGED <<np, pst, lateResult, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk, laneExists,
                    laneSealed, execRunning, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -318,9 +325,8 @@ AbortLandsLate ==
     /\ abortInFlight /\ pst[np] \in Open
     /\ abortInFlight' = FALSE
     /\ pst' = [pst EXCEPT ![np] = "stopped"]
-    /\ latch' = [latch EXCEPT ![np] = IF @ = "live" THEN "aborted" ELSE @]
-    /\ abortPending' = [abortPending EXCEPT ![np] = FALSE]
-    /\ UNCHANGED <<np, stopping, result, ledger, driven, started, cont, chk, laneExists, laneSealed,
+    /\ settlePending' = [settlePending EXCEPT ![np] = FALSE]
+    /\ UNCHANGED <<np, stopping, result, signalled, lateResult, ledger, driven, started, cont, chk, laneExists, laneSealed,
                    execRunning, lk, stopPc, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays, stopReturned>>
 
@@ -333,7 +339,7 @@ StopConverge ==
     /\ IF UseLock THEN lk' = "none" ELSE lk' = lk
     /\ stopPc' = "idle"
     /\ stopReturned' = TRUE
-    /\ UNCHANGED <<abortInFlight, np, pst, stopping, result, latch, abortPending, ledger, driven, started, cont, chk,
+    /\ UNCHANGED <<abortInFlight, lateResult, np, pst, stopping, result, signalled, settlePending, ledger, driven, started, cont, chk,
                    laneExists, drv, delPending, needRecovery, crashes, stops, execAfterStop,
                    relayAfterStop, resultRelays>>
 
@@ -345,12 +351,12 @@ Crash ==
     /\ driven' = [p \in P |-> FALSE]
     /\ cont' = [p \in P |-> FALSE]
     /\ chk' = [p \in P |-> FALSE]
-    /\ abortPending' = [p \in P |-> FALSE]
+    /\ settlePending' = [p \in P |-> FALSE]
     /\ lk' = "none" /\ stopPc' = "idle" /\ drv' = 0 /\ delPending' = FALSE
     /\ abortInFlight' = FALSE
     /\ needRecovery' = TRUE
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<np, pst, stopping, result, latch, ledger, laneExists, laneSealed, execRunning, stops,
+    /\ UNCHANGED <<np, pst, lateResult, stopping, result, signalled, ledger, laneExists, laneSealed, execRunning, stops,
                    execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
 \* Code: recovery.ts recoverAssignments, for the one open period.  Modelled as one step (see the skill).
@@ -358,27 +364,26 @@ Recover ==
     /\ needRecovery /\ Free
     /\ needRecovery' = FALSE
     /\ IF np = 0 \/ pst[np] \notin Open
-         THEN UNCHANGED <<pst, latch, laneSealed, execRunning, started>>
+         THEN UNCHANGED <<pst, signalled, laneSealed, execRunning, started>>
        ELSE IF stopping[np]
          THEN /\ pst' = [pst EXCEPT ![np] = "stopped"]
-              /\ latch' = [latch EXCEPT ![np] = IF @ = "live" THEN "aborted" ELSE @]
               /\ laneSealed' = IF laneExists THEN TRUE ELSE laneSealed
               /\ execRunning' = FALSE
-              /\ UNCHANGED started
+              /\ UNCHANGED <<started, signalled>>
        ELSE IF pst[np] = "settle" /\ result[np] # "none"
-         THEN /\ latch' = [latch EXCEPT ![np] = IF RecoveryAbortsLatch THEN "aborted" ELSE @]
+         THEN /\ signalled' = [signalled EXCEPT ![np] = RecoverySignalsSettle \/ signalled[np]]
               /\ UNCHANGED <<pst, laneSealed, execRunning, started>>
        ELSE IF pst[np] = "settle"
          THEN /\ execRunning' = TRUE
               /\ started' = [started EXCEPT ![np] = TRUE]
-              /\ UNCHANGED <<pst, latch, laneSealed>>
-       ELSE UNCHANGED <<pst, latch, laneSealed, execRunning, started>>
-    /\ UNCHANGED <<abortInFlight, np, stopping, result, abortPending, ledger, driven, cont, chk, laneExists, lk, stopPc, drv,
+              /\ UNCHANGED <<pst, signalled, laneSealed>>
+       ELSE UNCHANGED <<pst, signalled, laneSealed, execRunning, started>>
+    /\ UNCHANGED <<abortInFlight, lateResult, np, stopping, result, settlePending, ledger, driven, cont, chk, laneExists, lk, stopPc, drv,
                    delPending, crashes, stops, execAfterStop, relayAfterStop, resultRelays, stopReturned>>
 
 Next ==
     \/ Create \/ Crash \/ Recover
-    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ StartRefuse(p) \/ AbortLatch(p) \/ Settle(p)
+    \/ \E p \in P : PhStart(p) \/ StartCheck(p) \/ StartCall(p) \/ StartRefuse(p) \/ SignalSettle(p) \/ Settle(p)
     \/ \E p \in P, s \in {"ready", "dropped"} : ReportCommit(p, s)
     \/ DeliverResume \/ DeliverLive \/ DriveCheck \/ DriveCall \/ DeliverRelease
     \/ StopIntent \/ StopExtension \/ StopTaskLands \/ StopTimesOut \/ AbortLandsLate \/ StopConverge
@@ -392,6 +397,8 @@ TypeOK ==
     /\ lk \in {"none", "stop", "deliver", "drive"}
     /\ stopPc \in {"idle", "extension", "task", "converge"}
     /\ abortInFlight \in BOOLEAN
+    /\ \A p \in P : signalled[p] \in BOOLEAN /\ settlePending[p] \in BOOLEAN
+    /\ lateResult \in BOOLEAN
 
 \* P1. A stop is final: the period with a stop intent is the newest, and no period follows a stopped one.
 \*     (docs: "A Ticket a person stopped never resumes")
@@ -422,11 +429,15 @@ OnePeriodOpen == \A p \in P : p < np => pst[p] \in {"completed", "dropped", "fai
 \* P7. A newest period that ended has its lane sealed.
 EndedLaneSealed == np > 0 /\ pst[np] \in Ended => (laneExists => laneSealed)
 
-\* P8. A period whose result is recorded can end: its latch is aborted, or the abort is still to run,
-\*     or Recovery has not run yet.  (Otherwise the Ticket task waits on the latch for ever.)
+\* P10. A period's ending result is recorded only after its start phase committed the sleep it will wake on.
+\*      (Otherwise a Resume period is answered with the previous Assignment's text and the Executor never starts.)
+NoLateResult == ~lateResult
+
+\* P8. A period whose result is recorded can end: its settle key holds a value, or the delivery is still to run, or
+\*     Recovery has not run yet.  (Otherwise the Ticket task sleeps until its 7-day deadline and ends with no result.)
 DecidedPeriodCanEnd ==
     \A p \in P : (pst[p] = "settle" /\ result[p] # "none" /\ ~needRecovery)
-                    => (latch[p] = "aborted" \/ abortPending[p])
+                    => (signalled[p] \/ settlePending[p])
 
 \* ------------------------------------------------------------ Reachability
 \* Each probe is the negation of a situation that must be reachable.  run.sh expects TLC to VIOLATE every probe:
@@ -436,7 +447,7 @@ ProbeCrashAfterStopIntent  == ~(stopping[1] /\ needRecovery)
 ProbeRecoveryFinishedStop  == ~(pst[1] = "stopped" /\ ~stopReturned /\ ~needRecovery)
 ProbeLiveDeliveryDriven    == ~(driven[1])
 ProbeResumedPeriodCompleted == ~(pst[2] = "completed")
-ProbeRecoveryAbortsLatch   == ~(needRecovery /\ np > 0 /\ pst[np] = "settle" /\ result[np] # "none" /\ latch[np] = "live")
+ProbeRecoverySignalsSettle   == ~(needRecovery /\ np > 0 /\ pst[np] = "settle" /\ result[np] # "none" /\ ~signalled[np])
 ProbeStopWhileStartPending == ~(np > 0 /\ stopping[np] /\ pst[np] = "start")
 ProbeDeliverLockedOutByStop == ~(np > 0 /\ lk = "stop" /\ ledger[np])
 ProbeStopBetweenStartCheckAndCall == ~(\E p \in P : chk[p] /\ stopping[p])

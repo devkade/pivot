@@ -6,6 +6,7 @@ import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, threadChannelOf } fro
 import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
 import { faultText, titleOf } from "./messages.ts";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -24,7 +25,7 @@ const backoffMs = (attempts: number): number => Math.min(OUTBOX_BACKOFF_MAX_MS, 
 export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
   return rt.telemetry.startSpan({ name: "pivot.recovery" }, async (span) => {
     let assignments = 0;
-    let latches = 0;
+    let settles = 0;
     let faulted = 0;
     let stopped = 0;
     let waiting = 0;
@@ -41,8 +42,10 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
       }
       if (checkpoint?.phase !== "settle" || !state) continue;
       if (state.result !== null) {
-        await rt.harness.abortTask(checkpoint.latch as TaskId, CTX);
-        latches += 1;
+        // A Report recorded the result and the process died before its signal. Delivering it again is the same key, so the
+        // period wakes exactly as the Report would have woken it; nothing replays the extension's Report.
+        await rt.harness.signal(record.id as TaskId, TicketSettled, settleKeyOf(record.id), {}, CTX);
+        settles += 1;
         continue;
       }
       const input = inputOf(record);
@@ -63,7 +66,7 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
       });
       assignments += 1;
     }
-    span.setAttributes({ assignments, latches, faulted, stopped, waiting });
+    span.setAttributes({ assignments, settles, faulted, stopped, waiting });
   });
 }
 

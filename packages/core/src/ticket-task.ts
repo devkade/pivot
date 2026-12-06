@@ -1,5 +1,6 @@
 import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, AgentState, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
@@ -11,7 +12,6 @@ import type { Runtime, TicketTask } from "./runtime-context.ts";
 import { createOpeningTask } from "./thread-opening.ts";
 import { endedAs, type Finished, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
-const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
 const EXECUTOR_RECHECK_MS = 30_000;
 
@@ -57,16 +57,6 @@ function resumeChangeFor(registry: RegistrySnapshot, profile: ExecutorAgentProfi
 }
 
 export function createTicketTasks(runtimeOf: () => Runtime) {
-  const Latch = defineTask<null, { phase: "wait" }, null>({
-    name: "pivot.latch",
-    version: 1,
-    initial: () => ({ phase: "wait" }),
-    phases: {
-      wait: (_task, rt, context) => rt.sleepUntil(rt.now() + LATCH_SLEEP_MS, { phase: "wait" }, context),
-    },
-    abort: (_task, rt, context) => rt.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
-  });
-
   const Ticket: TicketTask = defineTask<TicketInput, TicketCheckpoint, TicketResult>({
     name: "pivot.ticket",
     version: 1,
@@ -91,7 +81,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }
         const assignment: Assignment = assignmentOf(input);
         const profile = executor.extension.agentProfile?.(assignment);
-        const made: { lane?: ConversationId; latch?: TaskId } = {};
+        const made: { lane?: ConversationId } = {};
         const place = profile ? await placementOf(runtime, input, input.lane as ConversationId | null, profile, rt.signal) : undefined;
 
         await runtime.failpoint("ticket.before-start-commit");
@@ -115,16 +105,16 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             const main = await tx.doc(AgentDoc, runtime.root.id);
             await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
           }
-          const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
-          made.latch = latch;
           state.assignments = 1;
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();
+          // The period is decided from here: it sleeps on the settle signal a Report (or Recovery) delivers. Durable owns
+          // the wait, so nothing has to abort a child to wake it, and there is no deadline: a period may wait for a
+          // person for as long as it takes, and only a person's stop ends it from the outside.
           return {
-            status: "waiting",
-            on: [latch],
-            policy: "allSettled",
-            checkpoint: { phase: "settle", lane: made.lane ?? null, latch },
+            status: "sleeping",
+            signals: [TicketSettled.key(settleKeyOf(task.id))],
+            checkpoint: { phase: "settle", lane: made.lane ?? null },
           };
         }, context);
         if (refused) {
@@ -156,7 +146,11 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           const state = await tx.doc(TicketStateDoc, task.id);
           const result = state.result;
           if (lane !== null) await configure(tx, lane, { model: null });
-          if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
+          // Unreachable while only report.ts and recovery.ts deliver the signal, and both do it after recording a result
+          // in the same period. Faulted rather than aborted, because a store found in this state must stay retryable.
+          if (result === null) {
+            return { status: "terminal", outcome: { status: "faulted", error: { message: "the settle signal arrived with no recorded result" } } };
+          }
           finished = endedAs(result.state);
           return {
             status: "terminal",
@@ -178,5 +172,5 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
     },
   });
 
-  return { Ticket, Latch, Opening: createOpeningTask(runtimeOf) };
+  return { Ticket, Opening: createOpeningTask(runtimeOf) };
 }
