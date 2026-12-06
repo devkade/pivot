@@ -64,7 +64,7 @@ Harm: the Executor is told to start work on a stopped Ticket; in the worse order
 
 Replay on the real code, now a committed test: `packages/core/test/start-stop-gap.test.ts` holds the Ticket at `ticket.after-start-commit` and a concurrent `stop` at `stop.before-commit`, releases the Ticket, then the stop after k microtask turns (k = 0..40), with `maxSessions: 5` and without a limit. Before the fix, k = 1..28 gave `stop intent committed -> executor.start -> executor.stop` with the stop answering `stopped`; with no limit it never did (the window is two microtask turns, and the built-in Executor's default is `Infinity`, which is why production never showed it).
 
-Fix: `startAssignment` and `startRetry` re-read `isStopping` after `refuseOverLimit`'s awaits, where nothing awaits between that read and `executor.start`. The model's `StartCall` carries that re-check as part of its own step (`StartRechecksStop`), which is what keeps the property true; `sync-check.sh` pins the re-check.
+Fix: `startAssignment` re-reads `isStopping` after `refuseOverLimit`'s awaits, where nothing awaits between that read and `executor.start` (the retry path's own start, `startRetry`, was removed when a failed Report began to end the period; a retry now starts a period, which runs `startAssignment`). The model's `StartCall` carries that re-check as part of its own step (`StartRechecksStop`), which is what keeps the property true; `sync-check.sh` pins the re-check.
 
 ## Finding F1 (fixed): a late Report left a Resume period open for ever
 
@@ -89,7 +89,6 @@ Each model action is one `harness.commit` or one non-commit step. Code as of the
 | `PhStart` | `ticket-task.ts` `phases.start`, the one `rt.commit` (refuse when `stopping`, else lane + latch + checkpoint) |
 | `StartCheck`, `StartCall` | `ticket-task.ts` after that commit: `startAssignment` (`assignment.ts`): the `isStopping` commit, then (after `refuseOverLimit`'s awaits) the second `isStopping` commit and `executor.start` as one step, then `runtime.started.add`. Takes no `rt.lock` |
 | `StartRefuse` | `assignment.ts` `refuseOverLimit`: a `failed` Report instead of a start when the Executor already runs `maxSessions` other Tickets (`executor-sessions.ts` `overLimit`) |
-| `RetryStart` | `assignment.ts` `startRetry`: the retry path's start, whose check and call are one step |
 | `ReportCommit`, `AbortLatch` | `report.ts` `report`: the commit, then `abortTask(latch)` |
 | `Settle` | `ticket-task.ts` `phases.settle` |
 | `DeliverResume`, `DeliverLive`, `DriveCheck`, `DriveCall`, `DeliverRelease` | `deliver.ts` `deliver`, `driveDeliveries`, under `rt.lock` |
@@ -101,12 +100,12 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 ## Bounds and assumptions (a pass covers exactly this)
 
 - One Ticket, at most 3 periods, at most 2 crashes, at most 2 stop intents, one delivery entry per period, Reports of state `ready` or `dropped` only.
-- `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartCheck`, `StartCall`, `StartRefuse` and `RetryStart` do not take it. The first `isStopping` and the call are two steps (F2's shape); the re-check and the call are one.
-- `OverLimit` is an unconstrained flag: the model holds one Ticket, and `overLimit` counts *other* open Tickets of the same Executor, so the situation is external to the model. The refusal's `failed` Report ends the period (`report.ts` `ticket-finished outcome failed`), which the model carries as a fourth terminal state.
+- `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartCheck`, `StartCall` and `StartRefuse` do not take it. The first `isStopping` and the call are two steps (F2's shape); the re-check and the call are one.
+- `OverLimit` is an unconstrained flag: the model holds one Ticket, and `overLimit` counts *other* open Tickets of the same Executor, so the situation is external to the model. The refusal's `failed` Report ends the period (`ticket-task.ts` settle seals it as the failed end), which the model carries as a fourth terminal state.
 - A period cannot end while its start continuation is pending (`Settle` needs `~cont[p] /\ ~chk[p]`): the Ticket task is sequential, so its settle phase runs after the start phase returned. Without that, a stale continuation of an earlier period could start the Executor during a later period's stop and read as a false `StopLeavesQuiet` violation (found while modelling F2).
 - `Recover` is one atomic step, run before any API call. In the code it is several steps under the lock, and it runs after `harness.resume()`, so Durable phases can overlap it.
 - The Executor extension is a black box with two observable facts: `execRunning` and "was called after the stop intent". Its internal ordering (`start` still in flight when `stop` arrives) is not modelled. `StartCheck` (assignment.ts) and `Recover` (recovery.ts) can also skip the call outright when `rt.executors.of(input)` resolves to nothing (a Ticket's configured executor id is not available in this process). The model still forces `execRunning' = TRUE` on those branches. Checked against the nine properties below: none requires `execRunning` to ever become `TRUE`, and the skip does not unlock any new path to a committed result, a relay or a lane change, so this is a liveness gap (a period can wait forever for its executor) accepted uncovered rather than modelled as a safety one.
-- Not covered: `retry.ts` (the retry machinery around a start; `RetryStart` covers only the start itself), faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
+- Not covered: `retry.ts` (a retry of a failed or faulted period creates a new period, as `deliver`'s Resume does on a completed one; the model has no retry action), faulted periods (a Ticket task that throws), Source/receive/outbox/compaction, the Main Session, multiple Tickets, a foreign abort (`probe.abortTicket`, which ends a Ticket as Stopped without a stop), more than one process.
 - Safety only; nothing here proves that a Ticket eventually finishes.
 
 ## When you change covered code

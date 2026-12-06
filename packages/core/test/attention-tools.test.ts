@@ -155,7 +155,7 @@ test("e723beac: only accepted Reports that answer the run count as reported", TE
   const padding = fc.array(fc.constantFrom(" ", "\t", "\n", "\u00a0", "\u2003"), { minLength: 1, maxLength: 6 }).map((chars) => chars.join(""));
   await fc.assert(fc.asyncProperty(fc.constantFrom(...states), fc.constantFrom(...questions), padding, fc.string({ maxLength: 24 }), async (state, kind, space, suffix) => {
     const question = kind === "absent" ? undefined : kind === "empty" ? "" : kind === "whitespace" ? space : `${space}Which range? ${suffix}${space}`;
-    const acceptsReport = kind === "absent" || (kind === "substantive" && state !== "ready" && state !== "dropped");
+    const acceptsReport = kind === "absent" || (kind === "substantive" && state !== "ready" && state !== "dropped" && state !== "failed");
     const executor = profileExecutor({ submit: false });
     const exec = execForQuestions(({ first }) => first ? rep({ state, text: "work update", ...(question === undefined ? {} : { question }) }) : undefined);
     await withAttention({ exec, executor }, async ({ pivot, ticket }) => {
@@ -183,7 +183,7 @@ test("MX6: a run with no Report is nudged twice, then the extension reports fail
     assert.equal(silent.calls.length, 3, "the run and two nudges");
     assert.equal(executor.nudges.length, 2);
     const view = await viewOf(pivot, ticketId);
-    assert.equal(view.status, "working");
+    assert.equal(view.status, "failed");
     assert.equal(view.stage, "open");
     assert.deepEqual(view.questions, []);
     assert.equal(view.latestReport?.state, "failed");

@@ -11,7 +11,6 @@ import {
   faultedTicket,
   holdAt,
   lastPeriod,
-  latestReportIs,
   modelCalls,
   openTicket,
   periodIs,
@@ -79,7 +78,6 @@ test("SA2: stop twice, in sequence and at once: one stop, one aborted task, no s
 
 const VARIANTS = [
   { name: "working", status: "working", plan: undefined },
-  { name: "failed", status: "working", plan: reportsPlan({ state: "failed", text: "could not do it" }) },
   { name: "attention", status: "attention", plan: reportsPlan({ state: "progress", text: "halfway", question: QUESTION }) },
   { name: "blocked", status: "blocked", plan: reportsPlan({ state: "blocked", text: "need input" }) },
   { name: "idle", status: "idle", plan: reportsPlan({ state: "idle", text: "waiting for the data" }) },
@@ -92,7 +90,6 @@ test("SA3: stop in each open status ends Stopped with no questions and relays no
       const { pivot, telemetry, main } = world;
       const { ticketId } = await openTicket(world);
       if (variant.name === "working") await world.exec.whenCalls(1);
-      else if (variant.name === "failed") await latestReportIs(world, ticketId, "failed");
       else await waitStatus(pivot, telemetry, ticketId, variant.status);
       assert.equal(await statusOf(pivot, ticketId), variant.status, variant.name);
       await pivot.probe.mainIdle();
@@ -109,7 +106,7 @@ test("SA3: stop in each open status ends Stopped with no questions and relays no
   }
 });
 
-test("SA4: stop on a Completed, a Dropped, a faulted and a recorded-but-unsettled Ticket changes nothing", TEST_OPTIONS, async () => {
+test("SA4: stop on a Completed, a Dropped, a failed, a faulted and a recorded-but-unsettled Ticket changes nothing", TEST_OPTIONS, async () => {
   await withStop({}, async (world) => {
     const { pivot, telemetry, executor } = world;
     const { ticketId, startThread } = await openTicket(world);
@@ -128,6 +125,14 @@ test("SA4: stop on a Completed, a Dropped, a faulted and a recorded-but-unsettle
     const { ticketId } = await openTicket(world);
     await periodIs(world, ticketId, "dropped");
     assert.deepEqual(await pivot.core.stop({ ticketId }), { result: "already_ended", ticketId, status: "dropped" });
+    assert.deepEqual(executor.stops, []);
+  });
+
+  await withStop({ plan: reportsPlan({ state: "failed", text: "could not do it" }) }, async (world) => {
+    const { pivot, executor } = world;
+    const { ticketId } = await openTicket(world);
+    await periodIs(world, ticketId, "failed");
+    assert.deepEqual(await pivot.core.stop({ ticketId }), { result: "already_ended", ticketId, status: "failed" });
     assert.deepEqual(executor.stops, []);
   });
 

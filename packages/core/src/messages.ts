@@ -277,17 +277,17 @@ export function retrySwitchText(brief: string, earlier: string | undefined): str
   ].join("\n");
 }
 
-export const SWITCHED_RESULT_TEXT = "Ended by a retry on another Executor; the work continues in a new period.";
-
 // What a trigger card tells Main about the Executors it can choose between; shown only when there is a choice.
 export function executorsLine(executors: readonly { readonly id: string; readonly description: string }[], defaultId: string): string {
   const list = executors.map((item) => `${item.id}${item.id === defaultId ? " (default)" : ""}: ${item.description}`).join(" | ");
   return `${card("executors-choice")}: ${list}`;
 }
 
-const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;
+const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault", failed: "had ended with a failed Report" } as const;
 
-export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS, extra?: DeliveryContext): string {
+export type ResumedAfter = keyof typeof ENDED_WORDS;
+
+export function resumeText(trigger: Trigger, after: ResumedAfter, extra?: DeliveryContext): string {
   return [
     deliveryText(trigger, extra),
     `Your earlier work on this ticket ${ENDED_WORDS[after]}. ${card("resume-continue")}`,

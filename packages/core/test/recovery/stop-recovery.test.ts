@@ -163,8 +163,8 @@ test("QX6: the Recovery pass dies in the middle of finishing the stop: the next 
   }
 });
 
-for (const point of ["retry.before-commit", "retry.after-commit", "retry.after-handoff"] as const) {
-  test(`QX7: crash at ${point}#1 of a retry in an open period: one retry Assignment, the replayed call returns its number, one RESULT`, TEST_OPTIONS, async () => {
+for (const point of ["retry.before-commit", "retry.after-commit"] as const) {
+  test(`QX7: crash at ${point}#1 of a retry of a failed period: one retry Assignment, the replayed call returns its number, one RESULT`, TEST_OPTIONS, async () => {
     const crashed = await playCrash({ point, hit: 1, variant: "failed", verb: "retry" });
     let recovered = await crashed.reopen();
     try {
@@ -189,20 +189,12 @@ for (const point of ["retry.before-commit", "retry.after-commit", "retry.after-h
       assert.ok(inRecoveryOpen.some((assignment) => assignment.number === 2), "Assignment 2's extension.start ran in the recovery open");
       assert.deepEqual([...new Set(executor.starts.map((assignment) => assignment.number))], [1, 2], "no Assignment number beyond 1 and 2 appeared");
 
-      // KR3 (e2e `retryStartedIn: "both"`): at retry.after-handoff, startRetry (the handoff) already ran before the
-      // process died, so the pre-crash side of the same property holds too: Assignment 2's extension.start ran
-      // exactly once in the crashed process, not only in the recovery open. At the two earlier points
-      // (before-commit, after-commit) the handoff has not happened yet, so nothing is asserted there.
-      if (point === "retry.after-handoff") {
-        const beforeCrash = executor.starts.slice(0, recovered.startsBeforeCrash);
-        assert.equal(beforeCrash.filter((assignment) => assignment.number === 2).length, 1, "Assignment 2's extension.start ran once before the kill");
-      }
       // e2e's `lastCall.users === 2`: the Executor conversation holds the brief and the retry text once each, not
-      // the retry text twice (a replayed handoff re-submitting under the same key would not grow this).
+      // the retry text twice (a replayed start re-submitting under the same key would not grow this).
       assert.equal(new Set(exec.requests.at(-1)).size, 2, "the conversation holds the brief and the retry once");
 
       assertExactPosts(recovered, startThread, [FAILURE_TEXT, RETRY_RESULT]);
-      await assertPeriods(recovered, ticketId, [["start", false, "completed"]]);
+      await assertPeriods(recovered, ticketId, [["start", false, "failed"], ["retry", true, "completed"]]);
       assertMainNoDuplicates(recovered.main);
       recovered = await assertQuietStopReopen(recovered);
     } finally {
@@ -239,7 +231,7 @@ test("QX8: crash after the commit of a retry of a faulted period: the new period
   }
 });
 
-test("QX9: the seven new failpoints are listed after the attention point and survive the S1a story through the kit's special case", TEST_OPTIONS, async () => {
+test("QX9: the six new failpoints are listed after the attention point and survive the S1a story through the kit's special case", TEST_OPTIONS, async () => {
   const names: FailpointName[] = [
     "stop.before-commit",
     "stop.after-intent-commit",
@@ -247,7 +239,6 @@ test("QX9: the seven new failpoints are listed after the attention point and sur
     "stop.after-task-abort",
     "retry.before-commit",
     "retry.after-commit",
-    "retry.after-handoff",
   ];
   const at = FAILPOINTS.indexOf("report.after-attention-commit");
   assert.deepEqual(FAILPOINTS.slice(at + 1, at + 1 + names.length), names);

@@ -41,7 +41,7 @@ export const STOP_POINTS: readonly StopPoint[] = [
 ];
 
 export const RETRY_POINTS: readonly StopPoint[] = [
-  { id: "KR3", row: "CP-R3", scenario: "retry-failed", killAt: "retry.after-handoff#1", check: retried({ retryStartedIn: "both" }) },
+  { id: "KR3", row: "CP-R3", scenario: "retry-failed", killAt: "retry.after-commit#1", check: retried() },
 ];
 
 

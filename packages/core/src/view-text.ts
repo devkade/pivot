@@ -94,8 +94,8 @@ function activityFragment(activity: TicketActivity | undefined, now: number): st
   return `idle; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
 }
 
-// An open Ticket has an Executor that may be working; an ended or faulted one has none to describe.
-const showsActivity = (ticket: { readonly stage: string; readonly status: string }): boolean => ticket.stage === "open" && ticket.status !== "faulted";
+// An open Ticket has an Executor that may be working; an ended, failed or faulted one has none to describe.
+const showsActivity = (ticket: { readonly stage: string; readonly status: string }): boolean => ticket.stage === "open" && ticket.status !== "faulted" && ticket.status !== "failed";
 
 const cursorOf = (item: TicketSummary): string => `${item.updatedAt}:${item.ticketId}`;
 

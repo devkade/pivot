@@ -37,18 +37,20 @@ test("CX1: one Executor reporting failed leaves the other Ticket and its thread 
       await until(telemetry, "a's failure in a's thread", () => textsIn(pivot.messenger, a.thread).includes(FAILED_A));
 
       const viewA = await pivot.core.read({ kind: "ticket", ticketId: a.ticketId });
-      assert.equal(viewA?.stage, "open", "a failed Report does not end the Ticket");
+      assert.equal(viewA?.stage, "open", "a failed Ticket can still be retried");
+      assert.equal(viewA?.status, "failed");
       assert.equal(viewA?.latestReport?.state, "failed");
-      assert.deepEqual((await pivot.core.read({ kind: "open-tickets" })).map((view) => view.ticketId), [a.ticketId]);
       assert.deepEqual(textsIn(pivot.messenger, a.thread).slice(1), [FAILED_A]);
       assert.deepEqual(textsIn(pivot.messenger, b.thread).slice(1), [resultOf("b")]);
       assert.equal(cluster.exec.callsOf("a"), 0, "a never reached a model");
 
-      const spans = telemetry.inner.getSpans().filter((span) => span.name === "pivot.ticket");
-      const spanOf = (ticketId: string) => spans.find((span) => span.attributes?.ticketId === ticketId);
+      const spans = () => telemetry.inner.getSpans().filter((span) => span.name === "pivot.ticket");
+      const spanOf = (ticketId: string) => spans().find((span) => span.attributes?.ticketId === ticketId);
+      await until(telemetry, "a's period to end", () => spanOf(a.ticketId)?.settled === true);
       assert.equal(spanOf(b.ticketId)?.settled, true);
       assert.equal(spanOf(b.ticketId)?.attributes?.outcome, "completed");
-      assert.notEqual(spanOf(a.ticketId)?.settled, true, "a's span stays open");
+      assert.equal(spanOf(a.ticketId)?.settled, true, "a's period ended with its failed Report");
+      assert.deepEqual((await pivot.core.read({ kind: "open-tickets" })).map((view) => view.ticketId), [], "an ended period is no running Ticket");
       for (const ask of [a, b]) {
         for (const post of pivot.messenger.posts(ask.thread)) {
           assert.equal((await pivot.core.read({ kind: "receipt", messageId: post.messageId! }))?.status, "sent");

@@ -349,7 +349,7 @@ export async function withStop(options: WorldOptions, body: (world: StopWorld) =
 
 export const lastPeriod = async (pivot: Started, ticketId: string) => (await pivot.probe.periods(ticketId)).at(-1);
 
-export function periodIs(world: Pick<StopWorld, "pivot" | "telemetry">, ticketId: string, status: "open" | "completed" | "stopped" | "faulted" | "dropped") {
+export function periodIs(world: Pick<StopWorld, "pivot" | "telemetry">, ticketId: string, status: "open" | "completed" | "stopped" | "faulted" | "dropped" | "failed") {
   return world.telemetry.waitFor(async () => (await lastPeriod(world.pivot, ticketId))?.status === status, `the newest period of ${ticketId} to be ${status}`);
 }
 
@@ -435,13 +435,14 @@ export interface FaultedTicket {
   open(crash?: Crash): Promise<{ readonly pivot: Started; readonly telemetry: ObservedTelemetry; readonly messenger: FakeMessenger }>;
 }
 
-// A Ticket whose only period faulted: the process was killed at settle.before-seal until the restart limit. With
-// `retried`, its Executor first reported failed and the Ticket was retried once inside the period, so the counter holds 2.
+// A Ticket whose latest period faulted: the process was killed at settle.before-seal until the restart limit. With
+// `retried`, its Executor first reported failed, which ended the first period, and the Ticket was retried into a second
+// period, so the counter holds 2; the second period is the one that faulted.
 // `hold` holds the model call of the next retried run.
 export async function faultedTicket(options: { readonly retried?: boolean; readonly hold?: Promise<void> } = {}): Promise<FaultedTicket> {
   const main = mainForFollowUps();
-  // The ready run takes one call; an earlier failed run takes two, including its tool-result turn.
-  const nextRun = options.retried ? 3 : 1;
+  // The ready run takes one call; an earlier failed run ends its period with its Report and takes one too.
+  const nextRun = options.retried ? 2 : 1;
   const exec = gatedExec({
     plan: options.retried ? failThenReady() : readyPlan,
     ...(options.hold ? { from: { index: nextRun, until: options.hold } } : {}),
@@ -449,7 +450,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
   const executor = stopExecutor();
   const base = new MemoryStorage();
   let messenger = createFakeMessenger();
-  const crash = crashAt("settle.before-seal");
+  const crash = crashAt("settle.before-seal", options.retried ? 2 : 1);
   const telemetry = observedTelemetry();
   const first = await startStopPivot({
     main,

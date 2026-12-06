@@ -158,21 +158,25 @@ test("QS5: idle, working, attention and idle again", OPTIONS, async () => {
   });
 });
 
-test("QS6: failed has no effect on the status or the items (D11)", OPTIONS, async () => {
+test("QS6: failed ends the period: the status is failed, the Ticket stays open for a retry, and every open item closes (D11)", OPTIONS, async () => {
   await withTicket(async (world) => {
-    await world.report({ state: "failed", text: "the first try failed" });
-    const working = await world.view();
-    assert.equal(working.status, "working");
-    assert.equal(working.latestReport?.state, "failed");
-    assert.deepEqual(working.questions, []);
+    assert.deepEqual(await world.report({ state: "failed", text: "the first try failed" }), { result: "accepted", stage: "open" });
+    const failed = await world.view();
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.latestReport?.state, "failed");
+    assert.deepEqual(failed.questions, []);
+    assert.deepEqual(await world.report({ state: "progress", text: "late" }), { result: "ignored", stage: "open" }, "the period's result is recorded");
   });
   await withTicket(async (world) => {
     await world.report({ state: "progress", text: "p", question: "any hint?" });
     await world.report({ state: "failed", text: "stuck again" });
     const view = await world.view();
-    assert.equal(view.status, "attention");
+    assert.equal(view.status, "failed");
     assert.equal(view.latestReport?.state, "failed");
-    assert.equal(view.questions.length, 1);
+    assert.deepEqual(view.questions, [], "a failed Report withdraws what it left open");
+  });
+  await withTicket(async (world) => {
+    await assert.rejects(world.report({ state: "failed", text: "no", question: "why?" }), /cannot carry a question/);
   });
 });
 

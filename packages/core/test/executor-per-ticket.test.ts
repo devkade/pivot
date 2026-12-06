@@ -139,7 +139,8 @@ test("retry can switch the Executor: the failed period ends, a new one starts on
 test("retry without an executor, or with the Ticket's own, stays on the Ticket's Executor", OPTIONS, async () => {
   const alpha = observed("alpha");
   const beta = observed("beta");
-  await withPivot({ main: mainThatAnswersInText(), executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatAnswersInText(), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
     const ticketId = idOf("m1");
     beta.executor.script(ticketId, [{ state: "failed", text: "first try failed" }]);
     beta.executor.script(ticketId, [{ state: "failed", text: "second try failed" }]);
@@ -150,7 +151,9 @@ test("retry without an executor, or with the Ticket's own, stays on the Ticket's
     await beta.executor.settle();
     assert.equal((await core.retry({ ticketId })).result, "retried");
     await beta.executor.settle();
+    await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.latestReport?.text === "second try failed", "the second failure");
     assert.deepEqual(await core.retry({ ticketId, executor: "beta" }), { result: "retried", ticketId, assignment: 3 });
+    await telemetry.waitFor(async () => beta.executor.started.length === 3, "the third Assignment to start");
     assert.deepEqual(beta.executor.started.map((a) => a.number), [1, 2, 3]);
     assert.deepEqual(alpha.executor.started, [], "the default was never asked");
   });

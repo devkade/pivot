@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import { startAssignment, startRetry } from "./assignment.ts";
+import { startAssignment } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, threadChannelOf } from "./docs.ts";
@@ -54,8 +54,6 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
         await rt.failpoint("recovery.before-start");
         const lane = (checkpoint.lane ?? undefined) as ConversationId | undefined;
         await startAssignment(rt, input, lane, () => {});
-        const current = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
-        for (const entry of current?.retries ?? []) await startRetry(rt, input, entry, lane, () => {});
         rt.started.add(record.id);
         try {
           await driveDeliveries(rt, input.ticketId);

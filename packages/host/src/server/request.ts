@@ -127,8 +127,8 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
 
 const HISTORY_LIMIT_DEFAULT = 20;
 const TICKETS_LIMIT_DEFAULT = 20;
-// The Tickets `tasks` reports: everything that has not ended.
-export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
+// The Tickets `tasks` reports: everything that can still be worked on, a failed or faulted one included (it can be retried).
+export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted", "failed"];
 
 function argsOf(value: unknown): Args {
   if (value === undefined || value === null) return {};

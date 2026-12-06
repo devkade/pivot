@@ -2,6 +2,9 @@ import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 
+// The Reports that end a Ticket's period.
+export type EndingState = "ready" | "dropped" | "failed";
+
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
   info.deltasSinceBase >= CHECKPOINT_AFTER_DELTAS;
@@ -233,10 +236,8 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   reportSeq: number;
-  // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
-  // can move to another Executor. Nothing reads which. A record stored with the `switched` flag F4f added carries a
-  // field no reader asks for.
-  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
+  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`).
+  result: { state: EndingState; text: string; evidence: string | null; at: number } | null;
   assignments: number;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
@@ -250,10 +251,8 @@ export type TicketStateValue = {
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
   // Absent before S6, read as false.
   stopping?: boolean;
-  // Retried Assignments of this period, in order (S6). `afterReportSeq` is the reportSeq the retry answered. Absent before S6.
-  retries?: { number: number; at: number; text: string; afterReportSeq: number }[];
   // When this period's newest Assignment started (S10), so a heartbeat can say how long it has run. Written by the start
-  // phase and by a retry. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
+  // phase. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
   assignmentStartedAt?: number;
   // The newest heartbeat the progress tool relayed: `content` is the step/detail/blocker the throttle compares (the
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
@@ -277,7 +276,7 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false, retries: [] }),
+  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
   checkpointWhen: () => false,
 });
 
