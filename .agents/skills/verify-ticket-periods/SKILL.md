@@ -120,7 +120,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `e8adf356` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
+Sync commit: `6917cf97` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
 family cannot be scanned, so the aggregate reads used to walk every `pivot.ticket` task; they now read one list of
 Ticket ids, written in the same commit as each record. This touches covered files and moves no modelled step: the
 generation is still one `pivot.ticket` task, its start, settle and stop steps are the same, and `run.sh` passes every
