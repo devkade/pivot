@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
+import { CommandPalette } from "./parts/palette.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { isSheetKey } from "./parts/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
@@ -45,8 +46,22 @@ function handleKey(event: KeyboardEvent, console: Console) {
     }
     return;
   }
+  // The palette's field has every other key; only Escape is the page's.
+  if (state.paletteOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setPaletteOpen(false);
+    }
+    return;
+  }
   if (event.key === "Escape") {
     closeOverlay(event, console);
+    return;
+  }
+  // Cmd/Ctrl+K opens the command palette; the physical key so a layout that moves K still reaches it.
+  if (event.code === "KeyK" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    actions.setPaletteOpen(true);
     return;
   }
   // Use the physical key: on a Mac, Alt turns M into another character.
@@ -140,6 +155,7 @@ export function App() {
       >
         {state.status}
       </div>
+      <CommandPalette fallbackFocus={() => inputOf(kind, store.state)} />
       <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
     </>
   );

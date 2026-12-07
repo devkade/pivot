@@ -9,6 +9,7 @@ import { Panels } from "../parts/panels.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
+import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
 import { MAIN } from "../state/store.ts";
 import type { View } from "../state/types.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
@@ -24,6 +25,15 @@ const COMPOSER = "center-composer flex-none";
 type FocusRegion = "main" | "sidebar" | "inbox" | "body";
 // A narrow window has no room for a sidebar column: one of its two panes lies over the body, on request.
 type Peek = "sidebar" | "inbox" | undefined;
+// The Inbox rail's dots, by the tone the list already gives each status.
+const DOT: Readonly<Record<string, string>> = {
+  working: "bg-ink",
+  completed: "bg-ok",
+  failed: "bg-error",
+  blocked: "bg-error",
+  attention: "bg-warn",
+  muted: "bg-faint",
+};
 
 type ToggleProps = {
   name: string;
@@ -34,6 +44,33 @@ type ToggleProps = {
   pressed?: boolean;
   expanded?: boolean;
 };
+
+type RailProps = {
+  readonly waiting: number;
+  readonly dots: readonly { readonly id: string; readonly title: string; readonly tone: string }[];
+  readonly onOpen: () => void;
+};
+
+/** The folded Inbox: a 40 px rail with the number of Tickets waiting on a person and one dot per in-flight Ticket. */
+function InboxRail({ waiting, dots, onOpen }: RailProps) {
+  return (
+    <button
+      type="button"
+      className="inbox-rail flex w-10 flex-none flex-col items-center gap-2 overflow-hidden border-r border-hair bg-chrome py-2 text-mute hover:bg-block hover:text-ink"
+      aria-label={waiting > 0 ? `Inbox 목록 펴기 · 답을 기다리는 Ticket ${waiting}건` : "Inbox 목록 펴기"}
+      title="Inbox 목록 펴기 (])"
+      onClick={onOpen}
+    >
+      <Icon name="inbox" />
+      {waiting > 0 && <span className="min-w-[18px] rounded-full bg-warn px-1 text-center text-xs font-bold text-paper [line-height:18px]">{waiting}</span>}
+      <span className="flex min-h-0 flex-col gap-2 overflow-hidden">
+        {dots.map((ticket) => (
+          <span key={ticket.id} title={ticket.title} className={cx("size-1.5 flex-none rounded-full", DOT[ticket.tone] ?? "bg-faint")} />
+        ))}
+      </span>
+    </button>
+  );
+}
 
 /** A title-bar toggle: a pressed button for a region that is shown, and the pressed background is what says so. */
 function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleProps) {
@@ -55,13 +92,18 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
 }
 
 export function Desktop() {
-  const { actions, store, state } = useStore("frame", "panel", "view", "query");
+  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets");
   const narrow = useMedia(NARROW_QUERY);
   // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
   // wide-window sidebar preference.
   const [peek, setPeek] = useState<Peek>();
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
+  const folded = !narrow && state.listHidden;
+  // The rail summarizes the Inbox: who is waiting on a person, then one dot per in-flight Ticket in the list's order.
+  const inFlight = sortInFlight(state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
+  const waiting = inFlight.filter((ticket) => ticket.status === "blocked" || ticket.status === "attention").length;
+  const dots = inFlight.map((ticket) => ({ id: ticket.ticketId, title: ticket.title || ticket.ticketId, tone: lookOf(ticket.status).tone }));
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
   const right = state.sidebarSide === "right";
@@ -76,6 +118,7 @@ export function Desktop() {
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
   // The Ticket (or All) the Inbox had open, so its workspace can come back to it after Main.
   const inboxView = useRef<View | undefined>(state.view.kind === "main" ? undefined : state.view);
+  const wasListHidden = useRef(state.listHidden);
 
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
@@ -96,7 +139,13 @@ export function Desktop() {
     setPeek(undefined);
   }
 
-  useStoreEvent("frame", rememberFocus);
+  useStoreEvent("frame", () => {
+    rememberFocus();
+    // On a narrow window the same fold state opens and closes the list's overlay, so `]` reaches it there too.
+    if (store.state.listHidden === wasListHidden.current) return;
+    wasListHidden.current = store.state.listHidden;
+    if (narrow) setPeek(store.state.listHidden ? undefined : "inbox");
+  });
   useStoreEvent("panel", rememberFocus);
   useStoreEvent("view", closePeek);
   useLayoutEffect(() => {
@@ -117,6 +166,7 @@ export function Desktop() {
     pendingFocus.current = undefined;
     if (hidden && region === "main") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
     if (!sideShown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
+    if (region === "inbox" && folded) frame.current?.querySelector<HTMLElement>(".inbox-rail")?.focus();
     // The narrow Inbox lies over the body and is gone; focus goes to what it opened, not to a hidden row.
     if (region === "inbox" && narrow && !inboxShown) {
       const composer = frame.current?.querySelector<HTMLElement>(".body .composer-input");
@@ -129,6 +179,23 @@ export function Desktop() {
     }
     if (wide && region === "body") frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus();
   });
+
+  // `]` folds the list on a wide window; on a narrow one it opens and closes the overlay. A field keeps its own `]`.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
+      event.preventDefault();
+      if (narrow) {
+        setPeek((now) => (now === "inbox" ? undefined : "inbox"));
+        return;
+      }
+      rememberFocus();
+      actions.setListHidden(!store.state.listHidden);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [narrow, actions, store, rememberFocus]);
 
   function setSidebarShown(next: boolean) {
     if (narrow) {
@@ -145,7 +212,16 @@ export function Desktop() {
       const back = inboxView.current ?? state.tabs.at(-1);
       if (back !== undefined) actions.open(back);
     }
-    if (narrow) setPeek("inbox");
+    if (narrow) {
+      actions.setListHidden(false);
+      setPeek("inbox");
+    }
+  }
+
+  // Folding from the pane's own header or its handle; the frame event moves focus to the rail.
+  function foldInbox() {
+    rememberFocus();
+    actions.setListHidden(true);
   }
 
   // The Main workspace: Main covers the body, and the body's tabs stay under it.
@@ -188,8 +264,10 @@ export function Desktop() {
           value={state.query}
           onChange={(event) => {
             actions.setQuery(event.currentTarget.value);
-            // The list now lives in the body: a search must bring it into sight even from an enlarged Main.
+            // The list lives in the body: a search must bring it into sight even from an enlarged Main, and a
+            // folded list unfolds to show its matches.
             if (wide) actions.setMainWide(false);
+            if (state.listHidden) actions.setListHidden(false);
             if (narrow) setPeek("inbox");
           }}
         />
@@ -247,6 +325,8 @@ export function Desktop() {
           <TabStrip />
         </div>
         <div className="body-panel relative flex min-h-0 flex-1">
+          {/* Folded, the Inbox is its 40 px rail; the list stays mounted (hidden) so a fold keeps its content and scroll. */}
+          {folded && <InboxRail waiting={waiting} dots={dots} onOpen={() => actions.setListHidden(false)} />}
           {/* The Inbox workspace's list: a fixed 288 px pane on a wide window, an overlay on a narrow one. */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: The nav item's own keyboard activation emits this same click. */}
           <aside
@@ -255,12 +335,21 @@ export function Desktop() {
               "inbox flex min-h-0 flex-none flex-col overflow-hidden border-hair bg-chrome border-r",
               narrow ? "absolute inset-y-0 left-0 z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)]" : "w-[288px]",
             )}
-            hidden={!inboxShown}
+            hidden={folded || !inboxShown}
             onClick={onInboxClick}
           >
-            <h2 className={cx("inbox-title px-4 pt-3", REGION_TITLE)}>Inbox</h2>
+            <div className="inbox-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
+              <h2 className={cx("inbox-title flex-1", REGION_TITLE)}>Inbox</h2>
+              <button type="button" className={cx(TB, "inbox-fold")} title="레일로 접기 (])" aria-label="Inbox 목록을 레일로 접기" onClick={foldInbox}>
+                <Icon name="panel" />
+              </button>
+            </div>
             <TicketList mainItem={false} />
           </aside>
+          {/* The list|Ticket boundary: a 12 px hot zone whose double-click folds the list, as in the prototype. */}
+          {!folded && !narrow && (
+            <div className="gutter relative z-1 -mr-3 w-3 flex-none hover:bg-block" aria-hidden="true" title="더블클릭: Inbox 목록 접기" onDoubleClick={foldInbox} />
+          )}
           <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
             <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
               Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
