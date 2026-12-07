@@ -55,7 +55,7 @@ function Wire({ cols, labelled = false, className }: { readonly cols: readonly (
   );
 }
 
-export function WorkspaceDialog({ fallbackFocus }: { fallbackFocus: () => HTMLElement | null | undefined }) {
+export function WorkspaceDialog({ fallbackFocus, shell }: { fallbackFocus: () => HTMLElement | null | undefined; shell: "desktop" | "phone" }) {
   const { actions, state } = useStore("workspace");
   const open = state.workspaceOpen;
   const input = useRef<HTMLInputElement>(null);
@@ -93,6 +93,7 @@ export function WorkspaceDialog({ fallbackFocus }: { fallbackFocus: () => HTMLEl
   return createPortal(
     <div
       className="workspace-backdrop fixed inset-0 z-50 grid [place-items:start_center] overflow-y-auto bg-black/40 py-[8vh]"
+      data-shell={shell}
       hidden={!open}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) actions.setWorkspaceOpen(false);
@@ -112,7 +113,7 @@ export function WorkspaceDialog({ fallbackFocus }: { fallbackFocus: () => HTMLEl
         </p>
         <label className="ws-f block">
           <span className="block text-xs font-semibold text-mute">이름</span>
-          <input ref={input} className="ws-in mt-1 h-9 w-full rounded-sm border border-soft bg-paper px-3 text-sm" type="text" placeholder="예: 리뷰 대기" maxLength={24} aria-label="새 Workspace 이름" autoComplete="off" />
+          <input ref={input} className="ws-in mt-1 h-9 min-h-(--target) w-full rounded-sm border border-soft bg-paper px-3 text-sm" type="text" placeholder="예: 리뷰 대기" maxLength={24} aria-label="새 Workspace 이름" autoComplete="off" />
         </label>
         <div className="ws-lab mt-4 mb-1 text-xs font-semibold text-mute" id="ws-lab">배치 고르기</div>
         <div className="ws-presets grid grid-cols-2 gap-2 phone:grid-cols-1">
@@ -121,7 +122,7 @@ export function WorkspaceDialog({ fallbackFocus }: { fallbackFocus: () => HTMLEl
               key={each.id}
               type="button"
               className={cx(
-                "ws-pre flex items-center gap-3 rounded-md border px-2 py-2 text-left phone:min-h-(--target)",
+                "ws-pre flex items-center gap-3 rounded-md border px-2 py-2 text-left min-h-(--target)",
                 each.id === preset ? "border-brand bg-block text-ink" : "border-soft text-mute hover:bg-block hover:text-ink",
               )}
               aria-pressed={each.id === preset}
@@ -140,11 +141,11 @@ export function WorkspaceDialog({ fallbackFocus }: { fallbackFocus: () => HTMLEl
           <Wire cols={chosen.cols} labelled className="h-32 w-full" />
         </div>
         <div className="ws-act mt-4 flex items-center gap-2">
-          <button type="button" className="rounded-sm px-3 text-sm text-mute hover:bg-block hover:text-ink" onClick={() => actions.setWorkspaceOpen(false)}>
+          <button type="button" className="min-h-(--target) min-w-(--target) rounded-sm px-3 text-sm text-mute hover:bg-block hover:text-ink" onClick={() => actions.setWorkspaceOpen(false)}>
             취소
           </button>
           <span className="flex-1" />
-          <button type="button" className="rounded-sm border border-soft bg-block px-3 text-sm text-faint" disabled aria-disabled="true" title="아직 연결하지 않았습니다">
+          <button type="button" className="min-h-(--target) min-w-(--target) rounded-sm border border-soft bg-block px-3 text-sm text-faint" disabled aria-disabled="true" title="아직 연결하지 않았습니다">
             만들기 · 구현 전
           </button>
         </div>
