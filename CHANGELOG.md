@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The command palette's Inbox list row moves the list the mounted shell actually shows: a wide desktop's rail, a
+  narrow window's overlay, or the phone's list over the conversation, and its label reads that list's visibility. The
+  palette's Inbox row opens the phone's list too, and the phone's palette no longer offers Main's sidebar toggle, which
+  the phone does not have; `]` folds and unfolds the phone's list (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
 - `verification/ticket-periods/sync-check.sh` finds the commit a rebase merge rewrote, by the patch it carries (`git patch-id`), instead of asking for a follow-up change that only renames the SHA. A merge used to invalidate the `Sync commit` line on every branch, and #356, #359, #362 and #364 existed only to repair it. The check now prints `REWRITTEN` and the commit it used; `UNRESOLVED` remains for a commit whose patch is not in the checkout (`scripts/sync-check.test.ts`).
 - A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
   `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's

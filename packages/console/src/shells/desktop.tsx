@@ -99,6 +99,7 @@ export function Desktop() {
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
   const folded = !narrow && state.listHidden;
+  const inboxListShown = narrow ? inboxShown : !state.listHidden;
   // The rail summarizes the Inbox: who is waiting on a person, then one dot per in-flight Ticket in the list's order.
   const inFlight = sortInFlight(state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
   const waiting = inFlight.filter((ticket) => ticket.status === "blocked" || ticket.status === "attention").length;
@@ -137,8 +138,18 @@ export function Desktop() {
     rememberFocus();
     if (narrow) setPeek("inbox");
   });
+  // The palette's list row ends in the same place as the header and `]`: the saved rail wide, the overlay narrow.
+  useStoreEvent("inbox-list", () => {
+    rememberFocus();
+    if (narrow) setPeek((now) => (now === "inbox" ? undefined : "inbox"));
+    else actions.setListHidden(!store.state.listHidden);
+  });
   useStoreEvent("panel", rememberFocus);
   useStoreEvent("view", closePeek);
+  // The palette shows the fold or unfold its row would perform, whatever made the list visible.
+  useLayoutEffect(() => {
+    actions.setInboxListShown(inboxListShown);
+  }, [inboxListShown, actions]);
   useLayoutEffect(() => {
     // Remember focus before the narrower layout can hide a previously visible sidebar.
     const media = matchMedia(NARROW_QUERY);

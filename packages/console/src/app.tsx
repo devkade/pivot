@@ -156,7 +156,10 @@ export function App() {
       >
         {state.status}
       </div>
-      <CommandPalette fallbackFocus={() => inputOf(kind, store.state)} />
+      <CommandPalette
+        shell={kind}
+        fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
+      />
       <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
     </>
   );

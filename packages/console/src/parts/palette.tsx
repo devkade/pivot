@@ -17,8 +17,8 @@ type PaletteItem = {
   readonly run: () => void;
 };
 
-export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLElement | null | undefined }) {
-  const { actions, state } = useStore("palette");
+export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => HTMLElement | null | undefined; shell: "desktop" | "phone" }) {
+  const { actions, state } = useStore("palette", "inbox-shown");
   const open = state.paletteOpen;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -43,11 +43,14 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
     {
       id: "fold-inbox",
       group: "보기",
-      label: state.listHidden ? "Inbox 목록 펴기" : "Inbox 목록 접기",
+      label: state.inboxListShown ? "Inbox 목록 접기" : "Inbox 목록 펴기",
       keys: "]",
-      run: () => actions.setListHidden(!state.listHidden),
+      run: () => actions.toggleInboxList(),
     },
-    { id: "fold-main", group: "보기", label: state.mainHidden ? "Main 표시" : "Main 숨기기", keys: modKey() === "\u2318" ? "\u2325M" : "AltM", run: () => actions.setMainHidden(!state.mainHidden) },
+    // A phone has no Main sidebar to hide; the palette lists only what the mounted shell can do.
+    ...(shell === "desktop"
+      ? [{ id: "fold-main", group: "보기", label: state.mainHidden ? "Main 표시" : "Main 숨기기", keys: modKey() === "\u2318" ? "\u2325M" : "AltM", run: () => actions.setMainHidden(!state.mainHidden) }]
+      : []),
     { id: "panel", group: "보기", label: state.panelOpen ? "패널 닫기" : "패널 열기", keys: `${modKey()}.`, run: () => actions.setPanelOpen(!state.panelOpen) },
   ];
   const needle = query.trim().toLowerCase();
@@ -63,8 +66,9 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
       setActive(0);
       input.current?.focus();
     } else {
+      // An overlay can have taken the opener's place meanwhile: a focus target inside an inert subtree is no target.
       const before = focusBefore.current;
-      const back = before instanceof HTMLElement && before !== document.body && before.isConnected ? before : fallbackFocus();
+      const back = before instanceof HTMLElement && before !== document.body && before.isConnected && before.closest("[inert]") === null ? before : fallbackFocus();
       back?.focus();
     }
   }, [open, fallbackFocus]);
