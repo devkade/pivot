@@ -733,6 +733,10 @@ test("the sidebar + opens the new-Workspace dialog: name, five layouts, a previe
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-in")), true, "the name field has focus");
     assert.equal(await page.locator(".ws-pre").count(), 5, "five compositions");
     assert.equal(await page.isDisabled('.workspace-dialog button:has-text("만들기")'), true, "making one is not implemented");
+    const cancel = await page.locator('.workspace-dialog button:has-text("취소")').boundingBox();
+    assert.ok(cancel !== null && cancel.height >= 24, "Cancel keeps the 24 px desktop target");
+    const row = await page.locator(".ws-pre").evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
+    assert.equal(row[0]?.top, row[1]?.top, "two layout columns at 1280");
     assert.equal(await page.textContent(preview), "미리보기 · Inbox + Ticket");
     await page.click('.ws-pre:has-text("2열")');
     assert.equal(await page.textContent(preview), "미리보기 · 2열", "choosing a layout updates the preview");
