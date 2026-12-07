@@ -154,6 +154,33 @@ test("a drag stops at the minimum, a drag 40 px past it folds the pane, and the 
   }
 });
 
+test("the Inbox column begins beside the tab bar, and the tab bar spans only the Ticket column", async () => {
+  const { page, close } = await open(browser, WIDE);
+  const boxOf = (selector: string) => page.locator(selector).boundingBox();
+  const near = (a: number | undefined, b: number | undefined) => Math.abs((a ?? 0) - (b ?? Number.POSITIVE_INFINITY)) <= 1;
+  try {
+    const body = await boxOf("main.body");
+    const inbox = await boxOf("aside.inbox");
+    const tabs = await boxOf(".body-tabs");
+    const content = await boxOf(".body-content");
+    assert.ok(body !== null && inbox !== null && tabs !== null && content !== null);
+    assert.ok(near(inbox.y, body.y), "the Inbox column starts at the body's top, not under the tab bar");
+    assert.ok(near(tabs.y, body.y), "the tab bar starts at the same top");
+    assert.ok(near(tabs.x, content.x) && tabs.x >= inbox.x + inbox.width - 1, "the tab bar begins where the Ticket column begins, after the Inbox");
+    assert.ok(tabs.y + tabs.height <= content.y + 1, "the Ticket column is under the tab bar");
+
+    // Folded to the rail, the rail still runs beside the tab bar and the tabs start after it.
+    await page.click(".inbox-fold");
+    const rail = await boxOf(".inbox-rail");
+    const foldedTabs = await boxOf(".body-tabs");
+    assert.ok(rail !== null && foldedTabs !== null);
+    assert.ok(near(rail.y, body.y), "the rail starts at the body's top");
+    assert.ok(near(foldedTabs.x, rail.x + rail.width), "the tab bar starts after the rail");
+  } finally {
+    await close();
+  }
+});
+
 test("no drag squeezes the body below its reading width, and the page never scrolls sideways", async () => {
   const { page, close } = await open(browser, LAPTOP);
   try {
