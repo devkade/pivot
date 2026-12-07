@@ -346,10 +346,6 @@ export function Desktop() {
         </nav>
         <div className="ws-hint mx-2 mt-1 border-t border-hair px-2 py-2 text-xs">
           <b className="block text-ink">Workspace는 지금 Inbox와 Main이에요.</b>
-          <span className="mt-1 block text-mute">{"Ticket과 Main을 원하는 배치로 모아 직접 만들 수 있게 될 예정입니다."}</span>
-          <button type="button" className="ws-add-hint mt-2 flex items-center gap-1 rounded-sm px-2 text-xs text-mute hover:bg-block hover:text-ink" onClick={() => actions.setWorkspaceOpen(true)}>
-            <Icon name="plus" size={14} /> 새 Workspace 구성해 보기
-          </button>
         </div>
         {/* The owner's v24p decision: a Ticket's session entry lives here, under the Workspace list, not in the Inbox pane. */}
         <div className="side-tickets flex min-h-0 flex-1 flex-col border-t border-hair pt-1">
