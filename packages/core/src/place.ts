@@ -6,6 +6,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import { profilePrompt, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
+import { TicketRecordDoc } from "./docs.ts";
 import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
@@ -84,5 +85,12 @@ export async function placeDelivered(runtime: Runtime, input: TicketInput, lane:
   if (agent === undefined || agent.cwd !== profile.workDir) return;
   const { change } = await placementOf(runtime, input, lane, profile);
   if (change === undefined) return;
-  await runtime.harness.commit((tx) => configure(tx, lane, change), CTX);
+  await runtime.harness.commit(async (tx) => {
+    await configure(tx, lane, change);
+    // The page reads a Report's files from the folder the Ticket records: when the conversation moves, the record moves with it.
+    if (change.cwd !== undefined) {
+      const record = await tx.doc(TicketRecordDoc, input.ticketId, null);
+      record.workingDir = change.cwd;
+    }
+  }, CTX);
 }

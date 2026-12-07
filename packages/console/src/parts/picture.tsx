@@ -199,6 +199,9 @@ const numberText = (value: number): string => {
   return value.toFixed(Math.abs(value) < 1 ? 2 : 1);
 };
 
+// A data cell keeps the number as reported. `numberText` is for an axis label: it shortens 1.234 to 1.2 and 0.004 to 0.00.
+const dataText = (value: number): string => (Object.is(value, -0) ? "0" : String(value));
+
 function ChartPicture({ picture }: { readonly picture: Extract<Picture, { readonly type: "chart" }> }) {
   const [shown, setShown] = useState<"text" | "picture">("picture");
   const padLeft = picture.yLabel === undefined ? CHART_PAD.left : 96;
@@ -319,8 +322,8 @@ function ChartTable({ picture }: { readonly picture: Extract<Picture, { readonly
   const head = picture.variant === "scatter" ? ["x", "series", "y"] : [picture.xLabel ?? "항목", ...picture.series.map((series) => series.name)];
   const rows =
     picture.variant === "scatter"
-      ? picture.series.flatMap((series) => series.points.map((point) => [numberText(point.x), series.name, numberText(point.y)]))
-      : picture.categories.map((category, index) => [category, ...picture.series.map((series) => numberText(series.values[index] ?? 0))]);
+      ? picture.series.flatMap((series) => series.points.map((point) => [dataText(point.x), series.name, dataText(point.y)]))
+      : picture.categories.map((category, index) => [category, ...picture.series.map((series) => dataText(series.values[index] ?? 0))]);
   return (
     <TableWrap>
       <table>
