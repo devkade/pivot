@@ -65,6 +65,35 @@ export type ReportPicture =
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
 
+// One next choice: what it is, what it is expected to do, and whether the Executor recommends it. Display only: a
+// person answers through the Report's question, never by pressing this card.
+export interface ReportOption {
+  readonly key: string;
+  readonly label: string;
+  readonly result: string;
+  readonly recommended?: boolean;
+  readonly preview?: ReportPicture;
+}
+
+export interface ReportNext {
+  readonly question: string;
+  readonly options: readonly ReportOption[];
+}
+
+/**
+ * The show-me parts of a Report, in the order the console draws them after the summary: how, changed, picture, commands,
+ * next, differences. `text` is the lead and `evidence` is the folded proof; neither is repeated here. A Report with no
+ * parts is still valid and renders as its summary and evidence did before.
+ */
+export interface ReportParts {
+  readonly how?: string;
+  readonly changed?: { readonly lines: readonly string[]; readonly files: readonly string[] };
+  readonly picture?: ReportPicture;
+  readonly commands?: readonly { readonly command: string; readonly output: readonly string[] }[];
+  readonly next?: ReportNext;
+  readonly differences?: string;
+}
+
 export interface Report {
   readonly ticketId: string;
   readonly state: ReportState;
@@ -72,7 +101,13 @@ export interface Report {
   readonly text: string;
   // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
   readonly evidence?: string;
-  // Evidence the console draws beside the summary. The messenger relay carries `text` alone.
+  /**
+   * The structured parts, lowered by the core into the Report's A2UI surface. Send this, not `picture`, when the
+   * evidence has a shape. A Report may carry one picture, in `parts.picture` or `picture`.
+   */
+  readonly parts?: ReportParts;
+  // Evidence the console draws beside the summary. The messenger relay carries `text` alone. Kept as an older
+  // Executor's way to carry one picture; new Executors put it in `parts.picture`.
   readonly picture?: ReportPicture;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".
   readonly question?: string;

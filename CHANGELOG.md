@@ -39,6 +39,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the pane's minimum and folds it 40 px past, and no drag squeezes the body below its 330 px to read and write in. The
   Inbox column now runs the body's full height with its head beside the tab bar, which spans the Ticket column only
   (`resize.e2e.test.ts`, `widths.test.ts`, `state.test.ts`).
+- A Report can carry structured `parts` (how, changed, picture, commands, next choices, differences) and the core lowers
+  them, with the summary and evidence, into one stored A2UI surface. The console draws the parts in a fixed order; a
+  surface outside its catalog falls back to the whole summary and evidence. An older `picture` is lowered on read, so
+  existing Reports keep drawing (`report-surface.test.ts`, `surface.test.ts`, `report-surface.e2e.test.ts`).
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working

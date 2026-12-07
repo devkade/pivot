@@ -11,6 +11,7 @@ import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
+import { ReportSurface } from "./surface.tsx";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -239,15 +240,21 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      <div className="report-text prose [word-break:break-word] leading-[1.6]">
-        <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
-      </div>
-      {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
-      {row.reportEvidence && (
-        <details className="report-evidence">
-          <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
-          <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{row.reportEvidence}</pre>
-        </details>
+      {row.reportSurface === undefined ? (
+        <>
+          <div className="report-text prose [word-break:break-word] leading-[1.6]">
+            <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
+          </div>
+          {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
+          {row.reportEvidence && (
+            <details className="report-evidence">
+              <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+              <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{row.reportEvidence}</pre>
+            </details>
+          )}
+        </>
+      ) : (
+        <ReportSurface messages={row.reportSurface} text={row.reportBody ?? text} evidence={row.reportEvidence} ticketId={row.reportTicketId} readFile={readFile} markdownKey={markdownKey} />
       )}
     </div>
   );

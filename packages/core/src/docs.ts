@@ -220,6 +220,12 @@ export type StoredReport = {
   // The evidence the Console draws beside the summary, as stored JSON (the core validated it before writing). Absent on
   // a Report that carries none, and on records written before Report pictures existed.
   picture?: JsonObject;
+  // The show-me parts as the Executor sent them, kept so a repeat is recognised without lowering a new surface. Absent
+  // on a Report with no parts.
+  parts?: JsonObject;
+  // The Report's A2UI surface, stored after lowering. A reader that finds none lowers `text`/`evidence`/`picture` itself,
+  // so a record written before surfaces existed still draws. Absent on those records.
+  surface?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;

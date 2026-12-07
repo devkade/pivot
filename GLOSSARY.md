@@ -152,6 +152,12 @@ _Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재�
 A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped.
 _Avoid_: 중간 보고 (when used without this format)
 
+**Report surface**:
+The A2UI messages a Report carries: its summary, evidence and optional show-me parts, lowered by the core at commit
+time into a fixed component order, and drawn by the console. A surface outside the console's catalog falls back to the
+whole summary and evidence. An older `picture` is lowered on read.
+_Avoid_: A2UI card (when it means the whole Report), widget
+
 **Progress**:
 What an Executor Session sends the Main Session while it works, through one `progress` tool. As a heartbeat it says the step it is on, the command behind it, how long its Assignment has run, and what a long step waits on: at most one reaches the Thread every fifteen minutes, as an interim report, and only when the step changed. With its optional `note` it is a news report — the brief's premise turned out wrong, a partial result is already usable, the work will take far longer than expected, a risky step is next — and that reaches the Thread at once, as something to pass on in one or two sentences, bounded to twelve per period and 600 characters, with the same words twice refused. Either form rides the Report relay as a Report with state `progress`, so the Main Session passes it on in the Ticket's Thread; it answers nothing, ends nothing, and never counts as the result.
 _Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)

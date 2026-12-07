@@ -24,6 +24,8 @@ import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
+import { reportPartsSchema } from "./report-parts-schema.ts";
+import { checkReportParts } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
@@ -300,6 +302,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
       evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+      parts: opt(reportPartsSchema),
       picture: opt(reportPictureSchema),
       question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
       blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
@@ -311,12 +314,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
+        // The schema types the chart union loosely; this check gives the core the exact ReportParts the API expects and
+        // refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
+        const picture = args.picture === undefined ? undefined : checkReportPicture(args.picture);
+        const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const result = await runtime.api.report({
           ticketId,
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
-          ...(args.picture === undefined ? {} : { picture: checkReportPicture(args.picture) }),
+          ...(parts === undefined ? {} : { parts }),
+          ...(picture === undefined ? {} : { picture }),
           ...(args.question === undefined ? {} : { question: args.question }),
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),

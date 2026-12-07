@@ -46,7 +46,7 @@ export interface FakeEntry {
   readonly thinkingLevel?: string;
   readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
   /** `report` only: the Executor's own fields, as the core serves them (widen by kind in a test fixture). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: unknown };
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: unknown; readonly surface?: unknown };
 }
 
 export interface FakeTicket {

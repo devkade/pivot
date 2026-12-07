@@ -7,6 +7,7 @@ import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateVal
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { checkReportPicture } from "./report-picture.ts";
+import { checkReportParts, lowerReportSurface, surfaceJson } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -49,6 +50,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   checkReportFields(input);
   const evidence = input.evidence ?? null;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
+  const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
   // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
@@ -78,6 +80,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     const effect = applyReport(state, input, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
+    // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
+    // the Executor wrote the parts, the core owns the layout and the Ticket facts.
+    const surface = surfaceJson(lowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now }));
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {
@@ -88,6 +93,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
+      ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
+      surface,
       ...(picture === undefined ? {} : { picture }),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
@@ -128,7 +135,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, picture, seq, startThread, replyThreads, at: now }, effect, state),
+        data: reportEntryData(input, { evidence, picture, surface, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
     return {
@@ -154,7 +161,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
 // blocks, which questions it opened, escalated or withdrew, and which stay open after it.
 function reportEntryData(
   input: ReportInput,
-  fields: { readonly evidence: string | null; readonly picture: JsonObject | undefined; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
+  fields: { readonly evidence: string | null; readonly picture: JsonObject | undefined; readonly surface: JsonObject; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
   effect: ReportEffect,
   state: { readonly attention: TicketStateValue["attention"] },
 ) {
@@ -167,6 +174,7 @@ function reportEntryData(
     startThread: fields.startThread,
     replyThreads: fields.replyThreads,
     at: fields.at,
+    surface: fields.surface,
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),
     question: input.question?.trim() ?? null,
     blocking: input.blocking === true,

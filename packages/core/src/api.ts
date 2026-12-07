@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -558,6 +558,8 @@ export interface ConversationEntry {
     readonly evidence?: string;
     readonly ticketId?: string;
     readonly picture?: ReportPicture;
+    /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent only when it cannot be read. */
+    readonly surface?: ReportSurface;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
