@@ -1,4 +1,5 @@
-import { isContextOverflow, isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
+import { isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
+import { isOverflow } from "./overflow.ts";
 import { readPrompt } from "./prompt-files.ts";
 import type { ExecutorConversation, ExecutorRun, ExtensionCore } from "@pivot/extension-api";
 
@@ -31,11 +32,12 @@ const CONTINUE_REASON = "turn_limit";
 // the same prompt gets the same refusal (#341: 25 refusals in two minutes) and the Ticket ends with a failed Report.
 export const RESUME_AFTER_MINUTES: readonly number[] = [1, 5, 15, 30];
 
-// pi-ai's own judgement of the provider's words, the one Durable's retry uses. An overflow is never a passing failure.
+// pi-ai's own judgement of the provider's words, the one Durable's retry uses, plus the wording of #341's relay (overflow.ts).
+// An overflow is never a passing failure: only a compaction makes the next request fit, which a retry does before it sends one.
 function mayPass(detail: string | undefined): boolean {
   if (detail === undefined) return false;
   const message = { stopReason: "error", errorMessage: detail } as AssistantMessage;
-  return isRetryableAssistantError(message) && !isContextOverflow(message);
+  return isRetryableAssistantError(message) && !isOverflow(detail);
 }
 
 export interface SelfCheckInput {

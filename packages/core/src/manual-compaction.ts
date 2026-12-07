@@ -151,6 +151,16 @@ export async function compact(rt: Runtime, raw: CompactInput): Promise<CompactRe
   });
 }
 
+/**
+ * Admits one request and waits for its task to end, for a caller that must see the conversation shrink before it goes on:
+ * a retry of a run the provider refused for size. A request already recorded (`repeat`) is followed to the same end; a
+ * refused admission (`busy`, `no_model`) returns at once and the caller continues with the context as it is.
+ */
+export async function compactNow(rt: Runtime, ref: ConversationRef, requestId: string): Promise<void> {
+  const result = await compact(rt, { conversation: ref, requestId });
+  if (result.result === "started" || result.result === "repeat") await settle(rt, requestId);
+}
+
 interface Ending {
   readonly state: Exclude<CompactionRequestState, "running">;
   readonly error?: string;

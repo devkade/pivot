@@ -4,6 +4,7 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
+import { compactNow } from "./manual-compaction.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
@@ -60,6 +61,18 @@ export async function startAssignment(
   const executor = runtime.executors.of(input);
   if (!executor) return;
   if (await startBlocked(runtime, input.ticketId)) return;
+  // A retry after the provider refused the conversation for its size (#341): compact before the new Assignment is sent,
+  // or the same oversized request goes out again. The request resumes a conversation, so only its lane can be compacted;
+  // the request id is fixed by the generation, so a start that runs twice follows one compaction.
+  if (input.retry?.compact === true && lane !== undefined) {
+    try {
+      await compactNow(runtime, { ticketId: input.ticketId }, `retry-compact:${input.ticketId}:${input.base + 1}`);
+    } catch (error) {
+      // Without the compaction the next request is the one the provider just refused; fail the Assignment saying why.
+      return reportStartFailure(runtime, input.ticketId, undefined, error, onError);
+    }
+    if (await startBlocked(runtime, input.ticketId)) return;
+  }
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
   await runtime.failpoint("ticket.after-session-admission");
