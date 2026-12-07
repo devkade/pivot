@@ -1,4 +1,5 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
+import { LiveDoc } from "@earendil-works/pi-durable";
 import type { RetryInput, RetryResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -7,6 +8,7 @@ import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
+import { isOverflow } from "./overflow.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
 import { endedOf, findTicketIn, inputOf, laneIn, resultOf } from "./ticket-lookup.ts";
@@ -48,6 +50,9 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             const previousLane = await laneIn(tx, latest);
             // A switch starts a fresh Executor conversation: the old one was set up for the other Executor's profile.
             const lane = switching ? null : previousLane;
+            // A conversation the provider refused for size cannot be sent again as it stands; the new period compacts it
+            // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
+            const overflowed = lane === null ? false : isOverflow((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail);
             const result = resultOf(latest);
             const text = switching ? retrySwitchText(previous.brief, result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
@@ -55,7 +60,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
               previous,
               lane,
               ...(requested === undefined ? {} : { executor: requested }),
-              retry: { text, after: ended },
+              retry: { text, after: ended, ...(overflowed ? { compact: true as const } : {}) },
             });
             const left = switching ? { taskId: latest.id as number, input: previous, lane: previousLane as number | null } : undefined;
             return { kind: "period", number, ...(left ? { left } : {}) };

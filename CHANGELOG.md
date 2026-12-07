@@ -401,6 +401,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A retry of a Ticket whose last run the provider refused for the request's size compacts the Executor's conversation
+  before it sends the new Assignment, and runs that Assignment in the compacted conversation. Before, the retry reused
+  the same lane and the same oversized request went out again, to the same refusal. Whether the failure was that refusal
+  is decided in one place (`overflow.ts`): pi-ai's own classifier, plus the wording of the relay in #341 ("The request
+  exceeds the model's context window."), which pi-ai 1.7.0 reads as an ordinary model error. The compaction request id is
+  the generation's, so a start Recovery repeats follows one compaction instead of starting another
+  (`341-executor-model-error.test.ts`).
 - An Executor run that ends on a provider failure is no longer sent the same prompt again at once. A rate limit, a server
   error or a dropped connection is resumed after 1, 5, 15 and 30 minutes (four times at most); a refusal a resume cannot
   cure, a context overflow above all, ends the Ticket's run with one `failed` Report that quotes the provider. A job's

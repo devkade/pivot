@@ -95,3 +95,28 @@ test("a model declared above its real window: the refusal is not repeated, and o
     });
   });
 });
+
+test("a retry of a run the provider refused for its size compacts the conversation, then runs the new Assignment in it", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const provider = refusingProvider();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec: { ...provider, calls: [], conversations: [], whenCalls: async () => {} }, builtin, env: workDirEnv, messengerless: true, execContextWindow: 1_048_576 }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await waitForValue(async () => (reportsOf(await probe.mainMessages(), "failed") > 0 ? { value: true } : undefined), "the failed Report");
+      await probe.mainIdle();
+      assert.equal(provider.stats.summaries, 0, "nothing compacted under the declared window");
+
+      assert.equal((await core.retry({ ticketId })).result, "retried");
+      await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.stage === "completed" ? { value: true } : undefined), "the retried Ticket to finish");
+
+      // The compaction ran before the new Assignment: the fixed request id names this generation's retry, and the summarizer
+      // is the conversation's own model call — the same protocol the existing self-check test counts.
+      assert.ok(provider.stats.summaries >= 1, "the retried conversation was compacted");
+      const compaction = await core.read({ kind: "compaction", conversation: { ticketId } });
+      assert.equal(compaction?.last?.requestId, `retry-compact:${ticketId}:2`);
+      assert.equal(compaction?.last?.state, "compacted");
+      assert.ok((compaction?.last?.tokensAfter ?? Number.POSITIVE_INFINITY) < (compaction?.last?.tokensBefore ?? 0));
+    });
+  });
+});

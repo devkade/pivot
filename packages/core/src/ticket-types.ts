@@ -48,7 +48,9 @@ export type TicketInput = {
     pointsAt?: string;
   };
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
-  retry?: null | { text: string; after: "faulted" | "failed" };
+  // `compact`: the previous period's newest run ended because the provider refused the request for its size (#341), so the
+  // start phase compacts the reused conversation before it hands over the new Assignment.
+  retry?: null | { text: string; after: "faulted" | "failed"; compact?: true };
 };
 
 // `settle`: the period is decided; it sleeps on its settle signal, however long that takes, and then seals its outcome.
