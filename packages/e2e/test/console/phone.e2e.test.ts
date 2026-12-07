@@ -240,3 +240,33 @@ test("with the on-screen keyboard open, the composer stays above it and only the
     await context.close();
   }
 });
+
+test("the palette's Inbox opens the phone list, its list row toggles it, and Main takes it away", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    assert.equal(await page.isVisible(".phone-list"), false, "the list starts closed");
+    await page.keyboard.press("Control+KeyK");
+    assert.equal(await page.locator(".palette-row").count(), 4, "the phone lists only what it can do: no Main sidebar toggle");
+    await page.fill(".palette-query", "Inbox");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".phone-list", { state: "visible" });
+    assert.equal(await page.isVisible(".command-palette"), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("phone-search")), true, "focus lands in the list");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "the row closed the list");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".phone-list"), "] opens the phone list");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Main");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Main 열기"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "Main from the palette takes the list away");
+  } finally {
+    await context.close();
+  }
+});

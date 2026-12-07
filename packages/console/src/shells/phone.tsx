@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
-import { useStore } from "../lib/hooks.ts";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, PanelToggle, StopMain, Tailnet, ViewTitle } from "../parts/header.tsx";
@@ -55,6 +55,34 @@ export function Phone() {
     if (listShown && (focusListButton.current || item.current?.contains(document.activeElement))) listButton.current?.focus();
     focusListButton.current = false;
   }, [listShown]);
+
+  // The palette's Inbox ends in the phone's list; the list is under the panel, so the panel goes first.
+  useStoreEvent("inbox", () => {
+    actions.setPanelOpen(false);
+    actions.setPhoneList(true);
+  });
+  // The palette's list row toggles the same list as the top bar's button.
+  useStoreEvent("inbox-list", () => {
+    actions.setPanelOpen(false);
+    actions.setPhoneList(!store.state.phoneList);
+  });
+  // `]` folds or unfolds the list here too, so the palette's key hint and the shortcuts sheet stay true.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
+      event.preventDefault();
+      actions.setPanelOpen(false);
+      actions.setPhoneList(!store.state.phoneList);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [actions, store]);
+
+  // The palette shows the fold or unfold its row would perform.
+  useLayoutEffect(() => {
+    actions.setInboxListShown(listShown);
+  }, [listShown, actions]);
 
   return (
     <div ref={frame} className="frame phone fixed inset-x-0 top-0 grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] [grid-template-areas:'top'_'screens']">

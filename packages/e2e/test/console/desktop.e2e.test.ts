@@ -580,6 +580,7 @@ test("on a narrow window the Inbox header and ] move the same overlay", async ()
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
   try {
     assert.equal(await page.isVisible(".inbox"), false, "the overlay starts closed");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("]");
     assert.ok(await page.isVisible(".inbox"), "] opens it");
     await page.click(".inbox-fold");
@@ -641,6 +642,34 @@ test("the palette keeps keyboard focus inside itself, makes the page inert and g
     assert.equal(await page.isVisible(".command-palette"), false);
     assert.equal(await page.getAttribute("#app", "inert"), null, "the page is usable again");
     assert.equal(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), input), true, "focus goes back to what opened it");
+  } finally {
+    await context.close();
+  }
+});
+
+test("at a narrow width the palette's list row moves the same overlay as the header and ]", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
+  try {
+    assert.equal(await page.isVisible(".inbox"), false, "the overlay starts closed");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    assert.ok(await page.isVisible(".inbox"), "the row opened the overlay");
+    assert.equal(await page.isVisible(".command-palette"), false);
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"], "the label follows the overlay");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".inbox"), false, "and the row closed it");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox"), "] opens it");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".inbox"), false, "the palette closes the overlay the key opened");
   } finally {
     await context.close();
   }

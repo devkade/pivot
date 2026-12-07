@@ -93,6 +93,19 @@ export function frameActions(ctx: Context) {
     },
     /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
     setListHidden: (hidden: boolean) => setFrame(ctx, "listHidden", INBOX_HIDDEN_KEY, hidden),
+    /** The mounted shell reports what it actually shows of the Inbox list, so the palette's label matches the pane. */
+    setInboxListShown: (shown: boolean): void => {
+      if (state.inboxListShown === shown) return;
+      state.inboxListShown = shown;
+      store.emit("inbox-shown");
+    },
+    /**
+     * Folds or unfolds the Inbox list through the mounted shell: a wide desktop saves its rail, a narrow one toggles
+     * its overlay, and the phone the list over the conversation. The palette's row runs this, not `setListHidden`.
+     */
+    toggleInboxList: (): void => {
+      store.emit("inbox-list");
+    },
     /**
      * The Inbox workspace, from any entry point: Main goes back to its column, the Ticket it had open comes back, and
      * the shell opens its narrow overlay. Emits `inbox` every time, even when nothing else changed, so `]`, the
