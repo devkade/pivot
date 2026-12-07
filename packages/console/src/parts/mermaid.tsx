@@ -1,6 +1,8 @@
 // A Mermaid fence drawn by the renderer bundled with the page. Nothing is fetched from another host, and the source is
 // what shows until (or unless) it renders: an open fence, an invalid diagram, or a page without a DOM keeps the text.
-// `securityLevel: "strict"` sanitizes labels; HTML labels and click handlers are off.
+// `securityLevel: "strict"` sanitizes labels; HTML labels and click handlers are off. `suppressErrorRendering` keeps a
+// parse failure from drawing Mermaid's "Syntax error" diagram into the temporary element it appends to the page body,
+// which it then leaves behind outside the card.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import mermaid from "mermaid";
 
@@ -16,6 +18,7 @@ function configure(): void {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
+    suppressErrorRendering: true,
     htmlLabels: false,
     theme: dark ? "dark" : "neutral",
     flowchart: { htmlLabels: false, useMaxWidth: false },

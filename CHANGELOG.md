@@ -469,6 +469,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A Mermaid fence that does not parse no longer leaves Mermaid's "Syntax error" diagram at the bottom of the page,
+  outside the card: the renderer suppresses its own error drawing, so the fence keeps its source and the note inside the
+  card and nothing is appended to the page body (`report-picture.e2e.test.ts`).
 - A console left open across a deploy or a dev rebuild reloads itself within a minute, and when its window is focused
   again, instead of keeping the bundle it loaded. After #378's renderer shipped, a page opened before the rebuild drew
   answers only when they committed, which reads as the answer arriving all at once. Its baseline is the bundle the
