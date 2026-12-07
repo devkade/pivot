@@ -1,11 +1,12 @@
-import type { TaskId } from "@earendil-works/pi-durable";
+import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
-import { applyReport, checkReportFields, endingOf, sameReport, statusOf } from "./attention.ts";
+import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
+import { checkReportPicture } from "./report-picture.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -47,6 +48,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
   checkReportFields(input);
   const evidence = input.evidence ?? null;
+  const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
+  // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
+  const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
 
   await rt.failpoint("report.before-commit");
@@ -84,6 +88,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
+      ...(picture === undefined ? {} : { picture }),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
@@ -123,7 +128,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, seq, startThread, replyThreads, at: now }, effect, state),
+        data: reportEntryData(input, { evidence, picture, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
     return {
@@ -149,15 +154,20 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
 // blocks, which questions it opened, escalated or withdrew, and which stay open after it.
 function reportEntryData(
   input: ReportInput,
-  fields: { readonly evidence: string | null; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
-  effect: ReturnType<typeof applyReport>,
+  fields: { readonly evidence: string | null; readonly picture: JsonObject | undefined; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
+  effect: ReportEffect,
   state: { readonly attention: TicketStateValue["attention"] },
 ) {
   return {
     ticketId: input.ticketId,
     state: input.state,
     text: input.text,
-    ...fields,
+    evidence: fields.evidence,
+    seq: fields.seq,
+    startThread: fields.startThread,
+    replyThreads: fields.replyThreads,
+    at: fields.at,
+    ...(fields.picture === undefined ? {} : { picture: fields.picture }),
     question: input.question?.trim() ?? null,
     blocking: input.blocking === true,
     ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),

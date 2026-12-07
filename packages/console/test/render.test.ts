@@ -421,3 +421,16 @@ test("two Tickets with overlapping entry ids share one run without sharing a key
   assert.deepEqual(tagged(opened.root, "tool").map((card) => card.open), [false, true]);
   assert.equal(tagged(root, "tool").length, 2);
 });
+
+test("a Report's picture is drawn under its summary, without hiding the summary when the picture is one this page cannot draw", () => {
+  const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
+  const withPicture = draw([entry({ id: "r1", kind: "report", text: "summary line", report: { state: "ready", text: "summary line", ticketId: "T1", picture } })]).root;
+  assert.match(withPicture.textContent, /summary line/);
+  assert.equal(tagged(withPicture, "picture-table").length, 1);
+  assert.match(withPicture.textContent, /build/);
+
+  // An older core, or a picture the page does not know, falls back to the summary alone.
+  const unknown = draw([entry({ id: "r2", kind: "report", text: "summary line", report: { state: "ready", text: "summary line" } })]).root;
+  assert.match(unknown.textContent, /summary line/);
+  assert.equal(tagged(unknown, "report-picture").length, 0);
+});

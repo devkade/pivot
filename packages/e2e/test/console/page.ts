@@ -45,6 +45,8 @@ export interface FakeEntry {
   readonly model?: string;
   readonly thinkingLevel?: string;
   readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
+  /** `report` only: the Executor's own fields, as the core serves them (widen by kind in a test fixture). */
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: unknown };
 }
 
 export interface FakeTicket {
@@ -52,9 +54,11 @@ export interface FakeTicket {
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;
-  // The rest of the core's Ticket view, for an ended Ticket's summary.
+  /** The rest of the core's Ticket view, for an ended Ticket's summary. */
   readonly startedAt?: number;
   readonly assignments?: number;
+  /** The directory the Ticket's Executor works in, as `TicketView.workingDir`; a file picture reads inside it. */
+  readonly workingDir?: string;
   readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;

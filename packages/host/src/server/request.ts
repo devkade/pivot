@@ -22,6 +22,8 @@ export type Request =
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   | { readonly kind: "ticket"; readonly ticketId: string }
+  // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
+  | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
   | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
@@ -73,6 +75,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   health: false,
   tickets: false,
   ticket: false,
+  file: false,
   tasks: false,
   history: false,
   follow: false,
@@ -104,6 +107,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   health: "person",
   tickets: "person",
   ticket: "person",
+  file: "person",
   tasks: "person",
   history: "person",
   follow: "person",
@@ -278,6 +282,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
+    }
+    const file = /^\/api\/tickets\/([^/]+)\/file$/.exec(path);
+    if (method === "GET" && file) {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) {
+        throw new RequestError("invalid_input", `path must be a non-empty string of at most ${BOUNDS.path} characters`);
+      }
+      return { kind: "file", ticketId: pathId(file[1]!, "Ticket"), path: filePath };
     }
     const routed = idRoute(method, path) ?? compactionRoute(method, path, query, body);
     if (routed !== undefined) return routed;

@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Report } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { checkReportPicture } from "./report-picture.ts";
 import { endedAs, type Ended } from "./ticket-types.ts";
 
 // The ending Report a state is, if it is one. Every other state leaves the period open.
@@ -39,6 +41,7 @@ export function checkReportFields(input: Report): void {
   if (input.blocking === true && input.question === undefined && input.state !== "blocked") {
     throw invalid("report: blocking needs a question (or state blocked)");
   }
+  if (input.picture !== undefined) checkReportPicture(input.picture);
   if (input.withdraw !== undefined) checkIds("withdraw", input.withdraw);
 }
 
@@ -54,6 +57,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
     (stored.note ?? false) === (input.note === true) &&
     stored.text === input.text &&
     stored.evidence === (input.evidence ?? null) &&
+    isDeepStrictEqual(stored.picture ?? null, input.picture ?? null) &&
     (stored.question ?? null) === questionOf(input) &&
     (stored.blocking ?? false) === (input.blocking === true) &&
     storedWithdraw.length === withdraw.length &&
@@ -61,7 +65,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
   );
 }
 
-interface ReportEffect {
+export interface ReportEffect {
   // The item this Report opened (a question, or the text of a `blocked` Report that left nothing blocking).
   readonly opened?: QuestionState;
   // Ids of existing items this Report turned blocking.

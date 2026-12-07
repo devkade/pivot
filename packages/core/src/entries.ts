@@ -8,6 +8,7 @@ import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
+import { readReportPicture } from "./report-picture.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const ENTRIES_LIMIT_DEFAULT = 50;
@@ -31,9 +32,18 @@ function userKind(text: string): EntryKind {
 // What the Executor reported, from the entry's own fields: Main's input text adds relay lines (status, title, threads)
 // that are meant for Main, not for the person reading the Report.
 function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
-  const { state, text, evidence } = (data ?? {}) as { state?: unknown; text?: unknown; evidence?: unknown };
+  const { state, text, evidence, ticketId, picture } = (data ?? {}) as { state?: unknown; text?: unknown; evidence?: unknown; ticketId?: unknown; picture?: unknown };
   if (typeof state !== "string" || typeof text !== "string") return {};
-  return { report: { state, text, ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}) } };
+  const drawn = readReportPicture(picture);
+  return {
+    report: {
+      state,
+      text,
+      ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
+      ...(typeof ticketId === "string" && ticketId !== "" ? { ticketId } : {}),
+      ...(drawn === undefined ? {} : { picture: drawn }),
+    },
+  };
 }
 
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */

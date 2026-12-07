@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -365,6 +365,12 @@ export interface TicketView {
   readonly updatedAt: number;
   /** How many Assignments have started on this Ticket. */
   readonly assignments: number;
+  /**
+   * The directory the newest period's Executor works in: its own worktree of the Ticket's repository when it has one, else
+   * the Ticket's work folder. Absent before a period starts and on records written before it was recorded. A file a
+   * Report names is read relative to this directory, and never outside it.
+   */
+  readonly workingDir?: string;
   /** The newest Report the Ticket took. */
   readonly latestReport?: Report & { readonly receivedAt: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
@@ -546,7 +552,13 @@ export interface ConversationEntry {
   /** `assistant` only: the thinking level the request asked for. */
   readonly thinkingLevel?: ModelThinkingLevel;
   /** `report` only: what the Executor reported, without the relay lines `text` carries for Main. */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: ReportPicture;
+  };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
     readonly input: number;

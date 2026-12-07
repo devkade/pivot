@@ -6,6 +6,7 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
+import { MermaidDiagram } from "./mermaid.tsx";
 
 export type Block = { readonly raw: string; readonly token: Token };
 
@@ -251,6 +252,16 @@ function CodeBlock({ token }: { readonly token: Tokens.Code }) {
   const lang = codeLanguage(token);
   const closed = fenceClosed(token.raw);
   const highlighted = useMemo(() => (closed ? highlightCode(token.text, lang) : undefined), [closed, token.text, lang]);
+  // A closed Mermaid fence is a diagram; an open one keeps its source as text until the closing fence arrives.
+  if (lang === "mermaid" && closed) {
+    return (
+      <div className="code-block" data-lang="mermaid" data-diagram="mermaid">
+        <span className="code-lang">mermaid</span>
+        <CopyButton text={token.text} />
+        <MermaidDiagram source={token.text} fallback={<pre><code>{token.text}</code></pre>} />
+      </div>
+    );
+  }
   return (
     <div className="code-block" data-lang={lang ?? ""} data-diagram={lang === "mermaid" ? "mermaid" : undefined}>
       <span className="code-lang">{lang ?? ""}</span>
@@ -321,9 +332,30 @@ function highlightCode(code: string, lang: string | undefined): string | undefin
   return html;
 }
 
+/**
+ * A table in its sideways scroller. When the rows are wider than the box, a hint says so instead of leaving the right edge
+ * silently cut (#378); it is measured after every render, so a streaming table gains it as soon as it overflows.
+ */
+export function TableWrap({ children }: { readonly children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const wrap = ref.current;
+    if (wrap !== null) setWide(wrap.scrollWidth > wrap.clientWidth + 1);
+  });
+  return (
+    <div className="tableblock">
+      <div className="tablewrap" ref={ref}>
+        {children}
+      </div>
+      {wide ? <span className="table-hint" aria-hidden="true">{"옆으로 넘겨 보기 ↔"}</span> : null}
+    </div>
+  );
+}
+
 function tableOf(table: Tokens.Table) {
   return (
-    <div className="tablewrap">
+    <TableWrap>
       <table>
         <thead>
           <tr>
@@ -349,7 +381,7 @@ function tableOf(table: Tokens.Table) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }
 

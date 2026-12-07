@@ -4,7 +4,7 @@ import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { killJobsOfTicket } from "./jobs.ts";
 import { instructionsOf, placementOf, type Start } from "./place.ts";
@@ -90,11 +90,14 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         // extra tick between this commit and the Executor's own `start` call breaks its conversation setup.
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
+          const record = await tx.doc(TicketRecordDoc, input.ticketId, null);
           // A stop decided before this commit wins: nothing is created, the lane is never unsealed (X-6).
           if (state.stopping === true) {
             refused = true;
             return { status: "terminal", outcome: { status: "aborted" } };
           }
+          // Where this period's Executor works, kept across periods so the page can read a file a Report names.
+          if (profile) record.workingDir = place?.start.cwd ?? profile.workDir;
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
             const resumed = resumeChangeFor(rt.registry, profile, executor.model);
