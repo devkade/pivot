@@ -49,7 +49,8 @@ function NavItem({ view, current, open, label, status, age, section }: RowProps)
   );
 }
 
-export function TicketList() {
+/** `mainItem`: whether the list leads with Main, as the phone's overlay does; the desktop's Inbox lists it in its workspace sidebar. */
+export function TicketList({ mainItem = true }: { readonly mainItem?: boolean } = {}) {
   const { state, actions } = useStore("tickets", "view", "sidebar", "query");
   useTick(AGE_REDRAW_MS);
   const nav = useRef<HTMLElement>(null);
@@ -88,7 +89,7 @@ export function TicketList() {
       {stale !== undefined && <div className="nav-stale mx-4 mt-2 text-xs text-warn">{stale}</div>}
       {query === "" ? (
         <>
-          <NavItem view={MAIN} current={state.view} open={actions.open} label="Main" />
+          {mainItem && <NavItem view={MAIN} current={state.view} open={actions.open} label="Main" />}
           <NavItem view={ALL} current={state.view} open={actions.open} label="전체" />
         </>
       ) : tickets.length === 0 ? (

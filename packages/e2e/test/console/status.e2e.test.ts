@@ -47,18 +47,18 @@ test("the Health board is one line, and its entries open above the bar with the 
 test("a failed Ticket-list read marks the list stale and leaves the connection alone", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
+    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
     // The list's reads (`/api/tickets?status=…`), not a single Ticket's.
     const list = /\/api\/tickets\?/;
     await page.route(list, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"Pivot is not open"}' }));
     // The page reads the list again when its window gains focus.
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await page.waitForSelector(".sidebar .nav-stale >> text=목록을 새로 읽지 못했습니다");
-    assert.ok(await page.isVisible('.sidebar .nav-item:has-text("Fix the build")'), "the list read before stays");
+    await page.waitForSelector(".inbox .nav-stale >> text=목록을 새로 읽지 못했습니다");
+    assert.ok(await page.isVisible('.inbox .nav-item:has-text("Fix the build")'), "the list read before stays");
     assert.equal(await page.textContent(".statusbar .conn-text"), "연결됨");
     await page.unroute(list);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await page.waitForSelector(".sidebar .nav-stale", { state: "detached" });
+    await page.waitForSelector(".inbox .nav-stale", { state: "detached" });
   } finally {
     await context.close();
   }
