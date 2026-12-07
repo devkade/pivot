@@ -101,7 +101,9 @@ export function frameActions(ctx: Context) {
     openInbox: (): void => {
       if (state.mainWide) setUnsaved(ctx, "mainWide", false);
       if (state.view.kind === "main") {
-        const back = state.inboxView ?? state.tabs.at(-1);
+        // The remembered view only counts while its tab is still open: a Ticket the person closed stays closed.
+        const remembered = state.inboxView;
+        const back = remembered !== undefined && state.tabs.some((tab) => viewKey(tab) === viewKey(remembered)) ? remembered : state.tabs.at(-1);
         if (back !== undefined) open(ctx, back);
       }
       store.emit("inbox");

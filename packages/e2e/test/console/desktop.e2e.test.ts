@@ -431,6 +431,22 @@ test("a narrow window returns keyboard focus to the opened Ticket when the Inbox
   }
 });
 
+test("the Inbox does not reopen a Ticket whose last tab was closed", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    await page.click('[aria-label="Fix the build 닫기"]');
+    await page.waitForFunction(() => location.hash === "#/main");
+    assert.deepEqual(await tabNames(page), [], "the only tab is closed");
+    await page.click('.sidebar .ws-item:has-text("Inbox")');
+    assert.deepEqual(await tabNames(page), [], "the Inbox does not bring the closed Ticket back");
+    assert.ok(await page.isVisible(".body-empty"), "it shows its empty state instead");
+    assert.equal(new URL(page.url()).hash, "#/main");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a window narrowed and widened again keeps the wide sidebar choice the narrow one never stored", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
