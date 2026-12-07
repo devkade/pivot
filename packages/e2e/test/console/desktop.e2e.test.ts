@@ -559,3 +559,73 @@ test("Cmd/Ctrl+K opens the command palette, and its Inbox row folds and unfolds 
     await context.close();
   }
 });
+
+test("on a narrow window the Inbox header and ] move the same overlay", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
+  try {
+    assert.equal(await page.isVisible(".inbox"), false, "the overlay starts closed");
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox"), "] opens it");
+    await page.click(".inbox-fold");
+    assert.equal(await page.isVisible(".inbox"), false, "the header closes it");
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox"), "] opens it again after the header");
+    await page.click(".inbox-fold");
+    assert.equal(await page.isVisible(".inbox"), false, "and the header closes it again");
+    // The same after the Workspace sidebar opened the pane.
+    await page.click(".toggle-sidebar");
+    await page.click('.sidebar .ws-item:has-text("Inbox")');
+    assert.ok(await page.isVisible(".inbox"));
+    await page.click(".inbox-fold");
+    assert.equal(await page.isVisible(".inbox"), false, "one state for both entry points");
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [1280, 800]) {
+  test(`${width} wide: the palette's Inbox command does the whole workspace transition`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 800 });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      if (width >= 1230) await page.click('.sidebar .ws-item:has-text("Main")');
+      else await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      await page.keyboard.press("Control+KeyK");
+      await page.fill(".palette-query", "Inbox 열기");
+      await page.keyboard.press("Enter");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "Main is back in its column");
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      assert.equal(await selectedTab(page), "Fix the build", "the Inbox's Ticket is selected again");
+      if (width >= 1230) assert.ok(await page.isVisible(".inbox"), "and the list is shown");
+      else assert.ok(await page.isVisible(".inbox"), "and the narrow overlay is open");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("the palette keeps keyboard focus inside itself, makes the page inert and gives focus back", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  const insideSheet = () => page.evaluate(() => document.activeElement?.closest(".palette-sheet") !== null);
+  const input = '.composer[data-view="ticket:T1"] .composer-input';
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    await page.focus(input);
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    assert.notEqual(await page.getAttribute("#app", "inert"), null, "the page behind the palette is inert");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true);
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await insideSheet(), true, "Shift+Tab from the first control wraps to the last, inside the dialog");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-row")), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "Tab from the last wraps to the field");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".command-palette"), false);
+    assert.equal(await page.getAttribute("#app", "inert"), null, "the page is usable again");
+    assert.equal(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), input), true, "focus goes back to what opened it");
+  } finally {
+    await context.close();
+  }
+});

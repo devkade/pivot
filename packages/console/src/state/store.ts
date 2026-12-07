@@ -86,6 +86,9 @@ export interface State {
   mainWide: boolean;
   // The Inbox list folded to its 40 px rail. Kept between visits, like the sidebar's own choice.
   listHidden: boolean;
+  // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
+  // the last tab.
+  inboxView: View | undefined;
   // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.
   phoneList: boolean;
   sidebarHidden: boolean;
@@ -134,6 +137,7 @@ export function initialState(saved: SavedChoices = {}): State {
     mainHidden: saved.mainHidden === true,
     mainWide: false,
     listHidden: saved.listHidden === true,
+    inboxView: undefined,
     phoneList: false,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
@@ -148,12 +152,12 @@ export function initialState(saved: SavedChoices = {}): State {
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `sheet`, `status`, `echo`
- * (viewKey).
+ * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `inbox`, `sheet`, `status`,
+ * `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "sheet" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "inbox" | "sheet" | "status" | "echo";
 
 export interface Store {
   readonly state: State;
