@@ -64,8 +64,21 @@ export class StreamingBlocks {
   }
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// A fence may sit in a container - a blockquote (`> ``` `), nested or not, or a list item (`- ``` `, `1. ``` `), whose
+// prefix is not part of the fence. The scan only needs the line's content; where the fence really starts is marked's.
+const CONTAINER = /^\s*(?:>\s?|[-*+]\s+|\d+[.)]\s+)/;
+const FENCE = /^\s*(`{3,}|~{3,})/;
 const WORD = /[\p{L}\p{N}]/u;
+
+function contentOf(line: string): string {
+  let text = line;
+  for (let step = 0; step < 8; step += 1) {
+    const next = text.replace(CONTAINER, "");
+    if (next === text) return text;
+    text = next;
+  }
+  return text;
+}
 
 /**
  * The emphasis or code-span marker an open tail would close with: the last unmatched opener that has text after it. An
@@ -77,10 +90,11 @@ export function trailingMarker(tail: string): string | undefined {
   let fence: string | undefined;
   let code = 0;
   for (const line of tail.split("\n")) {
-    const marker = FENCE.exec(line)?.[1];
+    const bare = contentOf(line);
+    const marker = FENCE.exec(bare)?.[1];
     if (fence !== undefined) {
       // A closing fence is that marker alone on its line, at least as long as the one that opened it.
-      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && line.trim().length === marker.length) fence = undefined;
+      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && bare.trim().length === marker.length) fence = undefined;
       continue;
     }
     if (marker !== undefined) {
@@ -88,8 +102,8 @@ export function trailingMarker(tail: string): string | undefined {
       continue;
     }
     let at = 0;
-    while (at < line.length) {
-      const char = line[at];
+    while (at < bare.length) {
+      const char = bare[at];
       if (char === undefined) break;
       if (char === "\\") {
         at += 2;
@@ -97,7 +111,7 @@ export function trailingMarker(tail: string): string | undefined {
       }
       if (char === "`") {
         let run = 1;
-        while (line[at + run] === "`") run += 1;
+        while (bare[at + run] === "`") run += 1;
         if (code === 0) code = run;
         else if (code === run) code = 0;
         at += run;
@@ -109,17 +123,27 @@ export function trailingMarker(tail: string): string | undefined {
       }
       if (char === "*" || char === "_" || char === "~") {
         let run = 1;
-        while (line[at + run] === char) run += 1;
+        while (bare[at + run] === char) run += 1;
         // A single `~` is not a delimiter; `_` inside a word (snake_case) is not one either.
         if (char !== "~" || run >= 2) {
           const delimiter = char === "~" ? "~~" : char.repeat(run);
-          const before = at === 0 ? " " : (line[at - 1] ?? " ");
-          const after = line[at + run] ?? " ";
+          const before = at === 0 ? " " : (bare[at - 1] ?? " ");
+          const after = bare[at + run] ?? " ";
           const underscore = char === "_" ? WORD : undefined;
           const canClose = !/\s/.test(before) && !(underscore?.test(after) ?? false);
           const canOpen = !/\s/.test(after) && !(underscore?.test(before) ?? false);
-          if (canClose && open.at(-1) === delimiter) open.pop();
-          else if (canOpen) open.push(delimiter);
+          // A closing run may close more than one pending opener: `***` ends both `*` and `**` of `**outer *inner***`.
+          if (canClose) {
+            let remaining = char === "~" ? Math.min(run, 2) : run;
+            while (remaining > 0) {
+              const top = open.at(-1);
+              if (top === undefined || top[0] !== char || top.length > remaining) break;
+              open.pop();
+              remaining -= top.length;
+            }
+            // A run longer than the openers it closed stays an opener for the rest, when text follows it.
+            if (remaining > 0 && canOpen) open.push(char === "~" ? "~~" : char.repeat(remaining));
+          } else if (canOpen) open.push(delimiter);
         }
         at += run;
         continue;
