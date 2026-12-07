@@ -590,6 +590,29 @@ export interface EntryWatch {
   stop(): Promise<void>;
 }
 
+/** What a part of the in-flight answer is: prose, the model's thinking, or a tool call. */
+export type PartialKind = "text" | "thinking" | "tool_call";
+
+/** One content part of the answer being written, by its index in the model message. */
+export interface PartialBlock {
+  readonly index: number;
+  readonly kind: PartialKind;
+  /** A text or thinking part's text; a tool call's name, never its arguments. */
+  readonly text: string;
+  /** False for the last part while the model is still writing it. */
+  readonly closed: boolean;
+}
+
+/**
+ * The answer a conversation is writing now, before it is an entry. `gen` names the generation attempt and `since` its
+ * start; the console keys its provisional row on both. A value of `undefined` means no answer is being written.
+ */
+export interface PartialAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly PartialBlock[];
+}
+
 export interface Core {
   /**
    * A Source extension hands over one Trigger. Dedupes by (source instance, triggerId), records the Trigger, updates its
@@ -729,12 +752,18 @@ export interface Core {
 
   /**
    * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
-   * time. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a Ticket whose
-   * Executor conversation does not exist yet.
+   * time. When `partialListener` is given, it also receives the answer being written (and `undefined` once that answer
+   * commits or the run ends), from the same watch value and without a second subscription. Without that listener the
+   * watch reads no partial answer and behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and
+   * `unavailable` (retryable) for a Ticket whose Executor conversation does not exist yet.
    *
    * @slice S9
    */
-  watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
+  watchEntries(
+    input: WatchEntriesInput,
+    listener: (entries: readonly ConversationEntry[]) => void,
+    partialListener?: (partial: PartialAnswer | undefined) => void,
+  ): Promise<EntryWatch>;
 
   /**
    * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
