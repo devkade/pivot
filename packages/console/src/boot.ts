@@ -6,6 +6,8 @@ const HEALTH_EVERY_MS = 30_000;
 
 export async function boot({ store, actions }: Console): Promise<void> {
   const { state } = store;
+  // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
+  await actions.baselineBuild();
   // A page left open keeps its bundle until it reloads; ask on focus too, since a deploy is most likely to have
   // happened while the person was elsewhere (`build.ts`).
   window.addEventListener("focus", () => {

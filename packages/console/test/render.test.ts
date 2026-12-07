@@ -356,7 +356,7 @@ test("d93e70e3: a manual card choice survives new entries and a run redraw", () 
     const unexpected = () => { throw new Error("card toggles require no I/O"); };
     const actions = createActions({
       store,
-      client: { request: unexpected, post: unexpected, follow: unexpected, buildTag: unexpected },
+      client: { request: unexpected, post: unexpected, follow: unexpected, buildTag: unexpected, loadedBuildTag: unexpected },
       storage: { getItem: unexpected, setItem: unexpected, removeItem: unexpected },
       setTimeout: unexpected,
       randomId: unexpected,

@@ -17,6 +17,12 @@ export interface Client {
   follow(conversation: string, after: string | undefined, handlers: FollowHandlers): { close(): void };
   /** The served page's build id (the host's ETag for `app.js`), revalidated each call; undefined when it cannot be read. */
   buildTag(): Promise<string | undefined>;
+  /**
+   * The build this document is running: the ETag the cache holds for its own `app.js`, read without a request, so a
+   * rebuild between the page load and the first check cannot pass for the page's own code. Undefined when the browser
+   * will not answer without one.
+   */
+  loadedBuildTag(): Promise<string | undefined>;
 }
 
 interface ClientDeps {
@@ -33,19 +39,23 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
     if (!res.ok) throw Object.assign(new Error(body?.message ?? `요청 실패: ${res.status}`), { status: res.status });
     return body;
   }
+  // The page's own bundle's ETag; undefined when it cannot be read, never a throw.
+  async function appTag(cache: RequestCache, mode: RequestMode): Promise<string | undefined> {
+    try {
+      const res = await fetch(new URL("/app.js", origin), { cache, mode });
+      return res.ok ? (res.headers.get("etag") ?? undefined) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
   return {
     request,
     post: (path, body) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     // `no-cache` revalidates the page's own bundle: a 304 costs a request, a rebuild answers with the new ETag and the
     // browser keeps the bytes either way (`assets.ts` sends the same ETag).
-    async buildTag() {
-      try {
-        const res = await fetch(new URL("/app.js", origin), { cache: "no-cache" });
-        return res.ok ? (res.headers.get("etag") ?? undefined) : undefined;
-      } catch {
-        return undefined;
-      }
-    },
+    buildTag: () => appTag("no-cache", "cors"),
+    // `only-if-cached` answers from the cache with no request at all; the browser refuses it outside same-origin mode.
+    loadedBuildTag: () => appTag("only-if-cached", "same-origin"),
     follow(conversation, after, { onOpen, onEntries, onPartial, onError }) {
       const source = new EventSource(new URL(`/api/follow?conversation=${encodeURIComponent(conversation)}${after ? `&after=${encodeURIComponent(after)}` : ""}`, origin).href);
       source.onopen = () => onOpen();
