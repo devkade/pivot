@@ -7,17 +7,11 @@
 import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, parseReport, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const MIN = 60_000;
 const clock = { t: Date.now() };
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(what: string, done: () => boolean): Promise<void> {
-  for (let i = 0; i < 400; i++) {
-    if (done()) return;
-    await sleep(50);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const waitFor = (what: string, done: () => boolean): Promise<void> => waitUntil(done, what);
 
 function profileExecutor() {
   const extension: ExecutorExtension = {

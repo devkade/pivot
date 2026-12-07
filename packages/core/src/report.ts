@@ -1,29 +1,33 @@
 import type { TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
-import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
+import { applyReport, checkReportFields, endingOf, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
+import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { recordProgress } from "./progress-latch.ts";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
+import { reportSeqOf, setReportSeq } from "./period.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
 type Committed = {
   readonly kind: "accepted" | "ignored";
   readonly stage: TicketStage;
-  readonly latch?: number;
+  // The period task an ending Report decides: its settle phase is woken with `TicketSettled` under this task's key.
+  readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
+// An ended period reads `open` when it failed: the Ticket stays retryable.
+const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
 // A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
 // report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
@@ -43,7 +47,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
   checkReportFields(input);
   const evidence = input.evidence ?? null;
-  const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
+  const ending = endingOf(input.state);
 
   await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
@@ -55,23 +59,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     // A stop was decided: nothing new reaches the Main Session, and no RESULT is ever posted for this period.
     if (state.stopping === true) return { kind: "ignored", stage: "stopped" };
-    // The start phase has not committed, so the period has no latch yet and no Assignment of its own: this Report is a late
-    // one from an earlier Assignment. Recording a result now would leave the latch the start phase creates next without an abort.
+    // The start phase has not committed, so the period has no settle sleep yet and no Assignment of its own: this Report is
+    // a late one from an earlier Assignment. Recording a result now would leave the settle phase it sleeps into next
+    // waiting for a signal nobody sends.
     if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };
-    const latch = checkpoint.latch;
+    const settle = record.id as number;
     const recorded = state.result;
-    if (recorded !== null) {
-      const recordedState = recorded.state ?? "ready";
-      const repeats = recordedState === input.state && recorded.text === input.text && recorded.evidence === evidence;
-      if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
-    }
+    if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
-    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
+    if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
-    const seq = state.reportSeq + 1;
+    // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
+    const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     const effect = applyReport(state, input, seq, now);
-    state.reportSeq = seq;
+    await setReportSeq(tx, input.ticketId, seq);
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {
@@ -121,23 +123,50 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
+        data: reportEntryData(input, { evidence, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
-    const firstEnding = ending !== undefined && recorded === null;
     return {
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
-      latch: firstEnding ? latch : undefined,
+      settle: ending === undefined ? undefined : settle,
       attention: ending === undefined && effect.changed,
     };
   }, CTX);
 
-  if (committed.kind === "accepted" && input.state === "failed") rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
-  if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
+  if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
-  if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
+  // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit, so a Report
+  // that recorded nothing sends nothing. A Report the commit ignored because the result was already recorded still sends
+  // it: the key holds one value, so a second delivery is a duplicate the period wakes on once.
+  if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
   return { result: committed.kind, stage: committed.stage };
+}
+
+// The Ticket's live state document is task-scoped and goes when the period ends; this entry is kept for ever, so it
+// carries what a later reader needs to tell how long a Ticket waited on a person: when the Report was accepted (the
+// entry's own timestamp is when Main's queue placed it, later while Main is busy), the question asked, whether it
+// blocks, which questions it opened, escalated or withdrew, and which stay open after it.
+function reportEntryData(
+  input: ReportInput,
+  fields: { readonly evidence: string | null; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
+  effect: ReturnType<typeof applyReport>,
+  state: { readonly attention: TicketStateValue["attention"] },
+) {
+  return {
+    ticketId: input.ticketId,
+    state: input.state,
+    text: input.text,
+    ...fields,
+    question: input.question?.trim() ?? null,
+    blocking: input.blocking === true,
+    ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),
+    ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
+    ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
+    open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
+    ...(input.heartbeat === true ? { heartbeat: true } : {}),
+    ...(input.note === true ? { note: true } : {}),
+  };
 }
 
 // A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent

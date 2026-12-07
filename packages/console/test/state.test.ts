@@ -4,11 +4,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import fc from "fast-check";
 import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
-import { ALL, createStore, initialState, viewKey, viewOfKey } from "../src/state/store.ts";
+import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
+import type { CompactionRequest, CompactionStatus } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
@@ -62,11 +64,10 @@ function listed(tickets: readonly { ticketId: string; status?: string }[], call:
   return { status: 200, body: { items: tickets.filter((ticket) => statuses.includes(ticket.status ?? "working")), counts: {} } };
 }
 
-function harness(route: Route = () => undefined) {
+function harness(route: Route = () => undefined, randomId = () => "m-1", stored = new Map<string, string>()) {
   FakeEventSource.streams = new Streams();
   const calls: Call[] = [];
   const timers: (() => void)[] = [];
-  const stored = new Map<string, string>();
   const storage = {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => void stored.set(key, value),
@@ -82,8 +83,8 @@ function harness(route: Route = () => undefined) {
   const store = createStore(initialState());
   const topics: string[] = [];
   for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
-  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId: () => "m-1" });
-  return { store, actions, calls, timers, stored, topics, streams: FakeEventSource.streams };
+  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId });
+  return { store, actions, calls, timers, stored, topics, client, streams: FakeEventSource.streams };
 }
 
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
@@ -226,6 +227,27 @@ test("a sent message clears its draft; a refused one keeps the draft and says wh
   assert.equal(store.state.errors.get("main"), "Pivot is not open");
   assert.equal(await actions.send(MAIN, "   "), false);
   assert.equal(calls.length, 2, "the blank one never left");
+});
+
+test("retrying a failed Ticket send keeps its id until it succeeds", async () => {
+  let id = 0;
+  let failing = true;
+  const randomId = () => `m-${++id}`;
+  const route = () => failing ? { status: 503, body: { message: "Connection lost" } } : undefined;
+  const first = harness(route, randomId);
+  const view = ticket("T1");
+  first.actions.setDraft(view, "keep going");
+  assert.equal(await first.actions.send(view, "keep going"), false);
+  const { actions, calls } = harness(route, randomId, first.stored);
+  assert.equal(await actions.send(view, "keep going"), false);
+  assert.equal(actions.draftOf(view), "keep going");
+  failing = false;
+  assert.equal(await actions.send(view, "keep going"), true);
+  assert.equal(actions.draftOf(view), "");
+  assert.equal(await actions.send(view, "keep going"), true);
+  assert.deepEqual([...first.calls, ...calls].map((call) => [call.path, call.body]), ["m-1", "m-1", "m-1", "m-2"].map((clientMessageId) =>
+    ["/api/deliver", { ticketId: "T1", text: "keep going", clientMessageId }],
+  ));
 });
 
 test("a sent message leaves the draft and tells every composer of its view; text typed while it was sending stays", async () => {
@@ -516,11 +538,12 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
   actions.setMainHidden(true);
   actions.setSidebarHidden(true);
   actions.setSidebarSide("right");
+  actions.setListHidden(true);
   const storage = { getItem: (key: string) => stored.get(key) ?? null };
   const saved = savedChoices(storage);
   assert.deepEqual(saved.tabs, [ticket("T1"), { kind: "all" }]);
   const state = initialState(saved);
-  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.sidebarSide], [true, true, "right"]);
+  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.listHidden, state.sidebarSide], [true, true, true, "right"]);
   stored.set("pivot.tabs", JSON.stringify(["#/main", "#/ticket/T1", "#/ticket/T1", "#/nope", 7]));
   assert.deepEqual(savedChoices(storage).tabs, [ticket("T1")], "Main, a repeat and what is not a route are dropped");
   stored.set("pivot.tabs", "{not json");
@@ -553,14 +576,16 @@ test("the search entry and the frame's toggles tell their listeners once per cha
   actions.setSidebarSide("right");
   actions.setSidebarHidden(false);
   actions.setSidebarHidden(true);
+  actions.setListHidden(true);
+  actions.setListHidden(true);
   assert.equal(store.state.query, "build");
-  assert.deepEqual(heard, ["query", "frame", "frame"]);
+  assert.deepEqual(heard, ["query", "frame", "frame", "frame"], "the Inbox fold tells its listeners once per change");
 });
 
 // ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
 
-test("a fresh open with no view in the URL gives an enlarged Main; a URL that names a view gives that view, not enlarged", () => {
-  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: true });
+test("a fresh open with no view in the URL opens the Inbox, Main docked; a URL that names a view gives that view, not enlarged", () => {
+  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: false }, "the Inbox is the first screen");
   assert.deepEqual(firstScreen(ticket("T1")), { view: ticket("T1"), mainWide: false });
   assert.deepEqual(firstScreen(MAIN), { view: MAIN, mainWide: false }, "#/main names Main in its sidebar");
 });
@@ -607,6 +632,18 @@ test("the panel and an enlarged Main exclude each other: opening the panel shrin
   assert.equal(stored.get("pivot.panel.open"), "0", "and a reload does not bring it back under Main");
   actions.setPanelOpen(false);
   assert.equal(store.state.mainWide, true, "closing the panel leaves Main as it was");
+});
+
+test("the Inbox workspace returns to the Ticket it had open and tells the shell every time it is chosen", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T1"));
+  actions.open(MAIN);
+  const heard: string[] = [];
+  store.on("inbox", () => heard.push("inbox"));
+  actions.openInbox();
+  assert.deepEqual(store.state.view, ticket("T1"), "the Ticket it had open is selected again");
+  actions.openInbox();
+  assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
 });
 
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
@@ -884,4 +921,526 @@ test("when a conversation's first page is told, whether older entries remain is 
   await settle();
   assert.deepEqual(seen, [true]);
   release();
+});
+
+// ---- slash commands typed in the composer -------------------------------------------------------------------------
+
+const echoes = (store: ReturnType<typeof harness>["store"], key: string) => store.state.echoes.get(key) ?? [];
+const posted = (calls: readonly Call[]) => calls.filter((call) => call.method === "POST").map((call) => call.path);
+
+test("/compact is never sent: it asks the core, follows the request on its own line until it ended, and says tokens and time", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 823_000 };
+  let reads = 0;
+  const { actions, store, calls, timers, stored } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") {
+      reads += 1;
+      const last = reads < 3 ? request : { ...request, state: "compacted", endedAt: 5_200, tokensAfter: 21_000 };
+      return { status: 200, body: { tokens: 21_000, running: [], last } };
+    }
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  actions.setDraft(MAIN, "/compact   keep the invoice range ");
+  assert.equal(await actions.send(MAIN, "/compact   keep the invoice range "), true);
+  await settle();
+  assert.deepEqual(posted(calls), ["/api/compaction"], "nothing went to Main");
+  assert.deepEqual(calls.find((call) => call.path === "/api/compaction")?.body, { conversation: "main", requestId: "m-1", instructions: "keep the invoice range" });
+  assert.equal(stored.size, 0, "the draft empties as a sent one does");
+  const [running] = echoes(store, "main");
+  assert.deepEqual({ kind: running?.kind, typed: running?.typed, after: running?.after }, { kind: "compact", typed: "/compact   keep the invoice range", after: undefined });
+  assert.equal(running?.kind === "compact" && running.phase, "running");
+  assert.equal(timers.length, 1, "a running request is read again later");
+  timers.shift()?.();
+  await settle();
+  assert.equal(timers.length, 1, "still running: read again");
+  timers.shift()?.();
+  await settle();
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && { phase: ended.phase, said: ended.said, tone: ended.tone }, { phase: "done", said: "압축했습니다: 823,000 토큰 → 21,000 토큰, 4.2초", tone: "ok" });
+  assert.equal(store.state.status, "압축했습니다: 823,000 토큰 → 21,000 토큰, 4.2초");
+  assert.equal(timers.length, 0, "an ended request is not read again");
+  assert.ok(calls.some((call) => call.path === "/api/health"), "the Health board is read again");
+});
+
+test("/compact whose request ended before a newer one became the latest says only that it ended, and stops polling", async () => {
+  const mine = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  const newer = { requestId: "m-2", state: "running", startedAt: 3_000, tokensBefore: 400_000 };
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 400_000, running: [{}], last: newer } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: mine } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said, ended.last?.requestId], ["done", "압축이 끝났고, 그 뒤 다른 곳에서 새 압축이 시작됐습니다", "m-1"], "the newer request's tokens are not this one's");
+  assert.equal(timers.length, 0, "polling ends");
+});
+
+test("/compact in a Ticket: busy is followed until the other one ended; Stop aborts; a sealed conversation says it has no model", async () => {
+  const answers = [{ result: "busy", running: [{}] }, { result: "busy", running: [{}] }, { result: "no_model" }];
+  let running: unknown[] = [{}];
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=T1") return { status: 200, body: { tokens: 10, running } };
+    if (call.path === "/api/compaction") return { status: 200, body: answers.shift() };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0 } };
+    return undefined;
+  });
+  const view = ticket("T1");
+  const line = (index: number) => {
+    const echo = echoes(store, "ticket:T1")[index];
+    return echo?.kind === "compact" ? [echo.phase, echo.said] : undefined;
+  };
+  await actions.send(view, "/compact");
+  await settle();
+  assert.deepEqual(line(0), ["busy", undefined]);
+  const asked = calls.find((call) => call.path === "/api/compaction")?.body as { conversation?: string; instructions?: string } | undefined;
+  assert.ok(asked?.conversation === "T1" && !("instructions" in asked), "the Ticket's conversation, and no words, no instructions");
+  running = [];
+  timers.shift()?.();
+  await settle();
+  assert.deepEqual(line(0), ["done", "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요"], "no Stop is left to abort a later one");
+  assert.equal(timers.length, 0);
+
+  running = [{}];
+  await actions.send(view, "/compact");
+  await settle();
+  await actions.stopCompaction(view, echoes(store, "ticket:T1")[1]?.id ?? "");
+  assert.deepEqual(calls.find((call) => call.path === "/api/compaction/abort")?.body, { conversation: "T1" });
+  assert.deepEqual(line(1), ["done", "압축을 중단했습니다"]);
+  assert.equal(store.state.status, "압축을 중단했습니다");
+
+  await actions.send(view, "/compact");
+  await settle();
+  const sealed = echoes(store, "ticket:T1")[2];
+  assert.deepEqual(sealed?.kind === "compact" && [sealed.phase, sealed.tone, sealed.said], ["done", "error", "모델이 없는 대화(끝난 Ticket)는 압축할 수 없습니다"]);
+});
+
+test("/compact refused as busy keeps following, with its Stop, while the other request's summary waits to be applied (#303)", async () => {
+  const other = { requestId: "other", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  // The other request's task ended and nothing runs, but its summary is not placed yet: the request is still running.
+  let status: object = { tokens: 500_000, running: [], last: other };
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "busy", running: [] } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: status };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  const [pending] = echoes(store, "main");
+  assert.equal(pending?.kind === "compact" && pending.phase, "busy", "still busy: the other request has not ended");
+  assert.equal(timers.length, 1, "and read again");
+  assert.ok(pending?.kind === "compact" && pending.phase === "busy", "its Stop shows while it is busy");
+  status = { tokens: 40_000, running: [], last: { ...other, state: "compacted", endedAt: 3_000, tokensAfter: 40_000 } };
+  timers.shift()?.();
+  await settle();
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "진행 중이던 압축이 끝났습니다. 다시 압축하려면 /compact를 입력하세요"]);
+  assert.equal(timers.length, 0);
+});
+
+test("Stop on a busy /compact line while the other request's summary waits withdraws it, and the old loop ends (#303)", async () => {
+  const other = { requestId: "other", state: "running", startedAt: 1_000, tokensBefore: 500_000 };
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "busy", running: [] } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 500_000, running: [], last: other } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0, last: { ...other, state: "aborted" } } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  assert.deepEqual(calls.find((call) => call.path === "/api/compaction/abort")?.body, { conversation: "main" });
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "compact" && [line.phase, line.said], ["done", "압축을 중단했습니다"]);
+  for (const fire of timers.splice(0)) fire();
+  await settle();
+  assert.equal(timers.length, 0, "the loop from before the Stop reads nothing more");
+});
+
+test("/compact that a Stop cannot abort (a model request waits for it) keeps running, says why, and still ends with its result", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  let last: object = request;
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 0, blocking: 1 } };
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  assert.equal(timers.length, 1, "the first loop waits for its next read");
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  await settle();
+  const [held] = echoes(store, "main");
+  assert.deepEqual(held?.kind === "compact" && [held.phase, held.notice], ["running", "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다"]);
+  assert.equal(timers.length, 2, "the first loop's timer, and the loop the Stop started");
+  timers.shift()?.();
+  await settle();
+  assert.equal(timers.length, 1, "the first loop, taken over by the Stop, reads nothing and ends: one loop follows the line");
+  last = { ...request, state: "compacted", endedAt: 2_000, tokensAfter: 30_000 };
+  timers.shift()?.();
+  await settle();
+  assert.equal(timers.length, 0);
+  const [ended] = echoes(store, "main");
+  assert.deepEqual(ended?.kind === "compact" && [ended.phase, ended.said], ["done", "압축했습니다: 300,000 토큰 → 30,000 토큰, 1.0초"]);
+});
+
+test("a Stop that reaches a later request (this one had ended between reads) says so instead of claiming this one stopped", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    if (call.path === "/api/compaction/abort") return { status: 200, body: { aborted: 1, blocking: 0, last: { requestId: "other", state: "aborted", startedAt: 2_000, tokensBefore: 1 } } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  await actions.stopCompaction(MAIN, echoes(store, "main")[0]?.id ?? "");
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "compact" && [line.phase, line.said], ["done", "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다"]);
+});
+
+test("/compact whose request fails says why on its line; a failed read keeps following and clears once a read succeeds; a failed Stop keeps the line", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  type Answer = { status: number; body: unknown };
+  const down: Answer = { status: 503, body: { message: "Pivot is not open" } };
+  let post = down;
+  let read = down;
+  let abort = down;
+  const { actions, store, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return post;
+    if (call.path === "/api/compaction?conversation=main") return read;
+    if (call.path === "/api/compaction/abort") return abort;
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  const line = (index: number) => {
+    const echo = echoes(store, "main")[index];
+    return echo?.kind === "compact" ? { phase: echo.phase, said: echo.said, tone: echo.tone, error: echo.error } : undefined;
+  };
+  await actions.send(MAIN, "/compact");
+  await settle();
+  assert.deepEqual(line(0), { phase: "done", said: "압축을 요청하지 못했습니다: Pivot is not open", tone: "error", error: undefined });
+  assert.equal(timers.length, 0, "a request that never started is not followed");
+
+  post = { status: 200, body: { result: "started", compaction: request } };
+  await actions.send(MAIN, "/compact");
+  await settle();
+  assert.deepEqual(line(1), { phase: "running", said: undefined, tone: undefined, error: "Pivot is not open" }, "a failed read says so and the line keeps running");
+  assert.equal(timers.length, 1, "and reads again");
+
+  read = { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+  abort = { status: 503, body: { message: "abort refused" } };
+  await actions.stopCompaction(MAIN, echoes(store, "main")[1]?.id ?? "");
+  await settle();
+  const stopped = echoes(store, "main")[1];
+  assert.deepEqual(stopped?.kind === "compact" && [stopped.phase, stopped.error, stopped.notice], ["running", undefined, "중단하지 못했습니다: abort refused"], "a failed Stop leaves it running, and the read after it does not wipe why");
+
+  read = { status: 200, body: { tokens: 30_000, running: [], last: { ...request, state: "compacted", endedAt: 3_000, tokensAfter: 30_000 } } };
+  abort = { status: 200, body: { aborted: 0, blocking: 0 } };
+  while (timers.length > 0) {
+    timers.shift()?.();
+    await settle();
+  }
+  assert.deepEqual(line(1), { phase: "done", said: "압축했습니다: 300,000 토큰 → 30,000 토큰, 2.0초", tone: "ok", error: undefined });
+});
+
+const compactRequest = (requestId: string, state: CompactionRequest["state"], tokensBefore: number): CompactionRequest => ({ requestId, state, startedAt: 1000, tokensBefore });
+const compactStates = fc.constantFrom<CompactionRequest["state"]>("running", "compacted", "nothing", "aborted", "failed");
+const compactLine = (store: Store) => {
+  const line = echoes(store, "main")[0];
+  assert.ok(line?.kind === "compact");
+  return line;
+};
+const compactRead = (body: unknown): Answer => ({ status: 200, body });
+const compactionProperty = { seed: 3109, numRuns: 100 };
+
+test("e21981ef: a busy compaction waits for both tasks and summary placement", async () => {
+  await fc.assert(fc.asyncProperty(fc.integer({ min: 0, max: 3 }), fc.option(compactStates, { nil: undefined }), async (count, state) => {
+    let status: CompactionStatus = { tokens: 1000, running: Array.from({ length: count }, () => ({ trigger: "manual", blocking: false, attempt: 1 })), ...(state === undefined ? {} : { last: compactRequest("other", state, 1000) }) };
+    const { actions, store, timers } = harness((call) => {
+      if (call.path === "/api/compaction") return compactRead({ result: "busy", running: status.running });
+      if (call.path === "/api/compaction?conversation=main") return compactRead(status);
+      return undefined;
+    });
+    await actions.send(MAIN, "/compact");
+    await settle();
+    const stillBusy = count > 0 || state === "running";
+    assert.equal(compactLine(store).phase, stillBusy ? "busy" : "done");
+    if (stillBusy) {
+      status = { ...status, running: [], last: compactRequest("other", "compacted", 1000) };
+      timers.shift()?.();
+      await settle();
+    }
+    assert.equal(compactLine(store).phase, "done");
+    assert.equal(timers.length, 0);
+  }), compactionProperty);
+});
+
+test("250f91de b67432f3: a running compaction follows its own identity until settlement or supersession", async () => {
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom("empty", "no-last", "running"), { maxLength: 5 }), fc.boolean(), compactStates, fc.integer({ min: 1, max: 100_000 }), async (prefix, newer, state, tokens) => {
+    const mine = compactRequest("mine", "running", 200_000);
+    const last = compactRequest(newer ? "newer" : "mine", newer || state !== "running" ? state : "compacted", tokens);
+    const status = (request?: CompactionRequest): CompactionStatus => ({ tokens, running: [], ...(request === undefined ? {} : { last: request }) });
+    const reads = [...prefix.map((step) => step === "empty" ? null : status(step === "running" ? mine : undefined)), status(last)];
+    const { actions, store, timers } = harness((call) => {
+      if (call.path === "/api/compaction") return compactRead({ result: "started", compaction: mine });
+      if (call.path === "/api/compaction?conversation=main") return compactRead(reads.shift());
+      return undefined;
+    });
+    await actions.send(MAIN, "/compact");
+    await settle();
+    for (const _ of prefix) {
+      assert.equal(compactLine(store).phase, "running");
+      assert.equal(compactLine(store).last?.requestId, "mine");
+      assert.equal(timers.length, 1);
+      timers.shift()?.();
+      await settle();
+    }
+    const line = compactLine(store);
+    assert.equal(line.phase, "done");
+    assert.equal(line.last?.requestId, "mine");
+    if (newer) assert.equal(line.said, "압축이 끝났고, 그 뒤 다른 곳에서 새 압축이 시작됐습니다");
+    else assert.deepEqual(line.last, last);
+    assert.equal(timers.length, 0);
+  }), compactionProperty);
+});
+
+test("aaae1388 c8336175 fad32fe8: Stop owns the line across delayed reads and reports its actual outcome", async () => {
+  const stopOutcome = fc.constantFrom("failed", "blocked", "nothing", "aborted", "mixed");
+  const readOrder = fc.constantFrom("timer pending", "during Stop", "after Stop");
+  await fc.assert(fc.asyncProperty(fc.boolean(), stopOutcome, fc.constantFrom("same", "later", "missing"), readOrder, fc.boolean(), fc.integer({ min: 1, max: 4 }), async (busy, outcome, identity, order, staleFailure, readsAfter) => {
+    const mine = compactRequest("mine", "running", 1000);
+    const status = compactRead({ tokens: 1000, running: [], last: mine });
+    const stale = staleFailure ? { status: 503, body: { message: "stale read" } } : compactRead({ tokens: 1, running: [], last: compactRequest("mine", "compacted", 1) });
+    const oldRead = Promise.withResolvers<Answer>();
+    const stop = Promise.withResolvers<Answer>();
+    let reads = 0;
+    const { actions, store, timers } = harness((call) => {
+      if (call.path === "/api/compaction") return compactRead(busy ? { result: "busy", running: [] } : { result: "started", compaction: mine });
+      if (call.path === "/api/compaction?conversation=main") return ++reads === 2 ? oldRead.promise : status;
+      if (call.path === "/api/compaction/abort") return stop.promise;
+      return undefined;
+    });
+    await actions.send(MAIN, "/compact");
+    await settle();
+    if (order !== "timer pending") timers.shift()?.();
+    const stopping = actions.stopCompaction(MAIN, compactLine(store).id);
+    if (order === "during Stop") {
+      oldRead.resolve(stale);
+      await settle();
+      assert.equal(compactLine(store).error, undefined);
+    }
+    assert.equal(compactLine(store).phase, "stopping");
+    const aborted = outcome === "aborted" || outcome === "mixed";
+    const last = identity === "missing" ? undefined : compactRequest(identity === "same" ? "mine" : "later", aborted ? "aborted" : "running", 1000);
+    stop.resolve(outcome === "failed" ? { status: 503, body: { message: "abort refused" } } : compactRead({ aborted: aborted ? 1 : 0, blocking: outcome === "blocked" || outcome === "mixed" ? 1 : 0, last }));
+    if (order === "timer pending") oldRead.resolve(status);
+    await stopping;
+    await settle();
+    if (order === "after Stop") {
+      oldRead.resolve(stale);
+      await settle();
+    }
+    if (aborted) {
+      assert.equal(compactLine(store).phase, "done");
+      assert.equal(compactLine(store).said, !busy && identity === "later" ? "이 압축은 끝났고, 그 뒤 다른 곳에서 시작된 압축을 중단했습니다" : "압축을 중단했습니다");
+      const before = reads;
+      for (const fire of timers.splice(0)) fire();
+      await settle();
+      assert.equal(reads, before, "a finished line does not poll again");
+    } else {
+      const expected = outcome === "failed" ? "중단하지 못했습니다: abort refused" : outcome === "blocked" ? "응답이 기다리는 압축이라 중단하지 않았습니다. 대화를 중지하면 함께 멈춥니다" : undefined;
+      for (let i = 0; i < readsAfter; i++) {
+        assert.equal(compactLine(store).phase, busy ? "busy" : "running");
+        assert.equal(compactLine(store).notice, expected);
+        assert.equal(compactLine(store).error, undefined);
+        const before = reads;
+        for (const fire of timers.splice(0)) fire();
+        await settle();
+        assert.equal(reads, before + 1, "only the current follow reads again");
+      }
+    }
+  }), compactionProperty);
+});
+
+test("/compact in Main and in a Ticket at once: each line follows its own conversation and stays in its own transcript", async () => {
+  const mainRequest = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 800_000 };
+  const ticketRequest = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 200_000 };
+  let ticketDone = false;
+  const { actions, store, calls, timers } = harness((call) => {
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: (call.body as { conversation: string }).conversation === "main" ? mainRequest : ticketRequest } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 800_000, running: [{}], last: mainRequest } };
+    if (call.path === "/api/compaction?conversation=T1") {
+      const last = ticketDone ? { ...ticketRequest, state: "compacted", endedAt: 2_000, tokensAfter: 20_000 } : ticketRequest;
+      return { status: 200, body: { tokens: 20_000, running: ticketDone ? [] : [{}], last } };
+    }
+    if (call.path === "/api/health") return { status: 200, body: { entries: [] } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact keep the invoice");
+  await actions.send(ticket("T1"), "/compact");
+  await settle();
+  assert.deepEqual(
+    calls.filter((call) => call.path === "/api/compaction").map((call) => call.body),
+    [{ conversation: "main", requestId: "m-1", instructions: "keep the invoice" }, { conversation: "T1", requestId: "m-1" }],
+  );
+  assert.deepEqual([echoes(store, "main").length, echoes(store, "ticket:T1").length], [1, 1], "one line in each transcript");
+  ticketDone = true;
+  for (const fire of timers.splice(0)) fire();
+  await settle();
+  const [mainLine] = echoes(store, "main");
+  const [ticketLine] = echoes(store, "ticket:T1");
+  assert.deepEqual(ticketLine?.kind === "compact" && [ticketLine.phase, ticketLine.said], ["done", "압축했습니다: 200,000 토큰 → 20,000 토큰, 1.0초"]);
+  assert.deepEqual(mainLine?.kind === "compact" && mainLine.phase, "running", "Main's line is not ended by the Ticket's result");
+  assert.equal(timers.length, 1, "only Main is still read");
+});
+
+test("a running /compact keeps its line however many commands follow it; ended lines go first", async () => {
+  const request = { requestId: "m-1", state: "running", startedAt: 1_000, tokensBefore: 300_000 };
+  const { actions, store } = harness((call) => {
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 300_000, running: [{}], last: request } };
+    if (call.path === "/api/compaction") return { status: 200, body: { result: "started", compaction: request } };
+    return undefined;
+  });
+  await actions.send(MAIN, "/compact");
+  await settle();
+  for (let count = 0; count < 25; count += 1) await actions.send(MAIN, "/help");
+  const kept = echoes(store, "main");
+  assert.equal(kept.length, 20);
+  assert.deepEqual(kept[0]?.kind === "compact" && kept[0].phase, "running");
+});
+
+test("/help writes the list after the newest row; an unknown name stays in the draft with an error; a path is a message", async () => {
+  const { actions, store, calls, stored } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "a" }], next: undefined } } : undefined));
+  const release = actions.watch(MAIN);
+  await settle();
+  assert.equal(await actions.send(MAIN, "/help"), true);
+  assert.deepEqual(echoes(store, "main").map((echo) => [echo.kind, echo.after]), [["help", "1"]]);
+
+  actions.setDraft(MAIN, "/compat");
+  assert.equal(await actions.send(MAIN, "/compat"), false);
+  assert.match(store.state.errors.get("main") ?? "", /알 수 없는 명령입니다: \/compat/);
+  assert.equal(stored.size, 1, "the draft is kept to fix");
+  assert.deepEqual(posted(calls), [], "neither reached anyone");
+
+  assert.equal(await actions.send(MAIN, "/tmp/notes.md 읽어줘"), true);
+  assert.deepEqual(calls.find((call) => call.path === "/api/say")?.body, { text: "/tmp/notes.md 읽어줘", clientMessageId: "m-1" });
+  release();
+});
+
+const CATALOGUE = [
+  { provider: "anthropic", model: "claude-opus-5-5", contextWindow: 1_000_000, thinkingLevels: ["off", "low", "high"], cost: { input: 5, output: 25 } },
+  { provider: "openai", model: "gpt-6", contextWindow: 400_000, thinkingLevels: ["off"], cost: { input: 1, output: 8 } },
+];
+
+function agentHarness() {
+  return harness((call) => {
+    if (call.path.startsWith("/api/agents")) return { status: 200, body: { settings: { model: { provider: "anthropic", model: "claude-opus-5-5" }, thinkingLevel: "low" }, catalogue: { items: CATALOGUE } } };
+    if (call.path === "/api/agent") return { status: 200, body: { model: { provider: "openai", model: "gpt-6" }, thinkingLevel: "off" } };
+    return undefined;
+  });
+}
+
+test("/model and /thinking with no words open their pickers; with a name or a level they change it; a wrong one says what there is", async () => {
+  const { actions, store, calls } = agentHarness();
+  await actions.loadAgent(MAIN);
+  await actions.send(MAIN, "/model");
+  assert.deepEqual(store.state.openPicker, { key: "main", which: "model" });
+  await actions.send(MAIN, "/thinking");
+  assert.deepEqual(store.state.openPicker, { key: "main", which: "thinking" });
+
+  await actions.send(MAIN, "/thinking high");
+  await settle();
+  await actions.send(MAIN, "/model gpt-6");
+  await settle();
+  assert.deepEqual(calls.filter((call) => call.path === "/api/models").map((call) => call.body), [
+    { role: "main", thinkingLevel: "high" },
+    { role: "main", model: { provider: "openai", model: "gpt-6" } },
+  ]);
+  assert.equal(store.state.openPicker, undefined, "a change closes the picker");
+
+  await actions.send(MAIN, "/thinking 매우 높음");
+  assert.equal(store.state.errors.get("main"), "이 모델의 사고 수준: off, low, high");
+  await actions.send(MAIN, "/model gemini");
+  assert.equal(store.state.errors.get("main"), "모델을 찾지 못했습니다: gemini");
+  assert.ok(!calls.some((call) => call.path === "/api/say"), "no command was sent to Main");
+});
+
+test("/model before the conversation's models were read says so, and opens nothing", async () => {
+  const { actions, store } = agentHarness();
+  await actions.send(ticket("T1"), "/model");
+  assert.equal(store.state.errors.get("ticket:T1"), "이 대화의 모델 목록을 아직 읽지 못했습니다");
+  assert.equal(store.state.openPicker, undefined);
+});
+
+test("/copy puts the newest answer on the clipboard, never sending it; with no answer, or no clipboard, it says why", async () => {
+  const copied: string[] = [];
+  let refuse = false;
+  const { store, client } = harness((call) => (call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "1", at: 1, kind: "assistant", text: "first" }, { id: "2", at: 2, kind: "user", text: "q" }, { id: "3", at: 3, kind: "assistant", text: "**the answer**" }], next: undefined } } : undefined));
+  const actions = createActions({ store, client, storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }, setTimeout: () => undefined, randomId: () => "m-1", copy: async (text) => {
+    if (refuse) throw new Error("denied");
+    copied.push(text);
+  } });
+  await actions.send(MAIN, "/copy");
+  assert.equal(store.state.errors.get("main"), "복사할 답이 아직 없습니다");
+  const release = actions.watch(MAIN);
+  await settle();
+  await actions.send(MAIN, "/copy");
+  await settle();
+  assert.deepEqual(copied, ["**the answer**"], "the newest answer, as written");
+  assert.equal(store.state.status, "마지막 답을 복사했습니다");
+  refuse = true;
+  await actions.send(MAIN, "/copy");
+  await settle();
+  assert.equal(store.state.errors.get("main"), "복사하지 못했습니다: denied");
+  release();
+});
+
+test("/session writes what the page read of the conversation, then its size as the host counts it", async () => {
+  const usage = (input: number, output: number, cost: number) => ({ input, output, cacheRead: 1_000, cacheWrite: 10, totalTokens: 0, cost });
+  const { actions, store, calls } = harness((call) => {
+    if (call.path.startsWith("/api/history")) {
+      const items = [
+        { id: "1", at: 1, kind: "trigger", text: "hi" },
+        { id: "2", at: 2, kind: "tool_call", tool: "read", callId: "c" },
+        { id: "3", at: 3, kind: "assistant", text: "a", usage: usage(100, 20, 0.5) },
+        { id: "4", at: 4, kind: "user", text: "more" },
+        { id: "5", at: 5, kind: "assistant", text: "b", usage: usage(200, 30, 0.25) },
+      ];
+      return { status: 200, body: { items, next: "0" } };
+    }
+    if (call.path.startsWith("/api/agents")) return { status: 200, body: { settings: { model: { provider: "anthropic", model: "claude-opus-5-5" }, thinkingLevel: "high" }, catalogue: { items: CATALOGUE } } };
+    if (call.path === "/api/compaction?conversation=main") return { status: 200, body: { tokens: 250_000, running: [] } };
+    return undefined;
+  });
+  await actions.loadAgent(MAIN);
+  const release = actions.watch(MAIN);
+  await settle();
+  await actions.send(MAIN, "/session");
+  const [first] = echoes(store, "main");
+  assert.equal(first?.kind === "session" && first.tokens, undefined, "the size is read after the line is written");
+  await settle();
+  const [line] = echoes(store, "main");
+  assert.ok(line?.kind === "session");
+  assert.deepEqual(
+    { who: line.who, model: line.model, thinking: line.thinkingLevel, messages: line.messages, usage: line.usage, partial: line.partial, tokens: line.tokens, window: line.contextWindow },
+    { who: "Main", model: "anthropic/claude-opus-5-5", thinking: "high", messages: { user: 2, assistant: 2, tools: 1 }, usage: { input: 300, output: 50, cacheRead: 2_000, cacheWrite: 20, cost: 0.75 }, partial: true, tokens: 250_000, window: 1_000_000 },
+  );
+  assert.deepEqual(posted(calls), [], "nothing was sent");
+  release();
+});
+
+test("/session whose size read fails says so instead of reading forever", async () => {
+  const { actions, store } = harness((call) => (call.path.startsWith("/api/compaction?") ? { status: 503, body: { message: "Pivot is not open" } } : undefined));
+  await actions.send(MAIN, "/session");
+  await settle();
+  const [line] = echoes(store, "main");
+  assert.deepEqual(line?.kind === "session" && [line.tokens, line.sizeError], [undefined, "Pivot is not open"]);
 });

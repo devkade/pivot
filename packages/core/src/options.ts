@@ -1,5 +1,4 @@
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord";
@@ -8,6 +7,22 @@ import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
+
+// A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
+// the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
+export interface TicketWorkspace {
+  readonly root: string;
+  readonly branch: string;
+  readonly base: string | null;
+}
+
+// The host's git (host workspace.ts). `resolve` checks what Main asked for when the Ticket is created and rejects what
+// cannot be a workspace; `prepare` makes the Ticket's worktree under its work directory, or reuses the one already there,
+// and returns where the Executor starts, the base it was made from, and the repository's context files as prompt text.
+export interface Workspaces {
+  resolve(input: { readonly path: string; readonly branch?: string; readonly base?: string; readonly defaultBranch: string }): Promise<TicketWorkspace>;
+  prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
+}
 
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
@@ -21,9 +36,6 @@ export interface BuiltinExecutorOptions {
   readonly model?: ModelRef;
   // Overrides the host's thinking level for the built-in Executor's Tickets (`executors.builtin.thinking`).
   readonly thinkingLevel?: ModelThinkingLevel;
-  // The image processor `read` hands to Durable's image support; the host creates it once per process
-  // (`executors.builtin.images`). Undefined: a large image is not downscaled.
-  readonly images?: ImageProcessor;
   // Durable extensions to add to the built-in Executor's profile, after its own (`executors.builtin.extensions`).
   readonly extensions?: readonly string[];
   // The Durable extensions of the agent entries scoped to the Executor, named in settings order; they come before the
@@ -31,8 +43,6 @@ export interface BuiltinExecutorOptions {
   readonly agentExtensions?: readonly string[];
   // allow-comment: absent or empty leaves a Ticket's first message exactly as before
   readonly assignmentNotes?: readonly (() => Promise<AssignmentNote | undefined>)[];
-  // allow-comment: a test seam for the self-check's provider-failure backoff; default a timer
-  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   // The codemode experiment (`executors.builtin.codemode`): off is unchanged, byte for byte.
   readonly codemode?: boolean;
   // Estimated tokens (characters / 4) the codemode section may spend re-declaring tools for scripts. 0 lists none and
@@ -73,7 +83,7 @@ export interface PivotCoreOptions {
   // The built-in Executor, always available under BUILTIN_EXECUTOR_ID when this is given. The host derives every value.
   builtinExecutor?: BuiltinExecutorOptions;
   // The Main Session's working directory. Main now holds coding tools (`@pivot/agent-entries` 02), and a conversation's
-  // cwd is what a write is confined to; the host passes the agent home. Absent: Main has no environment and a path tool
+  // cwd is where a relative path resolves; the host passes the agent home. Absent: Main has no environment and a path tool
   // refuses everything.
   mainWorkDir?: string;
   messengers: readonly string[];
@@ -94,6 +104,8 @@ export interface PivotCoreOptions {
   // Appended after the Main or Executor core text, never replacing it: the host's prompt layers.
   mainPromptSuffix?: string;
   executorPromptSuffix?: string;
+  // Per-Ticket git worktrees (create_ticket's `workspace`). Absent: create_ticket refuses a workspace.
+  workspaces?: Workspaces;
   testHooks?: PivotTestHooks;
   // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the
@@ -104,7 +116,8 @@ export interface PivotCoreOptions {
   // host sets it from `main.loopRounds`.
   mainLoopRounds?: number;
   restartLimit?: number;
-  // Main's per-conversation compaction policy. Omitted fields and Executor conversations use Durable's defaults. @slice S8
+  // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
+  // fields and Executor conversations take the common policy. @slice S8
   compaction?: CompactionSettings;
   outboxSweepMs?: number;
   // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts

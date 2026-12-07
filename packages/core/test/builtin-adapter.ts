@@ -10,23 +10,25 @@ interface Script {
   readonly reports: readonly ReportDraft[];
   readonly gate?: Promise<void>;
   // How this run ends. Default: answered, `reported` true when it sent a Report.
-  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string; readonly progressed?: boolean; readonly endedAt?: number };
+  readonly end?: { readonly status: "answered" | "unanswered" | "aborted"; readonly reason?: string; readonly detail?: string };
 }
 
 // Plays the core around the extension: one conversation per Ticket (the core hands each call the Ticket's context), each run
 // takes the next scripted Reports and sends them through core.report as the model's `report` tool would. `stop` aborts
 // the Ticket's conversation, as the core does before it calls extension.stop.
-export function makeBuiltinAdapter() {
-  // allow-comment: the self-check's backoffs are recorded instead of waited out
-  const sleeps: number[] = [];
-  const newExecutor = () =>
-    createBuiltinExecutor({
-      workRoot: "/tmp/pivot-work",
-      agentHome: "/tmp/pivot-home",
-      sleep: async (ms) => {
-        sleeps.push(ms);
-      },
-    });
+export function makeBuiltinAdapter(options: { readonly jobRunning?: boolean; readonly waits?: number[]; readonly holdSleep?: boolean } = {}) {
+  // The core's own answer to "does this Ticket have a job running" (builtin-executor.ts); a test sets it once for all. A wait
+  // returns at once and is recorded, so a test reads the intervals a resume would have slept through; `holdSleep` keeps it
+  // pending until the loop that waits is stopped or replaced.
+  const sleep = async (ms: number, signal?: AbortSignal) => {
+    options.waits?.push(ms);
+    if (options.holdSleep !== true) return;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    signal?.addEventListener("abort", () => resolve(), { once: true });
+    await promise;
+  };
+  const jobs = { jobRunning: async () => options.jobRunning === true, sleep };
+  const newExecutor = () => createBuiltinExecutor({ workRoot: "/tmp/pivot-work", agentHome: "/tmp/pivot-home" }, jobs);
   const executor: BuiltinExecutor = newExecutor();
   const executors: BuiltinExecutor[] = [executor];
   const scripts = new Map<string, Script[]>();
@@ -52,8 +54,7 @@ export function makeBuiltinAdapter() {
         }
         const end = next?.end ?? { status: "answered" as const };
         if (end.status === "answered") return { status: "answered", reported };
-        const extra = { ...(end.progressed === undefined ? {} : { progressed: end.progressed }), ...(end.endedAt === undefined ? {} : { endedAt: end.endedAt }) };
-        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }), ...extra };
+        return { status: end.status, reported, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(end.detail === undefined ? {} : { detail: end.detail }) };
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {
@@ -93,7 +94,6 @@ export function makeBuiltinAdapter() {
       return wrap(next);
     },
     conversationFor,
-    sleeps,
     contextFor: (c: ExecutorCore, ticketId = "t1"): ExecutorContext => {
       core = c;
       return fakeContext(c, ticketId);

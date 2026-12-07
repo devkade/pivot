@@ -57,3 +57,25 @@ export function isChildMessage(value: unknown): value is ChildMessage {
     (message.outcome === "reloaded" || message.outcome === "restart" || message.outcome === "failed")
   );
 }
+
+// Why the supervisor started a generation, handed to it in the environment (PROCESS_START_ENV) so the generation can
+// record its own open with the cause. `reason` is the supervisor's own log wording for a swap (a changed file's path or
+// the settings keys a person changed), never a value.
+export interface ProcessStart {
+  readonly generation: number;
+  readonly cause: "first" | "restart" | "swap";
+  readonly reason?: string;
+}
+
+export const PROCESS_START_ENV = "PIVOT_PROCESS_START";
+
+export function processStartOf(text: string | undefined): ProcessStart | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value = JSON.parse(text) as { generation?: unknown; cause?: unknown; reason?: unknown };
+    if (typeof value.generation !== "number" || (value.cause !== "first" && value.cause !== "restart" && value.cause !== "swap")) return undefined;
+    return { generation: value.generation, cause: value.cause, ...(typeof value.reason === "string" ? { reason: value.reason } : {}) };
+  } catch {
+    return undefined;
+  }
+}

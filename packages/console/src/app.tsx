@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
+import { CommandPalette } from "./parts/palette.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
+import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
 import { isSheetKey } from "./parts/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
@@ -45,8 +47,30 @@ function handleKey(event: KeyboardEvent, console: Console) {
     }
     return;
   }
+  // A dialog's field has every other key; only Escape is the page's.
+  if (state.workspaceOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setWorkspaceOpen(false);
+    }
+    return;
+  }
+  // The palette's field has every other key; only Escape is the page's.
+  if (state.paletteOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setPaletteOpen(false);
+    }
+    return;
+  }
   if (event.key === "Escape") {
     closeOverlay(event, console);
+    return;
+  }
+  // Cmd/Ctrl+K opens the command palette; the physical key so a layout that moves K still reaches it.
+  if (event.code === "KeyK" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    actions.setPaletteOpen(true);
     return;
   }
   // Use the physical key: on a Mac, Alt turns M into another character.
@@ -111,7 +135,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status");
+  const { store, actions, state } = useStore("status", "palette", "workspace");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -121,6 +145,7 @@ export function App() {
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
         href="#body"
+        inert={state.paletteOpen || state.workspaceOpen}
         onClick={(event) => {
           event.preventDefault();
           const content = contentOf(kind, store.state);
@@ -131,7 +156,7 @@ export function App() {
       >
         본문으로 건너뛰기
       </a>
-      <div id="app" data-shell={kind} className="peer h-full">
+      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       <div
@@ -140,6 +165,14 @@ export function App() {
       >
         {state.status}
       </div>
+      <CommandPalette
+        shell={kind}
+        fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
+      />
+      <WorkspaceDialog
+        shell={kind}
+        fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
+      />
       <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
     </>
   );

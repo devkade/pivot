@@ -2,43 +2,42 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { finishReservation, reserveSession, type SessionAdmission, type SessionLimit } from "./executor-sessions.ts";
+import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
+import { compactNow } from "./manual-compaction.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn } from "./ticket-lookup.ts";
+import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
   const resume = input.resume;
-  const start = !input.retry && !resume;
+  const reason = input.retry ? "retry" : resume ? "resume" : "start";
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
-    reason: input.retry ? "retry" : resume ? "resume" : "start",
+    reason,
     brief: input.retry?.text ?? resume?.text ?? input.brief,
-    ...(start && input.request !== undefined ? { request: input.request } : {}),
-    ...(start && input.requestFrom !== undefined ? { requestFrom: input.requestFrom } : {}),
-    ...(start && input.assumptions !== undefined ? { assumptions: input.assumptions } : {}),
+    ...(reason === "start" ? {} : { firstBrief: input.brief }),
+    ...(reason === "start" && input.request !== undefined ? { request: input.request } : {}),
+    ...(reason === "start" && input.requestFrom !== undefined ? { requestFrom: input.requestFrom } : {}),
+    ...(reason === "start" && input.assumptions !== undefined ? { assumptions: input.assumptions } : {}),
   };
 }
 
-// A retry recorded inside an open period (TicketStateValue.retries).
-function retryAssignmentOf(ticketId: string, entry: { readonly number: number; readonly text: string }): Assignment {
-  return { ticketId, number: entry.number, reason: "retry", brief: entry.text };
-}
-
-// True once a stop was decided for the Ticket's open period: nothing may be started for it any more.
-async function isStopping(runtime: Runtime, ticketId: string): Promise<boolean> {
+// Neither a stop nor an ending Report needs to wait for the start continuation.
+async function startBlocked(runtime: Runtime, ticketId: string): Promise<boolean> {
   return runtime.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
-    if (!record) return false;
-    return (await tx.doc(TicketStateDoc, record.id as TaskId)).stopping === true;
+    if (!record || isEnded(record)) return true;
+    const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    return state.stopping === true || state.result !== null;
   }, CTX);
 }
 
-// A refusal is a failed Report, so the person hears why no Assignment started.
-export async function reportSessionLimit(runtime: Runtime, ticketId: string, executor: SessionLimit): Promise<void> {
+// A refusal is a failed Report: it ends the period, and the person hears why no Assignment started.
+async function reportSessionLimit(runtime: Runtime, ticketId: string, executor: SessionLimit): Promise<void> {
   await report(runtime, {
     ticketId,
     state: "failed",
@@ -56,40 +55,29 @@ async function reportStartFailure(runtime: Runtime, ticketId: string, reserved: 
   });
 }
 
-// Starts a recorded retry Assignment (retry and Recovery), with the failure handling of `startAssignment`. A Ticket whose
-// Executor is not available starts nothing: it waits, and Recovery starts it after the Executor is back.
-export async function startRetry(
-  runtime: Runtime,
-  input: TicketInput,
-  entry: { readonly number: number; readonly text: string },
-  lane: ConversationId | undefined,
-  onError: (error: unknown) => void,
-  admitted?: Extract<SessionAdmission, { kind: "admitted" }>,
-): Promise<void> {
-  const executor = runtime.executors.of(input);
-  if (!executor) {
-    await finishReservation(runtime, admitted?.reserved, false);
-    return;
+// The compaction an overflowing retry waits for before its Assignment starts. `go`: the context is smaller; `stop`: the
+// Ticket is stopped, or the compaction did not produce a summary and a failed Report says why.
+async function compactBeforeRetry(runtime: Runtime, input: TicketInput, onError: (error: unknown) => void): Promise<"go" | "stop"> {
+  const outcome = await compactNow(runtime, { ticketId: input.ticketId }, `retry-compact:${input.ticketId}:${input.base + 1}`);
+  switch (outcome.kind) {
+    case "compacted":
+      return "go";
+    case "no_model":
+      // A conversation sealed by an ended Ticket has no model to compact with, so a start the Ticket's own retry recorded
+      // while it was open must be the one that compacts; there is nothing to try again.
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "the Executor conversation has no model to compact with"), onError);
+      return "stop";
+    case "aborted":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "the compaction of the Executor conversation was aborted"), onError);
+      return "stop";
+    case "busy":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "another compaction is still running in the Executor conversation"), onError);
+      return "stop";
+    case "failed":
+    case "nothing":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", `the Executor conversation was not compacted: ${outcome.error ?? "nothing was summarised"}`), onError);
+      return "stop";
   }
-  // Build the context only for a start that will happen (verify-ticket-periods).
-  if (await isStopping(runtime, input.ticketId)) {
-    await finishReservation(runtime, admitted?.reserved, false);
-    return;
-  }
-  const session = admitted ?? await reserveSession(runtime, executor, input.ticketId);
-  if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
-  // The capacity check can await a scan commit, so re-check stop with no await between it and `executor.start`.
-  if (await isStopping(runtime, input.ticketId)) {
-    await finishReservation(runtime, session.reserved, false);
-    return;
-  }
-  try {
-    const context = executorContextFor(runtime, input, lane);
-    await executor.extension.start(retryAssignmentOf(input.ticketId, entry), context);
-  } catch (error) {
-    return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
-  }
-  await finishReservation(runtime, session.reserved, true);
 }
 
 // Used by the start phase and by Recovery. The extension must treat a repeated start of the same Assignment as one.
@@ -101,10 +89,21 @@ export async function startAssignment(
 ): Promise<void> {
   const executor = runtime.executors.of(input);
   if (!executor) return;
-  if (await isStopping(runtime, input.ticketId)) return;
+  if (await startBlocked(runtime, input.ticketId)) return;
+  // A retry after the provider refused the conversation for its size (#341): compact before the new Assignment is sent,
+  // or the same oversized request goes out again. The request resumes a conversation, so only its lane can be compacted;
+  // the request id is fixed by the generation, so a start that runs twice follows one compaction. Only a compaction that
+  // produced a summary lets the Assignment start: any other end leaves the context the provider refused, so the failed
+  // Report says why instead of sending it again (what #341 saw 25 times).
+  if (input.retry?.compact === true && lane !== undefined) {
+    if ((await compactBeforeRetry(runtime, input, onError)) === "stop") return;
+    if (await startBlocked(runtime, input.ticketId)) return;
+  }
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
-  if (await isStopping(runtime, input.ticketId)) {
+  await runtime.failpoint("ticket.after-session-admission");
+  // The capacity check can await a scan commit; re-check with no await before calling `executor.start`.
+  if (await startBlocked(runtime, input.ticketId)) {
     await finishReservation(runtime, session.reserved, false);
     return;
   }

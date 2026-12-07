@@ -173,7 +173,7 @@ An arm is a configuration, not a branch: every arm runs from `experiment/bench`,
 |---|---|---|
 | B0s | `pivot-config.b0s.json` | nothing: the bench's `bash` entry only |
 | production | `pivot-config.production.json` | production's models and thinking level |
-| P | `pivot-config.p.json` | sets the Executor's 600 s command limit and Main's read-only tools explicitly; both are also the defaults on this branch, so with B0s's models P and B0s load the same settings here |
+| P | `pivot-config.p.json` | sets the bench bash entry's 600 s command limit explicitly (also its default); `mainAccess` is gone from this branch, since dev runs Main and Executors through one shell runner, so with B0s's models P and B0s load the same settings here |
 | T | `pivot-config.t.json` | the `skills` entry (`harbor/skills-t`, `pstack-tdd` read first) and the `agent-checks` check gate; no reviewer |
 | R | `pivot-config.r.json` | the `agent-subagent` reviewer |
 | R-terra | `pivot-config.r-terra.json` | R with the reviewer on a different model |

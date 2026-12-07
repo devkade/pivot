@@ -6,7 +6,7 @@ import { CoreError } from "./errors.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CARD_TEXT_MAX } from "./messages.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { inputOf, scanTickets, type TicketRecord } from "./ticket-lookup.ts";
+import { allTicketsRead, inputOf, type TicketPair } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
@@ -15,8 +15,8 @@ const LIST_DEFAULT_LIMIT = 10;
 export const LIST_MAX_LIMIT = 25;
 const TERMS_MAX = 8;
 
-export const TICKET_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "completed", "dropped", "stopped", "faulted"];
-export const LIVE_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
+export const TICKET_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "completed", "dropped", "stopped", "faulted", "failed"];
+export const LIVE_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted", "failed"];
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `read tickets: ${message}`);
 
@@ -55,8 +55,8 @@ function summaryOf(view: TicketView): TicketSummary {
 }
 
 // Activity is read only for the page shown: it costs a few reads per open Ticket, and only the page needs it.
-async function withActivity(rt: ReadRuntime, records: readonly TicketRecord[], views: readonly TicketView[]): Promise<TicketView[]> {
-  const byId = new Map(records.map((record) => [inputOf(record).ticketId, record]));
+async function withActivity(rt: ReadRuntime, records: readonly TicketPair[], views: readonly TicketView[]): Promise<TicketView[]> {
+  const byId = new Map(records.map((snapshot) => [inputOf(snapshot.record).ticketId, snapshot.record]));
   return Promise.all(views.map(async (view) => ({ ...view, ...(await activityField(rt, byId.get(view.ticketId)!)) })));
 }
 
@@ -80,9 +80,9 @@ function checkedWhere(where: TicketsWhere | undefined): { statuses: ReadonlySet<
 }
 
 // The newest period of every Ticket: one task per period, oldest first.
-function newestPeriods(records: readonly TicketRecord[]): TicketRecord[] {
-  const newest = new Map<string, TicketRecord>();
-  for (const record of records) newest.set(inputOf(record).ticketId, record);
+function newestPeriods(snapshots: readonly TicketPair[]): TicketPair[] {
+  const newest = new Map<string, TicketPair>();
+  for (const snapshot of snapshots) newest.set(inputOf(snapshot.record).ticketId, snapshot);
   return [...newest.values()];
 }
 
@@ -101,10 +101,10 @@ export async function searchTickets(
     subscribed = new Set(doc?.subscriptions.map((subscription) => subscription.ticketId) ?? []);
   }
 
-  const records = newestPeriods(await rt.harness.commit((tx) => scanTickets(tx), CTX)).filter(
-    (record) => subscribed === undefined || subscribed.has(inputOf(record).ticketId),
+  const records = newestPeriods(await allTicketsRead(rt.harness)).filter(
+    ({ record }) => subscribed === undefined || subscribed.has(inputOf(record).ticketId),
   );
-  const views = await Promise.all(records.map((record) => ticketView(rt, record)));
+  const views = await Promise.all(records.map(({ record, generations }) => ticketView(rt, record, generations)));
   const matching = views.filter((view) => {
     if (terms.length === 0) return true;
     const haystack = haystackOf(view);

@@ -44,3 +44,21 @@ Rule for conflicts: `main`'s behaviour for product code, the bench branch's beha
   - `doc/ulw-research/20261112-…` and `…20261113-…` were renamed `benchmark-situations` and `benchmark-conversion` (their names matched the run-ID rule); every reference follows.
   - Run IDs, a machine path and a post URL in notes were replaced with a date, a relative path or a description.
   - `scripts/check-internal-config.ts` gains `PUBLIC_NAMES`: exact values at exact paths, as its other exceptions are, for Docker's documented name for the host and for the home directories that dataset items' own container images use (a GitHub and a Travis build user, and paths quoted from dataset tasks), with a test.
+
+## Step 4: `dev`
+
+Merged `origin/dev` (`84c8d1ae`) as a merge commit. Rule: `dev`'s product behaviour wins wherever the two disagree; the bench harness, `bench/` and the bench-only extensions keep their behaviour on top of it; the branch's improve-125 features (the person's request verbatim, Main's assumptions, the skills assignment note, `readFirst`) stay.
+
+| File | Conflict | Resolution |
+|---|---|---|
+| `packages/core/src/retry.ts` | `dev` rewrote the retry periods (overflow compaction, no `SWITCHED_RESULT_TEXT`); the bench branch only passed `startBriefText(previous)` to `retrySwitchText` | `dev`'s rewrite, with `startBriefText(previous)` kept at its one `retrySwitchText` call |
+| `packages/core/src/runtime.ts`, `main-retry.ts` | The bench branch (via main) started Main's provider-failure backoff; `dev` replaced it with the harness retry policy and its own runtime rewrite | `dev`'s runtime; `main-retry.ts` and its test deleted |
+| `packages/core/src/builtin-self-check.ts`, `executor-context.ts`, `packages/extension-api/src/executor.ts` | Bench (via main) continued `model_error` runs with a doubling backoff scored by `progressed`/`endedAt`; `dev` resumes only a failure `mayPass` allows, classified from `detail`, and adds `waitingOnJob`/`reads` | `dev`'s; `progressed`/`endedAt`/`runOfInput` dropped |
+| `packages/core/src/assignment.ts`, `messages.ts`, `packages/extension-api/src/report.ts` | `dev` added `firstBrief`/`reads`; bench added `request`/`requestFrom`/`assumptions`, `requestReferences` and `startBriefText` | Both: `firstBrief` on later Assignments, the person's words on `start` |
+| `packages/core/src/builtin-executor.ts` | `dev` re-sends a lost `firstBrief`; bench prepends a skill lead and appends the skills note | Both: `startBriefText` over the (possibly re-sent) brief, notes from `assignmentNotes` around it, self-check last |
+| `extensions/coding-tools/src/index.ts`, `test/main-limit.test.ts`, `test/command-guards.test.ts`, `command-guards.ts` | `dev` runs both roles through one shell runner (`backgroundSeconds`) and deleted Main's read-only guard and command timeout | `dev`'s; those tests and `command-guards.ts` deleted |
+| `scripts/check-size.baseline.json` | Deleted on `dev` (`check:size` removed) | Deleted |
+| `packages/host/src/agent-entries.ts`, `main.ts` | Bench added `assignmentNote` → `agentBundles.executorNotes` → `BuiltinExecutorOptions.assignmentNotes` | Kept on `dev`'s comment |
+| `extensions/agent-skills/**` | `dev` added `scope`; bench added `readFirst` and the assignment note | Both |
+| prompts (`executor.md`, `tools/create_ticket.md`), pins | Both sides appended lines | Both sides' lines; `prompt-files.test.ts`, `agent-entries.test.ts` pins and the `builtin-executor.test.ts` literal recomputed |
+| `bench/runner/bash-entry.ts`, `harbor/pivot-config.{p,t}.json` | The entry imported the deleted `command-guards` | `mainAccess` dropped (one runner, as `dev`); `executorCommandSeconds` kept as the entry's own default/capped `timeout` |

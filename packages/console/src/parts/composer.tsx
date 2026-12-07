@@ -8,7 +8,8 @@ import { type Actions, currentCatalogueModel, destinationOf } from "../state/act
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
-import { isSendKey, modKey } from "./shortcuts.ts";
+import { useCommandMenu } from "./command-menu.tsx";
+import { modKey } from "./shortcuts.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -107,13 +108,14 @@ function AgentControl({ which, id, label, open, toggle, children }: {
   children: ReactNode;
 }) {
   return (
-    // The control must be at least as wide as a target, so the two toggles cannot overlap.
+    // The control must be at least as wide as a target, so the two toggles cannot overlap; the toggle is as wide as that
+    // control, so a narrow composer truncates its label instead of drawing it over its neighbour.
     <div className="agent-control relative min-w-(--target)">
       <button
         type="button"
         className={cx(
           which === "model" ? "model-toggle" : "thinking-toggle",
-          "max-w-72 truncate rounded-sm px-2 text-mute transition-[background-color,color] duration-120 ease-[ease] [&:hover]:bg-block [&:hover]:text-ink",
+          "w-full max-w-72 truncate rounded-sm px-2 text-mute transition-[background-color,color] duration-120 ease-[ease] [&:hover]:bg-block [&:hover]:text-ink",
           mono,
         )}
         aria-haspopup="true"
@@ -204,8 +206,10 @@ function Destination({ view, inputId, input, actions, state }: {
   // The chip, label, hint and placeholder all name one destination. All is several Tickets, so it has no composer.
   const to = destinationOf(state, view);
   const sending = state.sending.has(key);
+  const slash = useCommandMenu(view, key, input);
   return (
-    <div className="composer-frame mx-auto my-0 w-full max-w-184 rounded-md border border-soft bg-paper">
+    <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-lg bg-paper [box-shadow:inset_0_0_0_1px_var(--soft)]">
+      {slash.menu}
       <label className="composer-label block px-3 pt-2 text-xs text-mute" htmlFor={inputId}>{to.label}</label>
       <p className="composer-note m-0 px-3 pt-0.5 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
       <textarea
@@ -215,18 +219,15 @@ function Destination({ view, inputId, input, actions, state }: {
         rows={1}
         placeholder={to.placeholder}
         readOnly={sending}
+        {...slash.field}
         onInput={({ currentTarget }) => {
           autosize(currentTarget);
           actions.setDraft(view, currentTarget.value);
+          slash.onText(currentTarget.value);
         }}
-        onKeyDown={({ nativeEvent: event }) => {
-          if (isSendKey(event)) {
-            event.preventDefault();
-            input.current?.form?.requestSubmit();
-          }
-        }}
+        onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
       />
-      <div className="composer-foot flex items-center gap-2 px-2 pb-2">
+      <div className="composer-foot flex items-center gap-2 pb-2 pr-1 pl-2">
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
         <button
           type="button"
@@ -245,11 +246,11 @@ function Destination({ view, inputId, input, actions, state }: {
           title="모든 단축키"
           onClick={() => actions.setSheetOpen(true)}
         >
-          {`\u21b5 ${to.hint} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`}
+          {`${slash.escapeStops ? "esc 중지 \u00b7 " : ""}\u21b5 ${to.hint} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`}
         </button>
         <button
           type="submit"
-          className={cx("composer-send ml-auto size-8 flex-none rounded-sm bg-ink text-base text-paper disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className={cx("composer-send ml-auto size-7 flex-none rounded-sm bg-brand text-base text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
           title="보내기"
           aria-label="보내기"
           disabled={sending}

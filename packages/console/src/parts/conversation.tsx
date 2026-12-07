@@ -1,6 +1,6 @@
 // A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
 
-import { memo, type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
@@ -8,6 +8,8 @@ import { cardsFor, conversationsOf, entriesOfView, overridesFor } from "../state
 import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, View } from "../state/types.ts";
+import { placeEchoes } from "./echo.tsx";
+import { copyCode } from "./markdown.ts";
 import { RowList } from "./transcript.tsx";
 
 const NEAR_BOTTOM_PX = 80;
@@ -64,23 +66,10 @@ function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition
 
 const rowSelector = (key: string): string => `[data-row-key="${CSS.escape(key)}"]`;
 
-// Markdown owns the buttons, so one delegated listener serves every block.
-function copyCode(event: MouseEvent<HTMLDivElement>) {
-  if (!(event.target instanceof Element)) return;
-  const button = event.target.closest("[data-copy]");
-  const code = button?.parentElement?.querySelector("code");
-  if (!button || !code) return;
-  void navigator.clipboard?.writeText(code.textContent ?? "");
-  button.textContent = "복사됨";
-  setTimeout(() => {
-    button.textContent = "복사";
-  }, 1200);
-}
-
 export function Conversation({ view }: { view: View }) {
   const key = viewKey(view);
   return (
-    <div className="conv relative flex min-h-0 flex-1 flex-col" data-view={key}>
+    <div className="conv @container relative flex min-h-0 flex-1 flex-col" data-view={key}>
       {/* A view switch unmounts the old scroller so its layout cleanup sees the old rows, before React removes them. */}
       <Transcript key={key} view={view} />
     </div>
@@ -94,7 +83,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", ["rows", key], ...specs);
+  const { actions, state } = useStore("tickets", ["rows", key], ["echo", key], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -160,6 +149,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   }
 
   const built = buildRows(entriesOfView(state, view));
+  const echoes = placeEchoes(view, state.echoes.get(key), built.rows.map((row) => row.key));
   const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
   // Only a tool call with no result is work in progress, and the model says which run that is.
   const working = built.working || ticket?.status === "working";
@@ -167,13 +157,14 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   return (
     <>
       <div className="conv-scroller flex-1 overflow-y-auto" ref={scrollerRef} onScroll={(event) => updateBottom(event.currentTarget)}>
-        <div className="conv-column mx-auto flex max-w-184 flex-col gap-4 px-3 pt-5 pb-10 desktop:px-6">
+        <div className="conv-column ml-[calc((100cqw-min(--spacing(184),100cqw-24px))/2)] flex w-[min(--spacing(184),100cqw-24px)] flex-col gap-4 pt-5 pb-10">
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the rows are not controls. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef} onClick={copyCode}>
-            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} after={echoes.after} /> : <Placeholder state={state} view={view} />}
+            {echoes.tail}
           </div>
           <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>
             <span className="dot size-2 rounded-full bg-ink" />

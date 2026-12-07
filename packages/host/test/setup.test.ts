@@ -3,8 +3,9 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { compile, obj, str } from "@earendil-works/pi-schema";
+import { compile, obj, opt, str } from "@earendil-works/pi-schema";
 import { definePivotExtension, definePivotExtensionDefinition, type SetupContext, type SetupResult } from "@pivot/extension-api";
+import fc from "fast-check";
 import { configJsonSchema } from "../src/config-schema.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { HostSetupError, runSetup } from "../src/setup.ts";
@@ -119,6 +120,32 @@ describe("host setup", () => {
     assert.deepEqual(written.extensions.chat.settings, { room: "r9" });
     assert.deepEqual(written.extensions.second.settings, { room: "r2" });
     result = { settings: { room: "r1" } };
+  });
+
+  it("592973ff: reconfiguring the same package preserves entry options", async () => {
+    const configurable = definePivotExtensionDefinition({ ...definition, settingsSchema: obj({ room: str(), label: opt(str()) }) });
+    const options = fc.record({
+      enabled: fc.boolean(),
+      description: fc.string({ minLength: 1 }),
+      model: fc.record({ provider: fc.string({ minLength: 1 }), model: fc.string({ minLength: 1 }) }, { noNullPrototype: true }),
+      provides: fc.constantFrom(["channel"], ["agent"], ["channel", "agent"]),
+    }, { requiredKeys: ["enabled"] });
+    await fc.assert(
+      fc.asyncProperty(options, fc.string(), fc.string(), async (entryOptions, label, room) => {
+        const p = paths();
+        const entry = { ...entryOptions, package: "pkg-chat", settings: { room: "old", label } };
+        const model = { provider: "p", model: "m" };
+        await mkdir(join(p.dir, "bot"), { recursive: true });
+        await writeFile(p.configPath, JSON.stringify({ version: 1, instance: "i", models: { main: model, executor: model }, extensions: { chat: entry, other: entry } }));
+        await runSetup({
+          ...deps(p, ["chat"]),
+          importPackage: async () => ({ pivotExtension: configurable, setup: async () => ({ settings: { room } }) }),
+        });
+        const written = JSON.parse(await readFile(p.configPath, "utf8"));
+        assert.deepEqual(written.extensions, { chat: { ...entry, settings: { room } }, other: entry });
+      }),
+      { seed: 592973, numRuns: 40 },
+    );
   });
 
   it("writes nothing when the extension's settings fail its own schema", async () => {

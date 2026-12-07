@@ -58,7 +58,7 @@ test("an aborted Ticket is not started again after a reopen", TEST_OPTIONS, asyn
 
 // CP-T2: the e2e twin (packages/e2e/test/recovery/terminal.kill.test.ts) SIGKILLs right after the abort's terminal
 // commit, with the Executor's model call still live. The clean test above only closes with `first.stop()`, never a
-// true crash (phase4-check.md); this one arms the storage once the abort's commit is durable, so every later commit
+// true crash; this one arms the storage once the abort's commit is durable, so every later commit
 // (including Recovery's own) rejects, exactly what `crashAt`/`fell` do for a named failpoint.
 test("an abort that crashes right after its terminal commit is not started again, posts nothing new, and leaves no open Ticket or pending Receipt", TEST_OPTIONS, async () => {
   const main = scripted(() => say("ok"));

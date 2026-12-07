@@ -14,9 +14,7 @@ interface DefaultAgentEntry {
 
 // The entries a deployment has unless its settings file says otherwise. Each is a package the host imports by its
 // specifier, exactly as it imports a configured one; the host never imports an extension package by name.
-// The coding tools are one package with one entry per tool (`.scratch/agent-entries/issues/02`): the same tool serves
-// Main and the Executor (`scope: "both"`), and `enabled: false` on one entry switches that tool off alone. An entry's id
-// names its tool, so the settings carry only the scope they differ in.
+// Each coding tool has its own entry, so `enabled: false` switches off that tool alone. An entry's id names its tool.
 //
 // `@pivot/agent-subagent` is deliberately **not** in this table. A default entry is composed for every installation, and
 // the standard for an agent entry that is off is that the prompt, the tools and their order are byte for byte unchanged

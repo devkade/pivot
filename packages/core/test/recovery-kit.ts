@@ -133,7 +133,8 @@ export interface DeliveryCall {
   readonly key: string;
 }
 
-export function profileExecutor(options: { readonly submit: boolean }) {
+// `extensions`: the Durable extension names its agentProfile asks for (default none), as a host's agent entries would.
+export function profileExecutor(options: { readonly submit: boolean; readonly extensions?: readonly string[] }) {
   const conversations: ExecutorConversation[] = [];
   const starts: Assignment[] = [];
   const deliveries: DeliveryCall[] = [];
@@ -157,7 +158,7 @@ export function profileExecutor(options: { readonly submit: boolean }) {
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ extensions: [...(options.extensions ?? [])], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
@@ -278,13 +279,15 @@ export async function crashAndReopen(point: FailpointName, hit = 1): Promise<Rec
     point.startsWith("stop.") ||
     point.startsWith("retry.") ||
     point.startsWith("compaction.") ||
+    point.startsWith("compact.") ||
     point.startsWith("job.") ||
     point.startsWith("loop-stop.") ||
     point === "report.after-attention-commit"
   ) {
     // The S1a story never delivers, asks, stops, retries, runs a job or loops, so no crash can happen there: it runs to its end and is
     // closed cleanly. The deliver points are crashed in follow-recovery.test.ts, the attention point in attention-recovery.test.ts,
-    // the stop and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts, the job point
+    // the stop and retry points in stop-recovery.test.ts, the compaction points in compaction-recovery.test.ts, the requested compaction's
+    // in manual-compaction-recovery.test.ts, the job point
     // in jobs.test.ts, the loop stop's points in 140-loop-stop.test.ts.
     const telemetry = observedTelemetry();
     const first = await startPivot({ main, exec, executor: extension, messenger, storage: shield(base), telemetry });

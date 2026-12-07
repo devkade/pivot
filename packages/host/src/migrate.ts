@@ -126,10 +126,14 @@ async function probePidFile(pidPath: string): Promise<boolean> {
 
 // Settings keys renamed with their value unchanged, as [old, new]. The key is renamed in place, so the entries keep the
 // order the person wrote them in; a file that has both is refused (migrateSettings) rather than merged.
-const RENAMED_KEYS = [["plugins", "extensions"], ["instructions", "prompts"]] as const;
+const RENAMED_KEYS = [["plugins", "extensions"]] as const;
+
+// Settings keys removed with nothing in their place: `prompts` (once `instructions`), whose `projects` quoted the same
+// checkouts' AGENTS.md into every Executor until a Ticket named its repository as a workspace.
+const REMOVED_KEYS = ["instructions", "prompts"] as const;
 
 // The six settings-key moves config.json may need, collapsed to one pure rewrite: a maxTurns move, a skills move, the
-// plugins-to-extensions and instructions-to-prompts renames (with the package renames), a replyGuard delete, and the socket/console drop. No I/O here;
+// plugins-to-extensions rename (with the package renames), the prompts and instructions deletes, a replyGuard delete, and the socket/console drop. No I/O here;
 // the caller decides whether to write the result and what to log.
 function migrateConfig(root: Record<string, unknown> | undefined): { readonly config: Record<string, unknown> | undefined; readonly moved: readonly string[] } {
   let next = root;
@@ -145,6 +149,11 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
     if (next?.[from] === undefined) continue;
     next = Object.fromEntries(Object.entries(next).map(([key, value]) => (key === from ? [to, value] : [key, value])));
     moved.push(`renamed "${from}" to "${to}"`);
+  }
+  for (const key of REMOVED_KEYS) {
+    if (next?.[key] === undefined) continue;
+    next = Object.fromEntries(Object.entries(next).filter(([name]) => name !== key));
+    moved.push(`deleted "${key}"`);
   }
   // The Executor's skills are an entry now (`.scratch/agent-entries/issues/01`): `executors.builtin.skills` moves to
   // `extensions.skills.settings`, where the package's own schema validates it. Existing settings win over legacy ones.
@@ -220,7 +229,7 @@ function migrateConfig(root: Record<string, unknown> | undefined): { readonly co
 type SettingsOutcome = { readonly kind: "refused"; readonly message: string } | { readonly kind: "done" } | { readonly kind: "continue" };
 
 // The settings phase: rewrite the keys that moved or were removed (`executors.maxTurns` under `executors.builtin`
-// (builtin-executor issue 04), `plugins` to `extensions`, `instructions` to `prompts`, and `main.replyGuard`, which is gone), then stop when the
+// (builtin-executor issue 04), `plugins` to `extensions`, and `prompts`, `instructions` and `main.replyGuard`, which are gone), then stop when the
 // layout has nothing to do. Every rewrite is independent of the layout, so it runs even on an already-migrated home: a
 // home that only has an old key still needs this command. One write keeps the file's shape when several apply.
 async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDeps): Promise<SettingsOutcome> {

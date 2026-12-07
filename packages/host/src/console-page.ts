@@ -56,45 +56,77 @@ export async function stagePage(repo: string): Promise<StagedPage> {
   return { ok: true, dir, output: built.output };
 }
 
+function unlessMissing(error: NodeJS.ErrnoException): void {
+  if (error.code !== "ENOENT") throw error;
+}
+
+/** The file operations a publish makes; a test passes ones that fail where it says. */
+export interface PageFs {
+  copyFile(from: string, to: string): Promise<void>;
+  link(from: string, to: string): Promise<void>;
+  mkdir(path: string, options: { recursive: true }): Promise<unknown>;
+  rename(from: string, to: string): Promise<void>;
+  rm(path: string, options: { recursive?: boolean; force: true }): Promise<void>;
+}
+
+const nodeFs: PageFs = { copyFile, link, mkdir, rename, rm };
+
+// Backups (`.old` paths) a rollback in this process could not put back: each is the one copy of its file in the last
+// whole page. Only these are put back by the next call; a `.old` file a successful publish failed to remove is not,
+// since the live file is already that page. Backup names carry the process id, so no other process holds one.
+const unrestoredBackups = new Set<string>();
+
+/** Clear an earlier call's backup of `liveFile`: put it back if a failed rollback left it, then remove its name. */
+async function settleBackup(fs: PageFs, backup: string, liveFile: string): Promise<void> {
+  if (unrestoredBackups.has(backup)) {
+    await fs.rename(backup, liveFile).catch(unlessMissing);
+    unrestoredBackups.delete(backup);
+  }
+  // Renaming a name onto another link of the same file leaves both names, so the backup name is cleared either way:
+  // after a restore, or when a failed swap could not remove a backup that still links the live file.
+  await fs.rm(backup, { force: true });
+}
+
 /**
  * Put the staged page's files into `liveDir`, each by rename, the entry page last, then remove the staging directory.
  * All three are copied beside their targets before the first rename, so the copy that can fail (a full disk, a bad
  * file) fails while nothing live has changed; a rename that still fails puts back the files already replaced, so the
- * live page is one build unless that restore itself fails.
+ * live page is one build unless that restore itself fails. A backup an earlier rollback in this process could not put
+ * back is that page's last whole copy: it is put back first. Any other backup left by an earlier call is removed.
  */
-export async function publishPage(stagedDir: string, liveDir: string): Promise<void> {
+export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs = nodeFs): Promise<void> {
   const live = (name: string): string => join(liveDir, name);
   const beside = (name: string): string => join(liveDir, `.${name}.${process.pid}.tmp`);
   const kept = (name: string): string => join(liveDir, `.${name}.${process.pid}.old`);
   const replaced: string[] = [];
-  const unrestored = new Set<string>();
+  const made = new Set<string>();
   try {
-    await mkdir(liveDir, { recursive: true });
-    for (const name of PAGE_FILES) await copyFile(join(stagedDir, name), beside(name));
+    await fs.mkdir(liveDir, { recursive: true });
+    for (const name of PAGE_FILES) await fs.copyFile(join(stagedDir, name), beside(name));
+    for (const name of PAGE_FILES) await settleBackup(fs, kept(name), live(name));
     for (const name of PAGE_FILES) {
       // A hard link keeps the file about to be replaced under a second name, with no copy; absent on a first publish.
-      await link(live(name), kept(name)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      await rename(beside(name), live(name));
+      await fs.link(live(name), kept(name)).catch(unlessMissing);
+      made.add(name);
+      await fs.rename(beside(name), live(name));
       replaced.push(name);
     }
   } catch (error) {
     // Best effort: a restore that fails must not hide the failure that started it, nor stop the files after it.
     for (const name of replaced.reverse()) {
       try {
-        await rename(kept(name), live(name));
+        await fs.rename(kept(name), live(name));
       } catch (restore) {
-        if ((restore as NodeJS.ErrnoException).code === "ENOENT") await rm(live(name), { force: true }).catch(() => undefined); // there was no prior file
-        else unrestored.add(name);
+        if ((restore as NodeJS.ErrnoException).code === "ENOENT") await fs.rm(live(name), { force: true }).catch(() => undefined); // there was no prior file
+        else unrestoredBackups.add(kept(name));
       }
     }
     throw error;
   } finally {
     // A file that could not be put back keeps its `.old` name, the one copy of the page that was live.
     await Promise.allSettled([
-      ...PAGE_FILES.flatMap((name) => [rm(beside(name), { force: true }), ...(unrestored.has(name) ? [] : [rm(kept(name), { force: true })])]),
-      rm(stagedDir, { recursive: true, force: true }),
+      ...PAGE_FILES.flatMap((name) => [fs.rm(beside(name), { force: true }), ...(made.has(name) && !unrestoredBackups.has(kept(name)) ? [fs.rm(kept(name), { force: true })] : [])]),
+      fs.rm(stagedDir, { recursive: true, force: true }),
     ]);
   }
 }

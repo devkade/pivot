@@ -7,8 +7,6 @@ flowchart TB
   ROOT --> MISC["relay / delivery / outbox tasks (end when done)"]
   ROOT --> WD["watchdog task (sleepUntil loop)"]
   TA --> EA["Executor A conversation"]
-  TA --> LA["latch A"]
   EA --> SUB["subagent conversation"]
   TB --> EB["Executor B conversation"]
-  TB --> LB["latch B"]
   TA2 -. "drives, owner stays A" .-> EA

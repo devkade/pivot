@@ -40,6 +40,8 @@ const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({
   kind: i % 2 === 0 ? "user" : "assistant",
   text: i % 2 === 0 ? `질문 ${i + 1}: 지금 무엇이 돌고 있나요?` : `T1 is working on the build; ${i + 1} steps so far.`,
 }));
+// A code line wider than any column, which scrolls inside its block rather than widening the transcript.
+mainEntries.push({ id: "m.9", at: at(18), kind: "assistant", text: `\`\`\`sh\necho ${"long ".repeat(80)}\n\`\`\`` });
 
 let server: ConsoleServer;
 let browser: Browser;
@@ -59,7 +61,7 @@ after(async () => {
   await server?.close();
 });
 
-const DESKTOP_RULES: LookRules = { scale: [12, 13.5, 15, 18, 22], target: 24 };
+const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
 const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 const SIZES: readonly [Viewport, LookRules][] = [
   [{ width: 1440, height: 900 }, DESKTOP_RULES],
@@ -157,6 +159,101 @@ for (const [viewport, rules] of SIZES) {
     }
   });
 }
+
+/** The left and right edges of the visible transcript column and composer frame of one view, in CSS pixels. */
+async function columnEdges(page: Page, view: string) {
+  return page.evaluate((key) => {
+    const edges = (selector: string) => {
+      const node = [...document.querySelectorAll<HTMLElement>(selector)].find((item) => item.offsetParent !== null);
+      const box = node?.getBoundingClientRect();
+      return box ? { left: box.left, right: box.right } : undefined;
+    };
+    const scroller = [...document.querySelectorAll<HTMLElement>(`.conv[data-view="${key}"] .conv-scroller`)].find((item) => item.offsetParent !== null);
+    return {
+      transcript: edges(`.conv[data-view="${key}"] .conv-rows`),
+      composer: edges(`.composer[data-view="${key}"] .composer-frame`),
+      sideways: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+      gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
+    };
+  }, view);
+}
+
+for (const [viewport] of SIZES.slice(0, 3)) {
+  test(`${viewport.width} wide: the transcript column has the composer's width and edges, in Main and in a Ticket, with or without scrollbars`, async () => {
+    const found: string[] = [];
+    const compare = async (page: Page, view: string, state: string) => {
+      const { transcript, composer, sideways, gutter } = await columnEdges(page, view);
+      assert.ok(transcript && composer, `${state}: both drawn`);
+      if (Math.abs(transcript.left - composer.left) > 0.5 || Math.abs(transcript.right - composer.right) > 0.5) {
+        found.push(`${state}: transcript ${transcript.left}..${transcript.right}, composer ${composer.left}..${composer.right}`);
+      }
+      if (sideways > 0) found.push(`${state}: the transcript scrolls ${sideways} px sideways`);
+      if (state.startsWith("scrollbars") && gutter === 0) found.push(`${state}: no scrollbar took width, so nothing was measured with one`);
+    };
+    const scrollbars = await launchBrowser({ classicScrollbars: true });
+    try {
+      for (const [shown, colorScheme] of [[browser, "light"], [browser, "dark"], [scrollbars, "light"], [scrollbars, "dark"]] as const) {
+        const state = `${shown === scrollbars ? "scrollbars " : ""}${colorScheme}`;
+        for (const [hash, view] of [["#/main", "main"], ["#/ticket/T1", "ticket:T1"]] as const) {
+          // Short enough that every transcript overflows, so the drawn scrollbar takes width.
+          const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
+          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
+          try {
+            await page.waitForSelector(`.conv[data-view="${view}"] .conv-rows .row`);
+            await compare(page, view, `${state} ${view}`);
+            // Main enlarged over the body is wider than the column's cap, so the cap is measured too.
+            if (view === "main" && viewport.width > 720) {
+              await page.click(".mainbar-wide");
+              await compare(page, view, `${state} Main enlarged`);
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    } finally {
+      await scrollbars.close();
+    }
+    assert.deepEqual(found, []);
+  });
+}
+
+test("1280 wide: the Ticket's send ends its bottom row 16 px from the pane edge, as Main's does", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows .row');
+      const placed = await page.evaluate(() => {
+        const one = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetParent !== null);
+        const of = (view: string) => {
+          const send = one(`.composer[data-view="${view}"] .composer-send`);
+          const foot = one(`.composer[data-view="${view}"] .composer-foot`);
+          const frame = one(`.composer[data-view="${view}"] .composer-frame`);
+          const pane = one(view === "main" ? "aside.mainbar" : "main.body");
+          if (!send || !foot || !frame || !pane) return undefined;
+          const box = send.getBoundingClientRect();
+          return {
+            inset: Math.round((pane.getBoundingClientRect().right - box.right) * 100) / 100,
+            size: `${box.width}x${box.height}`,
+            radius: getComputedStyle(frame).borderTopLeftRadius,
+            past: [...foot.children].filter((child) => child.getBoundingClientRect().right > box.right + 0.5).length,
+          };
+        };
+        return { main: of("main"), ticket: of("ticket:T1") };
+      });
+      assert.ok(placed.main && placed.ticket, `${colorScheme}: both composers are drawn`);
+      for (const [view, box] of Object.entries(placed)) {
+        assert.ok(box, `${colorScheme} ${view}: measured`);
+        assert.equal(box.size, "28x28", `${colorScheme} ${view}: the send is the decided 28 px`);
+        assert.equal(box.inset, 16, `${colorScheme} ${view}: the send is 16 px from the pane edge`);
+        assert.equal(box.radius, "12px", `${colorScheme} ${view}: the composer is one 12 px shell`);
+        assert.equal(box.past, 0, `${colorScheme} ${view}: nothing in the bottom row reaches past the send`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
 
 for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
   test(`${viewport.width} wide: Escape closes the panel or a picker from any focus, and focus returns to what opened it`, async () => {

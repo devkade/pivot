@@ -17,55 +17,68 @@
 @custom-variant phone ([data-shell="phone"] &);
 @custom-variant desktop ([data-shell="desktop"] &);
 
+/* The palette is the console's own set of colour roles, in oklch at hue 270 with a chroma of .002–.012: one hue for every
+   surface and every neutral, so light and dark are the same design and not two. The neutrals are that one hue; the only
+   other hues are the brand and the three states. `--brand` (violet) appears where a person acts or where a region is
+   chosen, and nowhere else: the send button, a switched-on control, the selected body tab, the focus ring.
+   These values come from prototype v24p (research/pivot-console-plannotator-ui), measured for contrast: every pair the
+   page draws is at least 4.5:1, which `look.e2e.test.ts` checks at 1440, 1280, 390 and 320 in both schemes. */
 :root {
   color-scheme: light dark;
-  --fs-1: 12px;
-  --fs-2: 13.5px;
+  /* The type scale, five steps: the mono meta (xs), a row or a label (sm), prose and a field (base), a heading (lg) and a
+     display line (xl). */
+  --fs-1: 11px;
+  --fs-2: 13px;
   --fs-3: 15px;
-  --fs-4: 18px;
+  --fs-4: 19px;
   --fs-5: 22px;
   --target: 24px;
-  /* Surfaces: the reading surface, the frame's chrome, the page under panels, a block inside text. */
-  --paper: #fff;
-  --chrome: #f6f6f7;
-  --page: #f4f4f5;
-  --block: #e4e4e7;
+  /* Surfaces: the reading surface, the frame's chrome, a card or a block inside text, and the fill of a muted control. */
+  --paper: oklch(0.99 0.002 270);
+  --chrome: oklch(0.965 0.003 270);
+  --page: oklch(0.97 0.003 270);
+  --block: oklch(0.945 0.004 270);
   /* Lines: a hairline between regions, a soft edge of a control, a strong line. */
-  --hair: #e4e4e7;
-  --soft: #d4d4d8;
-  --line: #a1a1aa;
+  --hair: oklch(0.88 0.005 270);
+  --soft: oklch(0.86 0.005 270);
+  --line: oklch(0.72 0.008 270);
   /* Text: ink, a muted second voice, the faintest that still reads (placeholders, ages). */
-  --ink: #18181b;
-  --mute: #52525b;
-  --faint: #5f5f67;
-  --focus: #18181b;
+  --ink: oklch(0.24 0.006 270);
+  --mute: oklch(0.48 0.012 270);
+  --faint: oklch(0.5 0.012 270);
+  /* The one brand colour, and what reads on top of it. */
+  --brand: oklch(0.52 0.18 300);
+  --on-brand: oklch(0.98 0.01 300);
+  --focus: oklch(0.52 0.18 300);
   /* States. */
-  --error: #b91c1c;
-  --error-bg: #fef2f2;
-  --ok: #15803d;
-  --warn: #92400e;
-  --selection: #d4d4d8;
+  --error: oklch(0.48 0.18 25);
+  --error-bg: oklch(0.48 0.18 25 / 0.09);
+  --ok: oklch(0.45 0.13 155);
+  --warn: oklch(0.45 0.11 70);
+  --selection: oklch(0.93 0.005 270);
   --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #1c1c1f;
-    --chrome: #232327;
-    --page: #19191c;
-    --block: #2c2c31;
-    --hair: #2f2f35;
-    --soft: #3f3f46;
-    --line: #63636b;
-    --ink: #ececee;
-    --mute: #a1a1aa;
-    --faint: #9a9aa3;
-    --focus: #ececee;
-    --error: #f87171;
-    --error-bg: #3a1d1f;
-    --ok: #4ade80;
-    --warn: #facc15;
-    --selection: #3f3f46;
+    --paper: oklch(0.178 0.003 270);
+    --chrome: oklch(0.165 0.003 270);
+    --page: oklch(0.2 0.004 270);
+    --block: oklch(0.235 0.005 270);
+    --hair: oklch(0.275 0.005 270);
+    --soft: oklch(0.3 0.006 270);
+    --line: oklch(0.4 0.007 270);
+    --ink: oklch(0.9 0.004 270);
+    --mute: oklch(0.7 0.01 270);
+    --faint: oklch(0.64 0.01 270);
+    --brand: oklch(0.75 0.13 300);
+    --on-brand: oklch(0.2 0.03 300);
+    --focus: oklch(0.75 0.13 300);
+    --error: oklch(0.74 0.17 25);
+    --error-bg: oklch(0.74 0.17 25 / 0.14);
+    --ok: oklch(0.8 0.14 155);
+    --warn: oklch(0.84 0.13 80);
+    --selection: oklch(0.255 0.006 270);
   }
 }
 /* A phone reads at arm's length and is pressed with a thumb: one step larger, and a finger's target. */
@@ -84,6 +97,8 @@
   --color-ink: var(--ink);
   --color-mute: var(--mute);
   --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
   --color-focus: var(--focus);
   --color-error: var(--error);
   --color-error-bg: var(--error-bg);
@@ -103,7 +118,7 @@
   --text-lg--line-height: 1.5;
   --text-xl--line-height: 1.5;
   --spacing: 4px;
-  --radius-sm: 4px;
+  --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   /* The `font: 12px mono` shorthand the page used for its small labels resets the line height to the browser's own. */

@@ -6,7 +6,7 @@
 //   node .agents/skills/verify-codebase/scripts/metrics.ts [--tests none|fast|full] [--out <dir>] [--baseline <dir>]
 //
 // --tests none   static only (seconds)
-// --tests fast   also times typecheck, check:deps, check:stale-paths, check:tests, check:size and each unit area (default, ~30 s)
+// --tests fast   also times typecheck, check:deps, check:stale-paths, check:tests and each unit area (default, ~30 s)
 // --tests full   also times the e2e suite at PIVOT_KILL_REPEATS=1 with the compile cache (~1 min more)
 // --baseline     a previous run's directory; metrics.md gets a delta column against its metrics.json
 //
@@ -224,6 +224,7 @@ const TOUCHES: Readonly<Record<string, string>> = {
   "extensions/watchdog": "Watchdog against fake reads",
   "extensions/coding-tools": "the coding tools on a real temp directory, and the agent contract",
   "extensions/agent-skills": "the skills section over a temp skills directory, and the agent contract",
+  "packages/console": "the page's state and parsing in Node, server-rendered React markup, and the Vite dev proxy; no browser",
   scripts: "the repo's own check scripts",
 };
 const areaName = (dir: string): string => (dir === "scripts" ? "scripts" : dir.split("/").pop()!);
@@ -241,7 +242,6 @@ const branches: Branch[] = [
   { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
   { id: "check:internal-config", command: "npm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["npm", "run", "-s", "check:internal-config"] } },
   { id: "check:tests", command: "npm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:tests"] } },
-  { id: "check:size", command: "npm run check:size", touches: "source text (file and function lengths), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:size"] } },
   ...unitAreas(root).map(
     (area): Branch => ({
       id: `unit:${areaName(area.dir)}`,
@@ -253,10 +253,10 @@ const branches: Branch[] = [
   ),
   {
     id: "e2e",
-    command: "PIVOT_KILL_REPEATS=1 npm run test:e2e",
-    touches: "real child processes, real SIGKILL and SQLite; fake Discord, scripted models",
-    inCi: "every PR at 1 repeat, in 4 shards; nightly soak at 5",
-    run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { PIVOT_KILL_REPEATS: "1", NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
+    command: "npm run test:e2e",
+    touches: "real child processes, real SIGKILL and SQLite, and real Chrome driving the page (console suite); fake Discord, scripted models",
+    inCi: "PR: the suites its change reaches (scripts/e2e-affected.ts), the console browser suite only with --with-console; push: all; 1 repeat, merge kill set, 4 shards",
+    run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },
   },
   { id: "tla:ticket-periods", command: "verification/ticket-periods/run.sh (skill verify-ticket-periods)", touches: "TLC over a hand-written model of the code", inCi: "no", notRun: "needs a Java runtime and TLC; run by hand" },
   { id: "evals", command: "node packages/e2e/eval/<name>/run.ts", touches: "real model calls on designer-written scenes; routing also adapts CLINC150 and MultiWOZ", inCi: "no", notRun: "spends model budget; run by hand" },

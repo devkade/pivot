@@ -11,7 +11,7 @@ Issues for this repo live in GitHub Issues on `devkade/pivot`, and every operati
 - Use the terms of `GLOSSARY.md` in titles and bodies (Ticket, Assignment, Executor Session). A GitHub issue is not a Pivot Ticket; call it an issue.
 - Conversation goes in issue comments. A decision is a comment headed `## Answer`.
 - Paths in a body are repo-relative. Do not link a `.scratch/` file as evidence: nobody else can open it. Paste what matters into the issue.
-- On the web, `.github/ISSUE_TEMPLATE/` offers a bug report and a task form that set `needs-triage` and the type label and ask for the sections a bug report or task needs; add the `area:<feature-slug>` label yourself. A pull request body starts from `.github/PULL_REQUEST_TEMPLATE.md`. `gh issue create --body-file` and the API do not go through a form, so the same sections apply there by convention.
+- On the web, `.github/ISSUE_TEMPLATE/` offers a bug report and a task form that set `needs-triage` and the type label and ask for the sections a bug report or task needs, among them the behaviour as Given / When / Then scenarios and a Mermaid design sketch of the modules involved and how they relate (required for a task, optional for a bug); add the `area:<feature-slug>` label yourself. A pull request body starts from `.github/PULL_REQUEST_TEMPLATE.md`. `gh issue create --body-file` and the API do not go through a form, so the same sections apply there by convention.
 
 ## Specs and maps
 

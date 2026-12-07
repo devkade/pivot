@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AssistantEntry, UserEntry, type Conversation, type ConversationId, type TaskId } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
@@ -10,6 +10,7 @@ import { TicketStateDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
+import { reportSeqOf } from "./period.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 // The one shared root every Executor's Tickets work under (P7), the same one the built-in Executor's agentProfile
@@ -46,7 +47,7 @@ async function recordSubmission(rt: Runtime, ticketId: string, key: string): Pro
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     if (state.stopping === true) return "stopped";
     state.submissions ??= {};
-    if (state.submissions[key] === undefined) state.submissions[key] = state.reportSeq;
+    if (state.submissions[key] === undefined) state.submissions[key] = await reportSeqOf(tx, ticketId);
     return "open";
   }, CTX);
 }
@@ -81,31 +82,10 @@ async function reportedSince(rt: Runtime, ticketId: string, key: string, openAtS
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const first = state.submissions?.[key];
     const latest = state.latestReport;
-    return first !== undefined && state.reportSeq > first && latest !== null && endsRun(latest);
+    // The Ticket's counter, not the task's mirror: a Report this generation sends moves the record's count, and that is
+    // what says whether a run has answered since its submission.
+    return first !== undefined && (await reportSeqOf(tx, ticketId)) > first && latest !== null && endsRun(latest);
   }, CTX);
-}
-
-// allow-comment: past this many entries a run certainly had working answers; the scan only needs the first one and the run's end
-const PROGRESS_SCAN_ENTRIES = 400;
-
-// allow-comment: read from the run's own entries (its input to the next input), so a Recovery re-walk judges each old run alike
-async function runOfInput(conversation: Conversation, input: number): Promise<{ readonly progressed: boolean; readonly endedAt?: number }> {
-  let progressed = false;
-  let endedAt: number | undefined;
-  let cursor: Parameters<Conversation["entries"]>[2];
-  for (let seen = 0; seen < PROGRESS_SCAN_ENTRIES; ) {
-    const page = await conversation.entries({ minEntryId: (input + 1) as never, order: "ascending" }, 50, cursor, CTX);
-    for (const entry of page.items) {
-      if (UserEntry.is(entry)) return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
-      const message = entry.model?.[0] as { readonly role?: string; readonly stopReason?: string; readonly timestamp?: number } | undefined;
-      if (typeof message?.timestamp === "number") endedAt = message.timestamp;
-      if (AssistantEntry.is(entry) && message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") progressed = true;
-    }
-    seen += page.items.length;
-    if (page.next === undefined || page.items.length === 0) break;
-    cursor = page.next;
-  }
-  return { progressed, ...(endedAt === undefined ? {} : { endedAt }) };
 }
 
 async function outcomeOf(
@@ -113,8 +93,7 @@ async function outcomeOf(
   ticketId: string,
   key: string,
   openAtSubmit: boolean,
-  conversation: Conversation,
-  wait: () => Promise<{ status: string; reason?: string; answer?: unknown; entry?: unknown }>,
+  wait: () => Promise<{ status: string; reason?: string; detail?: unknown; answer?: unknown }>,
 ): Promise<RunOutcome> {
   try {
     const settled = await wait();
@@ -127,11 +106,13 @@ async function outcomeOf(
     // `reason` is for an `unanswered` run only: `aborted` is the status itself, and a run that never reached one has no
     // word for why.
     const reason = settled.reason === "aborted" ? undefined : settled.reason;
+    // `detail` rides with a `model_error` only: it is the provider's error text, which the self-check classifies.
+    const detail = reason === "model_error" && typeof settled.detail === "string" ? settled.detail : undefined;
     return {
       status: settled.reason === "aborted" ? "aborted" : "unanswered",
       reported,
       ...(reason === undefined ? {} : { reason }),
-      ...(reason === "model_error" && typeof settled.entry === "number" ? await runOfInput(conversation, settled.entry) : {}),
+      ...(detail === undefined ? {} : { detail }),
     };
   } catch {
     return { status: "aborted", reported: false };
@@ -156,7 +137,19 @@ export async function submitToExecutor(
     CTX,
   );
   await rt.failpoint("exec.after-submit");
-  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, conversation, () => submission.wait(CTX)) };
+  return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
+}
+
+// Whether the messages the model would read next hold `text`. A compaction replaces the entries before its cut with a
+// summary, so a text that only they carried is gone from what the model reads, whichever Assignment first sent it.
+async function readsText(rt: Runtime, lane: ConversationId, text: string): Promise<boolean> {
+  const conversation = await rt.harness.conversation(lane, CTX);
+  if (!conversation) throw new CoreError("unavailable", "the Executor conversation does not exist");
+  const { messages } = await conversation.context(CTX);
+  return messages.some((message) => {
+    const content = message.content as string | readonly { readonly type: string; readonly text?: string }[];
+    return (typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("")).includes(text);
+  });
 }
 
 // P7 gives every Executor, profile or not, a work directory created before `start`. A profile-less Executor used
@@ -184,5 +177,11 @@ export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: Conve
   };
   const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir) };
   if (lane === undefined) return base;
-  return { ...base, conversation: { submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options) } };
+  return {
+    ...base,
+    conversation: {
+      submit: (input, key, options) => submitToExecutor(rt, ticket.ticketId, lane, input, key, options),
+      reads: (text) => readsText(rt, lane, text),
+    },
+  };
 }

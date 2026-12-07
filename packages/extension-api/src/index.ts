@@ -49,7 +49,6 @@ export type {
   Claim,
   ClaimStore,
   Evidence,
-  ExecutorAPI,
   ExecutorAgentProfile,
   ExecutorConversation,
   ExecutorRun,
@@ -65,6 +64,7 @@ export type { ExtensionSetup, SetupChoice, SetupContext, SetupResult } from "./s
 export { contributePivotExtension, definePivotExtension } from "./extension.ts";
 export type {
   Delivery,
+  ExecutorAPI,
   ExecutorExtension,
   PivotExtension,
   PivotExtensionContribution,

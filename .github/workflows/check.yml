@@ -2,7 +2,7 @@ name: check
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -26,27 +26,31 @@ jobs:
         shard: [1, 2]
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # affected.ts diffs against the merge base with the target branch, which a depth-1 checkout does not have.
+          # The string '0': a bare 0 is falsy and `&& 0 || 1` would always give 1.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run check:deps
-      - run: npm run check:stale-paths
-      - run: npm run check:internal-config
-      - run: npm run check:tests
-      - run: npm run check:size
-      # A pull request runs the unit tests its change reaches; a push runs all of them, as deploy.sh does.
-      - if: github.event_name == 'pull_request'
+      # The cheap whole-tree checks run once, on the first shard.
+      - if: matrix.shard == 1
+        run: npm run check:static
+      # A pull request runs the unit tests its change reaches; a push runs all of them. Each shard takes its half of the
+      # selection. Four files at once: on a 2-CPU runner Node's default is one, and most files wait on processes, timers
+      # or disk rather than the CPU (measured in a 2-CPU container: 150 s at 1, 68 s at 4, 141 s at 8).
+      - if: github.event_name == 'pull_request' && matrix.shard == 1
         run: node scripts/affected.ts --list --base origin/${{ github.base_ref }}
       - if: github.event_name == 'pull_request'
-        run: node scripts/affected.ts --base origin/${{ github.base_ref }}
+        run: node scripts/affected.ts --base origin/${{ github.base_ref }} -- --test-shard=${{ matrix.shard }}/2 --test-concurrency=4
       - if: github.event_name != 'pull_request'
-        run: npm run test:unit
+        run: node scripts/test-unit.ts -- --test-shard=${{ matrix.shard }}/2 --test-concurrency=4
 
   e2e:
     runs-on: ubuntu-latest
@@ -55,14 +59,22 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      PIVOT_KILL_REPEATS: "1"
       PIVOT_KILL_SET: merge
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # e2e-affected.ts diffs against the merge base with the target branch, as affected.ts does in the unit job.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: node --test --test-shard=${{ matrix.shard }}/4 'packages/e2e/test/**/*.test.ts'
+      # A pull request runs the e2e suites its change reaches; a push runs all of them.
+      - if: github.event_name == 'pull_request'
+        run: node scripts/e2e-affected.ts --base origin/${{ github.base_ref }} -- --test-shard=${{ matrix.shard }}/4
+      - if: github.event_name != 'pull_request'
+        run: node --test --test-shard=${{ matrix.shard }}/4 'packages/e2e/test/**/*.test.ts'

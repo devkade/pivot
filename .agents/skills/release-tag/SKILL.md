@@ -9,6 +9,22 @@ A release pairs a git tag with installable artifacts built from its tree. The ve
 The owner chooses and approves the version; [Release and deploy](../../../docs/environments.md#release-and-deploy)
 owns the publishing and installation procedure.
 
+Pull requests merge into `dev` by rebase; `main` takes releases only. No fix lands on `main` directly: it goes through
+a pull request into `dev` and reaches `main` with the next release. A release runs in this order:
+
+1. **Bring `dev` over.** After `git fetch origin --tags`, check that `dev` holds the last release
+   (`git merge-base --is-ancestor <last-tag> origin/dev`; if not, do step 3 for that release first). On a `main` level
+   with `origin/main`, merge `dev` with a merge commit (`git merge --no-ff origin/dev`). Releases are the
+   only place merge commits replace rebase: here, and in step 3 when `dev` has moved.
+2. **Release on `main`.** The procedure below runs on that `main`, and the release commit (`Release v<version>`: the
+   bumped versions and the dated CHANGELOG section) is made there, then tagged. Push `main` (never forced) so its own
+   CI runs.
+3. **Give `dev` the release commit back.** It exists only on `main`; without it `dev` does not hold the last tag and the
+   next release stops at step 1. Merge the tag into `dev` (`git merge v<version>`): a fast-forward when `dev` has not moved since step 1,
+   otherwise a merge commit. Push `dev`; never rebase or force-push it for this.
+
+Each step that moves `main` or `dev` needs the owner's go, like the tag.
+
 | Script | Does | Writes |
 |---|---|---|
 | `scripts/release-preview.sh` | Last release tag, what came after it, the unreleased CHANGELOG section, the checkout's state (clean, ahead of or behind the tag), every version and every `@pivot/*` pin on disk, the root version against the tag, and the bump it suggests | nothing |
@@ -85,8 +101,8 @@ Steps 1 and 2 write nothing. Do not start step 3 until the person approves the n
 and never deploy without that yes: a tag that reached the remote outlives the mistake, and a deploy restarts the running
 instance.
 
-1. **Read.** `scripts/release-preview.sh`. It names the last release tag, how far `HEAD` is from it (a dev worktree that
-   is *behind* the last tag is normal here and must merge first), the unreleased lines, and whether the tree is clean.
+1. **Read.** `scripts/release-preview.sh`. It names the last release tag, how far `HEAD` is from it (run it on `main` after
+   step 1 above; a checkout *behind* the last tag does not hold the last release and must not be released), the unreleased lines, and whether the tree is clean.
 
 2. **Propose.** Give the number and the reason from the table above, plus what the entry will say. Wait for the yes.
    If the person asks for a different number, that number wins; note why.
@@ -134,9 +150,9 @@ here once and the run that cut `v0.2.0` is left as it was:
 changelog"). That section belongs to no tag, so no tag can hold it fixed — and the first merge after it proved the gap: a
 rebase of the change that added these gates put its new `## Unreleased` lines under `## 0.2.0`, and the tag-only check
 passed. `check-changelog.ts --base <ref>` closes it: every released section the base branch already has is compared
-too, and `.github/workflows/changelog.yml` passes the pull request's base (or, on a push to `main`, the commit the push
-replaced). A section recorded after its tag is therefore fixed from the moment it lands on `main`, the same as one a tag
-published. Run `npm run check:changelog -- --base origin/main` before pushing a branch that touches `CHANGELOG.md`.
+too, and `.github/workflows/changelog.yml` passes the pull request's base (or, on a push to `dev` or `main`, the commit the push
+replaced). A section recorded after its tag is therefore fixed from the moment it lands on `dev` or `main`, the same as one a tag
+published. Run `npm run check:changelog -- --base origin/dev` before pushing a branch that touches `CHANGELOG.md` (pull requests target `dev`).
 
 One change to such a section still passes, in both `check-changelog.ts --base` and `release-changelog.mjs --base`:
 moving out lines its tag never carried. #66 and #67 landed their lines under `## 0.2.0` after `v0.2.0`, which never
@@ -150,7 +166,8 @@ refuses the wording `main` changed afterwards (#108 took run ids out).
 - **A bare repository may need an explicit work tree.** If `git status` says it must run in a work tree, use
   `git --work-tree=. status --porcelain` and `git --work-tree=. describe --tags` from that work tree.
   `scripts/release-preview.sh` does this for you.
-- **A dev worktree can be behind the last tag.** Merge `main` first so the next release includes the last one.
+- **A dev worktree can be behind the last tag.** That is `dev` not having taken the last release commit back: merge
+  the tag into `dev` (step 3 of the release order) before the next release.
 - **`git describe --tags` picks up working tags** (`roles-r-…`, `improve125-…`). Match the release shape:
   `git describe --tags --match 'v[0-9]*'` and `git tag -l 'v[0-9]*' --sort=-v:refname | head -1`. The gates read
   `refs/tags` and filter to `v<digits>.<digits>.<digits>`, so a working tag cannot be mistaken for a release.

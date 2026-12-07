@@ -19,14 +19,14 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { entryId, threadKey } from "@pivot/extension-api";
-import type { ExecutorExtension, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { ExecutorExtension, HostServices, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
-import { createFakeHostServices, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeHostServices, createFakeMessenger, type FakeMessenger, WAIT_MS, within } from "@pivot/extension-api/testing";
 import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
 import { titleOf } from "../src/messages.ts";
-import type { BuiltinExecutorOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -158,7 +158,7 @@ export interface QuiesceOptions {
 // landing and the next being read (review finding 1), so the check requires the same idle reading twice.
 export async function quiesce(pivot: { readonly probe: PivotProbe }, messenger?: FakeMessenger, options: QuiesceOptions = {}): Promise<void> {
   const pollMs = options.pollMs ?? 5;
-  const deadlineMs = options.deadlineMs ?? 20_000;
+  const deadlineMs = options.deadlineMs ?? WAIT_MS;
   const busy = async (): Promise<string | undefined> => {
     if (pivot.probe.active()) return "a Durable task can run or is running";
     if ((await pivot.probe.pendingReceipts()).length > 0) return "a Receipt is still pending";
@@ -192,13 +192,8 @@ export function deferred<T = void>() {
   return { promise, resolve };
 }
 
-export function withTimeout<T>(promise: Promise<T>, what: string, ms = 10_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
+// The shared wait (`@pivot/extension-api/testing`), under the name the core's tests already use.
+export { within as withTimeout };
 
 export interface ObservedTelemetry extends TelemetryContext {
   readonly inner: InMemoryTelemetryContext;
@@ -273,11 +268,11 @@ export function observedTelemetry(): ObservedTelemetry {
         listeners.add(check);
         check();
       });
-      return withTimeout(holds, what, 15_000).finally(release);
+      return within(holds, what).finally(release);
     },
     waitEnded(name, count = 1) {
       if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+      return within(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
     },
     endedCount: (name) => ended.get(name) ?? 0,
   };
@@ -303,6 +298,10 @@ export interface StartConfig {
   readonly executors?: Readonly<Record<string, ExecutorExtension>>;
   readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
+  // Main's working directory, as the host passes the agent home. Absent: Main has no environment for its path tools.
+  readonly mainWorkDir?: string;
+  // The image processor the host hands every entry (HostServices.images): what `read` prepares a large image with.
+  readonly images?: HostServices["images"];
   readonly env?: HarnessOptions["env"];
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
@@ -319,18 +318,19 @@ export interface StartConfig {
     readonly tool: "bash" | "read" | "write" | "edit" | "codemode";
     readonly scope?: "main" | "executor" | "both";
     readonly inlineBudget?: number;
-    // bash only: how long a command may hold Main before it keeps running as a background job. Tests use 1 to 2 seconds.
-    readonly mainCommandSeconds?: number;
-    // allow-comment: a test of Main's shell runner sets "full", or the read-only guard refuses its commands first
-    readonly mainAccess?: "read-only" | "full";
+    // bash only: how long a command may hold its call before it keeps running as a background job, in either role.
+    // Tests use 1 to 2 seconds.
+    readonly backgroundSeconds?: number;
   }[];
   readonly telemetry?: TelemetryContext;
-  readonly testHooks?: Omit<PivotTestHooks, "onOpen">;
+  readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
   readonly mainContextWindow?: number;
+  // The faux Executor model's context window (default 128000).
+  readonly execContextWindow?: number;
   readonly compaction?: CompactionSettings;
   readonly outboxSweepMs?: number;
   // How long a new Ticket's thread may stay silent before the core's held opening line goes out (outbox.ts).
@@ -351,12 +351,17 @@ export interface StartConfig {
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
+  // The host's per-Ticket repository worktrees; absent: create_ticket refuses a workspace.
+  readonly workspaces?: PivotCoreOptions["workspaces"];
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
   // The deployment name, which decides where a background shell job's files live. Default "test".
   readonly instance?: string;
+  // The built-in Executor's `bash` entry: how long a command may hold its call before it keeps running as a job.
+  // Default: the tool's own 60. Tests use 1 to 2 seconds.
+  readonly bashBackgroundSeconds?: number;
 }
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
@@ -387,39 +392,38 @@ export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
 export async function startPivot(config: StartConfig) {
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
-  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2" }, { id: "main-1", ...(config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 }) }] });
-  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1" }, { id: "exec-2" }] });
+  const mainWindow = config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 };
+  const mainFaux = fauxProvider({ provider: "faux-main", api: config.providerApi ?? "faux-main", models: [{ id: "main-2", ...mainWindow }, { id: "main-1", ...mainWindow }] });
+  const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1", ...(config.execContextWindow === undefined ? {} : { contextWindow: config.execContextWindow, maxTokens: 512 }) }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
   mainFaux.setResponses(repeat(config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
-  type ToolEntry = NonNullable<StartConfig["codingTools"]>[number];
-  const toolEntry = (entry: ToolEntry, scope: string): Extension =>
+  const toolEntry = (tool: string, scope: string, inlineBudget?: number, backgroundSeconds?: number): Extension =>
     codingTools.create(
       {
-        tool: entry.tool,
+        tool: tool as never,
         scope: scope as never,
-        ...(entry.inlineBudget === undefined ? {} : { inlineBudget: String(entry.inlineBudget) }),
-        ...(entry.mainCommandSeconds === undefined ? {} : { mainCommandSeconds: entry.mainCommandSeconds }),
-        ...(entry.mainAccess === undefined ? {} : { mainAccess: entry.mainAccess }),
+        ...(inlineBudget === undefined ? {} : { inlineBudget: String(inlineBudget) }),
+        ...(backgroundSeconds === undefined ? {} : { backgroundSeconds }),
       },
-      createFakeHostServices({ agentHome, instance: config.instance ?? "test" }),
+      createFakeHostServices({ agentHome, instance: config.instance ?? "test", ...(config.images === undefined ? {} : { images: config.images }) }),
     ).agent!.durable;
-  const bashExtension = toolEntry({ tool: "bash" }, "executor");
+  const bashExtension = toolEntry("bash", "executor", undefined, config.bashBackgroundSeconds);
   // Every coding-tool entry this test installs, for the bundle that asked for it.
   const toolEntries = (scope: "main" | "executor") =>
     (config.codingTools ?? [])
       .filter((entry) => (entry.scope ?? "executor") === scope || (entry.scope ?? "executor") === "both")
       // The durable extension's own name, as `agentBundles` reads it from the registry: codemode names itself "codemode".
-      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry, entry.scope ?? "executor").name }));
+      .map((entry) => ({ tool: entry.tool, name: toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.backgroundSeconds).name }));
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
-    executorModel: { provider: "faux-exec", modelId: "exec-1" },
     userEntry: CONSOLE_SOURCE.entry,
+    executorModel: { provider: "faux-exec", modelId: "exec-1" },
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
@@ -429,6 +433,7 @@ export async function startPivot(config: StartConfig) {
       ? { builtinExecutor: { ...config.builtin, agentExtensions: [bashExtension.name, ...toolEntries("executor").map((entry) => entry.name)] } }
       : {}),
     ...(config.env ? { env: config.env } : {}),
+    ...(config.mainWorkDir ? { mainWorkDir: config.mainWorkDir } : {}),
     messengers: config.messengerless ? [] : [messenger.name],
     ...(config.homeChannel === undefined ? {} : { homeChannel: config.homeChannel }),
     ...(config.mainAgent === undefined && toolEntries("main").length === 0
@@ -452,8 +457,9 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
+    ...(config.workspaces === undefined ? {} : { workspaces: config.workspaces }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
-    testHooks: { ...config.testHooks, onOpen: (probe) => void probes.push(probe) },
+    testHooks: { ...config.testHooks, onOpen(probe) { probes.push(probe); config.testHooks?.onOpen?.(probe); } },
   });
   const probes: PivotProbe[] = [];
   const hostErrors: unknown[] = [];
@@ -464,7 +470,7 @@ export async function startPivot(config: StartConfig) {
       ...(config.builtin ? [{ name: "@pivot/coding-tools__tool-bash", facet: defineAgentFacet(bashExtension) }] : []),
       ...(config.codingTools ?? []).map((entry) => ({
         name: `@pivot/coding-tools__tool-${entry.tool}`,
-        facet: defineAgentFacet(toolEntry(entry, entry.scope ?? "executor")),
+        facet: defineAgentFacet(toolEntry(entry.tool, entry.scope ?? "executor", entry.inlineBudget, entry.backgroundSeconds)),
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),

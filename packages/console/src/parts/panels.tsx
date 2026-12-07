@@ -1,10 +1,10 @@
-import { type Ref, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import type { Actions } from "../state/actions/index.ts";
 import { Extensions } from "./extensions.tsx";
 import { Jobs } from "./jobs.tsx";
 import { Models } from "./models.tsx";
+import type { Refresh } from "./panel-section.ts";
 
 const SECTIONS = [
   { id: "jobs", label: "작업", Content: Jobs },
@@ -13,14 +13,6 @@ const SECTIONS = [
 ] as const;
 
 type PanelTab = (typeof SECTIONS)[number]["id"];
-type Refresh = () => Promise<void>;
-
-export interface PanelSectionProps {
-  readonly api: Actions["request"];
-  readonly announce: Actions["announce"];
-  readonly modelSaved: Actions["modelSaved"];
-  readonly ref: Ref<Refresh>;
-}
 
 /** The tab a stored id names, or the first when nothing (or a tab since removed) was stored. */
 const panelTabOf = (id: string | undefined): PanelTab => (SECTIONS.find((section) => section.id === id) ?? SECTIONS[0]).id;

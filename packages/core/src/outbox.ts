@@ -1,7 +1,9 @@
 import type { Tx } from "@earendil-works/pi-durable";
+import type { SpanAttributes, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { Receipt } from "./api.ts";
-import { type ChannelAPI, type ChannelPost, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { type ChannelAPI, type ChannelPost, type ChannelSendResult, postIsAfter, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
+import { CoreError } from "./errors.ts";
 import { OutboxDoc, OUTBOX_FAILED_KEPT, ReceiptDoc, type ReceiptState, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -15,6 +17,9 @@ export function toReceipt(messageId: string, state: Readonly<ReceiptState>): Rec
     attempts: state.attempts,
     updatedAt: state.updatedAt,
     ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
+    ...(state.dismissedAt !== undefined ? { dismissedAt: state.dismissedAt } : {}),
+    ...(state.dismissedBy !== undefined ? { dismissedBy: state.dismissedBy } : {}),
+    ...(state.triggerRef !== undefined ? { triggerRef: state.triggerRef } : {}),
   };
 }
 
@@ -56,10 +61,29 @@ export function deliverReceipt(rt: Runtime, messageId: string): Promise<Receipt>
   });
 }
 
+function sendAttributes(messageId: string, receipt: Readonly<ReceiptState>): SpanAttributes {
+  return { messageId, ...(receipt.triggerRef === undefined ? {} : { triggerRef: receipt.triggerRef }) };
+}
+
+// The receive span and the send span start from async boundaries that never call each other: a link joins the traces.
+function linkToTrigger(span: TelemetrySpan, receipt: Readonly<ReceiptState>): void {
+  if (receipt.trace !== undefined && span.propagation !== undefined) span.addLink({ context: span.propagation.extract(receipt.trace) });
+}
+
 function sendInThread(rt: Runtime, messageId: string, receipt: Readonly<ReceiptState>): Promise<Receipt> {
-  return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: { messageId } }, async (span) => {
+  return rt.telemetry.startSpan({ name: "pivot.outbox.send", attributes: sendAttributes(messageId, receipt) }, async (span) => { linkToTrigger(span, receipt);
     const opening = isOpeningReceipt(messageId);
     const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+    if (thread?.opening === "pending") return toReceipt(messageId, receipt);
+    if (thread?.opening === "failed") {
+      return rt.harness.commit(async (tx) => {
+        const doc = await tx.doc(ReceiptDoc, messageId, null);
+        doc.status = "gone";
+        doc.updatedAt = rt.now();
+        await removePending(tx, messageId);
+        return toReceipt(messageId, doc);
+      }, CTX);
+    }
     // Even an in-doubt opening must stop here: the Channel's dedupe may post if it finds nothing.
     if (opening && postIsAfter(thread?.lastMessageOrder, receipt.openingAfter)) {
       return rt.harness.commit(async (tx) => dropOpening(tx, messageId, await tx.doc(ReceiptDoc, messageId, null), rt.now()), CTX);
@@ -174,21 +198,36 @@ async function removePending(tx: Tx, messageId: string): Promise<void> {
   if (index >= 0) outbox.pending.splice(index, 1);
 }
 
-// A Receipt out of attempts leaves pending. Record an undelivered answer unless it was an opening the Thread no
-// longer needs. Returns undefined if another turn already finalized the Receipt.
+// Reconcile the last attempt without sending again. Returns undefined if another turn already finalized the Receipt.
 export function endFailedReceipt(rt: Runtime, messageId: string): Promise<Receipt | undefined> {
   return rt.lock(`receipt:${messageId}`, async () => {
-    if (!isOpeningReceipt(messageId)) return finalizeExhausted(rt, messageId);
     const receipt = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
     if (receipt?.status !== "pending") return undefined;
-    return rt.lock(threadSendLock(receipt.threadKey), () => finalizeExhausted(rt, messageId));
+    return rt.lock(threadSendLock(receipt.threadKey), async () => {
+      const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(receipt.threadKey), CTX);
+      if (thread && !(isOpeningReceipt(messageId) && postIsAfter(thread.lastMessageOrder, receipt.openingAfter))) {
+        const channel = rt.channel(threadChannelOf(thread));
+        let confirmed: Exclude<ChannelSendResult, "gone"> | undefined;
+        try {
+          confirmed = await channel?.confirmSend?.(
+            makeThreadKey(receipt.threadKey), receipt.text, messageId, receipt.firstAttemptAt ?? receipt.lastAttemptAt,
+          );
+        } catch (error) {
+          rt.reportExtension(error);
+        }
+        if (confirmed !== undefined) {
+          return settleSend(rt, messageId, "sent", undefined, typeof confirmed === "string" ? undefined : confirmed.post);
+        }
+      }
+      return finalizeExhausted(rt, messageId);
+    });
   }).then((ended) => {
-    if (ended?.status !== "failed") return ended;
+    if (ended?.status !== "failed" && ended?.status !== "sent") return ended;
     rt.emit({
       kind: "receipt",
       messageId,
       threadKey: ended.threadKey,
-      result: "failed",
+      result: ended.status,
       attempts: ended.attempts,
       ...(ended.lastError !== undefined ? { error: ended.lastError } : {}),
       final: true,
@@ -211,6 +250,27 @@ function finalizeExhausted(rt: Runtime, messageId: string): Promise<Receipt | un
     outbox.failed = [...(outbox.failed ?? []).filter((id) => id !== messageId), messageId].slice(-OUTBOX_FAILED_KEPT);
     return toReceipt(messageId, doc);
   }, CTX);
+}
+
+// A person closes a `failed` Receipt they have seen. Only the outbox's `failed` list puts it on the health board, so
+// leaving that list is the whole close; the Receipt, its text and its status stay, and nothing is sent.
+export function dismissReceipt(rt: Runtime, messageId: string, by: string): Promise<Receipt> {
+  if (by.trim() === "") return Promise.reject(new CoreError("invalid_input", "dismissReceipt: by is empty"));
+  return rt.lock(`receipt:${messageId}`, async () => {
+    const found = await rt.harness.snapshot(ReceiptDoc, messageId, CTX);
+    if (!found || found.threadKey === "") throw new CoreError("invalid_input", `dismissReceipt: no Receipt ${messageId}`);
+    if (found.status !== "failed") throw new CoreError("invalid_input", `dismissReceipt: Receipt ${messageId} is ${found.status}, not failed`);
+    return rt.harness.commit(async (tx) => {
+      const doc = await tx.doc(ReceiptDoc, messageId, null);
+      if (doc.dismissedAt === undefined) {
+        doc.dismissedAt = rt.now();
+        doc.dismissedBy = by;
+      }
+      const outbox = await tx.doc(OutboxDoc);
+      if (outbox.failed?.includes(messageId)) outbox.failed = outbox.failed.filter((id) => id !== messageId);
+      return toReceipt(messageId, doc);
+    }, CTX);
+  });
 }
 
 // How long a newly created Ticket's Thread may stay without a message before the core writes the one line that says the

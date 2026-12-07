@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Cursor, EntryRecord, Storage } from "@earendil-works/pi-durable";
+import { CTX } from "../src/ctx.ts";
 import { CoreError } from "../src/errors.ts";
 import {
   ANSWER_TEXT,
@@ -89,7 +91,7 @@ test("AW2: a Blocked Ticket whose run finished gets an answer: a new run reports
 
     await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to complete and seal");
-    assert.equal(exec.calls.length - before, 2, "exactly the answer run: its request and the closing request");
+    assert.equal(exec.calls.length - before, 1, "the answer run ends on its ready Report");
     await telemetry.waitFor(async () => countOf(postedTexts(pivot, startThread), resultFor("work")) > 0, "the result to be posted");
     await withTimeout(pivot.probe.mainIdle(), "Main to finish");
     assert.equal(countOf(postedTexts(pivot, startThread), resultFor("work")), 1, "the result was posted once");
@@ -363,3 +365,105 @@ test("AW11: an answer delivered while the run is still going steers into it; one
     assert.equal((await viewOf(pivot, ticketId)).assignments, 1);
   });
 });
+
+// The Ticket's state document (open questions, deliveries) is task-scoped and is retired with its period. What a later
+// reader needs to measure how long a Ticket waited on a person stays: the Report entry in Main's conversation carries the
+// question and the open set after it, and the Trigger's delivery ledger carries when each answer was handed over.
+test("AW-keep: the Report entry keeps the question and what stays open, and the delivery ledger keeps when an answer went in", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const exec = execForQuestions(async ({ first, last }) => {
+    if (first) return round({ state: "progress", text: "first part", question: QUESTION }, { state: "progress", text: "second part", question: BLOCKING_QUESTION, blocking: true });
+    if (last.role === "user") await hold.promise;
+    return undefined;
+  });
+  await withAttention({ exec }, async (world) => {
+    const { pivot, telemetry, say, executor } = world;
+    const { ticketId, startThread } = await world.ticket();
+    await settledAndQuiet(world, ticketId, "blocked");
+    const answer = await say(startThread, `ASK:${ticketId}:q2 the blocking one`);
+    await withTimeout(executor.whenDelivered(1), "the answer");
+    hold.resolve();
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete and seal");
+
+    const reports = (await storedEntries(pivot.storage)).filter((entry) => entry.kind === "pivot.report" && (entry.data as { ticketId?: string }).ticketId === ticketId);
+    const data = reports.map((entry) => entry.data as Record<string, unknown>);
+    assert.deepEqual(
+      data.slice(0, 2).map(({ question, blocking, opened, open }) => ({ question, blocking, opened, open })),
+      [
+        { question: QUESTION, blocking: false, opened: "q1", open: [{ id: "q1", blocking: false }] },
+        { question: BLOCKING_QUESTION, blocking: true, opened: "q2", open: [{ id: "q1", blocking: false }, { id: "q2", blocking: true }] },
+      ],
+    );
+
+    const trigger = await storedTrigger(pivot.storage, answer.triggerId);
+    const delivered = (trigger?.delivered ?? []) as { ticketId: string; at?: number; answers?: string[] }[];
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0]!.ticketId, ticketId);
+    assert.deepEqual(delivered[0]!.answers, ["q2"]);
+    assert.equal(typeof delivered[0]!.at, "number", "the hand-over time is kept on the session-scoped Trigger");
+    // The Ticket's own ledger is gone with its period: this is the only record of the time left. The Report's `at` is
+    // when it was accepted, not when Main's queue placed it.
+    assert.equal(typeof data[1]!.at, "number");
+    assert.ok(delivered[0]!.at! >= (data[1]!.at as number), "answered after the blocking question was accepted");
+  });
+});
+
+test("AW-keep2: a blocked Report's question is kept as blocking, and a withdrawal is kept with the open set it leaves", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const exec = execForQuestions(async ({ first, last }) => {
+    if (first) return round({ state: "blocked", text: "stuck", question: BLOCKING_QUESTION }, { state: "progress", text: "found it myself", withdraw: ["q1"] });
+    if (last.role === "user") await hold.promise;
+    return undefined;
+  });
+  await withAttention({ exec }, async (world) => {
+    const { pivot } = world;
+    const { ticketId } = await world.ticket();
+    await withTimeout(world.exec.whenCalls(2), "the Executor's closing request");
+    await waitStatus(pivot, world.telemetry, ticketId, "working");
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying");
+    hold.resolve();
+    const data = (await storedEntries(pivot.storage))
+      .filter((entry) => entry.kind === "pivot.report" && (entry.data as { ticketId?: string }).ticketId === ticketId)
+      .map((entry) => entry.data as Record<string, unknown>);
+    assert.deepEqual(
+      data.slice(0, 2).map(({ state, blocking, opened, withdrawn, open }) => ({ state, blocking, opened, withdrawn, open })),
+      [
+        // `blocking` is what the Executor sent; `open` is the effective flag, and a blocked Report's question blocks.
+        { state: "blocked", blocking: false, opened: "q1", withdrawn: undefined, open: [{ id: "q1", blocking: true }] },
+        { state: "progress", blocking: false, opened: undefined, withdrawn: ["q1"], open: [] },
+      ],
+    );
+  });
+});
+
+async function storedEntries(storage: Storage): Promise<EntryRecord[]> {
+  const out: EntryRecord[] = [];
+  let conversations: Cursor | undefined;
+  do {
+    const page = await storage.scanConversations({}, 50, conversations, CTX);
+    conversations = page.next;
+    for (const conversation of page.items) {
+      let cursor: Cursor | undefined;
+      do {
+        const entries = await storage.scanEntries({ conversationId: conversation.id, order: "ascending" }, 200, cursor, CTX);
+        cursor = entries.next;
+        out.push(...entries.items);
+      } while (cursor !== undefined);
+    }
+  } while (conversations !== undefined);
+  return out;
+}
+
+async function storedTrigger(storage: Storage, triggerId: string): Promise<Record<string, unknown> | undefined> {
+  let cursor: Cursor | undefined;
+  do {
+    const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind: "pivot.trigger" }, 100, cursor, CTX);
+    cursor = page.next;
+    for (const record of page.items) {
+      const stored = await storage.document(record.id, "current", CTX);
+      const value = stored?.value as Record<string, unknown> | undefined;
+      if (value?.triggerId === triggerId) return value;
+    }
+  } while (cursor !== undefined);
+  return undefined;
+}

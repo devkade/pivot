@@ -1,4 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { createCompactionNoticeHook } from "./compaction-notice.ts";
+import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
@@ -6,7 +8,7 @@ import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { handoverJob, type JobTask } from "./job-task.ts";
+import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
@@ -16,21 +18,23 @@ import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import { NOTE_MAX } from "./progress.ts";
+import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
-/** The tool-only seam the shell tool's Main runner calls when a command outlives its call (`jobs.ts`). */
+/** The tool-only seam the shell runner calls, in either role, when a command outlives its call (`jobs.ts`). */
 export const SHELL_JOB_OPEN = "shell_job_open";
 
 // Raw entries read back for the origin: enough to cover one Main turn's cards, not enough to walk the conversation.
 const ORIGIN_ENTRIES = 40;
 
-// What the run that started the command was answering: the newest Trigger card, else the newest Report relay. It decides
-// what a handover can build a Ticket from, so it is read from Main's own history rather than guessed from the call.
+// What Main's run that started the command was answering: the newest Trigger card, else the newest Report relay. The
+// job's end names the thread the person asked in, so it is read from Main's own history rather than guessed from the call.
 async function originOf(tx: Tx, conversationId: Parameters<Tx["latestEntryId"]>[0]): Promise<JobOrigin> {
   const page = await tx.scanEntries({ conversationId, order: "descending" }, ORIGIN_ENTRIES);
   for (const entry of page.items) {
@@ -104,7 +108,7 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
 async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
   const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
   const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
-  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel);
+  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel, result.opening);
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
@@ -119,6 +123,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
+      workspace: opt(
+        obj({
+          path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
+          branch: opt(str({ description: "The new branch of the ticket's worktree; default pivot/<slug>-<id>" })),
+          base: opt(str({ description: "The commit or ref the branch starts from; default the remote's default branch, fetched first" })),
+        }),
+      ),
     }),
     replay: "safe",
     async execute(args) {
@@ -135,6 +146,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
+          ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {
@@ -179,8 +191,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const follows = result.attached ? "; this thread now follows the ticket" : "";
         const answered = result.answered === undefined ? "" : `; answered ${result.answered.join(", ")}`;
         const shown = await shownId(runtime, result.ticketId);
-        if (result.result === "delivered") return text(`ticket ${shown} delivered${answered}${follows}`);
-        return text(`ticket ${shown} resumed; it is open again${follows}`);
+        if (result.result === "delivered") return text(`ticket ${shown} follow-up recorded for delivery${answered}${follows}`);
+        return text(`ticket ${shown} resume recorded; it is open again${follows}`);
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -316,7 +328,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
                   ? ""
                   : `; open questions: ${view.questions.map((item) => `${item.id} (${item.blocking ? "blocking" : "non-blocking"}) ${JSON.stringify(item.text)}`).join("; ")}`
               }`;
-        return text(`report ${result.result}; the ticket is ${result.stage}${tail}`);
+        return text(`report ${result.result}; ${result.result === "ignored" && (result.stage === "completed" || result.stage === "dropped") ? "the period's result is already recorded; " : ""}the ticket is ${result.stage}${tail}`);
       } catch (error) {
         return failure(error);
       }
@@ -365,7 +377,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
 
   const shellJobOpenTool = defineTool({
     name: SHELL_JOB_OPEN,
-    description: "Records a shell command that is already running as a background job owned by this conversation.",
+    description: "Records a shell command that is already running as a background job owned by Main, or by the Ticket of the calling Executor.",
     parameters: obj({
       command: str({ description: "The command the process is running" }),
       pid: int({ description: "The process group leader's pid" }),
@@ -373,37 +385,28 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       out: str({ description: "Path of the file the command's output goes to" }),
       exit: str({ description: "Path of the file the command's exit code is written to" }),
       startedAtMs: int({ description: "When the command started, milliseconds since the Unix epoch" }),
-      limitSeconds: int({ minimum: 1, description: "Seconds from the start after which the job becomes a ticket of its own" }),
     }),
     callers: ["tools"],
-    structuredOutputSchema: obj({ jobId: str(), ticket: opt(str()) }),
+    structuredOutputSchema: obj({ jobId: str() }),
     async execute(args, api, context) {
       const runtime = runtimeOf();
       const job = { pid: args.pid, startedAt: args.startedAt, out: args.out, exit: args.exit };
       if (!(await isJobGroupLeader(job))) return text(`Refused: pid ${args.pid} is not a running process group the shell runner started.`, true);
-      const handoverAtMs = args.startedAtMs + args.limitSeconds * 1000;
-      // Adopt the process and its restart-safe observer atomically, or Main still owns cleanup.
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      // Adopt the process and its restart-safe observer atomically, or the runner still owns cleanup. The observer belongs
+      // to Main's conversation in either role: it outlives any one Executor run, and its end is the core's to announce.
       const jobId = await api.commit(async (tx) => {
         const id = await openJobIn(tx, {
           command: args.command,
           process: job,
-          owner: { kind: "main" },
-          origin: await originOf(tx, api.conversationId),
+          owner: ticketId === undefined ? { kind: "main" } : { kind: "ticket", ticketId },
+          origin: ticketId === undefined ? await originOf(tx, api.conversationId) : { kind: "none" },
           startedAtMs: args.startedAtMs,
-          handoverAtMs,
         });
-        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
+        await tx.createTask(tasks.Job, { jobId: id }, { ownership: { kind: "conversation" }, conversationId: runtime.root.id, background: true, abandonOnRestart: false });
         return id;
       }, context);
-      let ticket: string | undefined;
-      try {
-        const handed = runtime.now() >= handoverAtMs ? await handoverJob(runtime, jobId, async (id) => id) : undefined;
-        if (handed?.kind === "ticket") ticket = await shownId(runtime, handed.ticketId);
-      } catch (error) {
-        // Adoption already committed; reporting optional work must not send Main down its cleanup path.
-        runtime.reportExtension(error);
-      }
-      return { output: [{ type: "text", text: ticket === undefined ? jobId : `${jobId} ${ticket}` }], structuredOutput: { jobId, ...(ticket === undefined ? {} : { ticket }) } };
+      return { output: [{ type: "text", text: jobId }], structuredOutput: { jobId } };
     },
   });
 
@@ -411,9 +414,11 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
-      tasks: [tasks.Ticket, tasks.Latch, tasks.Job],
+      sections: toolSections("main"),
+      tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool] }),
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
+      hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };
 }

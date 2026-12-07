@@ -5,7 +5,150 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
+  (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
+  each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
+  At 390 the list overlay became the sidebar drawer: the Workspace list over the Ticket search and Ticket list. The
+  new-Workspace dialog returns focus to a visible phone control (the drawer's search or the conversation). The aggregate
+  Inbox-item source is #373 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`, `sidebar.e2e.test.ts`).
+- The command palette's Inbox list row moves the list the mounted shell actually shows: a wide desktop's rail, a
+  narrow window's overlay, or the phone's list over the conversation, and its label reads that list's visibility. The
+  palette's Inbox row opens the phone's list too, and the phone's palette no longer offers Main's sidebar toggle, which
+  the phone does not have; `]` folds and unfolds the phone's list. Unfolding the list while Main is enlarged brings Main back to its column first, so the list is in sight at both widths (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
+- `verification/ticket-periods/sync-check.sh` finds the commit a rebase merge rewrote, by the patch it carries (`git patch-id`), instead of asking for a follow-up change that only renames the SHA. A merge used to invalidate the `Sync commit` line on every branch, and #356, #359, #362 and #364 existed only to repair it. The check now prints `REWRITTEN` and the commit it used; `UNRESOLVED` remains for a commit whose patch is not in the checkout (`scripts/sync-check.test.ts`).
+- A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
+  `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's
+  record, so a read costs one document and one task per Ticket whatever its history. An upgrade writes the list for the
+  Tickets a store already holds, in the same migration that writes their records (`recovery-ticket-record.test.ts`).
+- A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
+  is the only counter, and a relay key stays unique across generations because the record carries the count
+  (`report.ts`, `period.ts`).
+
 ### Added
+
+- The console's Workspace sidebar has a **새 Workspace** `+` (and a footer hint) and the command palette a
+  **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
+  disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
+  (`desktop.e2e.test.ts`).
+- The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
+  "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
+  two deliverables are independent only when neither needs the other's result and they share no file, a chain or a
+  stack of branches merged bottom-up is one Ticket, and a dependent waits for its prerequisite to **merge** rather than
+  for a `ready` report. Nothing in Pivot watches for a merge, so the rule also says what ends the wait: a `ready` report
+  tells the person the branch is ready and what it unblocks, and the dependent is opened once a person says the merge is
+  done. A request too large, or one whose deliverables cannot be named, becomes one plan Ticket whose only deliverable
+  is a table of step, branch, scope, depends on and done when, which Main dispatches from. `create_ticket`'s description
+  carries the same ceiling, and an Executor's prompt says what a plan brief's report is
+  (`prompt-files.test.ts`, `main-decomposition.test.ts`).
+- The routing eval can score a request whose right answer is several Tickets. A scene declares how many
+  `create_ticket` calls the correct answer makes, and how many of those open a plan Ticket, and `duplicate` goes back to
+  meaning the same decision made twice (the same Ticket delivered to twice, or two delivery targets for one message)
+  rather than more than one action, so a scene that expects a split is no longer failed for splitting. A scene that
+  accepts `reply` as well as `create` holds its creates to at most one, since a reply-only answer is right there but
+  three creates are not. These scenes guard the harness's scoring, not Main's behaviour: a real-model run is still not
+  wired (`packages/e2e/eval/routing/{scenes,classify,score,run}.ts`).
+- `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
+  for one slot per machine instead of running alongside another session's check, and print who holds it and for how
+  long. The slot is a port on 127.0.0.1 that the kernel frees when its holder exits, so two runs can no longer overlap
+  while a dead holder's lock is recovered (#319). `PIVOT_CHECK_LOCK=off` skips it (`machine-slot.test.ts`).
+- The bash tool puts a test run that Main or an Executor starts (`npm test`, `npm run test*` or `check*`, `node --test`,
+  `tsx --test`, `vitest`, `jest`, `mocha`) in the same slot, so two Tickets' test runs no longer run at once; other
+  commands do not wait (`shell-runner.test.ts`).
+- A run that holds the machine's test slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`) is stopped with
+  everything it started, so other sessions' checks no longer wait behind a test that never ends (`machine-slot.test.ts`).
+- The repo's test scripts run `node --test` with `--test-concurrency=4` (`PIVOT_TEST_CONCURRENCY`) instead of one file
+  per core but one, a 5-minute default per test (`PIVOT_TEST_TIMEOUT_MS`; a test's own `timeout` wins), which cancels a
+  test that never ends, and `--test-force-exit`, which ends a file whose finished tests left a handle open instead of
+  letting that process keep the slot. A run that passes one of these flags keeps its own (`affected.test.ts`).
+- The bash tool's guidance tells Main and Executors to search text with `rg` and code structure with `ast-grep`, not
+  `grep -r` or `find` over a large tree (`prompt-files.test.ts`).
+- The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
+  exactly what is being committed (`scripts/checked-tree.test.ts`).
+- `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
+  `package-lock.json` matches the checkout's, clones the checkout's `node_modules` copy-on-write instead of running
+  `npm ci` (`scripts/worktree.test.ts`).
+- `create_ticket` takes a `workspace`: the git repository the work is in, which Main names from the person's request.
+  The Ticket gets its own worktree of it under its directory, on a new branch (`pivot/<display id>`, or one the person
+  names). The branch starts from the remote's default branch, fetched first, and tracks nothing. The Executor starts
+  there with the repository's `AGENTS.md` files in its prompt, found the way a coding agent finds them at start. The
+  repository's own checkout is never switched. A fetch or worktree that fails leaves the Executor in the Ticket's
+  directory, told why, and the next message to the Ticket tries again and moves the conversation into the worktree,
+  whether that message resumes the Ticket or reaches the period a blocked Report kept open. A path outside a git
+  repository is refused when the Ticket is created
+  (`packages/core/test/ticket-workspace.test.ts`, `packages/host/test/workspace.test.ts`).
+- The supervisor rotates its log files: at start and hourly, `pivot.out.log` or `pivot.err.log` past `logs.maxBytes`
+  (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
+  in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
+  (`log-rotate.test.ts`, `config.test.ts`).
+- `npm run dev-flow [-- --limit N]` reports the development flow from GitHub, read-only: per pull request how long it
+  was open, how long its CI took, reruns, failed runs and runs that failed within 10 s (for example on a billing stop), and
+  the independent review's findings from the body's `Review findings: high N, medium N, low N` line. A run counts for the
+  PR GitHub links it to, or the one PR whose head repository, branch and open window it fits; any other is reported as
+  unattributed (`scripts/dev-flow.test.ts`).
+- `extensions.skills.settings.include` takes `"*"` to offer a whole shared skills folder without listing each name. The
+  list costs one prompt line per skill on every request of each role that gets it. It leaves out a skill marked
+  `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
+  without `"*"` behaves as before. The skills loader also follows a skill folder that is a symbolic link and reads a
+  YAML block description (`>`, `>-`, `|`) instead of showing the marker (`extensions/agent-skills/test/skills.test.ts`).
+- `npm run usage -w @pivot/host [-- --days N]` (default 7, `0` for everything kept) prints, read-only from snapshots:
+  each Ticket's wall time, runs, time to its first Report and first ready, model turns, tool calls and errors, cost,
+  blocked Reports, time it waited on a person and the skills its Executor read; spend per day for Main and the
+  Executors; per role and model the call duration, time to first chunk, tokens per second, prompt size and cost per
+  call; cold-cache rewrites and their cost by idle gap; a person's wait for Main's first answer; and tool error rates
+  (`packages/core/test/usage.test.ts`, `packages/host/test/usage.test.ts`).
+- Every compaction is reported as it starts, not only one a person asked for: Durable's own compactions at the
+  threshold or on a context overflow, in Main or an Executor, now print `pivot: compaction started conversation=…
+  reason=… entries=…` and count in `pivot.events` (`compaction-notice.test.ts`).
+- Lifecycle events are counted in telemetry, not only printed: every `pivot:` event line (Trigger received, disposition,
+  Ticket opened and finished, Receipt sent or failed, Main loop steered or stopped, reply nudged, answer not sent,
+  compaction) also adds one to the `pivot.events` counter by kind and outcome, so how often each happens can be read
+  over time (#272) (`packages/host/test/event-metrics.test.ts`).
+- A person's message, Main's answer and the send that carried it are linked (issue #1). An answer's Receipt names the
+  Trigger it answers (`triggerRef`, also on `Core.read`'s Receipt) and the reply that made it (for Main's `reply` tool,
+  its tool call); the `pivot.receive` and `pivot.route` spans carry `triggerId`, the `pivot.outbox.send` span carries
+  `triggerRef` and links to the receive span; and Main's copy of the message carries `receivedAt`. Older records lack
+  the fields and read as before (`trigger-links.test.ts`).
+- Telemetry keeps a permanent daily summary: once a UTC day ends, its spans (by name and low-cardinality attributes
+  such as provider, model, role, outcome) and metric series are summed into `telemetry_daily` in `telemetry.sqlite`
+  (count, sum, min, max, errors, p50, p90), which raw-telemetry retention never prunes. It runs at open and hourly,
+  once per day, and never names an id (`telemetry-daily.test.ts`).
+- Every model request says whom it is for: the `pi.ai.request` span (and the `pi.durable.phase` span above it) carries
+  `pivot.role` (`main` or `executor`), `pivot.conversation` and, for an Executor, `pivot.ticket`; the request
+  metrics (`pi.ai.request.duration`, `pi.ai.first_chunk.duration`, `pi.ai.tokens`, `pi.ai.cost`) carry `role`. Main's
+  and the Executors' speed and spend are read without joining responses back to conversations
+  (`request-labels.test.ts`, `model-telemetry.test.ts`).
+- Each Pivot process records its own open in telemetry (`pivot.process.open`): why the supervisor started it (first
+  start, restart after a crash, or a swap with the supervisor's reason), its generation number, and short fingerprints of
+  the settings file as parsed, the live settings applied and Main's and the Executors' prompt layers. A prompt or settings change applied while running is
+  recorded as `pivot.config.change` with the new fingerprints. Counters `pivot.process.opens` and `pivot.config.changes`
+  count both; no file content is stored (`process-telemetry.test.ts`, `supervisor.test.ts`, `hot-reload.test.ts`).
+- An answer that never reached its Thread (a `failed` Receipt, shown on the health board as
+  `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
+  `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and
+  by whom on the Receipt, keeps the Receipt and its text, sends nothing, and takes the entry off the health board and
+  `npm run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
+  `server-request.test.ts`, `server-http.test.ts`).
+- The console's composer takes `/model [provider/model]` and `/thinking [level]` (open the picker, or change to the
+  one named), `/copy` (the newest answer onto the clipboard, as written) and `/session` (model, message counts, tokens
+  and cost of what the page read, and the conversation's size). Esc in Main's composer while Main works stops Main's
+  run, as the header's 중지 does; Esc closes an open menu, picker or panel first and stops nothing in a Ticket's
+  composer (`packages/console/test/state.test.ts`, `commands.test.ts`,
+  `packages/e2e/test/console/commands.e2e.test.ts`).
+- A person can compact a conversation now, Main by default or a Ticket's Executor: type `/compact` in the console's
+  composer, optionally with words of what to keep, as in Pi. The command is never sent; its line in the transcript says
+  what compacting costs while it runs, offers a Stop, and ends with the tokens before and after and how long it took, or
+  why it did not. Typing `/` at the start of the composer opens a command menu that filters as you type (↑ ↓, Tab, Enter,
+  Esc, or a click; it fits a phone), and `/help` lists the commands. An unknown `/name` stays in the draft with an error. The core's new `compact` and `abortCompaction` (and `read({ kind: "compaction" })`) go
+  through Durable's own compaction, so Main's summary is still the ticket-state snapshot, now with a `kept on request:`
+  line for the person's words, and an Executor's summarizer gets them as its focus. A request while one runs is refused
+  as busy, a repeat starts nothing, an abort answers once the task settled, and a crash at each step ends in exactly one
+  compaction after the reopen. Routes: `GET/POST /api/compaction`, `POST /api/compaction/abort`; the Health board's
+  `core/main-compaction` says when one runs. Main gets no tool for it (`manual-compaction.test.ts`,
+  `recovery/manual-compaction-recovery.test.ts`, `server-request.test.ts`, `server-http.test.ts`,
+  `packages/console/test/state.test.ts`, `packages/console/test/commands.test.ts`,
+  `packages/e2e/test/console/slash.e2e.test.ts`).
 
 - A Ticket's view in the console shows the Ticket's state over its conversation and, while the Ticket is in flight,
   a Stop button. The first press asks once and says that a Stopped Ticket never reopens; the second stops it through
@@ -24,6 +167,141 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- A Ticket's follow-up or retry no longer walks every task the store ever held. Each Ticket keeps one record of its own
+  (`pivot.ticket-record`): the newest generation's task, the Assignment count, the Executor conversation and the Report
+  relay counter. A follow-up, a retry, a stop and a read resolve a Ticket through that record, and the separate Assignment
+  counter is gone. A Ticket's work still runs in one Durable task per generation, so a task's terminal state is still what
+  says whether the Ticket is open; an upgrade writes a record for every Ticket already in the store before Durable opens
+  it, so an existing Ticket is found and still takes a follow-up (`recovery/recovery-ticket-record.test.ts`).
+- A Ticket's period no longer waits on a child task that exists only to be aborted. It sleeps on its own
+  settle-signal key, and an ending Report (or Recovery, after a crash between the commit and the signal) delivers that
+  signal. The wait has no deadline, so a Ticket waiting on a person's answer stays open as long as it takes. Nothing a
+  person does changes, and an upgrade moves every in-flight period onto the new wait before Durable opens it, ending the
+  old latch records, so a Ticket open during the upgrade still finishes (`follow-lifecycle.test.ts` DR1, `recovery/recovery-report.test.ts`,
+  `recovery/recovery-latch.test.ts`, `verification/ticket-periods`).
+- The console's Ticket send takes the decided v24p shape: it ends the composer's bottom row 16 px from the pane's edge,
+  in line with Main's, as a 28 px brand button inside the one 12 px shell. Sending keeps no undo; the message only
+  appears in the transcript (`look.e2e.test.ts`).
+- Main is hidden and shown from one button: the title bar's toggle keeps one glyph in both states, and its pressed
+  background says whether Main is open, the way the sidebar's button already did. Main's own header carried a second
+  control on the close glyph for the same state, so one action read as two; it is gone (`desktop.e2e.test.ts`).
+- The console's sidebar is now the Workspace list, Inbox and Main, and the Ticket list moved into its own 288 px Inbox
+  pane inside the body; the 48 px activity bar is gone. A fresh open shows the Inbox with Main docked instead of Main
+  enlarged, and on a window narrower than 1230 px the Workspace sidebar and the Inbox list each lie over the body
+  (`desktop.e2e.test.ts`, `sidebar.e2e.test.ts`, `look.e2e.test.ts`).
+- The console's Inbox list folds to a 40 px rail that keeps the number of Tickets waiting on a person and one dot per
+  in-flight Ticket. The pane's header button, a double-click on the list's edge, and `]` fold and unfold it, and the
+  choice is kept for the next visit (`desktop.e2e.test.ts`).
+- The console has a command palette on Cmd/Ctrl+K: a search field over the frame's actions (Inbox, Main, the Inbox
+  fold, Main's toggle, the panel), run with Enter and closed with Escape (`desktop.e2e.test.ts`,
+  `packages/console/test/shortcuts.test.ts`).
+- The console takes the decided v24p look: one palette in oklch at hue 270 for both schemes with a single violet
+  accent on the things a person acts with, and a type scale of 11 / 13 / 15 / 19 / 22 px instead of 12 / 13.5 / 15 /
+  18 / 22. The page keeps following the system's light or dark setting and its four rules the look test measures:
+  contrast at 4.5:1 on every pair, spacing on the 4 px grid, 24 px targets (44 px on a phone) and no sideways
+  overflow (`look.e2e.test.ts`).
+- A `failed` Report now ends the Ticket's period, as `ready` and `dropped` do, instead of leaving it open. The Ticket's
+  status reads `failed` (the console lists it in flight, with a ✗ and "실패"); the Report closes the open questions and
+  cannot carry one; a `deliver` or a `retry` on it starts a new period on the same Executor conversation, as they do
+  on a faulted one. A retry no longer starts inside an open period: the retry that a full Executor refuses ends in one
+  `failed` Report, and a stop on a failed Ticket answers `already_ended`. Upgrading a store that still holds an open
+  period with a `failed` Report and no result, or a retry recorded inside a period but not yet started, is not
+  covered: such a period stays open as it was, `retry` refuses it (and no longer replays the recorded retry), and only
+  a stop or the Executor's own Report ends it; drain such Tickets before upgrading
+  (`attention-report.test.ts` QS6, `recovery/retry-core.test.ts`, `recovery/stop-core.test.ts`,
+  `verification/ticket-periods`).
+- Every conversation, Main's and each Executor's, now follows one run policy set in one place (`harness-settings.ts`),
+  and compacts at thresholds chosen by the window of the model that reads it: from a 500k-token window, 32768 reserve,
+  40000 kept verbatim and background compaction 65536 below the blocking threshold; from 1M, 60000 kept and 131072
+  background; below 500k, Durable's defaults as before. A Main or Executor on a model of 500k tokens or more compacts
+  earlier than it did. `runtime.compaction` overrides this for Main alone, field by field, and an Executor never takes
+  it; a field it omits stays on the window's thresholds, and the override follows Main when its model is changed with
+  `setAgent` (`harness-policy.test.ts`, `136-compaction-policy.test.ts`).
+- `extensions.tool-bash.settings.mainCommandSeconds` is now `backgroundSeconds`, because it is no longer Main's alone:
+  the same number bounds how long a command may hold its call in either role. A settings file that still names
+  `mainCommandSeconds` stops at start naming it; rename the key, or delete it for the default of 60 s.
+- A Ticket waiting on its own command is not a stalled Ticket. The core posts a heartbeat in the Ticket's start thread
+  every 15 minutes naming the job, how long it has run and the command, with no model turn spent on it; the Watchdog skips
+  a Ticket whose own job runs, and starts its stall clock again from the job's end (`jobs.test.ts` JB3b,
+  `extensions/watchdog/test/stalled.test.ts` T6).
+- A run that ends without a Report while its Ticket has a command running is waiting, not unfinished: the core no longer
+  nudges it and no longer ends the Ticket as failed one nudge later. The command's end arrives as the Ticket's next run
+  (as a person's follow-up does), and the loop follows that run like any other (`builtin-self-check.test.ts`,
+  `jobs.test.ts`).
+- Main and an Executor share one shell runner, so a command never holds the run that started it. A command still
+  running after `extensions.tool-bash.settings.backgroundSeconds` (default 60) moves to the background as a
+  job of that role: Main's, or the Ticket's own for an Executor. A message arriving mid-command frees the call at once,
+  and a command without a timeout is killed at 300 s, counted from its start wherever it runs (a call may raise it, up to
+  3600, or pass 0 for none). The job's result arrives as a message that starts the next run, everywhere: an Executor's job
+  end is handed over by the Executor extension's `deliver`, so the built-in Executor's self-check follows it like any other
+  run. A Main job no longer moves to a Ticket of its own: it belongs to whoever started it (`shell-runner.test.ts`,
+  `jobs.test.ts`).
+- A check runs only the unit tests that import the files a change touched, instead of every test of the
+  package and every package that depends on it (`scripts/affected.ts`, `scripts/import-graph.ts`; `--packages` asks for
+  the old rule). Over the last 200 commits on dev that takes the median selection from 54 test files to 12. A changed
+  prompt file now runs its package's tests, which pin the wording, and a file nothing imports still runs its package's
+  tests.
+- `npm run typecheck` keeps the compiler's build info under `node_modules/.cache/pivot-tsc`, so a check with nothing
+  changed typechecks in about 10 s instead of 27 s, and one after an edit in about 12 s (`scripts/typecheck.ts`;
+  `--fresh` re-checks everything).
+- For contributors: the pre-commit hook runs only `npm run check:static` (no tests), so a failing-test-first
+  commit needs no `--no-verify`; the pre-push hook runs the static checks and the unit tests the pushed branch reaches,
+  under the check lock (`scripts/pre-push.test.ts`). `CHANGELOG.md` merges with Git's union driver, so two pull
+  requests that add lines under one heading rebase without a conflict (`scripts/changelog-union.test.ts`).
+  `npm run check:internal-config` also flags a skill inside a person's own agent folder and, when
+  `$PIVOT_PRIVATE_WORDS` or `~/.config/pivot/private-words.txt` exists, the words it lists
+  (`scripts/check-internal-config.test.ts`).
+- A per-change e2e run (`check:dev`, a pull request's CI) leaves out the console browser suite; `--with-console` or
+  `PIVOT_E2E_CONSOLE=1` includes it, and `npm run check` and a push still run it (`scripts/e2e-affected.test.ts`).
+
+- Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
+- `write` and `edit` now take any path, absolute or `../`, in every role: an Executor is no longer held to its
+  Ticket's directory nor Main to its working directory, so either can edit a worktree, the shared checkout or its own
+  instructions without falling back to `sed` through `bash`. `read` was never confined
+  (`packages/core/test/executor-workdir.test.ts`). The Executor's work-directory line now says it covers the files a
+  Ticket makes for itself, so a file the work names elsewhere is changed in place instead of the Executor stopping to
+  ask (live runs: 1 of 1 blocked before, 3 of 3 edited and created files there after).
+- The Executor's prompt gains one line: read, create and change files with `read`, `write` and `edit` wherever the
+  file is, and keep `bash` for commands rather than `cat`, `sed`, `printf` or a heredoc. Over five file tasks run three
+  times each (15 Tickets), `bash` calls that changed a repository file fell from 6 to 0, `edit` calls rose from 9 to
+  19 and `write` from 3 to 14, every Ticket still succeeded, and cost per Ticket rose about 8 %. Reading stays in
+  `bash` either way.
+- Main's and the built-in Executor's prompts now carry pi-coding-agent's default tool sections: a preamble naming the
+  role ("You are Pivot Main, a coding assistant running inside Pivot…" or "You are a Pivot Executor, …"), a `<tools>`
+  list with one line per offered coding tool, and a `<rules>` list with pi's guidelines for `read`, `write` and `edit`.
+  Pi's "Use bash for file operations like ls, rg, find" and its harness-docs section are left out. For the Executor,
+  on the same five tasks run three times again (a live scratch run, 15 Tickets, with pi's unnamed preamble), every
+  Ticket still succeeded with no file changed through `bash`, turns per Ticket fell from 5.9 to 4.9 and cost from
+  $0.064 to $0.055. With the role-named preambles (a live scratch run, 15 Tickets), every Ticket succeeded, no
+  repository file changed through `bash`, Main opened all 15 Tickets and used no file tool itself, and an Executor
+  averaged 5.1 turns and $0.065. The wording is pinned by `prompt-files.test.ts` and the offered-tool filtering by
+  `builtin-executor.test.ts`.
+- The Executor's `read` rule also names `cat`, `head`, `tail` and `sed -n`: "call read, not cat, head, tail or sed -n
+  through bash; read only the range you need". On five tasks with a 4,800-line file, five modules, a PNG and two small
+  edits, run three times (a live scratch run, 15 Tickets per side), `read` calls rose from 4 to 8 (including ranged
+  reads of the large file) and shell reads of a file fell from 20 to 16, every Ticket still succeeded, and cost per
+  Ticket went from $0.064 to $0.062.
+- Main no longer gets the skills list by default: the skills entry takes `extensions.skills.settings.scope`
+  (`executor`, `main` or `both`, also switchable on the Entries panel) and serves the Executor alone when the setting is
+  absent. A settings file that names no scope, as every one written before this does, stops giving Main the list at its
+  next start; set `"scope": "both"` to keep it. On the dev instance the list was about 19.5k characters of Main's
+  prompt on every request. `npm run prompts -w @pivot/host` now prints each role's skills
+  (`extensions/agent-skills/test/contract.test.ts`, `packages/host/test/agent-entries.test.ts`,
+  `packages/core/test/main-agent-entry.test.ts`).
+- A resumed Ticket re-selects its Executor's extensions from the current settings instead of keeping the ones its
+  conversation was created with, so a change to an agent entry's scope reaches it at its next
+  Assignment (`packages/core/test/agent-settings.test.ts`); an Assignment already running keeps what it started with (untested).
+- The outbox sweeper no longer stores a `pivot.recovery.outbox` span (nor the `pivot.outbox.opening` span under it)
+  for a pass that found nothing queued. The first
+  pass of each process and every pass with a queued answer or opening line are still recorded. On the dev instance the
+  idle passes were 20,151 of 30,953 spans in a week, all with zero counts (`recovery/recovery-outbox.test.ts`).
+- A Report's entry in Main's conversation now keeps the question it asked, its blocking flag and which questions stay
+  open after it, and a Trigger's delivery record keeps when each answer was handed to the Ticket. Both outlive the
+  Ticket, whose own state document goes when it ends, so the time a Ticket waited on a person can be measured
+  afterwards (`attention-answer.test.ts`, "AW-keep").
+- Raw telemetry (`telemetry.sqlite` spans and metric rows) is kept 90 days instead of 7, set by the new
+  `telemetry.retentionDays` (a whole number of days, at least 2; a new process applies it). Telemetry recorded from
+  now on is kept 90 days by default; what an older release already pruned cannot come back (`telemetry.test.ts`, `config.test.ts`).
 - Main's requests to an Anthropic model now ask for the one-hour prompt cache, so Main's long context can be read from
   the cache, not written again, when its next request comes five to sixty minutes after the last one (a person's message
   or a Report arriving after a pause; on the prod instance seven such requests were 32% of the first 5.5 hours'
@@ -152,12 +430,87 @@ message says why and which tests or runs stand behind it. Releases are identifie
   offline config check, run before anything switches, fails on a configured model that Pi's 1.7.0 catalog no longer
   lists (for example `openai/gpt-5-chat-latest`). Model requests keep their `pi.ai.request` span, which the 1.7.0
   runtime still does not open (`scripts/pivot.test.ts`, `packages/host/test/model-telemetry.test.ts`).
+- The console's status line and its tooltip show the cache hit rate with two decimals (`적중률 99.85%`, was `99.9%`),
+  so responses over a context near a million tokens, which one decimal all read as 99.9%, can be told apart. The
+  context-use share keeps one decimal (`packages/console/test/status.test.ts`).
 
 ### Fixed
 
+- A retry of a Ticket whose last run the provider refused for the request's size compacts the Executor's conversation
+  before it sends the new Assignment, and runs that Assignment in the compacted conversation. Before, the retry reused
+  the same lane and the same oversized request went out again, to the same refusal. Whether the failure was that refusal
+  is decided in one place (`overflow.ts`): pi-ai's own classifier, plus the wording of the relay in #341 ("The request
+  exceeds the model's context window."), which pi-ai 1.7.0 reads as an ordinary model error. Only a compaction that
+  produced a summary lets the Assignment start: one that ended failed or aborted leaves the context the provider just
+  refused, so the Assignment's failed Report names the reason instead of sending that request again. The compaction
+  request id is the generation's, so a start Recovery repeats follows one compaction instead of starting another, and a
+  retry whose request was recorded before a crash adopts that request itself, because Recovery runs assignments before
+  compactions (`341-executor-model-error.test.ts`).
+- An Executor run that ends on a provider failure is no longer sent the same prompt again at once. A rate limit, a server
+  error or a dropped connection is resumed after 1, 5, 15 and 30 minutes (four times at most); a refusal a resume cannot
+  cure, a context overflow above all, ends the Ticket's run with one `failed` Report that quotes the provider. A job's
+  end handed to an Executor is now a delivery of the Ticket's open period, recorded under the job's key, so a restart
+  hands it over again and the resumed run is not lost with the process (#341; `builtin-self-check.test.ts`,
+  `341-executor-model-error.test.ts`, `346-job-end-restart.test.ts`).
+- A retried or resumed Ticket whose Executor conversation was compacted past the Ticket's first brief gets that brief
+  again with the new Assignment; before, the model saw only the retry or the person's new message and the original
+  request survived only as the summary's paraphrase. The built-in Executor asks the conversation whether it still reads
+  the brief (`ExecutorConversation.reads`) before it sends a later Assignment (`136-compaction-policy.test.ts`,
+  `builtin-executor.test.ts`).
+- A test run from a commit or push hook can no longer rewrite the repository being committed: the runners start
+  `node --test` without the repository variables git exports to a hook (`GIT_DIR`, `GIT_INDEX_FILE` and the rest of
+  `git rev-parse --local-env-vars`). A fixture that made its own repository in a temporary directory had acted on the
+  outer one, and from a linked worktree wrote `core.bare=true` into the shared checkout's config, after which
+  `git status` and `git pull` there failed with "must be run in a work tree" (`scripts/affected.test.ts`,
+  `scripts/test-unit.test.ts`).
+- `check:changed` no longer records a tree it did not check when a file was rewritten at the same size within the
+  second its index was written, so the pre-commit hook cannot skip a commit holding the unchecked content
+  (`scripts/checked-tree.test.ts`).
+
+- Pivot recognizes a Discord reply that landed on the last try even if its confirmation was lost. It no longer reports
+  that reply as failed or posts a redundant ticket notice (`ticket-start.test.ts`).
+- The console's transcript column now has the composer's width and left and right edges in Main and in a Ticket,
+  with or without scrollbars, and a long code line scrolls inside its block instead of widening the transcript. Both
+  caps come from the same 736 px theme width, so they also line up at a larger root font size
+  (`packages/e2e/test/console/look.e2e.test.ts`; the font-size case is checked on the built CSS only).
+- A Report in the console shows only what the Executor wrote: Main's relay lines (`evidence:`, questions, `status:`,
+  `title:`, `threads:`) no longer appear under it. Its text and an ended Ticket's outcome are drawn as Markdown (a code
+  block's 복사 button works in the outcome too), and its evidence sits in its own folded 근거 block. The core's entries carry the Report's own fields (`report`) for this
+  (`packages/core/test/entries.test.ts`, `packages/console/test/render.test.ts`,
+  `packages/e2e/test/console/ended-ticket.e2e.test.ts`).
+- Restarting Pivot no longer lets Tickets exceed the Executor's session limit while a ready Report is settling (`external-executor-recovery.test.ts`).
+- Follow-ups can no longer start work on a Ticket refused at the Executor's session limit. A session that survives a
+  crash still counts toward that limit (`executor-sessions.test.ts`, `external-executor-recovery.test.ts`).
+- Recovery and retry do not start a Ticket period once its result is recorded or it has ended. A follow-up can resume
+  a settling Ticket without first timing out when the start phase is also finishing (`external-executor-recovery.test.ts`,
+  `retry-core.test.ts`, `follow-resume.test.ts`).
+- Tickets no longer wait for an extra Executor response after the Executor reports that the work is ready or dropped
+  (`packages/core/test/builtin-executor.test.ts`).
+- The first ready or dropped Report is final for its Ticket period. Later Reports cannot replace it or send a duplicate
+  result to Main, even before the period finishes settling (`packages/core/test/report.test.ts`).
+- After a restart, a reply found in Discord history suppresses the Ticket's fallback opening line without posting the
+  reply again (`extensions/messenger/test/send-retry.test.ts`, `packages/core/test/ticket-start.test.ts`).
+- Retrying a failed send to a Ticket reuses the original message ID, so a hand-over interrupted by a restart can
+  finish without sending the text twice (`packages/console/test/state.test.ts`, `packages/core/test/receive-deliver-to.test.ts`).
+- `npm run usage` counts a messenger message as answered by a `reply` only once that reply's Receipt was sent, and
+  measures the person's wait to the first reply that was sent; a reply still pending, or into a Thread that was gone,
+  no longer counts (`packages/core/test/usage.test.ts`).
+- A long Discord answer whose fenced code block is cut between two messages no longer leaves one message with an
+  unclosed block and the next starting mid-block: the first piece closes the fence and the next reopens it with the same
+  info string, within the same per-message budget. A text with no fence, or with one inside a list item or a
+  quote, is cut as before; tables still arrive as raw `|` lines (`extensions/messenger/test/split-send.test.ts` S7, S8).
+- `executors.builtin.images` again decides how `read` prepares a large image: `read` uses the processor the host builds
+  once per process (now handed to every entry as `HostServices.images`) instead of a Photon of its own, so
+  `images: false` turns downscaling off again (a large image is then refused), as it did before `read` moved into
+  `@pivot/coding-tools`
+  (`packages/core/test/builtin-resources.test.ts`).
 - A console build that fails while the gate publishes it no longer leaves a mixed page: the three page files are copied
   beside their targets before the first is replaced, and a replacement that fails puts back the files already replaced,
   keeping the old copy aside if even that fails (`packages/host/test/console-page.test.ts`).
+- A console page publish retried after a failed rollback no longer deletes the old copy that rollback kept aside: the
+  retry puts that copy back first. A backup an earlier successful publish failed to remove is cleared instead of put
+  back, so a retry that fails still leaves that publish's page; and a backup name still linked to the live file no
+  longer makes every later publish fail (`packages/host/test/console-page.test.ts`).
 - In the console, the Enter that commits a Korean, Japanese or Chinese syllable no longer sends the message early or
   cuts its last syllable off: the composer does not send while an input method is still composing (`isComposing`, or
   `keyCode` 229 in Safari); the next Enter sends the whole text once (`packages/console/test/shortcuts.test.ts`,
@@ -174,10 +527,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Removed
 
+- `wait_for` is gone, in both roles: `bash` backgrounds a long command and its result arrives as a message that starts
+  the next run, so there is nothing left for a poll tool to do. `tool-wait-for` is no longer a default entry, so a settings
+  file that does not name it loses the tool; one that does names a tool the package no longer serves and stops at start
+  naming it.
+- For contributors: `npm run check:size`, its baseline and its place in the checks; there are no size limits.
+- `prompts.projects` (once `instructions.projects`): it quoted the same checkouts' `AGENTS.md` into every Executor,
+  whatever its Ticket worked on, and only after the checkout was pulled. A Ticket names its repository as a workspace
+  instead. A settings file that still has `prompts` or `instructions` stops with exit 78 until `pivot migrate
+  --settings-only` deletes the key (`packages/host/test/config.test.ts`, `packages/host/test/migrate.test.ts`).
 - `pivot instructions`, `npm run instructions -w @pivot/host` and the settings key `instructions`, the three leftovers
-  of the rename to `prompts`. Use `pivot prompts` and `prompts.projects`. A standalone launcher saved before this release
+  of the rename to `prompts`. Use `pivot prompts`. A standalone launcher saved before this release
   still answers `pivot instructions` (as `prompts`) until it is refreshed; the launcher in this tree has no such alias.
-  `migrate --settings-only`, which `pivot update` runs, renames the key in a settings file in place and refuses a file that has both; a checkout that is not migrated
+  `migrate --settings-only`, which `pivot update` runs, deletes the key with `prompts` (above); a checkout that is not migrated
   stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
   `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
 

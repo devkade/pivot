@@ -10,7 +10,7 @@ import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
-import { endedOf, periodsIn } from "./ticket-lookup.ts";
+import { endedOf, findTicketIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -52,7 +52,8 @@ function replyStateOf(reply: NonNullable<Trigger["replyTo"]>): ReplyState {
 }
 
 // The Trigger as its record keeps it; the Disposition and deliveries are written by the caller.
-function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]): void {
+function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[], trace: Record<string, string> | undefined): void {
+  if (trace !== undefined) doc.trace = { ...trace };
   doc.received = true;
   doc.source = { entry: trigger.source.entry };
   doc.triggerId = trigger.triggerId;
@@ -125,7 +126,7 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
 // Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
 // commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
 async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
-  const latest = (await periodsIn(tx, ticketId)).at(-1);
+  const latest = await findTicketIn(tx, ticketId);
   if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
   const ended = endedOf(latest);
   if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
@@ -133,11 +134,29 @@ async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
   if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
 }
 
-export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions = {}): Promise<ReceiveResult> {
+// Marks a Trigger a Watchdog raised (watchdogs.ts), so a reader of Main's conversation can tell a notice from a person
+// without guessing from the Source's name. A symbol key: no caller of the public `receive` can name it.
+export const FROM_WATCHDOG: unique symbol = Symbol("pivot.fromWatchdog");
+export type InternalReceiveOptions = ReceiveOptions & { readonly [FROM_WATCHDOG]?: true };
+
+// Main's copy of a relayed Trigger. `from` and `answerBy` are for `usage`: a Watchdog notice is no person's message, and a
+// Source with a messenger is answered by `reply`, one without by text in Main's conversation.
+function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean) {
+  return {
+    triggerRef: triggerRefOf(trigger.source, trigger.triggerId), receivedAt: trigger.receivedAt,
+    from: fromWatchdog ? "watchdog" : "source",
+    answerBy: hasChannel ? "reply" : "text",
+    threadKey: trigger.threadKeys[0],
+    replyOwed: trigger.addressed && hasChannel,
+    text: trigger.text,
+  };
+}
+
+export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
   const deliverTo = options.deliverTo;
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { entry: trigger.source.entry } },
+    { name: "pivot.receive", attributes: { entry: trigger.source.entry, triggerId: trigger.triggerId } },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       await rt.failpoint("receive.before-commit");
@@ -159,7 +178,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
           return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
         }
 
-        return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed } }, async (route) => {
+        return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed, triggerId: trigger.triggerId } }, async (route) => {
           // Read phase: every table read comes before the first write.
           const threads = [];
           for (const threadKey of trigger.threadKeys) threads.push(await tx.doc(ThreadDoc, threadDocKeyOf(threadKey), null));
@@ -190,11 +209,11 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
               thread.threadKey = threadKey;
               thread.entry = trigger.source.entry;
             }
-            thread.lastTriggerId = trigger.triggerId;
+            thread.lastTriggerId = trigger.triggerId; thread.lastTriggerEntry = trigger.source.entry;
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
-          recordTrigger(doc, trigger, references);
+          recordTrigger(doc, trigger, references, span.propagation?.inject(span));
 
           if (filtered) {
             doc.disposition = { kind: "filtered" };
@@ -220,12 +239,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: ReceiveOptions =
             whenBusy: "followUp", onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
-              data: {
-                triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
-                threadKey: trigger.threadKeys[0],
-                replyOwed: trigger.addressed && channel !== undefined,
-                text: trigger.text,
-              },
+              data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true),
             },
           });
           return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };

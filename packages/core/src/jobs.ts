@@ -9,7 +9,7 @@ import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, laneIn } from "./ticket-lookup.ts";
+import { findTicketRead, laneIn } from "./ticket-lookup.ts";
 
 /** One job as a reader sees it. */
 interface JobView {
@@ -129,8 +129,6 @@ interface OpenJobInput {
   readonly owner: JobOwner;
   readonly origin: JobOrigin;
   readonly startedAtMs: number;
-  /** Main only: when the job must become a Ticket. Null for a job no threshold applies to. */
-  readonly handoverAtMs: number | null;
 }
 
 /**
@@ -148,7 +146,6 @@ export async function openJobIn(tx: Parameters<Parameters<Runtime["harness"]["co
   record.owner = input.owner;
   record.origin = input.origin;
   record.startedAtMs = input.startedAtMs;
-  record.handoverAtMs = input.handoverAtMs;
   record.state = { kind: "running" };
   index.running.push(id);
   return id;
@@ -211,12 +208,25 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
     if (record.id === "") throw new CoreError("invalid_input", `killJob: no job ${id}`);
     if (record.state.kind !== "running") return undefined;
     record.state = { kind: "killed", reason };
+    record.endedAtMs = rt.now();
     retire(await tx.doc(JobIndexDoc), id);
     return { ...record.process };
   }, CTX);
   if (pid === undefined) return;
   await rt.failpoint("job.after-kill-commit");
   await killGroup(pid);
+}
+
+/** Whether a background job of the Ticket is running now. */
+export async function ticketJobRunning(rt: Runtime, ticketId: string): Promise<boolean> {
+  return rt.harness.commit(async (tx) => {
+    const index = await tx.doc(JobIndexDoc);
+    for (const id of index.running) {
+      const record = await tx.doc(JobDoc, id, null);
+      if (record.id !== "" && record.owner.kind === "ticket" && record.owner.ticketId === ticketId) return true;
+    }
+    return false;
+  }, CTX);
 }
 
 /** A Ticket that ends takes its running jobs with it (issue 02, "Ended by its owner"). Idempotent. */
@@ -229,6 +239,7 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
       if (record.id === "" || record.state.kind !== "running") continue;
       if (record.owner.kind !== "ticket" || record.owner.ticketId !== ticketId) continue;
       record.state = { kind: "killed", reason: KILLED_BY_TICKET_END };
+      record.endedAtMs = rt.now();
       retire(index, id);
       killed.push({ ...record.process });
     }
@@ -240,9 +251,8 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
 
 /** The Executor conversation of a Ticket's newest period, or null when it has none (ended, or never started one). */
 export async function laneOfTicket(rt: Runtime, ticketId: string): Promise<ConversationId | null> {
-  return rt.harness.commit(async (tx) => {
-    const record = await findTicketIn(tx, ticketId);
-    if (!record) return null;
-    return (await laneIn(tx, record)) as ConversationId | null;
-  }, CTX);
+  // The record is read before the commit: a Harness read inside a commit callback queues on the line the callback holds.
+  const record = await findTicketRead(rt.harness, ticketId);
+  if (!record) return null;
+  return rt.harness.commit(async (tx) => (await laneIn(tx, record)) as ConversationId | null, CTX);
 }

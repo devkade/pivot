@@ -61,7 +61,7 @@ The text Pivot writes for a model to read before it acts: the core's own Main an
 _Avoid_: system prompt, instruction, instruction file
 
 **Prompt layer**:
-One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor) and the `AGENTS.md` of named project directories. The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`).
+One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, and the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor). The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`). A Ticket with a Workspace adds its repository's `AGENTS.md` files to its own Executor's prompt.
 _Avoid_: instruction layer, prompt file, system prompt override
 
 **Provider credential**:
@@ -117,6 +117,14 @@ _Avoid_: lane, job, task, 작업 (when naming the unit)
 **Ticket display id**:
 The readable form of a Ticket's id: two English words of the title, kebab-cased, then the id, such as `fix-bug-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. Words that name nothing (`the`, `please`) are skipped, so `Fix the bug in the login form` gives `fix-bug`; when the title is in another language the Main Session passes the same name in English (a `slug`), because only a model can translate. A title with no English words and no `slug` (a Korean title alone, Chinese, emoji) leaves the bare id rather than a romanization. The title itself is the person's own language and names the messenger's Thread. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts`, `packages/core/test/create-ticket.test.ts` and `packages/core/test/read-ids.test.ts`.
 _Avoid_: ticket name (that is the title), id (unqualified, when the display id is meant)
+
+**Workspace**:
+The git repository a Ticket works in, named by the Main Session in `create_ticket` from what the person's request points at. The Ticket gets its own worktree of it, `<work directory>/<repository name>` on a new branch (`pivot/<display id>` unless the person names one) from the remote's default branch, fetched first, and its Executor starts there with the repository's `AGENTS.md` files in its prompt. The repository's own checkout is never switched. Pinned by `packages/core/test/ticket-workspace.test.ts` and `packages/host/test/workspace.test.ts`.
+_Avoid_: lane, project (for this)
+
+**Plan Ticket**:
+A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md` and `prompts/executor.md`.
+_Avoid_: plan mode, DAG, task graph
 
 **Assignment**:
 One attempt by the Executor to run a Ticket. A new one starts when the Ticket is first handed over, retried, or resumed.

@@ -1,4 +1,4 @@
-// The sidebar's Tickets (#149), in Chrome at 1280 wide: every in-flight Ticket is listed however many newer ones there
+// The Inbox's Tickets (#149), in Chrome at 1280 wide: every in-flight Ticket is listed however many newer ones there
 // are, those waiting on a person first; each row says its state in a word; the finished section counts every finished
 // Ticket and shows them a page at a time behind "더 보기".
 import assert from "node:assert/strict";
@@ -36,8 +36,8 @@ test("every Ticket in flight is listed, Blocked then Attention first, each row s
   try {
     await page.waitForSelector(`${rows}:has-text("Old and quiet")`);
     const listed = await page.$$eval(rows, (items) => items.map((item) => [item.querySelector(".nav-title")?.textContent, item.querySelector(".nav-word")?.textContent]));
-    // Main and All come first, then the in-flight section.
-    assert.deepEqual(listed.slice(2, 5), [["Waits on a person", "답 필요"], ["Carries on with a question", "질문 있음"], ["Busy 0", "진행 중"]]);
+    // All comes first (Main is the workspace sidebar's, not the list's), then the in-flight section.
+    assert.deepEqual(listed.slice(1, 4), [["Waits on a person", "답 필요"], ["Carries on with a question", "질문 있음"], ["Busy 0", "진행 중"]]);
     assert.equal(listed.filter(([title]) => title?.startsWith("Busy")).length, 30, "past the list's first page");
     assert.deepEqual(listed.find(([title]) => title === "Old and quiet"), ["Old and quiet", "대기 중"], "a quiet Ticket in flight never drops off");
     assert.match((await page.getAttribute(`${rows}:has-text("Waits on a person")`, "aria-label")) ?? "", /^Waits on a person, 답 필요, \d+시간 전$/);

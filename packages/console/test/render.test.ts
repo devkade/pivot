@@ -3,14 +3,21 @@
 // pixels, no driver, the real renderer.
 
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { after, test } from "node:test";
 import { createElement } from "react";
+import { cardsFor, createActions } from "../src/state/actions/index.ts";
 import type { Row } from "../src/state/rows.ts";
+import type * as MarkdownModule from "../src/parts/markdown.ts";
+import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
+import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
 import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
+const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
+const markdown = await load<typeof MarkdownModule>("parts/markdown.ts");
 after(closeLoader);
 
 interface DrawOptions {
@@ -263,6 +270,41 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
 });
 
+test("a report draws the Executor's text as Markdown and its evidence apart, with none of Main's relay lines", () => {
+  const relay = [
+    "[report ticket t1] state: ready; reply in thread discord:1",
+    "**Done**\n- one\n- two",
+    "evidence: npm test: 3 pass",
+    "question q1 (blocking): which one?",
+    "status: working",
+    "title: Fix the thing",
+    "threads: start discord:1; attached discord:2",
+  ].join("\n");
+  const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "npm test: 3 pass" } });
+  const { root } = draw([report]);
+  const row = only(root, "report");
+  assert.equal(only(row, "chip").textContent, "Ready");
+  const body = only(row, "report-text").textContent;
+  assert.equal(body, "<p><strong>Done</strong></p><ul><li>one</li><li>two</li></ul>");
+  assert.equal(only(row, "report-evidence").textContent, "근거npm test: 3 pass");
+  for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
+});
+
+test("a report with empty text shows nothing of Main's relay lines either", () => {
+  const relay = "[report ticket t1] state: progress; reply in thread discord:1\n\nstatus: working\ntitle: Fix the thing\nthreads: start discord:1";
+  const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "" } })]);
+  const row = only(root, "report");
+  assert.equal(only(row, "report-text").textContent.includes("status:"), false);
+  assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
+});
+
+test("a finished Ticket's result sends a click on a code block's copy button to the same handler as the conversation", () => {
+  const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
+  const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
+  assert.match(outcome.textContent, /<button class="copy" type="button" data-copy>/, "the result draws a copy button");
+  assert.equal(outcome.props.onClick, markdown.copyCode, "the result area handles the button's click");
+});
+
 test("an answer's time and model line are one footer line, not two", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
   const foot = only(root, "row-foot");
@@ -289,6 +331,35 @@ test("a card or thought opened by hand inside a run is drawn open again on the n
   assert.equal(tools.find((node) => node.textContent.includes("read"))!.open, true, "the hand-opened card is open again");
   assert.equal(tools.find((node) => classes(node.className).includes("tool-error"))!.open, false, "an errored card the person shut stays shut");
   assert.equal(only(again.root, "thought").open, true, "a thought inside the run keeps its state too");
+});
+
+test("d93e70e3: a manual card choice survives new entries and a run redraw", () => {
+  fc.assert(fc.property(fc.tuple(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean()), fc.nat(100), (choices, added) => {
+    const store = createStore(initialState());
+    const unexpected = () => { throw new Error("card toggles require no I/O"); };
+    const actions = createActions({
+      store,
+      client: { request: unexpected, post: unexpected, follow: unexpected },
+      storage: { getItem: unexpected, setItem: unexpected, removeItem: unexpected },
+      setTimeout: unexpected,
+      randomId: unexpected,
+    });
+    const drawRun = (entries: readonly Entry[]) => draw(entries, {
+      level: "lines",
+      cards: cardsFor(store.state, MAIN),
+      onCard: (id, open) => actions.rememberCard(MAIN, id, open),
+    }).root;
+    const cards = (root: Fake) => [only(root, "thought"), ...tagged(root, "tool").slice(0, 3)];
+    cards(drawRun(TURN)).forEach((card, index) => {
+      card.open = choices[index]!;
+      card.fire("toggle");
+    });
+    const redraw = drawRun([...TURN.map((item) => ({ ...item })),
+      entry({ id: `${5 + added}.1`, kind: "tool_call", tool: "bash", callId: "new", args: '{"command":"pwd"}' }),
+    ]);
+    assert.deepEqual(cards(redraw).map((card) => card.open), choices);
+    assert.equal(tagged(redraw, "tool").length, 4);
+  }), { seed: 93, examples: [[[true, true, true, false], 0]] });
 });
 
 test("two Tickets with overlapping entry ids share one run without sharing a key or a card's open state", () => {

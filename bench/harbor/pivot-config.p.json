@@ -21,8 +21,7 @@
     "bench-bash": {
       "package": "@pivot-bench/bash-entry",
       "settings": {
-        "executorCommandSeconds": 600,
-        "mainAccess": "read-only"
+        "executorCommandSeconds": 600
       }
     }
   },

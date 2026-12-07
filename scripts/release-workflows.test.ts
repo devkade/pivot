@@ -46,5 +46,4 @@ test("the existing workflows still declare what docs/ci.md says they do", () => 
   const check = workflow("check.yml");
   assert.match(check, /name: check\n/);
   for (const job of ["unit:", "e2e:"]) assert.ok(check.includes(job), `check.yml still has ${job}`);
-  assert.match(workflow("soak.yml"), /name: soak\n/);
 });

@@ -69,7 +69,7 @@ const overflowing = (page: Page) =>
     }
     return out;
   });
-const listToggle = '.topbar [aria-label="목록"]';
+const listToggle = '.topbar [aria-label="사이드바"]';
 const heading = (page: Page) => page.locator("h1").textContent();
 /** Whether `selector`'s box lies wholly inside the visual viewport. */
 const inView = (page: Page, selector: string) =>
@@ -146,7 +146,7 @@ for (const viewport of PHONES) {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
       await page.click(listToggle);
       const names = await page.locator(".phone-list .nav-item .nav-title").allInnerTexts();
-      assert.equal(names.length, 32, "Main, All and the thirty Tickets");
+      assert.equal(names.length, 31, "All and the thirty Tickets; Main is a Workspace row above them");
       await page.click(".phone-list .nav-item >> nth=0");
       for (const [index, name] of names.entries()) {
         await page.click(listToggle); // tap one
@@ -167,13 +167,13 @@ test("the list comes back at the scroll position it was left at", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONES[1]!);
   try {
     await page.click(listToggle);
-    await page.locator(".phone-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
-    const left = await page.locator(".phone-list").evaluate((list) => list.scrollTop);
+    await page.locator(".phone-list .nav-items").evaluate((list) => (list.scrollTop = list.scrollHeight));
+    const left = await page.locator(".phone-list .nav-items").evaluate((list) => list.scrollTop);
     assert.ok(left > 200, "the list scrolled");
     await page.click('.nav-item:has-text("Ticket number 30")');
     await page.waitForSelector('.conv[data-view="ticket:T30"] >> text=last entry 4');
     await page.click(listToggle);
-    assert.equal(await page.locator(".phone-list").evaluate((list) => list.scrollTop), left);
+    assert.equal(await page.locator(".phone-list .nav-items").evaluate((list) => list.scrollTop), left);
     assert.ok(await inView(page, '.nav-item:has-text("Ticket number 30")'), "the Ticket just left is where it was");
   } finally {
     await context.close();
@@ -236,6 +236,118 @@ test("with the on-screen keyboard open, the composer stays above it and only the
     assert.ok(await inView(page, ".topbar"), "the bar stays at the top of what shows");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "the input keeps focus");
     assert.deepEqual(await overflowing(page), []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the palette's Inbox opens the phone list, its list row toggles it, and Main takes it away", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    assert.equal(await page.isVisible(".phone-list"), false, "the list starts closed");
+    await page.keyboard.press("Control+KeyK");
+    assert.equal(await page.locator(".palette-row").count(), 5, "the phone lists what it can do, plus 새 Workspace…; no Main sidebar toggle");
+    await page.fill(".palette-query", "Inbox");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".phone-list", { state: "visible" });
+    assert.equal(await page.isVisible(".command-palette"), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("phone-search")), true, "focus lands in the list");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "the row closed the list");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".phone-list"), "] opens the phone list");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Main");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Main 열기"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "Main from the palette takes the list away");
+  } finally {
+    await context.close();
+  }
+});
+
+test("folding the phone list from the palette gives focus back to a visible control", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.click('.topbar [aria-label="사이드바"]');
+    await page.waitForSelector(".phone-list", { state: "visible" });
+    await page.focus(".phone-search");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "the row folded the list");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.classList.contains("composer-input")),
+      true,
+      "focus goes to the visible composer, not the hidden search the palette was opened from",
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("at a phone width the new-Workspace dialog is one column with the phone's target sizes", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    const cards = await page.locator(".ws-pre").evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
+    assert.equal(cards[0]?.left, cards[1]?.left, "one column: both cards start at the same left");
+    assert.ok(cards[1] !== undefined && cards[0] !== undefined && cards[1].top > cards[0].top, "and the second is below the first");
+    const cancel = await page.locator('.workspace-dialog button:has-text("취소")').boundingBox();
+    assert.ok(cancel !== null && cancel.height >= 44, "Cancel is a 44 px phone target");
+    const field = await page.locator(".ws-in").boundingBox();
+    assert.ok(field !== null && field.height >= 44, "the name field is 44 px tall, so the phone does not zoom on focus");
+    assert.ok(cards[0] !== undefined && cards[0].height >= 44, "a layout card is a 44 px phone target");
+    const width = await page.locator(".workspace-dialog").evaluate((node) => node.getBoundingClientRect().width);
+    assert.ok(width <= 390, "the dialog fits the screen");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the phone drawer is the sidebar: the Workspace list over the Ticket list, and a row opens its session", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 390, height: 844 });
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
+    await page.click(listToggle);
+    assert.deepEqual(await page.locator(".phone-list .ws-item").allTextContents(), ["Inbox", "Main"], "the Workspace list is part of the drawer");
+    assert.equal(await page.isVisible(".phone-search"), true, "the Ticket search stays under it");
+    await page.click('.phone-list .nav-item:has-text("Ticket number 2")');
+    assert.equal(await page.isVisible(".phone-list"), false, "a Ticket row opens its session full-screen");
+    await page.click(listToggle);
+    await page.click('.phone-list .ws-item:has-text("Main")');
+    assert.equal(await page.isVisible(".phone-list"), false, "a Workspace row closes the drawer");
+    assert.equal(await page.isVisible(".phone-item"), true);
+    assert.equal(await page.isVisible(".conv[data-view=\"main\"]"), true, "Main is the open view");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the new-Workspace dialog returns focus to the phone drawer it was opened from", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.click(listToggle);
+    await page.focus(".phone-search");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    assert.equal(await page.isVisible(".phone-list"), true, "the drawer stays open under the dialog");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("phone-search")), true, "focus returns to the visible search, not the inert conversation");
   } finally {
     await context.close();
   }

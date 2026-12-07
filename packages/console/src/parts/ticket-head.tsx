@@ -7,6 +7,7 @@ import { sameView, viewKey } from "../state/store.ts";
 import { ago } from "../state/time.ts";
 import { stateLabel } from "../state/tools.ts";
 import type { View } from "../state/types.ts";
+import { copyCode, renderMarkdown } from "./markdown.ts";
 
 const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const stopButton = "min-h-(--target) shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink disabled:opacity-60";
@@ -57,7 +58,7 @@ function useTicketReads(view: View) {
   return { actions, ticket, finished, error, shown };
 }
 
-function TicketSummary({ finished, error, shown }: { readonly finished: boolean; readonly error?: string; readonly shown?: EndedSummary }) {
+export function TicketSummary({ finished, error, shown }: { readonly finished: boolean; readonly error?: string; readonly shown?: EndedSummary }) {
   // The old head left hidden summary contents alone until it had another summary to show.
   const last = useRef({ outcome: "", outcomeHidden: false, evidence: "", evidenceHidden: false });
   const outcome = finished && error !== undefined
@@ -71,9 +72,10 @@ function TicketSummary({ finished, error, shown }: { readonly finished: boolean;
   }, [contents]);
   return (
     <div className="ticket-summary flex flex-[1_0_100%] flex-col gap-1 pb-1" hidden={!finished || (shown === undefined && error === undefined)}>
-      <p className="ticket-outcome m-0 max-h-30 overflow-y-auto leading-[1.6] [word-break:break-word] whitespace-pre-wrap text-ink" hidden={contents.outcomeHidden}>
-        {contents.outcome}
-      </p>
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the result is not a control. */}
+      <div className="ticket-outcome prose m-0 max-h-30 overflow-y-auto leading-[1.6] [word-break:break-word] text-ink" hidden={contents.outcomeHidden} onClick={copyCode} dangerouslySetInnerHTML={{ __html: renderMarkdown(contents.outcome) }} />
       <details className="ticket-evidence" hidden={contents.evidenceHidden}>
         <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
         <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{contents.evidence}</pre>

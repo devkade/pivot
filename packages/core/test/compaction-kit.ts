@@ -3,7 +3,8 @@ import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
-import type { FakeMessenger } from "@pivot/extension-api/testing";
+import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
+import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -19,6 +20,29 @@ export const COMPACTING = {
   mainContextWindow: 8000,
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
+
+// For a compaction a person asks for: automatic compaction off, and little kept verbatim, so a few fillers are enough.
+export const ON_REQUEST = { compaction: { enabled: false, keepRecentTokens: 400 } } as const satisfies Pick<StartConfig, "compaction">;
+
+/** Polls `read` until it holds; a requested compaction's settle commit ends no span, so `telemetry.waitFor` would not see it. */
+export async function until<T>(read: () => Promise<T>, holds: (value: T) => boolean, what: string): Promise<T> {
+  const held = await waitForValue(async () => {
+    const value = await read();
+    return holds(value) ? { value } : undefined;
+  }, what);
+  return held.value;
+}
+
+/** The newest requested compaction of `conversation`, once it is no longer running. */
+export async function settledRequest(pivot: Pick<Started, "core">, conversation: ConversationRef = "main"): Promise<CompactionRequestView> {
+  const status = await until(
+    () => pivot.core.read({ kind: "compaction", conversation }),
+    (value) => value?.last !== undefined && value.last.state !== "running",
+    "the requested compaction to end",
+  );
+  assert.ok(status?.last);
+  return status.last;
+}
 
 export const NOT_COMPACTING = { ...COMPACTING, compaction: { enabled: false } } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 
@@ -262,7 +286,7 @@ export function compactionParts(hold?: (users: readonly string[]) => boolean): C
   return { ...base, exec, main: mainForStatus() } as CompactionParts;
 }
 
-export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "mainContextWindow" | "compaction"> {
+export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "execContextWindow" | "compaction"> {
   readonly parts?: CompactionParts;
   // Wraps the shared storage (a crash point arms it); the default only ignores close.
   readonly wrap?: (base: Storage) => Storage;
@@ -310,7 +334,9 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
     ...(options.onReport ? { onReport: options.onReport } : {}),
+    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.mainContextWindow === undefined ? {} : { mainContextWindow: options.mainContextWindow }),
+    ...(options.execContextWindow === undefined ? {} : { execContextWindow: options.execContextWindow }),
     ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
   });
   let posted = 0;

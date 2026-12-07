@@ -3,28 +3,14 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { ticketIdFrom } from "@pivot/core";
+import { waitUntil, within } from "@pivot/extension-api/testing";
 
 export type Msg = { readonly role: string; readonly text: string };
 
-export function withTimeout<T>(promise: Promise<T>, what: string, ms = 20_000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-// Polls a synchronous predicate (a fake's in-memory state, no change event to await) until it holds or the timeout fires.
-export function pollUntil(predicate: () => boolean, what: string, ms = 20_000): Promise<void> {
-  if (predicate()) return Promise.resolve();
-  let timer: ReturnType<typeof setInterval>;
-  const poll = new Promise<void>((resolve) => {
-    timer = setInterval(() => {
-      if (predicate()) resolve();
-    }, 10);
-  }).finally(() => clearInterval(timer));
-  return withTimeout(poll, what, ms);
-}
+// The shared waits (`@pivot/extension-api/testing`), under the names the e2e tests already use.
+export { within as withTimeout };
+// Polls a synchronous predicate (a fake's in-memory state, no change event to await) until it holds.
+export const pollUntil = (predicate: () => boolean, what: string): Promise<void> => waitUntil(predicate, what);
 
 function textOf(message: Message): string {
   const content = message.content as string | { type: string; text?: string }[];
@@ -74,7 +60,7 @@ export function scripted(router: (messages: readonly Msg[], signal?: AbortSignal
     },
     whenCalls(count) {
       if (calls.length >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ count, resolve })), `${count} model calls`);
+      return within(new Promise<void>((resolve) => waiters.push({ count, resolve })), `${count} model calls`);
     },
   };
 }
@@ -132,7 +118,7 @@ export function observedTelemetry(): ObservedTelemetry {
     },
     waitEnded(name, count = 1) {
       if ((ended.get(name) ?? 0) >= count) return Promise.resolve();
-      return withTimeout(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
+      return within(new Promise<void>((resolve) => waiters.push({ name, count, resolve })), `${count} ended ${name} span(s)`);
     },
   };
 }

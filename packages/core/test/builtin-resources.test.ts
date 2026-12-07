@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import type { Message } from "@earendil-works/pi-ai";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { ticketIdOf } from "../src/ids.ts";
 import { createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, type Scripted, withPivot, workDirEnv } from "./kit.ts";
@@ -133,29 +134,53 @@ function recording(route: (index: number, last: { readonly role: string; readonl
   return { script: { calls: [], conversations: [], factory, whenCalls: async () => {} } as Scripted, requests };
 }
 
-test("read hands a large image to the processor: one image in the result, no error text", OPTIONS, async () => {
+// The processor `read` uses is the one the host hands every entry (`executors.builtin.images`): a fake one here, so the
+// test proves the hand-over and the result, not how fast Photon is on a loaded machine (#298).
+test("read hands a large image to the host's processor, and the result carries what it returned", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const png = join(dir, "screenshot.png");
-    writeFileSync(png, largePng(2100, 2100));
-    const images = await createNodePhotonImages();
-    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), images };
-    const main = mainThatAnswersInText();
+    const bytes = largePng(2100, 2100);
+    writeFileSync(png, bytes);
+    const calls: { readonly size: number; readonly mimeType: string }[] = [];
+    const prepared = { data: Buffer.from("small").toString("base64"), mimeType: "image/jpeg", resized: { from: { width: 2100, height: 2100 }, to: { width: 1000, height: 1000 } }, convertedFrom: "image/png" };
+    const images = {
+      async prepare(input: Uint8Array, mimeType: string) {
+        calls.push({ size: input.byteLength, mimeType });
+        return prepared;
+      },
+    };
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
     const { script: exec, requests } = recording((index, last) => {
       if (index === 0) return call("read", { path: png });
       if (index === 1) return call("report", { state: "ready", text: "read the image", evidence: last.text || "(image)" });
       return say("finished");
     });
     const telemetry = observedTelemetry();
-    await withPivot({ main, exec, builtin, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, images, codingTools: [{ tool: "codemode" }, { tool: "read" }], env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "read the screenshot"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();
+      assert.deepEqual(calls, [{ size: bytes.byteLength, mimeType: "image/png" }], "read handed the file to the host's processor once");
       const toolResult = requests[1]?.findLast((message) => (message.role as string) === "toolResult");
-      const parts = (toolResult?.content ?? []) as { type: string; text?: string }[];
-      const imageParts = parts.filter((part) => part.type === "image");
-      assert.equal(imageParts.length, 1, `the result carries one image, got ${parts.map((part) => part.type).join(",")}`);
+      const parts = (toolResult?.content ?? []) as { type: string; text?: string; data?: string; mimeType?: string }[];
+      assert.deepEqual(
+        parts.filter((part) => part.type === "image").map((part) => ({ data: part.data, mimeType: part.mimeType })),
+        [{ data: prepared.data, mimeType: "image/jpeg" }],
+      );
       const text = parts.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join(" ");
       assert.doesNotMatch(text, /too large|over the limit|unsupported/i, `no error text: ${text}`);
     });
   });
+});
+
+// Photon itself, on the same 2100x2100 PNG: under the default limits it comes back as one image within them. Measured on
+// a 10-core host (#298): 1-3 s at load 11-14, 13-35 s at load 20-35, 41 s at load 44, so the budget is two minutes, not
+// the Ticket's 10 s.
+test("Photon fits the large PNG within the default limits", { timeout: 120_000 }, async () => {
+  const images = await createNodePhotonImages();
+  const result = await images.prepare(new Uint8Array(largePng(2100, 2100)), "image/png", DEFAULT_IMAGE_LIMITS);
+  assert.ok(result !== undefined, "Photon prepared it");
+  assert.deepEqual(result.resized?.from, { width: 2100, height: 2100 });
+  assert.ok(result.resized !== undefined && result.resized.to.width <= DEFAULT_IMAGE_LIMITS.maxWidth && result.resized.to.height <= DEFAULT_IMAGE_LIMITS.maxHeight);
+  assert.ok(result.data.length <= DEFAULT_IMAGE_LIMITS.maxBytes);
 });

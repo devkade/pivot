@@ -1,48 +1,24 @@
-// The state machine of one background shell job: watch the process, hand a Main job over to a Ticket at its threshold,
-// and announce the end to whoever owns it then (`.scratch/main-never-blocks/issues/02`).
+// The state machine of one background shell job: watch the process, and announce its end to its owner, Main or the
+// Executor of the Ticket whose shell started it (`.scratch/main-never-blocks/issues/02`).
 //
 // Not `abandonOnRestart`: after a restart the phase runs again and re-adopts the process from the record (pid plus
 // start time), which is the whole restart story. The task carries no state of its own; the record is the state.
 import { defineTask } from "@earendil-works/pi-durable";
-import { CTX } from "./ctx.ts";
-import { JobDoc, JobIndexDoc, type JobDelivery, type JobOwner, type JobState } from "./docs.ts";
-import { parseTriggerRef } from "./ids.ts";
-import {
-  deleteDroppedFiles,
-  KILLED_BY_TICKET_END,
-  jobEnd,
-  killGroup,
-  laneOfTicket,
-  readTail,
-  retire,
-} from "./jobs.ts";
-import { submitToExecutor } from "./executor-context.ts";
+import { JobDoc, JobIndexDoc, type JobDelivery, type JobState } from "./docs.ts";
+import { deliverJobEnd } from "./deliver.ts";
+import { deleteDroppedFiles, KILLED_BY_TICKET_END, jobEnd, killGroup, readTail, retire } from "./jobs.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /** How often the watch phase looks at the process and the clock. */
 const WATCH_INTERVAL_MS = 1_000;
 
-/** How many Ticket indexes a handover tries before giving up: each is a separate Ticket from the same message. */
-const HANDOVER_INDEX_LIMIT = 50;
+// How long delivery keeps asking a Ticket that has not reached its Executor's start since this open. Past it the record
+// ends with nobody told: a Ticket whose Executor never comes up must not hold one commit a second for ever, and the
+// result stays in the record for the page and `npm run status`.
+const DELIVER_WAIT_MS = 5 * 60_000;
 
+// `handover` was the phase that moved a Main job to a Ticket of its own; a task a host stopped in it resumes watching.
 type JobCheckpoint = { phase: "watch" } | { phase: "handover" } | { phase: "deliver" };
-
-/** What a handover tells the Executor, so it works with the running job instead of starting the command again. */
-function handoverBrief(input: { readonly jobId: string; readonly text: string; readonly command: string; readonly out: string }): string {
-  return [
-    input.text,
-    "",
-    `The command behind this is already running in the background: ${input.command}`,
-    `Its output so far is in ${input.out}.`,
-    `Job ${input.jobId} is already running this command in the background and its result arrives as a message; do not run it again.`,
-  ].join("\n");
-}
-
-/** The title a person sees on the start notice: the job and its command, not the first line of their message. */
-function jobTitle(jobId: string, command: string): string {
-  const oneLine = command.replace(/\s+/g, " ").trim();
-  return `Job ${jobId}: ${oneLine.length > 60 ? `${oneLine.slice(0, 57)}...` : oneLine}`;
-}
 
 /** The message the owner reads when the job ends. */
 function endText(id: string, state: JobState, tail: string, out: string, askedIn?: string): string {
@@ -59,49 +35,6 @@ function endText(id: string, state: JobState, tail: string, out: string, askedIn
 
 const sleep = (rt: { setTimer(callback: () => void, delayMs: number): () => void }, ms: number): Promise<void> =>
   new Promise((resolve) => void rt.setTimer(resolve, ms));
-
-/** What a handover did. `killed`: there was no person's message to build a Ticket from, so the job was stopped instead. */
-type Handover = { readonly kind: "ticket"; readonly ticketId: string } | { readonly kind: "killed" } | { readonly kind: "ended" };
-
-/**
- * Moves a running Main job to a Ticket of its own, or stops it when its run was answering no person. The one code path
- * for both callers: the watch phase at the threshold, and `shell_job_open` for a command that was already past it.
- * `remember` makes the created ticketId durable before the record is written, so a crash in between cannot open a second
- * Ticket on the rerun; a caller that cannot crash passes the id straight back.
- */
-export async function handoverJob(runtime: Runtime, jobId: string, remember: (ticketId: string) => Promise<string>): Promise<Handover> {
-  const record = await runtime.harness.snapshot(JobDoc, jobId, CTX);
-  if (record === undefined || record.state.kind !== "running") return { kind: "ended" };
-  if (record.owner.kind === "ticket") return { kind: "ticket", ticketId: record.owner.ticketId };
-  const origin = record.origin;
-  if (origin.kind !== "trigger") {
-    // Nothing a person said to build a brief from, and a job with no end is a leak: stop it and tell Main.
-    await killGroup(record.process);
-    await runtime.harness.commit(async (tx) => {
-      (await tx.doc(JobDoc, jobId, null)).state = { kind: "killed", reason: "no person's message to start a ticket from" };
-      retire(await tx.doc(JobIndexDoc), jobId);
-    }, CTX);
-    return { kind: "killed" };
-  }
-  const parsed = parseTriggerRef(origin.triggerRef);
-  if (parsed === undefined) throw new Error(`job ${jobId}: the recorded triggerRef ${origin.triggerRef} cannot be parsed`);
-  const brief = handoverBrief({ jobId, text: origin.text, command: record.command, out: record.process.out });
-  let ticketId: string | undefined;
-  // The index is part of a Ticket's identity: a repeat of the same (trigger, index) returns the Ticket that already
-  // exists, so the first index that is really created is this job's own Ticket.
-  for (let index = 1; index <= HANDOVER_INDEX_LIMIT && ticketId === undefined; index += 1) {
-    const result = await runtime.api.createTicket({ source: parsed.source, triggerId: parsed.triggerId, index, brief, title: jobTitle(jobId, record.command) });
-    if (result.created) ticketId = result.ticketId;
-  }
-  if (ticketId === undefined) throw new Error(`job ${jobId}: no free ticket index under ${HANDOVER_INDEX_LIMIT}`);
-  const owner: JobOwner = { kind: "ticket", ticketId: await remember(ticketId) };
-  await runtime.harness.commit(async (tx) => {
-    const stored = await tx.doc(JobDoc, jobId, null);
-    stored.owner = owner;
-    stored.handoverAtMs = null;
-  }, CTX);
-  return { kind: "ticket", ticketId: owner.ticketId };
-}
 
 export function createJobTask(runtimeOf: () => Runtime) {
   return defineTask<{ jobId: string }, JobCheckpoint, null>({
@@ -128,24 +61,21 @@ export function createJobTask(runtimeOf: () => Runtime) {
               const stored = await tx.doc(JobDoc, id, null);
               // A kill decided between the read and this commit (a Ticket ending, a person on the page) wins: it knows
               // why the group is gone, and this phase only inferred it.
-              if (stored.state.kind === "running") stored.state = ended;
+              if (stored.state.kind === "running") {
+                stored.state = ended;
+                stored.endedAtMs = rt.now();
+              }
               retire(await tx.doc(JobIndexDoc), id);
               return { status: "running", checkpoint: { phase: "deliver" } };
             }, context);
-            return;
-          }
-          if (record.owner.kind === "main" && record.handoverAtMs !== null && rt.now() >= record.handoverAtMs) {
-            await rt.commit(() => ({ status: "running", checkpoint: { phase: "handover" } }), context);
             return;
           }
           await sleep(rt, WATCH_INTERVAL_MS);
         }
       },
 
-      handover: async (task, rt, context) => {
-        const done = await handoverJob(runtimeOf(), task.input.jobId, (ticketId) => rt.memo<string>("ticket", ticketId, context));
-        const next: JobCheckpoint = done.kind === "ticket" ? { phase: "watch" } : { phase: "deliver" };
-        await rt.commit(() => ({ status: "running", checkpoint: next }), context);
+      handover: async (_task, rt, context) => {
+        await rt.commit(() => ({ status: "running", checkpoint: { phase: "watch" } }), context);
       },
 
       deliver: async (task, rt, context) => {
@@ -177,11 +107,17 @@ export function createJobTask(runtimeOf: () => Runtime) {
           );
           delivered = { kind: "main" };
         } else if (!silent && record.owner.kind === "ticket") {
-          const lane = await laneOfTicket(runtime, record.owner.ticketId);
-          // A Ticket that ended has no lane to wake; the record keeps the result for the page and `npm run status`.
-          if (lane !== null) {
-            await submitToExecutor(runtime, record.owner.ticketId, lane, text, `job:${id}`);
-            delivered = { kind: "ticket", ticketId: record.owner.ticketId };
+          const ticketId = record.owner.ticketId;
+          // A Ticket that ended has nobody to wake; the record keeps the result for the page and `npm run status`. One
+          // whose Executor has not started since this open (a restart) is asked again until it has, within DELIVER_WAIT_MS.
+          const giveUpAt = rt.now() + DELIVER_WAIT_MS;
+          for (;;) {
+            if (rt.signal.aborted) return;
+            const outcome = await deliverJobEnd(runtime, ticketId, text, `job:${id}`);
+            if (outcome === "delivered") delivered = { kind: "ticket", ticketId };
+            if (outcome !== "later") break;
+            if (rt.now() >= giveUpAt) break;
+            await sleep(rt, WATCH_INTERVAL_MS);
           }
         }
         // Before the terminal commit: a crash between the two reruns this phase, and a repeat finds nothing to delete.

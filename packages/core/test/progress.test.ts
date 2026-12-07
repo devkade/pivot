@@ -141,7 +141,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const view = await core.read({ kind: "ticket", ticketId });
     assert.equal(view?.stage, "completed");
     assert.equal(view?.outcome?.text, "checks pass");
-    assert.equal(execFaux.state.callCount, 6, "five turns (three heartbeats, two dropped, one report) and the closing answer");
+    assert.equal(execFaux.state.callCount, 5, "four progress attempts and one terminal Report");
   });
 });
 
@@ -325,7 +325,11 @@ test("S11-schema: the limit is declared in the tool's own signature, and the pro
   const executor = createCoreExtensions(() => {
     throw new Error("not called");
   }, {} as never).executor as unknown as { tools: { name: string; parameters: { properties?: Record<string, { maxLength?: number }> } }[] };
-  assert.deepEqual(executor.tools.map((entry) => entry.name).sort(), ["progress", "report"], "the Executor has two tools again");
+  assert.deepEqual(
+    executor.tools.map((entry) => entry.name).sort(),
+    ["progress", "report", "shell_job_open"],
+    "the Executor's model-facing tools are progress and report again; shell_job_open is a tool-only seam the shell runner calls",
+  );
   const tool = executor.tools.find((entry) => entry.name === "progress");
   assert.ok(tool, "the news field rides the progress tool");
   assert.equal(tool.parameters.properties?.note?.maxLength, NOTE_MAX, "the declared limit is the constant the core checks");

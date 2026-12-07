@@ -85,3 +85,17 @@ export function databaseCounts(path: string): Record<string, number> {
     db.close();
   }
 }
+
+// Rows of one query against a consistent copy of another of the instance's databases (telemetry.sqlite, for `usage`),
+// read the same way as withSnapshot: never a handle on the live file. Undefined when the file does not exist.
+export async function querySnapshot<T>(path: string, sql: string, ...params: (string | number)[]): Promise<T[] | undefined> {
+  if (!existsSync(path)) return undefined;
+  return withSnapshot(path, async (snapshot) => {
+    const db = new DatabaseSync(snapshot, { readOnly: true });
+    try {
+      return db.prepare(sql).all(...params) as T[];
+    } finally {
+      db.close();
+    }
+  });
+}

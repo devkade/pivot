@@ -56,7 +56,7 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts", "log-rotate.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
@@ -105,7 +105,7 @@ interface CanonicalCopy {
 }
 const CANONICAL_COPIES: readonly CanonicalCopy[] = [
   { file: "packages/core/src/errors.ts", name: "CoreError", owner: "packages/core/src/api.ts", why: "the class that implements the core API's CoreError interface" },
-  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
+  { file: "extensions/coding-tools/src/shell-runner.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
   { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", owner: "packages/host/src/config.ts", why: "B12: the supervisor imports only node:*" },
   { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", owner: "packages/host/src/config.ts", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
   { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
@@ -211,7 +211,7 @@ export function lex(src: string): Lexed {
   return { code, strings };
 }
 
-async function listTsFiles(dir: string): Promise<string[]> {
+async function listTsFiles(dir: string, extension = /\.ts$/): Promise<string[]> {
   let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -222,8 +222,8 @@ async function listTsFiles(dir: string): Promise<string[]> {
   for (const entry of entries) {
     if (entry.name === "node_modules") continue;
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await listTsFiles(full)));
-    else if (entry.isFile() && entry.name.endsWith(".ts")) out.push(full);
+    if (entry.isDirectory()) out.push(...(await listTsFiles(full, extension)));
+    else if (entry.isFile() && extension.test(entry.name)) out.push(full);
   }
   return out;
 }
@@ -263,6 +263,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
+  if (spec === "fast-check" && relative(pkgDir, file).startsWith(`test${sep}`) && file.endsWith(".test.ts")) return undefined;
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";
@@ -377,14 +378,14 @@ async function importGraph(root: string): Promise<ImportGraph> {
     if (spec.startsWith(".")) {
       const base = resolve(dirname(file), spec);
       for (const candidate of [base, `${base.replace(/\.ts$/, "")}.ts`, join(base, "index.ts")]) {
-        if (candidate.endsWith(".ts") && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
+        if (/\.tsx?$/.test(candidate) && !candidate.includes(`${sep}node_modules${sep}`) && existsSync(candidate)) return candidate;
       }
       return undefined;
     }
     return entries.get(spec);
   };
   for (const pkgDir of packages) {
-    for (const file of await listTsFiles(join(pkgDir, "src"))) {
+    for (const file of await listTsFiles(join(pkgDir, "src"), /\.tsx?$/)) {
       const source = await readFile(file, "utf8");
       const { code } = lex(source);
       const targets = edges.get(file) ?? new Set<string>();

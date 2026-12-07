@@ -200,8 +200,6 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   };
 }
 
-export type PerTicketExecutor = ReturnType<typeof profileExecutorPerTicket>;
-
 function guard(base: Storage, failing: () => boolean): Storage {
   return new Proxy(base, {
     get(target, property) {
@@ -248,24 +246,17 @@ export function barrierCrash(name: FailpointName, count: number): Crash {
 export interface TicketStatus {
   readonly status: string;
   readonly outcome: string | undefined;
-  readonly latch: { readonly status: string; readonly outcome: string | undefined } | undefined;
 }
 
 const outcomeOf = (state: { readonly status: string }): string | undefined =>
   "outcome" in state ? (state as unknown as { outcome: { status: string } }).outcome.status : undefined;
 
-// Ticket tasks and their latches straight from the storage, so the effect of an abort is visible without a probe.
+// Ticket tasks straight from the storage, so the effect of an abort is visible without a probe.
 export async function statuses(storage: Storage): Promise<Map<string, TicketStatus>> {
   const tickets = await storage.scanTasks({ kind: "pivot.ticket" }, 100, undefined, ctx);
-  const latches = await storage.scanTasks({ kind: "pivot.latch" }, 100, undefined, ctx);
   const result = new Map<string, TicketStatus>();
   for (const task of tickets.items) {
-    const latch = latches.items.find((item) => item.owner === task.id);
-    result.set((task.input as unknown as { ticketId: string }).ticketId, {
-      status: task.state.status,
-      outcome: outcomeOf(task.state),
-      latch: latch ? { status: latch.state.status, outcome: outcomeOf(latch.state) } : undefined,
-    });
+    result.set((task.input as unknown as { ticketId: string }).ticketId, { status: task.state.status, outcome: outcomeOf(task.state) });
   }
   return result;
 }

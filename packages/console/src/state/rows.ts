@@ -67,6 +67,7 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
+  readonly reportEvidence?: string | undefined;
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
@@ -182,7 +183,10 @@ function rowOfRun(run: readonly Entry[], pairing: Pairing, role: string): Row | 
 function plainRow(entry: Entry, role: string): Row {
   const kind = entry.kind === "trigger" ? "user" : entry.kind;
   const base = { kind, id: entry.id, key: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role };
-  return kind === "report" ? { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") } : base;
+  if (kind !== "report") return base;
+  // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
+  if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  return { ...base, reportState: entry.report.state, reportBody: entry.report.text, reportEvidence: entry.report.evidence };
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({

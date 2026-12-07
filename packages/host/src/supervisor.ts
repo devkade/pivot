@@ -1,6 +1,6 @@
 import type { Stall } from "./proxy.ts";
 import { type ChildProcess, release, type Running, stopChild } from "./supervisor-child.ts";
-import type { ChildMessage } from "./supervisor-protocol.ts";
+import type { ChildMessage, ProcessStart } from "./supervisor-protocol.ts";
 
 // The supervisor keeps one Pivot process (main.ts) running and applies a change to the checkout while it runs:
 // - a change to an extension package's code reloads the extensions inside the running process (main.ts reloadExtensions);
@@ -29,6 +29,7 @@ const SUPERVISOR_OWN_FILES = new Set([
   "packages/host/src/tailnet.ts",
   "packages/host/src/paths.ts",
   "packages/host/src/log-stamp.ts",
+  "packages/host/src/log-rotate.ts",
 ]);
 
 function isSupervisorOwnFile(path: string): boolean {
@@ -62,7 +63,7 @@ export interface ProxyControl {
 }
 
 export interface SupervisorDeps {
-  spawn(): ChildProcess;
+  spawn(start: ProcessStart): ChildProcess;
   readonly proxy?: ProxyControl;
   // Offline settings check, with a type check when running from a checkout.
   gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
@@ -139,9 +140,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   // A live launch has no previous database owner to wait for: `prepared` can send `go` directly.
-  function launch(role: "live" | "next"): Running {
+  function launch(role: "live" | "next", cause: ProcessStart["cause"], reason?: string): Running {
     generation += 1;
-    const child = deps.spawn();
+    const child = deps.spawn({ generation, cause, ...(reason === undefined ? {} : { reason }) });
     const prepared = signal<boolean>();
     const released = signal<void>();
     const entry: Running = { child, generation, ready: false, stopping: false, prepared: prepared.promise, released: released.promise };
@@ -219,7 +220,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     deps.proxy?.hold();
     void queue(async () => {
       await deps.delay(wait);
-      if (!stopped && running === undefined && !waitingForChange) launch("live");
+      if (!stopped && running === undefined && !waitingForChange) launch("live", "restart");
     });
   }
 
@@ -244,10 +245,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (stopped) return;
       waitingForChange = false;
       failedBoots = 0;
-      launch("live");
+      launch("live", "swap", reason);
       return;
     }
-    const candidate = launch("next");
+    const candidate = launch("next", "swap", reason);
     const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
     if (stopped) return;
     if (!prepared || next !== candidate) {
@@ -272,7 +273,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     failedBoots = 0;
     if (next !== candidate) {
       deps.logError(`pivot-supervisor: process ${candidate.generation} exited during handover; starting a fresh process`);
-      launch("live");
+      launch("live", "restart");
       return;
     }
     next = undefined;
@@ -331,7 +332,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     start() {
       if (stopped) return;
       deps.proxy?.hold();
-      launch("live");
+      launch("live", "first");
     },
     changed(path) {
       const kind = classifyChange(path);

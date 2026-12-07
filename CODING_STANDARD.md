@@ -38,7 +38,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - One concept per file, named after it in kebab-case. No one-helper files and no grab-bag files. Split by concept, never by size.
 - The first line of a file is a comment saying what it is for. Order: imports, exported types, the public entry point, then its helpers in the order they are used. A constant sits right above its first user.
 - Every export has a one-line doc comment saying what it does or guarantees.
-- A function has one job. Going past about 40 lines needs a reason; one `switch` over a tagged union is fine. **[check]** `npm run check:size` fails a new function past 40 lines or a new file past 400, and a listed one that grows past its number in `scripts/check-size.baseline.json`. The reason to exceed is a hand edit to that number, stated in the commit; `--update` only lowers numbers. A listed function's key is its name path, and an inline callback's is the call it is passed to (`deliver.startSpan()`), so renaming one moves its number to the new key by hand in the same commit.
+- A function has one job; one `switch` over a tagged union is fine.
 - No boolean flag parameter that switches behaviour: write two functions or pass a tagged value.
 - Argument order: required arguments, then `context`, then optional arguments.
 - Inline a one-line helper with a single call site. Never write the same lines twice.

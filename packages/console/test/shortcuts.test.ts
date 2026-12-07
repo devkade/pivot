@@ -35,18 +35,23 @@ test("Enter sends; Shift+Enter and the Enter that ends an input method's composi
   assert.equal(isSendKey({ key: "Enter", keyCode: 229 }), false, "Safari's Enter that commits the composition");
 });
 
-test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer or the tab strip", async () => {
+test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer's field or the tab strip", async () => {
   const read = (path: string) => readFile(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), "utf8");
   const app = await read("app.tsx");
-  const composer = await read("parts/composer.tsx");
+  const composer = await read("parts/command-menu.tsx");
   const tabs = await read("shells/desktop-tabs.tsx");
+  const desktop = await read("shells/desktop.tsx");
   const handled: Record<string, [string, RegExp]> = {
     "보내기": [composer, /isSendKey\(event\)/],
     "줄바꿈": [composer, /isSendKey\(event\)/],
+    "명령 목록 (입력란 맨 앞에서)": [composer, /const options = menuOptions\(menu\)/],
+    "Main 실행 중지 (Main 입력란에서, 실행 중일 때)": [composer, /event\.key === "Escape" && !modified && escStop\.stops/],
     "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
     "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
     "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
     "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
+    "명령 팔레트": [app, /event\.code === "KeyK" && \(event\.metaKey \|\| event\.ctrlKey\)/],
+    "Inbox 목록 접기 또는 펴기": [desktop, /event\.key !== "\]" \|\| event\.metaKey/],
     "패널: 작업, 모델, Extension": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
     "팝오버 또는 패널 닫기": [app, /event\.key === "Escape"/],
     "단축키": [app, /isSheetKey\(event\)/],
@@ -58,7 +63,7 @@ test("the sheet lists only keys the page answers: each one appears in the handle
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
   assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
-  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [2]);
+  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [4]);
   const empty = list("zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
   assert.match(empty.textContent, /일치하는 단축키가 없습니다/);

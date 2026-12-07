@@ -44,6 +44,7 @@ export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> =
   blocked: "inFlight",
   idle: "inFlight",
   faulted: "inFlight",
+  failed: "inFlight",
   completed: "finished",
   dropped: "finished",
   stopped: "finished",
@@ -69,6 +70,7 @@ export const TICKET_LOOK: Readonly<Record<string, TicketLook>> = {
   attention: { icon: "?", tone: "attention", word: "질문 있음" },
   blocked: { icon: "!", tone: "blocked", word: "답 필요" },
   faulted: { icon: "\u2717", tone: "failed", word: "오류" },
+  failed: { icon: "\u2717", tone: "failed", word: "실패" },
   completed: { icon: "\u2713", tone: "completed", word: "완료" },
   dropped: { icon: "\u2013", tone: "muted", word: "중단" },
   stopped: { icon: "\u25a0", tone: "muted", word: "중지됨" },
@@ -195,6 +197,12 @@ function promptTokens(usage: Usage): number {
 export function cacheHitRate(usage: Usage): number {
   const base = promptTokens(usage);
   return base === 0 ? 0 : (usage.cacheRead / base) * 100;
+}
+
+/** `99.85%`: two decimals, because a context near a million tokens puts almost every response between 99.5% and 100%,
+ * where one decimal reads them all as `99.9%`. */
+export function formatHitRate(usage: Usage): string {
+  return `${cacheHitRate(usage).toFixed(2)}%`;
 }
 
 /** `(input + cacheRead + cacheWrite) / contextWindow` in percent; `undefined` with no known window, never a guess. */

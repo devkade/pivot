@@ -63,7 +63,8 @@ test("the panel lists every entry, the host's own included, with the scopes its 
   );
   assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
   assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
-  assert.deepEqual(byId.get("skills")?.scopes, [], "skills has no scope setting: it is on or off");
+  assert.deepEqual(byId.get("skills")?.scopes, ["both", "main", "executor"], "skills takes a scope, like a coding tool");
+  assert.equal(byId.get("skills")?.scope, "executor", "a scope the settings leave out shows as the package's default");
   assert.equal(byId.get("room")?.builtin, false);
 });
 
@@ -83,6 +84,16 @@ test("a scope change writes the entry into the file, backs the old file up first
   assert.equal((await stat(path)).mode & 0o777, 0o600, "the file keeps its mode");
   assert.deepEqual(reasons, ["the page changed extension entry tool-codemode (scope executor)"]);
   assert.deepEqual((await readdir(dir)).sort(), ["backups", "config.json"], "no candidate file is left behind");
+});
+
+test("choosing the scope an entry already has by default writes nothing; choosing another writes it", async () => {
+  const text = JSON.stringify({ ...FILE, extensions: { ...FILE.extensions, skills: { package: "@pivot/agent-skills", settings: { include: ["*"] } } } });
+  const { path, panel, reasons } = await setup(text);
+  assert.equal((await panel.set("skills", { scope: "executor" })).applied, "unchanged");
+  assert.equal(await readFile(path, "utf8"), text);
+  assert.equal((await panel.set("skills", { scope: "both" })).applied, "swapping");
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")).extensions.skills, { package: "@pivot/agent-skills", settings: { include: ["*"], scope: "both" } });
+  assert.deepEqual(reasons, ["the page changed extension entry skills (scope both)"]);
 });
 
 test("switching an entry off and on again: off is written as enabled false, on drops the key", async () => {

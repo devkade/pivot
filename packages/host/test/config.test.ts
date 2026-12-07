@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -360,27 +360,12 @@ test("main.loopRounds defaults to 0 (off), takes a count to turn the loop stop o
   assert.match(error.message, /main\.loopRounds/);
 });
 
-test("prompts.projects defaults to empty and accepts a list of absolute paths", async () => {
-  const noSection = await write(valid());
-  assert.deepEqual((await loadPivotConfig({ path: noSection, importPackage })).prompts, { projects: [] });
-
-  const withProjects = await write(valid({ prompts: { projects: ["/a/repo", "/b/repo"] } }));
-  assert.deepEqual((await loadPivotConfig({ path: withProjects, importPackage })).prompts, { projects: ["/a/repo", "/b/repo"] });
-});
-
-test("the removed instructions key stops the load and names the migration, with or without prompts beside it", async () => {
-  for (const file of [valid({ instructions: { projects: ["/a/repo"] } }), valid({ prompts: { projects: ["/a/repo"] }, instructions: { projects: ["/b/repo"] } })]) {
+test("the removed prompts and instructions keys stop the load and name the migration", async () => {
+  for (const [file, key] of [[valid({ prompts: { projects: ["/a/repo"] } }), "prompts"], [valid({ instructions: { projects: ["/a/repo"] } }), "instructions"]] as const) {
     const error = await rejection(loadPivotConfig({ path: await write(file), importPackage }));
     assert.equal(error.code, "invalid");
-    assert.match(error.message, /instructions: renamed to "prompts"; run `npm run migrate -w @pivot\/host`/);
+    assert.match(error.message, new RegExp(`${key}: removed; a ticket names its repository as a workspace .*--settings-only`));
   }
-});
-
-test("a relative prompts.projects entry is rejected, naming its index", async () => {
-  const path = await write(valid({ prompts: { projects: ["/a/repo", "relative/repo"] } }));
-  const error = await rejection(loadPivotConfig({ path, importPackage }));
-  assert.equal(error.code, "invalid");
-  assert.match(error.message, /prompts\.projects\.1: must be an absolute path/);
 });
 
 test("timeZone defaults to the machine's zone, keeps an IANA name and rejects anything Intl does not know", async () => {
@@ -405,6 +390,29 @@ test("an unset timeZone follows the OS zone the process runs in", async () => {
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
+});
+
+test("logs.maxBytes and logs.keep are accepted as positive whole numbers and refused otherwise", async () => {
+  await loadPivotConfig({ path: await write(valid({ logs: { maxBytes: 1048576, keep: 3 } })), importPackage });
+  for (const bad of [{ maxBytes: 0 }, { keep: 0 }, { keep: "5" }, { size: 1 }]) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid({ logs: bad })), importPackage }));
+    assert.match(error.message, /logs\./);
+  }
+});
+
+test("telemetry.retentionDays is optional, a whole number of days of at least one", async () => {
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).telemetry, {});
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid({ telemetry: { retentionDays: 30 } })), importPackage })).telemetry, { retentionDays: 30 });
+  for (const bad of [0, 1, 1.5, "90"]) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid({ telemetry: { retentionDays: bad } })), importPackage }));
+    assert.match(error.message, /telemetry\.retentionDays/);
+  }
+});
+
+test("the loaded config carries the file exactly as this load parsed it", async () => {
+  const path = await write(valid({ timeZone: "UTC" }));
+  const loaded = await loadPivotConfig({ path, importPackage });
+  assert.deepEqual(loaded.root, JSON.parse(await readFile(path, "utf8")));
 });
 
 test("runtime defaults to empty, accepts restartLimit and a partial compaction policy, and rejects bad values", async () => {

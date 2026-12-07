@@ -11,11 +11,11 @@ export {
   createFakePaneDriverAdapter,
   createMemoryClaimStore,
 } from "./fake-executor.ts";
-export type { FakeExecutor, FakePaneDriver, FakeSubmission, ReportDraft, ScriptOptions } from "./fake-executor.ts";
+export type { FakeExecutor, FakePaneDriver, FakeSubmission } from "./fake-executor.ts";
+export type { ExecutorContractAdapter, ExecutorDriver, MakeExecutorAdapter, ReportDraft, ScriptOptions } from "./executor-adapter.ts";
 export { createFakeMessenger, createFakeMessengerAdapter, FAKE_LOOKUP_SKEW_MS } from "./fake-messenger.ts";
 export type { FakeMessenger, FakeMessengerOptions, FakePost, SentMessage } from "./fake-messenger.ts";
 export { executorContractCases, runExecutorContract } from "./executor-contract.ts";
-export type { ExecutorContractAdapter, ExecutorDriver, MakeExecutorAdapter } from "./executor-contract.ts";
 export { createFakeAgent, createFakeAgentAdapter } from "./fake-agent.ts";
 export type { FakeAgentOptions } from "./fake-agent.ts";
 export { createFakeWebhook, createFakeWebhookAdapter, FAKE_WEBHOOK_SECRET } from "./fake-webhook.ts";
@@ -29,3 +29,5 @@ export type { MakeTriggerAdapter, TriggerContractAdapter, TriggerDriver } from "
 export { channelContractCases, runChannelContract } from "./channel-contract.ts";
 export type { MakeChannelAdapter, ChannelContractAdapter, ChannelDriver } from "./channel-contract.ts";
 export type { MakeSurfaceAdapter, SurfaceContractAdapter, SurfaceContractExtension, SurfaceDriver } from "./surface-driver.ts";
+export { changeSignal, WAIT_MS, waitForValue, waitUntil, within } from "./wait.ts";
+export type { ChangeSignal, WaitOptions } from "./wait.ts";

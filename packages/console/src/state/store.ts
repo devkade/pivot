@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, Echo, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
 
 /** The views a person can open, and the one key each is stored under. */
 export const MAIN: View = Object.freeze({ kind: "main" });
@@ -29,6 +29,7 @@ export interface SavedChoices {
   readonly panelTab?: string;
   readonly finishedOpen?: boolean;
   readonly mainHidden?: boolean;
+  readonly listHidden?: boolean;
   readonly sidebarHidden?: boolean;
   readonly sidebarSide?: string;
 }
@@ -79,20 +80,34 @@ export interface State {
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
   finishedPages: number;
-  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the primary sidebar collapsed, and the side
-  // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
+  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the Workspace sidebar collapsed, and the side
+  // the Workspace sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
   mainHidden: boolean;
   mainWide: boolean;
+  // The Inbox list folded to its 40 px rail. Kept between visits, like the sidebar's own choice.
+  listHidden: boolean;
+  // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
+  // the last tab.
+  inboxView: View | undefined;
   // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.
   phoneList: boolean;
+  // What the mounted shell actually shows of the Inbox list: the wide pane, the narrow overlay, the phone list.
+  // Reported by the shell, read by the palette's list label.
+  inboxListShown: boolean;
   sidebarHidden: boolean;
   sidebarSide: "left" | "right";
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
+  // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
+  paletteOpen: boolean;
+  // The new-Workspace dialog. UI only: nothing it shows can be created yet.
+  workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
   // What the last action did, said on the page's one status line.
   status: string;
+  // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
+  echoes: Map<string, readonly Echo[]>;
 }
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
@@ -126,23 +141,30 @@ export function initialState(saved: SavedChoices = {}): State {
     finishedPages: 1,
     mainHidden: saved.mainHidden === true,
     mainWide: false,
+    listHidden: saved.listHidden === true,
+    inboxView: undefined,
     phoneList: false,
+    inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
     query: "",
+    paletteOpen: false,
+    workspaceOpen: false,
     sheetOpen: false,
     status: "",
+    echoes: new Map(),
   };
 }
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
+ * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * `inbox-list`, `inbox-shown`, `sheet`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "sheet" | "status";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "sheet" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

@@ -1,4 +1,5 @@
 import type { RunOutcome } from "@pivot/extension-api";
+import type { ConsoleCore } from "./api.ts";
 
 // Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
 // (or the SIGKILL harness) acts at the exact program point and never at a time.
@@ -14,6 +15,7 @@ export const FAILPOINTS = [
   "deliver.after-handoff",
   "ticket.before-start-commit",
   "ticket.after-start-commit",
+  "ticket.after-session-admission",
   "exec.after-submit",
   "report.before-commit",
   "report.after-commit",
@@ -24,16 +26,19 @@ export const FAILPOINTS = [
   "stop.after-task-abort",
   "retry.before-commit",
   "retry.after-commit",
-  "retry.after-handoff",
   "settle.before-seal",
   "settle.after-seal",
   "reply.after-receipt-commit",
   "outbox.after-attempt-commit",
   "outbox.after-send",
   "outbox.after-status-commit",
+  "recovery.before-assignments",
+  "recovery.before-start",
   "recovery.after-assignments",
   "compaction.before-summary",
   "compaction.after-summary",
+  "compact.after-record",
+  "compact.after-admit",
   "job.after-kill-commit",
   "loop-stop.before-commit",
   "loop-stop.after-commit",
@@ -47,13 +52,12 @@ export interface PivotTestHooks {
   failpoint?(name: FailpointName, hit: number): void | Promise<void>;
   // Called once per open, before Durable resumes. Gives a test the probe: foreign aborts, late submissions, seal checks.
   onOpen?(probe: PivotProbe): void;
-  // allow-comment: a test seam for Main's provider-failure backoff (main-retry.ts); default a timer the close aborts
-  mainRetrySleep?(ms: number, signal: AbortSignal): Promise<void>;
 }
 
 export interface PivotProbe {
   // harness.abortTask on the Ticket task and nothing else: a foreign abort. The real stop is `Core.stop`.
   abortTicket(ticketId: string): Promise<void>;
+  report: ConsoleCore["report"];
   // Aborts the Main Session's current turn (Conversation.abort); Ticket tasks are background boundaries and keep running.
   abortMain(): Promise<void>;
   // Submits to the Ticket's Executor conversation (key "probe:<n>").
@@ -95,7 +99,7 @@ export interface PivotProbe {
 interface PeriodView {
   readonly reason: "start" | "resume" | "retry";
   readonly hasPrev: boolean;
-  readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted";
+  readonly status: "open" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 }
 
 export function createFailpoint(hooks?: PivotTestHooks): (name: FailpointName) => Promise<void> {

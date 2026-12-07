@@ -5,17 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, withPivot, workDirEnv } from "./kit.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const OPTIONS = { timeout: 90_000 };
 
-const waitFor = async (check: () => boolean, what: string, ms = 20_000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-};
+const waitFor = waitUntil;
 
 // `.scratch/codemode/issues/01` acceptance 3: `stop` while a script runs stops the script and the Ticket, and a stopped
 // Ticket does not resume. The script writes a marker through a nested bash, sleeps, and would write a second file after

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { createPortProxy, createSupervisor, isChildMessage, type ChildProcess } from "@pivot/host";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const OPTIONS = { timeout: 120_000 };
 const CHILD = fileURLToPath(new URL("./child.ts", import.meta.url));
@@ -46,14 +47,8 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 // hold the process open.
 const unrefSleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
 
-async function until(what: string, check: () => boolean | Promise<boolean>, ms = 60_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    if (await check()) return;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await sleep(25);
-  }
-}
+// A swap forks generations, so it gets more than the default wait.
+const until = (what: string, check: () => boolean | Promise<boolean>): Promise<void> => waitUntil(check, what, { ms: 60_000, pollMs: 25 });
 
 // One generation per fork, with the IPC the supervisor speaks.
 function world(dir: string, publicPort: number) {

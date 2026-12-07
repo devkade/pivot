@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ThreadKey } from "@pivot/extension-api";
+import { waitUntil } from "@pivot/extension-api/testing";
 import {
   askFor,
   askOf,
@@ -26,16 +27,12 @@ const reportedFor = (cluster: Cluster, ask: Ask): boolean => cluster.main.calls.
 
 async function abortAndWait({ pivot, telemetry }: Open, ask: Ask): Promise<void> {
   await pivot.probe.abortTicket(ask.ticketId);
-  await until(telemetry, `${ask.name}'s Ticket task and latch to end`, async () => {
-    const state = (await statuses(pivot.storage)).get(ask.ticketId);
-    return state?.status === "terminal" && state.latch?.status === "terminal";
-  });
+  await until(telemetry, `${ask.name}'s Ticket task to end`, async () => (await statuses(pivot.storage)).get(ask.ticketId)?.status === "terminal");
 }
 
 async function assertStopped(world: Open, ask: Asked): Promise<void> {
   const state = (await statuses(world.pivot.storage)).get(ask.ticketId);
   assert.equal(state?.outcome, "aborted", `${ask.name}'s Ticket task ended aborted`);
-  assert.equal(state?.latch?.outcome, "aborted", `${ask.name}'s latch ended aborted`);
   assert.equal((await world.pivot.core.read({ kind: "ticket", ticketId: ask.ticketId }))?.stage, "stopped");
   assert.equal(textsIn(world.pivot.messenger, ask.thread).length, 1, `${ask.name}'s thread holds only its ack`);
   assert.ok(!reportedFor(world.cluster, ask), `nothing was relayed for ${ask.name}`);
@@ -54,8 +51,7 @@ for (const position of [0, 1] as const) {
 
       await abortAndWait(world, target);
       const states = await statuses(pivot.storage);
-      assert.equal(states.get(other.ticketId)?.status !== "terminal", true, "the other Ticket task is still running");
-      assert.equal(states.get(other.ticketId)?.latch?.status !== "terminal", true, "the other latch is still waiting");
+      assert.equal(states.get(other.ticketId)?.status, "sleeping", "the other period still sleeps on its own settle signal");
       assert.equal((await pivot.core.read({ kind: "ticket", ticketId: other.ticketId }))?.stage, "open");
 
       cluster.exec.release(target.name);
@@ -111,11 +107,9 @@ test("CA3: aborting Main's turn loses only that turn; the Tickets are background
       const b = await askFor(pivot, telemetry, "b");
       await cluster.exec.whenAllFirstCalls(["a", "b"]);
       const held = await pivot.messenger.emit({ text: "hold" });
-      await withTimeout(
-        (async () => {
-          // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
-          while (!cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text) === "hold")) await new Promise((r) => setTimeout(r, 10));
-        })(),
+      await waitUntil(
+        // Main also says a start line per Ticket, so the held turn is found by its card, not by a call count.
+        () => cluster.main.calls.some((last) => last.text.startsWith("[trigger ") && askOf(last.text) === "hold"),
         "Main to start the held turn",
       );
 

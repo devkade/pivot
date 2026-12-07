@@ -24,10 +24,31 @@ const SECRET = "planted-secret-value-7f3a";
 
 test("shellEnv keeps only the allowlist plus extraEnv and forces HOME", () => {
   const env = shellEnv(
-    { PATH: "/bin", HOME: "/Users/me", LANG: "C", TMPDIR: "/t", PIVOT_TEST_SECRET: SECRET, EXTRA: "x", OTHER: "y" },
+    {
+      PATH: "/bin",
+      HOME: "/Users/me",
+      LANG: "C",
+      TMPDIR: "/t",
+      PIVOT_TEST_SECRET: SECRET,
+      EXTRA: "x",
+      OTHER: "y",
+      PIVOT_CHECK_LOCK_PORT: "4999",
+      PIVOT_TEST_CONCURRENCY: "2",
+      PIVOT_CHECK_LOCK: "off",
+    },
     { agentHome: "/agent", extraEnv: ["EXTRA", "MISSING"] },
   );
-  assert.deepEqual(env, { PATH: "/bin", HOME: "/agent", LANG: "C", TMPDIR: "/t", EXTRA: "x", PIVOT_AGENT_SESSION: "1" });
+  // The host's own test settings pass so a Ticket's check queues on the same slot; the mode that would skip it does not.
+  assert.deepEqual(env, {
+    PATH: "/bin",
+    HOME: "/agent",
+    LANG: "C",
+    TMPDIR: "/t",
+    EXTRA: "x",
+    PIVOT_CHECK_LOCK_PORT: "4999",
+    PIVOT_TEST_CONCURRENCY: "2",
+    PIVOT_AGENT_SESSION: "1",
+  });
 });
 
 test("a faux session's bash call runs env without the planted secret", async () => {

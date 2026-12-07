@@ -78,6 +78,12 @@ export interface ConsoleServer {
   readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
   /** The Ticket id of every stop the core was asked for, in order. */
   readonly stopped: string[];
+  /** One "main" for every abort of Main's run the core was asked for. */
+  readonly aborted: string[];
+  /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
+  readonly compacted: unknown[];
+  /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
+  readonly compaction: { hold(): void; release(): void };
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
@@ -99,8 +105,42 @@ type Listener = { readonly key: string; readonly listener: (entries: readonly Fa
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
 // A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
+// The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once,
+// or, while held, runs until it is released or aborted.
+function fakeCompaction(compacted: unknown[]) {
+  const TOKENS = 823_000;
+  type Last = { requestId: string; state: string; startedAt: number; endedAt?: number; tokensBefore: number; tokensAfter?: number };
+  let last: Last | undefined;
+  let held = false;
+  const running = () => (last?.state === "running" ? [{ trigger: "manual", blocking: false, attempt: 1 }] : []);
   return {
+    hold: () => void (held = true),
+    release() {
+      held = false;
+      if (last?.state === "running") last = { ...last, state: "compacted", endedAt: last.startedAt + 2_500, tokensAfter: TOKENS / 10 };
+    },
+    status: () => ({ tokens: last?.tokensAfter ?? TOKENS, running: running(), ...(last === undefined ? {} : { last }) }),
+    compact: async (input: { requestId: string }) => {
+      compacted.push(input);
+      if (last?.state === "running") return { result: "busy", running: running() };
+      last = held
+        ? { requestId: input.requestId, state: "running", startedAt: Date.now(), tokensBefore: TOKENS }
+        : { requestId: input.requestId, state: "compacted", startedAt: 1_000, endedAt: 3_500, tokensBefore: TOKENS, tokensAfter: TOKENS / 10 };
+      return { result: "started", compaction: { ...last, state: "running" } };
+    },
+    abortCompaction: async () => {
+      if (last?.state !== "running") return { aborted: 0, blocking: 0 };
+      last = { ...last, state: "aborted", endedAt: Date.now() };
+      return { aborted: 1, blocking: 0, last };
+    },
+  };
+}
+
+function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compaction: ReturnType<typeof fakeCompaction>, aborted: string[]): ConsoleCore {
+  return {
+    abortMain: async () => void aborted.push("main"),
+    compact: compaction.compact,
+    abortCompaction: compaction.abortCompaction,
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
       // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
@@ -121,6 +161,7 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
         return ticket && { ...ticket, startThread: `${ticket.source ?? "user"}:t-${ticket.ticketId}`, start: { source: { entry: ticket.source ?? "user" } } };
       }
       if (query.kind === "agent") return undefined;
+      if (query.kind === "compaction") return compaction.status();
       return undefined;
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
@@ -167,9 +208,12 @@ const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
   const stopped: string[] = [];
+  const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners);
+  const compaction = fakeCompaction(compacted);
+  const aborted: string[] = [];
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -191,19 +235,23 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, dropFollows, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, aborted, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, update, dropFollows, close: () => server.close() };
 }
 
 /**
  * The installed Chrome first (present on a developer's machine and on the CI runners, no download), else the Chromium
  * Playwright manages. A machine with neither fails here, by name, rather than skipping the check.
  */
-export async function launchBrowser(): Promise<Browser> {
+export async function launchBrowser(options: { classicScrollbars?: boolean } = {}): Promise<Browser> {
+  // Headless Chrome hides scrollbars; a desktop with a mouse draws them and they take width. Chrome 158 also draws
+  // overlay scrollbars, which take none, so that feature is off too: the test that asks for classic scrollbars measures
+  // a column narrowed by one.
+  const launch = options.classicScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] } : {};
   try {
-    return await chromium.launch({ channel: "chrome" });
+    return await chromium.launch({ channel: "chrome", ...launch });
   } catch (chrome) {
     try {
-      return await chromium.launch();
+      return await chromium.launch(launch);
     } catch {
       throw new Error(`no browser for the console tests: install Google Chrome, or run \`npx playwright-core install chromium\` (${(chrome as Error).message.split("\n")[0]})`);
     }

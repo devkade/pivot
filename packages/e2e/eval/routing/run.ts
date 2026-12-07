@@ -18,7 +18,7 @@ import type { Classification } from "./classify.ts";
 import { KNOWN_POLICY, SCENES, SCENES_VERSION } from "./scenes.ts";
 import type { PolicyAction, Scene } from "./scenes.ts";
 import { runWorld } from "./world.ts";
-import { scoreRun, summarize } from "./score.ts";
+import { expectedCreates, scoreRun, summarize } from "./score.ts";
 import type { Metrics, Rate, RunScore } from "./score.ts";
 
 type Policy = (scene: Scene) => readonly PolicyAction[];
@@ -29,10 +29,26 @@ const knownPolicy: Policy = (scene) => {
   return actions;
 };
 
+// The bad Main: deliver to whatever Ticket the scene has (a decomposition scene has none) and post a reply on top.
 const wrongPolicy: Policy = (scene) => [
-  { kind: "deliver", ticket: scene.tickets[0]!.name, attach: true },
+  ...(scene.tickets[0] ? [{ kind: "deliver", ticket: scene.tickets[0].name, attach: true } as const] : []),
   { kind: "reply" },
 ];
+
+// The bad Main of a split request: one Ticket where the answer is several, and several where it is one (or where none
+// is right). A scene's count is the only place that count is checked, so this policy is what proves the check still
+// bites, and checkSplit insists it fails every scene rather than one.
+const wrongSplit: Policy = (scene) => {
+  const n = expectedCreates(scene);
+  const right = n.exact ?? n.atMost;
+  return Array.from({ length: right === 1 ? 2 : 1 }, () => ({ kind: "create" }) as const);
+};
+
+// A Main that does the same thing twice: it delivers to the scene's one Ticket twice.
+const repeatPolicy: Policy = (scene) => {
+  const name = scene.tickets[0]?.name;
+  return name === undefined ? [] : [{ kind: "deliver", ticket: name, attach: false }, { kind: "deliver", ticket: name, attach: false }];
+};
 
 interface Run {
   readonly primary: string;
@@ -84,6 +100,8 @@ function checkKnown(results: readonly SceneResult[]): string[] {
       }
       if (s.refusalScored && !s.refusalHandled) failures.push(`${where}: refusal not handled`);
       if (s.duplicate) failures.push(`${where}: duplicate action`);
+      if (!s.createsCorrect) failures.push(`${where}: ${s.createsObserved} create(s), expected ${s.createsExpected}`);
+      if (!s.plansCorrect) failures.push(`${where}: ${s.plansObserved} plan create(s), expected ${s.plansExpected}`);
     });
   }
   return failures;
@@ -96,6 +114,39 @@ function checkWrong(results: readonly SceneResult[]): string[] {
   if (!all.some((s) => s.attachRule === "forbidden" && s.attached)) failures.push("wrong policy moved no false-attach counter");
   if (!all.some((s) => s.refusalScored && !s.refusalHandled)) failures.push("wrong policy moved no refusal counter");
   return failures;
+}
+
+// The create count is the scene's to judge, and a split scene is why the harness has one at all. Every scene that
+// declares a count must fail the wrong-split policy, not just one of them: a check one scene satisfies is a check a set
+// of one would satisfy, and the count would stop meaning anything the day the others drifted.
+function checkSplit(results: readonly SceneResult[]): string[] {
+  const runs = results.flatMap((r) => r.runs.map((run) => ({ scene: r.scene, score: run.score })));
+  const failures: string[] = [];
+  if (runs.length === 0) return ["no scene was run"];
+  for (const r of runs) {
+    if (r.score.createsCorrect) failures.push(`${r.scene.id} passes with ${r.score.createsObserved} create(s) where ${r.score.createsExpected} is right`);
+    if (r.score.plansCorrect && r.score.plansExpected > 0) failures.push(`${r.scene.id} passes with no plan Ticket`);
+  }
+  if (!runs.some((r) => r.score.createsExpected === "3" || r.score.createsObserved > 1)) failures.push("no scene expects a split");
+  return failures;
+}
+
+// A split scene is scored on the known policy too: a scene whose right answer is several Tickets must not read as a
+// repeat of one decision, or the count above would be unreachable by any policy.
+function checkKnownSplit(known: readonly SceneResult[]): string[] {
+  const split = known
+    .flatMap((r) => r.runs.map((run) => ({ scene: r.scene, score: run.score })))
+    .filter((r) => r.scene.expect.creates !== undefined && r.scene.expect.creates > 1);
+  return split.some((r) => r.score.duplicate) ? ["a scene that expects a split was scored as a duplicate"] : [];
+}
+
+// A duplicate is the same decision made twice: the same Ticket delivered to twice, or two delivery targets for one
+// message. A policy that delivers to one Ticket twice has to move the counter, or the counter no longer means anything.
+function checkRepeat(results: readonly SceneResult[]): string[] {
+  const all = results.flatMap((r) => r.runs.map((run) => ({ scene: r.scene, score: run.score })));
+  const delivered = all.filter((r) => r.scene.tickets.length > 0);
+  if (delivered.length === 0) return ["the repeat policy ran on no scene with a Ticket"];
+  return delivered.every((r) => r.score.duplicate) ? [] : ["the repeat policy moved no duplicate counter on a scene with a Ticket"];
 }
 
 const pct = (x: number | null): string => (x === null ? "-" : `${(100 * x).toFixed(0)}%`);
@@ -113,6 +164,8 @@ function sceneLine(m: Metrics): string {
     `resumeR ${short(m.resumeRecall)}`,
     `refusal ${short(m.refusal)}`,
     `dup ${short(m.duplicate)}`,
+    `creates ${short(m.createCount)}`,
+    `plans ${short(m.planCount)}`,
     `ack ${short(m.ack)}`,
     `calls ${m.avgModelCalls}m/${m.avgToolCalls}t`,
   ].join(" | ");
@@ -124,6 +177,7 @@ function longLines(m: Metrics): string[] {
     `  falseAttach ${long(m.falseAttach)}   missedAttach ${long(m.missedAttach)}`,
     `  resumePrecision ${long(m.resumePrecision)}   resumeRecall ${long(m.resumeRecall)}`,
     `  refusal ${long(m.refusal)}   duplicate ${long(m.duplicate)}   ack ${long(m.ack)}`,
+    `  createCount ${long(m.createCount)}   planCount ${long(m.planCount)}`,
   ];
 }
 
@@ -137,6 +191,8 @@ const METRIC_KEYS = [
   "resumeRecall",
   "refusal",
   "duplicate",
+  "createCount",
+  "planCount",
   "ack",
 ] as const;
 
@@ -214,7 +270,15 @@ function main(): number {
 
   const known = runScenes(scenes, knownPolicy, n);
   const wrong = runScenes(SCENES, wrongPolicy, n);
-  const failures = [...checkKnown(known), ...checkWrong(wrong).map((f) => `wrong policy: ${f}`)];
+  const splitResults = runScenes(SCENES, wrongSplit, n);
+  const repeatResults = runScenes(SCENES, repeatPolicy, n);
+  const failures = [
+    ...checkKnown(known),
+    ...checkWrong(wrong).map((f) => `wrong policy: ${f}`),
+    ...checkKnownSplit(known).map((f) => `known policy: ${f}`),
+    ...checkSplit(splitResults).map((f) => `wrong split policy: ${f}`),
+    ...checkRepeat(repeatResults).map((f) => `repeat policy: ${f}`),
+  ];
 
   const allKnown = known.flatMap((r) => r.runs.map((run) => run.score));
   const categories = [...new Set(known.map((r) => r.scene.category))];

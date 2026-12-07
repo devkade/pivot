@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { assertWatchdog, loadWatchdog, receivesOf, stalledId, type Scenario, type WatchdogContext } from "./assertions.ts";
-import { soakOnly } from "../kill-set.ts";
+import { releaseOnly } from "../kill-set.ts";
 
 // Section 4.3 of the S7 contract as data. `killAt` is the run phase's kill; `recoverKills` are further kills, one per
 // recover process, before the clean recover. Absent `killAt`: the control run, which only has to reach quiescence.
@@ -40,7 +40,7 @@ export const WATCHDOG_POINTS: readonly WatchdogPoint[] = [
 export function runWatchdogPoints(title: string, points: readonly WatchdogPoint[]): void {
   describe(title, { concurrency: 2 }, () => {
     for (const point of points) {
-      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
+      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: releaseOnly(point.id) }, () => {
         for (let repeat = 1; repeat <= REPEATS; repeat++) {
           it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
             await inFreshDir(point.id, undefined, async (dir) => {

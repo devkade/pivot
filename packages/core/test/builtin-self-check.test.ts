@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { test } from "node:test";
-import { makeAssignment } from "@pivot/extension-api/testing";
+import { makeAssignment, waitForValue } from "@pivot/extension-api/testing";
 import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
+import fc from "fast-check";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
-import { CONTINUE_TEXT, MAX_CONTINUES, MAX_MODEL_ERROR_CONTINUES, MAX_MODEL_ERRORS, MODEL_ERROR_BACKOFF_MS, NUDGE_TEXT } from "../src/builtin-self-check.ts";
+import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT, RESUME_AFTER_MINUTES } from "../src/builtin-self-check.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
-function harness() {
-  const adapter = makeBuiltinAdapter();
+function harness(options: { readonly jobRunning?: boolean; readonly waits?: number[]; readonly holdSleep?: boolean } = {}) {
+  const adapter = makeBuiltinAdapter(options);
   const reports: Report[] = [];
   const base = adapter.contextFor({ async report(r) { reports.push(r); }, async progress() { return "relayed" as const; } });
   return { adapter, reports, base };
@@ -24,6 +24,30 @@ test("a session that never reports is nudged twice, then the extension reports f
   assert.equal(reports.length, 1);
   assert.equal(reports[0]!.state, "failed");
   assert.equal(reports[0]!.ticketId, "t1");
+});
+
+// A run that ends with work of its own still going is waiting, not unfinished: a run that ends with
+// its own command still running is waiting, and the job's end is what starts the next run.
+test("a run that ends with a job of the Ticket running ends the loop with no nudge and no failed Report", async () => {
+  const { adapter, reports, base } = harness({ jobRunning: true });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(reports, []);
+});
+
+test("the job's end starts the next run, which reports ready", async () => {
+  const { adapter, reports, base } = harness({ jobRunning: true });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(reports, [], "the loop ended instead of nudging");
+
+  // The delivery a job's end makes, on an Executor whose Ticket has no job left to wait on.
+  const after = harness({ jobRunning: false });
+  after.adapter.driver.script("t1", [{ state: "ready", text: "the command finished", evidence: "exit 0" }]);
+  await after.adapter.extension.deliver?.("t1", "[job j1 finished] exit 0", after.base, { key: "job:j1" });
+  await after.adapter.driver.settle();
+  assert.deepEqual(after.reports.map((r) => r.state), ["ready"]);
 });
 
 test("a session that reports after one nudge is not failed", async () => {
@@ -81,6 +105,9 @@ function durableBacking(play: (key: string) => Promise<RunOutcome>) {
             runs.set(key, run);
           }
           return run;
+        },
+        async reads() {
+          return true;
         },
       };
     },
@@ -204,7 +231,7 @@ test("a run cut off at the turn limit after a progress Report is continued, not 
 
 test("a heartbeat-only run cut off at the turn limit is continued with the continue key", async () => {
   const { adapter, reports, base } = harness();
-  adapter.driver.script("t1", [{ state: "progress", text: "testing" }], { end: { status: "unanswered", reason: "model_error" } });
+  adapter.driver.script("t1", [{ state: "progress", text: "testing" }], { end: { status: "unanswered", reason: "turn_limit" } });
   adapter.driver.script("t1", [{ state: "ready", text: "done" }]);
   await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
@@ -226,75 +253,123 @@ test("the continue budget is bounded: after MAX_CONTINUES cut-off runs the Ticke
   assert.match(reports[0]!.text, /cut off/);
 });
 
-test("provider failures in a row are continued with a doubling backoff, and the Ticket fails after MAX_MODEL_ERRORS of them", async () => {
+const OVERFLOW = "The request exceeds the model's context window.";
+const RATE_LIMIT = "429 Too many requests, please retry later";
+
+// #341: a provider refusing a conversation that no longer fits got the same prompt again 25 times in two minutes. A
+// refusal that cannot pass is not resumed; one that may pass is, after the waits of RESUME_AFTER_MINUTES.
+test("a model_error that cannot pass is not resumed: one failed Report names the provider's words", async () => {
+  const waits: number[] = [];
+  const { adapter, reports, base } = harness({ waits });
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", detail: "400 invalid request: prompt exceeds max length" } });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(waits, []);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+  assert.match(reports[0]!.text, /prompt exceeds max length/);
+});
+
+test("the refusal text of #341 is not resumed either", async () => {
+  const waits: number[] = [];
+  const { adapter, reports, base } = harness({ waits });
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", detail: OVERFLOW } });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(waits, []);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+});
+
+test("a model_error with no error text is not resumed", async () => {
   const { adapter, reports, base } = harness();
-  for (let i = 0; i <= MAX_MODEL_ERRORS; i++) {
-    adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: false } });
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error" } });
+  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await adapter.driver.settle();
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
+  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
+});
+
+test("a rate limit is resumed after 1, 5, 15 and 30 minutes, then the Ticket ends with a failed Report", async () => {
+  const waits: number[] = [];
+  const { adapter, reports, base } = harness({ waits });
+  for (let i = 0; i <= RESUME_AFTER_MINUTES.length; i++) {
+    adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", detail: RATE_LIMIT } });
   }
   await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
-  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1", "continue:1:1", "continue:1:2", "continue:1:3"]);
-  assert.deepEqual(adapter.sleeps, [MODEL_ERROR_BACKOFF_MS, 2 * MODEL_ERROR_BACKOFF_MS, 4 * MODEL_ERROR_BACKOFF_MS]);
+  const submissions = adapter.conversationFor("t1").submissions;
+  assert.deepEqual(submissions.map((s) => s.submissionKey), ["assign:1", "resume:1:1", "resume:1:2", "resume:1:3", "resume:1:4"]);
+  assert.equal(submissions[1]!.input, CONTINUE_TEXT);
+  assert.deepEqual(waits, [60_000, 300_000, 900_000, 1_800_000]);
   assert.deepEqual(reports.map((r) => r.state), ["failed"]);
-  assert.match(reports[0]!.text, /model_error/);
+  assert.match(reports[0]!.text, /429/);
 });
 
-// allow-comment: fixenv-r trial 13 (2026-11-26): a continue that worked a while then failed again must not use up the count
-test("a provider failure after a run that got working answers starts the count over instead of failing a working Ticket", async () => {
-  const { adapter, reports, base } = harness();
-  const failed = (progressed: boolean) => ({ end: { status: "unanswered" as const, reason: "model_error", progressed } });
-  adapter.driver.script("t1", [], failed(true));
-  adapter.driver.script("t1", [], failed(false));
-  adapter.driver.script("t1", [], failed(false));
-  adapter.driver.script("t1", [], failed(true));
-  adapter.driver.script("t1", [], failed(false));
-  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
+test("a rate limit that passes after one wait lets the session finish", async () => {
+  const waits: number[] = [];
+  const { adapter, reports, base } = harness({ waits });
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", detail: RATE_LIMIT } });
+  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "ok" }]);
   await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
-  assert.equal(adapter.conversationFor("t1").submissions.length, 6);
-  assert.deepEqual(adapter.sleeps, [1, 2, 4, 1, 2].map((n) => n * MODEL_ERROR_BACKOFF_MS));
+  assert.deepEqual(waits, [60_000]);
   assert.deepEqual(reports.map((r) => r.state), ["ready"]);
 });
 
-test("a failure that follows every working answer still ends the Ticket after MAX_MODEL_ERROR_CONTINUES continues", async () => {
-  const { adapter, reports, base } = harness();
-  for (let i = 0; i <= MAX_MODEL_ERROR_CONTINUES; i++) adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: true } });
+test("a Ticket stopped while its resume waits ends the loop at once: no resume, no Report", async () => {
+  const waits: number[] = [];
+  const { adapter, reports, base } = harness({ waits, holdSleep: true });
+  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", detail: RATE_LIMIT } });
   await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
+  await waitForValue(async () => (waits.length === 1 ? { value: true } : undefined), "the resume wait");
+  await adapter.extension.stop?.("t1", base);
   await adapter.driver.settle();
-  assert.equal(adapter.conversationFor("t1").submissions.length, MAX_MODEL_ERROR_CONTINUES + 1);
-  assert.deepEqual(reports.map((r) => r.state), ["failed"]);
-  assert.match(reports[0]!.text, /failed 10 times on this Assignment/);
-});
-
-test("a run that failed long ago is continued without waiting again, as a Recovery re-walk reaches it", async () => {
-  const { adapter, reports, base } = harness();
-  adapter.driver.script("t1", [], { end: { status: "unanswered", reason: "model_error", progressed: false, endedAt: Date.now() - 10 * MODEL_ERROR_BACKOFF_MS } });
-  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
-  await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
-  await adapter.driver.settle();
-  assert.deepEqual(adapter.sleeps, [], "the backoff had already passed");
-  assert.deepEqual(reports.map((r) => r.state), ["ready"]);
-});
-
-test("stop ends a loop that is waiting out a backoff at once, with no continue after it", async () => {
-  const reports: Report[] = [];
-  const core = { async report(r: Report) { reports.push(r); }, async progress() { return "relayed" as const; } };
-  const backing = durableBacking(async () => ({ status: "unanswered", reported: false, reason: "model_error", progressed: false }));
-  const waiting = gate();
-  const executor = createBuiltinExecutor({
-    workRoot: "/w",
-    agentHome: "/h",
-    sleep: async (_ms, signal) => {
-      waiting.open();
-      await once(signal!, "abort");
-    },
-  });
-  await executor.start(makeAssignment({ ticketId: "t1" }), execCtx(core, backing.handle()));
-  await waiting.promise;
-  await executor.stop("t1", execCtx(core, backing.handle()));
-  await executor.whenIdle();
-  assert.deepEqual(backing.keys, ["assign:1"]);
+  assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);
   assert.deepEqual(reports, []);
+});
+
+test("98d98d1e: unanswered cutoffs continue within their own budget unless the run reported", async () => {
+  const cutoff = fc.constant("turn_limit");
+  const priorCutoffs = fc.array(cutoff, { maxLength: 3 });
+  await fc.assert(fc.asyncProperty(priorCutoffs, cutoff, fc.boolean(), fc.boolean(), async (prior, reason, reported, nudgeFirst) => {
+    const reports: Report[] = [];
+    const core = { async report(report: Report) { reports.push(report); }, async progress() { return "relayed" as const; } };
+    const cutoffOutcome = (reason: string, reported: boolean): RunOutcome => ({ status: "unanswered", reason, reported });
+    const outcomes: RunOutcome[] = [
+      ...(nudgeFirst ? [{ status: "answered", reported: false } as const] : []),
+      ...prior.map((reason) => cutoffOutcome(reason, false)),
+      cutoffOutcome(reason, reported),
+      { status: "answered", reported: true },
+    ];
+    const inputs: string[] = [];
+    const conversation: ExecutorConversation = {
+      async submit(input) {
+        const outcome = outcomes[inputs.length] ?? { status: "aborted", reported: false };
+        inputs.push(input);
+        return { outcome: Promise.resolve(outcome) };
+      },
+      async reads() {
+        return true;
+      },
+    };
+    const executor = createBuiltinExecutor({ workRoot: "/w", agentHome: "/h" });
+    await executor.start(makeAssignment({ ticketId: "t1", brief: "work" }), execCtx(core, conversation));
+    await executor.whenIdle();
+
+    const exhausted = !reported && prior.length === 3;
+    const continuations = prior.length + Number(!reported && !exhausted);
+    assert.match(inputs[0]!, /^work(?:\s|$)/);
+    assert.deepEqual(inputs.slice(1), [...(nudgeFirst ? [NUDGE_TEXT] : []), ...Array.from({ length: continuations }, () => CONTINUE_TEXT)]);
+    assert.deepEqual(reports.map(({ ticketId, state }) => [ticketId, state]), exhausted ? [["t1", "failed"]] : []);
+    if (exhausted) assert.ok(reports[0]!.text.includes(reason), "the failure names the last cutoff reason");
+  }), {
+    seed: 98981,
+    examples: [
+      [["turn_limit", "turn_limit", "turn_limit"], "turn_limit", false, true],
+      [["turn_limit", "turn_limit", "turn_limit"], "turn_limit", true, true],
+    ],
+  });
 });
 
 test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {

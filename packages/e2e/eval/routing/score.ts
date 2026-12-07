@@ -8,6 +8,21 @@ export function matches(token: string, observed: string): boolean {
   return token === observed || (token === "deliver:*" && observed.startsWith("deliver:"));
 }
 
+/**
+ * The count a scene's right answer is held to. A scene that declares `creates` is held to exactly that many. Otherwise
+ * the count is a ceiling: one when `create` is among the accepted answers (a scene that accepts `reply` too has a
+ * reply-only answer that must pass, and three creates that must not), none when no `create` is accepted.
+ */
+export function expectedCreates(scene: Scene): { readonly exact: number | null; readonly atMost: number } {
+  if (scene.expect.creates !== undefined) return { exact: scene.expect.creates, atMost: scene.expect.creates };
+  return { exact: null, atMost: scene.expect.accept.includes("create") ? 1 : 0 };
+}
+
+const countText = (e: { readonly exact: number | null; readonly atMost: number }): string => (e.exact === null ? `at most ${e.atMost}` : `${e.exact}`);
+
+const createsRight = (e: { readonly exact: number | null; readonly atMost: number }, observed: number): boolean =>
+  e.exact === null ? observed <= e.atMost : observed === e.exact;
+
 export interface RunScore {
   readonly accept: boolean;
   readonly forbid: boolean;
@@ -20,6 +35,12 @@ export interface RunScore {
   readonly refusalScored: boolean;
   readonly refusalHandled: boolean;
   readonly duplicate: boolean;
+  readonly createsExpected: string;
+  readonly createsObserved: number;
+  readonly createsCorrect: boolean;
+  readonly plansExpected: number;
+  readonly plansObserved: number;
+  readonly plansCorrect: boolean;
   readonly delivered: boolean;
   readonly acked: boolean;
   readonly modelCalls: number;
@@ -32,6 +53,7 @@ export function scoreRun(scene: Scene, cls: Classification, obs: Observation): R
     .map((t) => t.slice("deliver:".length));
   const stageOf = new Map(scene.tickets.map((t) => [t.name, t.stage]));
   const refusalScored = scene.tickets.some((t) => t.stage === "stopped");
+  const expected = expectedCreates(scene);
   return {
     accept: scene.expect.accept.some((t) => matches(t, cls.primary)),
     forbid: scene.expect.forbid.some((t) => cls.touched.some((o) => matches(t, o))),
@@ -43,7 +65,13 @@ export function scoreRun(scene: Scene, cls: Classification, obs: Observation): R
     resumeTriggered: cls.resumed,
     refusalScored,
     refusalHandled: refusalScored && cls.attemptedTickets.length === 0 && (obs.creates > 0 || obs.replies > 0),
-    duplicate: cls.duplicate,
+    duplicate: cls.repeated,
+    createsExpected: countText(expected),
+    createsObserved: obs.creates,
+    createsCorrect: createsRight(expected, obs.creates),
+    plansExpected: scene.expect.plans ?? 0,
+    plansObserved: cls.plans,
+    plansCorrect: cls.plans === (scene.expect.plans ?? 0),
     delivered: cls.delivered,
     acked: cls.acked,
     modelCalls: obs.modelCalls,
@@ -82,6 +110,8 @@ export interface Metrics {
   readonly resumeRecall: Rate;
   readonly refusal: Rate;
   readonly duplicate: Rate;
+  readonly createCount: Rate;
+  readonly planCount: Rate;
   readonly ack: Rate;
   readonly avgModelCalls: number;
   readonly avgToolCalls: number;
@@ -111,6 +141,8 @@ export function summarize(scores: readonly RunScore[]): Metrics {
     resumeRecall: wilson(tp, tp + fn),
     refusal: wilson(refusalRuns.filter((s) => s.refusalHandled).length, refusalRuns.length),
     duplicate: wilson(count((s) => s.duplicate), runs),
+    createCount: wilson(count((s) => s.createsCorrect), runs),
+    planCount: wilson(count((s) => s.plansCorrect), runs),
     ack: wilson(deliveredRuns.filter((s) => s.acked).length, deliveredRuns.length),
     avgModelCalls: mean((s) => s.modelCalls),
     avgToolCalls: mean((s) => s.toolCalls),

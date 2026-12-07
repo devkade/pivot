@@ -2,9 +2,13 @@
 // that carries it is named on its own.
 
 const PATHS = {
-  // The Ticket list: the desktop's activity bar and the phone's top bar.
+  // The Ticket list: the phone's top bar.
   tickets: "M4 5h16M4 12h16M4 19h10",
-  // The primary sidebar's toggle: a frame with its left column marked.
+  // The Inbox workspace: a box with its letter slot.
+  inbox: "M4 4h16v16H4zM4 13h4l2 3h4l2-3h4",
+  // Making something: a new Workspace, a new Tab.
+  plus: "M12 5v14M5 12h14",
+  // The Workspace sidebar's toggle: a frame with its left column marked.
   sidebar: "M4 4h16v16H4zM9 4v16",
   // The panel's toggle: a frame with its bottom row marked.
   panel: "M4 4h16v16H4zM4 15h16",

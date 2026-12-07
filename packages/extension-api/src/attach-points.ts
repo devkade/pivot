@@ -1,6 +1,6 @@
 import type { AgentAPI } from "./agent-api.ts";
 import type { ChannelAPI } from "./channel-api.ts";
-import type { ExecutorAPI } from "./executor.ts";
+import type { ExecutorAPI } from "./extension.ts";
 import type { CompletionJudge, StartJudge } from "./judges.ts";
 import type { TriggerAPI } from "./trigger-api.ts";
 import type { WatchdogFactory } from "./watchdog-reader.ts";

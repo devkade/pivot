@@ -9,7 +9,7 @@ sequenceDiagram
   E->>E: checks its own work (Executor extension)
   E->>C: report(ready, summary, evidence)
   Note over C: commit: result in task document, relay scheduled
-  C->>K: abort latch
+  C->>K: signal TicketSettled (key settle:<task id>)
   K->>K: wakes, seals Executor conversation once idle, terminal Completed(result)
   C->>M: relay: A reported ready
   M->>C: reply tool (no judgment)

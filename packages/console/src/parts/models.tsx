@@ -4,8 +4,7 @@ import { useImperativeHandle, useState } from "react";
 import { message } from "../state/actions/context.ts";
 import { modelName, thinkingLabel } from "../state/model.ts";
 import type { Agent, CatalogueItem, ModelRef } from "../state/types.ts";
-import { panelStyles } from "./extensions.tsx";
-import type { PanelSectionProps } from "./panels.tsx";
+import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
 
 const ROLES: Readonly<Record<string, string>> = { main: "Main", executor: "Executor (새 Ticket)" };
 const APPLIED: Readonly<Record<string, string>> = {

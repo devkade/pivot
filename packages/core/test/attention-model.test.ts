@@ -20,9 +20,7 @@ import { CoreError } from "../src/errors.ts";
 
 const fresh = (): TicketStateValue => ({
   latestReport: null,
-  reportSeq: 0,
   result: null,
-  assignments: 0,
   attention: null,
   idle: false,
   deliveries: [],
@@ -47,7 +45,6 @@ const ALPHABET: readonly Event[] = [
   { name: "blocked+q", kind: "report", state: "blocked", question: true },
   { name: "idle", kind: "report", state: "idle" },
   { name: "idle+q", kind: "report", state: "idle", question: true },
-  { name: "failed", kind: "report", state: "failed" },
   { name: "withdraw-all", kind: "report", state: "progress", withdrawAll: true },
   { name: "plain delivery", kind: "delivery" },
   { name: "answer-first", kind: "answer", which: "first" },
@@ -62,10 +59,12 @@ interface Oracle {
 const oracleStatus = (model: Oracle): TicketStatus =>
   model.open.some((item) => item.blocking) ? "blocked" : model.open.length > 0 ? "attention" : model.idle ? "idle" : "working";
 
+let nextSeq = 1;
+
 function step(state: TicketStateValue, model: Oracle, event: Event, index: number): void {
   const before = JSON.stringify(openQuestions(state));
   if (event.kind === "report") {
-    const seq = state.reportSeq + 1;
+    const seq = nextSeq++;
     const withdraw = event.withdrawAll ? openQuestions(state).map((item) => item.id) : undefined;
     const input = report({
       state: event.state,
@@ -75,7 +74,6 @@ function step(state: TicketStateValue, model: Oracle, event: Event, index: numbe
       ...(withdraw ? { withdraw } : {}),
     });
     applyReport(state, input, seq, index);
-    state.reportSeq = seq;
     if (withdraw) model.open = [];
     if (event.question) model.open.push({ id: `q${seq}`, blocking: event.blocking === true || event.state === "blocked" });
     if (event.state === "blocked") {
@@ -129,7 +127,7 @@ test("PM1: every sequence of up to 4 events agrees with an independent oracle", 
     for (const event of ALPHABET) walk(depth - 1, [...trail, event]);
   };
   walk(4, []);
-  assert.equal(sequences, 1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
+  assert.equal(sequences, 1 + 11 + 11 ** 2 + 11 ** 3 + 11 ** 4);
 });
 
 test("PM2: the stage table as data", () => {
@@ -139,6 +137,7 @@ test("PM2: the stage table as data", () => {
   });
   const ready = { state: "ready" as const, text: "done", evidence: null, at: 0 };
   const dropped = { state: "dropped" as const, text: "no", evidence: null, at: 0 };
+  const failed = { state: "failed" as const, text: "cannot", evidence: null, at: 0 };
   const old = { ...fresh() } as Partial<TicketStateValue>;
   delete old.idle;
   delete old.attention;
@@ -149,8 +148,10 @@ test("PM2: the stage table as data", () => {
     ["row 2 faulted", ["faulted", withOpen({ blocking: true })], "faulted"],
     ["row 3 completed", ["completed", withOpen({ blocking: true })], "completed"],
     ["row 4 dropped", ["dropped", fresh()], "dropped"],
+    ["row 4 failed", ["failed", fresh()], "failed"],
     ["row 5 result ready on an open task", [undefined, { ...fresh(), result: ready }], "completed"],
     ["row 6 result dropped on an open task", [undefined, { ...fresh(), result: dropped }], "dropped"],
+    ["row 6 result failed on an open task", [undefined, { ...fresh(), result: failed }], "failed"],
     ["row 5 result wins over open items", [undefined, { ...withOpen({ blocking: true }), result: ready }], "completed"],
     ["row 7 one blocking item", [undefined, withOpen({ blocking: true })], "blocked"],
     ["row 7 blocking among others", [undefined, withOpen({ blocking: false }, { blocking: true })], "blocked"],
@@ -276,7 +277,6 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const state = fresh();
   for (let seq = 1; seq <= MAX_OPEN_QUESTIONS; seq++) {
     applyReport(state, report({ state: "progress", text: `p${seq}`, question: `question ${seq}` }), seq, seq);
-    state.reportSeq = seq;
   }
   const snapshot = JSON.stringify(state);
   assert.throws(() => applyReport(state, report({ state: "progress", question: "one too many" }), 9, 9), isInvalid);

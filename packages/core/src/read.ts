@@ -10,7 +10,8 @@ import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { searchTickets } from "./search.ts";
-import { findTicketIn, inputOf, isEnded, scanTickets } from "./ticket-lookup.ts";
+import { readCompaction } from "./manual-compaction.ts";
+import { allTicketsRead, inputOf, isEnded, ticketPairRead } from "./ticket-lookup.ts";
 import { activityField } from "./ticket-activity.ts";
 import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
@@ -19,20 +20,22 @@ const HEALTH_DETAIL_MAX = 160;
 
 export function mainCompactionEntry(live: Readonly<LiveState> | undefined, now: number): HealthBoardEntry {
   const failure = live?.compactionFailure;
-  if (failure === undefined) return { key: "core/main-compaction", status: "ok", detail: "no compaction failure", updatedAt: now };
+  // A running compaction does not change the status; the detail says so, so a person watching one sees it on the board.
+  const running = live?.compactions?.map((status) => `${status.trigger} compaction running (attempt ${status.attempt})`).join("; ");
+  if (failure === undefined) return { key: "core/main-compaction", status: "ok", detail: running || "no compaction failure", updatedAt: now };
   return {
     key: "core/main-compaction",
     status: "degraded",
-    detail: clip(`compaction (${failure.trigger}) failed: ${failure.error}`, HEALTH_DETAIL_MAX),
+    detail: clip(`compaction (${failure.trigger}) failed: ${failure.error}${running ? `; ${running}` : ""}`, HEALTH_DETAIL_MAX),
     updatedAt: now,
   };
 }
 
 // One entry per Executor that open Tickets are stored on but that is not available now: those Tickets wait for it.
 async function waitingExecutors(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
-  const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
+  const snapshots = await allTicketsRead(rt.harness);
   const waiting = new Map<string, string[]>();
-  for (const record of records) {
+  for (const { record } of snapshots) {
     if (isEnded(record)) continue;
     const input = inputOf(record);
     if (rt.executors.of(input)) continue;
@@ -86,14 +89,14 @@ export async function read<Q extends ReadQuery>(rt: Runtime, query: Q): Promise<
 async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
   switch (query.kind) {
     case "ticket": {
-      const record = await rt.harness.commit((tx) => findTicketIn(tx, query.ticketId), CTX);
-      if (record === undefined) return undefined;
-      const view = await ticketView(rt, record);
-      return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;
+      const snapshot = await ticketPairRead(rt.harness, query.ticketId);
+      if (snapshot === undefined) return undefined;
+      const view = await ticketView(rt, snapshot.record, snapshot.generations);
+      return query.activity === true ? { ...view, ...(await activityField(rt, snapshot.record)) } : view;
     }
     case "open-tickets": {
-      const records = await rt.harness.commit((tx) => scanTickets(tx), CTX);
-      const views = await Promise.all(records.filter((record) => !isEnded(record)).map((record) => ticketView(rt, record)));
+      const snapshots = await allTicketsRead(rt.harness);
+      const views = await Promise.all(snapshots.filter(({ record }) => !isEnded(record)).map(({ record, generations }) => ticketView(rt, record, generations)));
       return views.filter((view) => view.stage === "open");
     }
     case "disposition": {
@@ -113,6 +116,8 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
       return searchTickets(rt, query);
     case "agent":
       return readAgentSettings(rt, validConversationRef(query.conversation, "read"));
+    case "compaction":
+      return readCompaction(rt, validConversationRef(query.conversation, "read"));
     default:
       throw new CoreError("invalid_input", "read: unknown query kind");
   }

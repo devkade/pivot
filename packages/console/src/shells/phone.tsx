@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
-import { useStore } from "../lib/hooks.ts";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, PanelToggle, StopMain, Tailnet, ViewTitle } from "../parts/header.tsx";
@@ -45,16 +45,46 @@ export function Phone() {
   const listShown = state.phoneList;
 
   useLayoutEffect(() => store.on("frame", () => {
-    // Hidden, the list loses its layout. Save its scrollTop before React hides it.
-    if (!store.state.phoneList && list.current && !list.current.hidden) listScroll.current = list.current.scrollTop;
+    // The drawer's Ticket list is the scroller; hidden, it loses its layout. Save its scrollTop before React hides it.
+    const nav = list.current?.querySelector<HTMLElement>(".nav-items");
+    if (!store.state.phoneList && nav && list.current && !list.current.hidden) listScroll.current = nav.scrollTop;
     focusListButton.current = store.state.phoneList && Boolean(item.current?.contains(document.activeElement));
   }), [store]);
 
   useLayoutEffect(() => {
-    if (listShown && list.current) list.current.scrollTop = listScroll.current;
+    const nav = list.current?.querySelector<HTMLElement>(".nav-items");
+    if (listShown && nav) nav.scrollTop = listScroll.current;
     if (listShown && (focusListButton.current || item.current?.contains(document.activeElement))) listButton.current?.focus();
     focusListButton.current = false;
   }, [listShown]);
+
+  // The palette's Inbox ends in the phone's list; the list is under the panel, so the panel goes first.
+  useStoreEvent("inbox", () => {
+    actions.setPanelOpen(false);
+    actions.setPhoneList(true);
+  });
+  // The palette's list row toggles the same list as the top bar's button.
+  useStoreEvent("inbox-list", () => {
+    actions.setPanelOpen(false);
+    actions.setPhoneList(!store.state.phoneList);
+  });
+  // `]` folds or unfolds the list here too, so the palette's key hint and the shortcuts sheet stay true.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
+      event.preventDefault();
+      actions.setPanelOpen(false);
+      actions.setPhoneList(!store.state.phoneList);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [actions, store]);
+
+  // The palette shows the fold or unfold its row would perform.
+  useLayoutEffect(() => {
+    actions.setInboxListShown(listShown);
+  }, [listShown, actions]);
 
   return (
     <div ref={frame} className="frame phone fixed inset-x-0 top-0 grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] [grid-template-areas:'top'_'screens']">
@@ -67,8 +97,8 @@ export function Phone() {
           ref={listButton}
           className="act phone-list-toggle grid size-(--target) flex-none place-items-center rounded-md text-mute hover:text-ink aria-expanded:bg-block aria-expanded:text-ink"
           type="button"
-          title="목록"
-          aria-label="목록"
+          title="사이드바"
+          aria-label="사이드바"
           aria-controls={LIST_ID}
           aria-expanded={listShown}
           onClick={() => {
@@ -109,18 +139,45 @@ export function Phone() {
             <Usage view={state.view} />
           </div>
         </section>
-        <section ref={list} className="phone-list absolute inset-0 z-5 overflow-y-auto bg-chrome pb-[env(safe-area-inset-bottom)]" id={LIST_ID} aria-label="목록" hidden={!listShown}>
+        <section ref={list} className="phone-list absolute inset-0 z-5 flex flex-col bg-chrome pb-[env(safe-area-inset-bottom)]" id={LIST_ID} aria-label="사이드바" hidden={!listShown}>
+          {/* The sidebar drawer: the Workspace list over the Ticket list, the same two sections as the desktop sidebar. */}
+          <div className="drawer-ws flex-none border-b border-hair px-2 py-2">
+            <h2 className="m-0 px-2 py-1 text-xs font-semibold text-mute">Workspace</h2>
+            <button
+              type="button"
+              className="ws-item flex min-h-8 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm text-mute hover:bg-block hover:text-ink"
+              onClick={() => {
+                actions.setPanelOpen(false);
+                actions.setPhoneList(false);
+                actions.open(MAIN);
+              }}
+            >
+              <Icon name="inbox" />
+              <span className="truncate">Inbox</span>
+            </button>
+            <button
+              type="button"
+              className="ws-item flex min-h-8 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm text-mute hover:bg-block hover:text-ink"
+              onClick={() => {
+                actions.setPanelOpen(false);
+                actions.setPhoneList(false);
+                actions.open(MAIN);
+              }}
+            >
+              <Icon name="main" />
+              <span className="truncate">Main</span>
+            </button>
+          </div>
           <input
-            className="phone-search mx-3 my-2 block w-[calc(100%-24px)] rounded-sm border border-line bg-paper px-3 py-0 text-base"
+            className="phone-search mx-3 my-2 block w-[calc(100%-24px)] flex-none rounded-sm border border-line bg-paper px-3 py-0 text-base"
             type="search"
             placeholder="예: 빌드"
             aria-label="Ticket 검색"
             value={state.query}
             onChange={(event) => actions.setQuery(event.currentTarget.value)}
           />
-          <TicketList />
-          <Identity />
-          <Tailnet />
+          <TicketList mainItem={false} />
+          <div className="flex-none"><Identity /><Tailnet /></div>
         </section>
       </main>
       <aside

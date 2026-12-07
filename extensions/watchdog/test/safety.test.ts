@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import { addTicket, MIN, rig, STALL, ticket } from "./helpers.ts";
 
 describe("raising rules", () => {
@@ -94,6 +95,34 @@ describe("raising rules", () => {
     await wd.tick();
     assert.equal(r.rx.accepted.length, 6);
     assert.deepEqual(wd.health().map((e) => e.status), ["ok"]);
+  });
+
+  it("only notices for known Threads take slots in the tick budget (b10c58f7)", async () => {
+    await fc.assert(fc.asyncProperty(
+      fc.integer({ min: 1, max: 4 }),
+      fc.array(fc.boolean(), { maxLength: 8 }),
+      fc.constantFrom(0, 0.5),
+      async (slots, rest, fraction) => {
+        const r = rig();
+        const known = [false, true, ...rest];
+        const eligible: string[] = [];
+        for (const [index, exists] of known.entries()) {
+          const id = `T${index}`;
+          if (exists) {
+            addTicket(r, ticket(id));
+            eligible.push(`stalled:${id}:1:none`);
+          } else {
+            r.reader.tickets.push(ticket(id));
+          }
+        }
+        const { wd } = await r.start({ maxNoticesPerTick: slots + fraction });
+        await wd.tick();
+        r.clock.advance(STALL);
+        await wd.tick();
+        assert.deepEqual(r.rx.accepted.map((notice) => notice.triggerId), eligible.slice(0, slots));
+        assert.deepEqual(wd.health().map((entry) => entry.status), ["degraded"]);
+      },
+    ), { seed: 71, numRuns: 30 });
   });
 
   it("T16 hooks run around receive; a throwing hook marks by whether receive accepted", async () => {

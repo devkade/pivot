@@ -7,7 +7,7 @@ import { OutboxDoc, TicketStateDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { endedOf, findTicketIn, inputOf, periodsIn } from "./ticket-lookup.ts";
+import { endedOf, findTicketRead, inputOf, periodsIn } from "./ticket-lookup.ts";
 
 const textOf = (message: Message): string => {
   const content = message.content as string | { type: string; text?: string }[];
@@ -17,7 +17,7 @@ const textOf = (message: Message): string => {
 export function createProbe(rt: Runtime): PivotProbe {
   let late = 0;
   const taskOf = async (ticketId: string) => {
-    const record = await rt.harness.commit((tx) => findTicketIn(tx, ticketId), CTX);
+    const record = await findTicketRead(rt.harness, ticketId);
     if (!record) throw new Error(`probe: no Ticket ${ticketId}`);
     return record;
   };
@@ -32,6 +32,7 @@ export function createProbe(rt: Runtime): PivotProbe {
     return lane;
   };
   return {
+    report: (request) => rt.api.report(request),
     async abortTicket(ticketId) {
       await rt.harness.abortTask((await taskOf(ticketId)).id, CTX);
     },

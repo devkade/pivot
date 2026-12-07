@@ -12,6 +12,8 @@ import type { TicketSpans } from "./telemetry.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
 export type TicketTask = Task<TicketInput, TicketCheckpoint, TicketResult, object>;
+export type OpeningInput = { ticketId: string; source: TicketInput["source"]; triggerId: string; threadKey: string; entry: string; title: string; open: boolean };
+export type OpeningTask = Task<OpeningInput, { phase: "open" }, null, object>;
 
 // What the read model needs, so a read-only caller can supply it without a running Pivot.
 export type ReadRuntime = Pick<Runtime, "harness" | "now">;
@@ -26,6 +28,7 @@ export interface Runtime {
   readonly telemetry: TelemetryContext;
   readonly spans: TicketSpans;
   readonly ticketTask: TicketTask;
+  readonly openingTask: OpeningTask;
   failpoint(name: FailpointName): Promise<void>;
   readonly api: ConsoleCore;
   // Delivery ledger entries handed to the extension since this open, as `<taskId>:<key>`. Empty after a reopen, so Recovery

@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutRepository } from "./git-env.ts";
+import { splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["packages/e2e"]);
@@ -57,17 +59,23 @@ export function unitAreas(root = ROOT): readonly UnitArea[] {
   return areas;
 }
 
+/**
+ * `node --test` over `files` for a hook: without the variables git exports to name the repository being committed
+ * (`git-env.ts`, `hook-fixture.ts` pins it).
+ */
+export function runUnitTests(files: readonly string[], passthrough: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): number {
+  // The runner's own defaults come from this process's environment, not `env`, which is what the hook strips.
+  return spawnSync(process.execPath, ["--test", ...testRunnerArgs(passthrough), ...files], { stdio: "inherit", cwd: ROOT, env: withoutRepository(env) }).status ?? 1;
+}
+
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const sep = args.indexOf("--");
-  const own = sep < 0 ? args : args.slice(0, sep);
-  const passthrough = sep < 0 ? [] : args.slice(sep + 1);
+  const { args: own, passthrough } = splitTestArgs(process.argv.slice(2));
   const areas = unitAreas();
   if (own.includes("--list")) {
     for (const area of areas) console.log(`${area.dir}: ${area.files.length} file(s)`);
     process.exit(0);
   }
   const files = areas.flatMap((area) => area.files);
-  const result = spawnSync(process.execPath, ["--test", ...passthrough, ...files], { stdio: "inherit", cwd: ROOT });
-  process.exit(result.status ?? 1);
+  const status = runUnitTests(files, passthrough);
+  process.exit(status);
 }

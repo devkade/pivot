@@ -1,4 +1,7 @@
 #!/bin/sh
+# Two gates on what is pushed: no machine-local email in a new commit, and the checks and tests the pushed branch
+# reaches (check:static, then scripts/affected.ts against what the destination already has). Commits run only the
+# static checks, so a failing-test-first commit is made without --no-verify and its fix is tested here.
 # Git supplies one local and remote object pair per ref update on stdin.
 # Prefix each email so an empty committer email survives command substitution.
 format='%H%n:%ae%n:%ce'
@@ -29,7 +32,33 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
         exit 1
     fi
 
+    # The tests run once, for the checked-out branch, even when the destination already has its commits (a
+    # fast-forward of one branch to another's tip): they read the working tree, which is that commit.
+    if [ "$local_oid" = "$(git rev-parse HEAD)" ]; then
+        case "$remote_ref" in
+            refs/heads/*)
+                # Only what the destination lacks: its old tip, or for a new branch the remote's default branch.
+                # With neither known, every unit test runs.
+                case "$remote_oid" in
+                    *[!0]*) base=$remote_oid ;;
+                    *) base=$(git rev-parse --verify -q "refs/remotes/$1/HEAD") || base= ;;
+                esac
+                # HEAD pushed to branches with different old tips: no one base covers what each lacks (a path changed
+                # on one and reverted at HEAD vanishes from a diff against their common base), so every test runs.
+                if [ -z "${test_tip:-}" ]; then
+                    test_base=$base
+                    [ -n "$base" ] || all_why='no base known for a new branch (git remote set-head <remote> --auto sets one)'
+                elif [ "$base" != "$test_base" ]; then
+                    test_base=
+                    all_why='the pushed branches have different old tips'
+                fi
+                test_tip=$local_oid
+                ;;
+        esac
+    fi
+
     [ -n "$commits" ] || continue
+
     printf '%s\n' "$commits" | LC_ALL=C awk '
         NR % 3 == 1 { commit = $0; next }
         {
@@ -44,3 +73,27 @@ while read -r _local_ref local_oid remote_ref remote_oid; do
     printf '%s\n' "Fix (use your email and replace <base> with the commit to keep): git config user.email you@example.com && git rebase --exec 'git commit --amend --no-edit --reset-author' <base>" >&2
     exit 1
 done
+
+[ -n "${test_tip:-}" ] || exit 0
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+# Read from the pushed commit, not the disk, so deleting the file locally cannot skip the checks.
+if ! git cat-file -e "$test_tip:scripts/affected.ts" 2>/dev/null; then
+    printf 'pre-push: the pushed commit has no scripts/affected.ts; tests not run.\n' >&2
+    exit 0
+fi
+# The checks read the working tree, so it must be exactly the pushed commit: a tracked edit or an untracked file
+# would be tested in its place. Checked again inside the slot, since another session may change it while this waits.
+same_tree="test \"\$(git rev-parse HEAD)\" = $test_tip && git diff --quiet HEAD -- && untracked=\$(git ls-files --others --exclude-standard) && test -z \"\$untracked\""
+if ! sh -c "$same_tree"; then
+    printf 'pre-push: the working tree differs from the pushed commit (edited or untracked files), so its tests cannot run here. Commit, stash (-u) or ignore them and push again.\n' >&2
+    exit 1
+fi
+if [ -n "$test_base" ]; then
+    tests="node scripts/affected.ts --base $test_base"
+else
+    printf 'pre-push: %s; running every unit test.\n' "$all_why" >&2
+    tests="node scripts/test-unit.ts"
+fi
+# In the one test slot per machine, like check:changed.
+node extensions/coding-tools/src/machine-slot.ts "{ $same_tree || { echo 'pre-push: the working tree changed while waiting for the test slot; push again.' >&2; exit 1; }; } && npm run check:static && $tests" </dev/null

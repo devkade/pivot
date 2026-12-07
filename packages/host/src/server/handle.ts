@@ -3,6 +3,7 @@ import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
+import type { CompactionRequest } from "./compaction-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -35,6 +36,9 @@ export interface HandleDeps {
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
 }
+
+// What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
+const DISMISSED_BY = "a person through the HTTP API";
 
 const json = (body: unknown, status = 200): Reply => ({ kind: "json", status, body });
 
@@ -75,6 +79,15 @@ async function handleConfigure(request: Extract<Request, { kind: "configure" }>,
       ...(clamped === undefined ? {} : { thinkingLevel: clamped }),
     }),
   );
+}
+
+// A conversation's size and running compactions, a compaction now, or a stop of one: straight onto the core.
+async function handleCompaction(request: CompactionRequest, need: Need): Promise<Reply> {
+  const { conversation } = request;
+  if (request.kind === "compaction") return json((await need().read({ kind: "compaction", conversation })) ?? null);
+  if (request.kind === "abort-compaction") return json(await need().abortCompaction({ conversation }));
+  const { requestId, instructions } = request;
+  return json(await need().compact({ conversation, requestId, ...(instructions === undefined ? {} : { instructions }) }));
 }
 
 // A person's message to Main. With a `ticketId`, it is about that Ticket: a Ticket the console started is answered in
@@ -220,9 +233,17 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       await need().killJob({ jobId: request.jobId });
       return json({ ok: true });
 
+    case "dismiss-receipt":
+      return json(await need().dismissReceipt({ messageId: request.messageId, by: DISMISSED_BY }));
+
     case "abort":
       await need().abortMain();
       return json({ ok: true });
+
+    case "compaction":
+    case "compact":
+    case "abort-compaction":
+      return handleCompaction(request, need);
 
     case "stop-ticket":
       return json(await need().stop({ ticketId: request.ticketId }));

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
 import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
+import fc from "fast-check";
 import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
 
@@ -311,5 +312,55 @@ describe("discord messenger catch-up", () => {
       console.error = original;
     }
     assert.equal(errors.length, 1);
+  });
+
+  it("14e94ec7: lookup failures hold only their own Threads behind until retry", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const property = fc.asyncProperty(
+      fc.array(fc.record({ messages: fc.integer({ min: 1, max: 5 }), fails: fc.boolean() }), { minLength: 2, maxLength: 5 }),
+      async (threads) => {
+        const transport = createFakeTransport();
+        const cursors = createMemoryCursors();
+        const seen = new Map<string, string[]>();
+        const first = await startOn(transport, cursors, async () => {});
+        try {
+          for (const index of threads.keys()) {
+            const id = String(500 + index);
+            transport.addChannel(id, CHANNEL_ID);
+            await transport.post(id, { content: "seed" });
+          }
+        } finally {
+          await first.handle.stop();
+        }
+
+        const backlog = new Map<string, string[]>();
+        for (const [index, { messages, fails }] of threads.entries()) {
+          const id = String(500 + index);
+          const texts = Array.from({ length: messages }, (_, offset) => `${id}:${offset}`);
+          for (const text of texts) await transport.post(id, { content: text });
+          backlog.set(discordThreadKey(id), texts);
+          if (fails) transport.failNextChannelLookup(id, new Error("channel lookup failed"));
+        }
+
+        const pending: (() => void)[] = [];
+        const extension = createDiscordMessenger(testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } }), transport);
+        const handle = (await extension.start(async (trigger) => {
+          const key = trigger.threadKeys[0]!;
+          seen.set(key, [...(seen.get(key) ?? []), trigger.text]);
+          cursors.record(trigger);
+        }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+        try {
+          const ready = new Map([...backlog].filter((_, index) => !threads[index]!.fails));
+          assert.deepEqual(seen, ready);
+          for (const retry of pending.splice(0)) retry();
+          assert.deepEqual(pending, []);
+          await extension.whenIdle();
+          assert.deepEqual(seen, backlog);
+        } finally {
+          await handle.stop();
+        }
+      },
+    );
+    await fc.assert(property, { seed: 149470, examples: [[[{ messages: 2, fails: true }, { messages: 1, fails: false }]]] });
   });
 });

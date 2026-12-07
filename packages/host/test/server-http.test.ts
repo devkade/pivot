@@ -27,6 +27,7 @@ function fakeCore(): ConsoleCore {
     read: async (query: { kind: string }) => {
       if (query.kind === "health") return [];
       if (query.kind === "tickets") return { items: [], total: 0, counts: {}, asOf: 0 };
+      if (query.kind === "compaction") return { conversation: "main", tokens: 823_000, running: [] };
       return undefined;
     },
     entries: async () => ({ items: [], next: undefined }),
@@ -35,6 +36,18 @@ function fakeCore(): ConsoleCore {
     jobs: async () => [{ id: "j1", command: "sleep 60", owner: { kind: "main" }, state: { kind: "running" }, startedAtMs: 1000, out: "/tmp/j1.out", pid: 4242 }],
     killJob: async (input: { jobId: string }) => void jobCalls.push(`kill ${input.jobId}`),
     abortMain: async () => void jobCalls.push("abortMain"),
+    dismissReceipt: async (input: { messageId: string; by: string }) => {
+      jobCalls.push(`dismiss ${input.messageId} by ${input.by}`);
+      return { messageId: input.messageId, status: "failed", dismissedBy: input.by };
+    },
+    compact: async (input: { conversation: unknown; requestId: string; instructions?: string }) => {
+      jobCalls.push(`compact ${JSON.stringify(input)}`);
+      return { result: "busy", running: [{ trigger: "threshold", blocking: false, attempt: 1 }] };
+    },
+    abortCompaction: async (input: { conversation: unknown }) => {
+      jobCalls.push(`abortCompaction ${JSON.stringify(input)}`);
+      return { aborted: 1, blocking: 0 };
+    },
     // The core's own answer for a Ticket it does not know; any other id stops.
     stop: async (input: { ticketId: string }) => {
       jobCalls.push(`stop ${input.ticketId}`);
@@ -91,7 +104,7 @@ test("the server answers a person's reads on loopback and refuses a write with n
   });
 });
 
-test("the job routes read the jobs, kill one and stop Main, each as a person's write", async () => {
+test("the job routes read the jobs, kill one and stop Main, and a failed Receipt is dismissed, each as a person's write", async () => {
   jobCalls.length = 0;
   await withServer({}, async (server) => {
     const listed = await send(server.port, "/api/jobs", { headers: loopback(server) });
@@ -103,6 +116,12 @@ test("the job routes read the jobs, kill one and stop Main, each as a person's w
     assert.equal((await send(server.port, "/api/jobs/j1/kill", { method: "POST", headers: loopback(server, origin), body: "{}" })).status, 200);
     assert.equal((await send(server.port, "/api/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ target: "main" }) })).status, 200);
     assert.deepEqual(jobCalls, ["kill j1", "abortMain"]);
+
+    assert.equal((await send(server.port, "/api/receipts/r_1/dismiss", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a dismissal with no Origin");
+    const dismissed = await send(server.port, "/api/receipts/r_1/dismiss", { method: "POST", headers: loopback(server, origin), body: "{}" });
+    assert.equal(dismissed.status, 200);
+    assert.equal((dismissed.json() as { dismissedBy: string }).dismissedBy, "a person through the HTTP API");
+    assert.deepEqual(jobCalls.slice(2), ["dismiss r_1 by a person through the HTTP API"]);
 
     const malformed = await send(server.port, "/api/jobs/%ZZ/kill", { method: "POST", headers: loopback(server, origin), body: "{}" });
     assert.equal(malformed.status, 400);
@@ -438,5 +457,25 @@ test("the Models routes reach the panel, a change needs an Origin, and a refused
   });
   await withServer({}, async (server) => {
     assert.equal((await send(server.port, "/api/models", { headers: loopback(server) })).status, 503, "a server with no settings file has no Models view");
+  });
+});
+
+test("the compaction routes: a read of the size, a request and an abort reach the core, and the writes need an Origin", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const status = await send(server.port, "/api/compaction?conversation=main", { headers: loopback(server) });
+    assert.equal(status.status, 200);
+    assert.deepEqual(status.json(), { conversation: "main", tokens: 823_000, running: [] });
+
+    const body = JSON.stringify({ requestId: "c1", instructions: "keep the ids" });
+    const plain = { "content-type": "application/json" };
+    assert.equal((await send(server.port, "/api/compaction", { method: "POST", headers: loopback(server, plain), body })).status, 403, "a write with no Origin");
+    const origin = { ...plain, origin: `http://127.0.0.1:${server.port}` };
+    const busy = await send(server.port, "/api/compaction", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(busy.status, 200, "busy is the core's answer, not an HTTP error");
+    assert.deepEqual(busy.json(), { result: "busy", running: [{ trigger: "threshold", blocking: false, attempt: 1 }] });
+    const aborted = await send(server.port, "/api/compaction/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ conversation: "T1" }) });
+    assert.deepEqual(aborted.json(), { aborted: 1, blocking: 0 });
+    assert.deepEqual(jobCalls, ['compact {"conversation":"main","requestId":"c1","instructions":"keep the ids"}', 'abortCompaction {"conversation":{"ticketId":"T1"}}']);
   });
 });

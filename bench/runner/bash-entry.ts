@@ -16,7 +16,7 @@ import { posix } from "node:path";
 import { defineExtension, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createBashTool, type BashExecution } from "@earendil-works/pi-durable/tools";
 import { int, obj, opt, str, oneOf, type Static } from "@earendil-works/pi-schema";
-import { COMMAND_TIMEOUT_MAX_SECONDS, COMMAND_TIMEOUT_SECONDS, mainReadOnly, shellEnv, withCommandTimeout } from "../../extensions/coding-tools/src/index.ts";
+import { shellEnv } from "../../extensions/coding-tools/src/index.ts";
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 
 export const DEFAULT_WORK_ROOT = "/work";
@@ -41,13 +41,17 @@ export function bridgeCommand(cwd: string, command: string, root: string = DEFAU
   return `bx ${item} "$(printf %s '${encoded}' | base64 -d)"`;
 }
 
+// The bench's bridge returns when the command file's `.rc` appears, so a command with no deadline can hang a trial for
+// ever; this default is the one the bench's runs were started with. A call may ask for up to MAX_TIMEOUT_SECONDS.
+export const BENCH_TIMEOUT_SECONDS = 600;
+export const BENCH_MAX_TIMEOUT_SECONDS = 3600;
+
 export const bashEntrySettings = obj({
   root: opt(str({ minLength: 1, description: "Where the bundle mounts each item's shared directory. Default /work." })),
   scope: opt(oneOf(["main", "executor", "both"] as const, { description: "Which role gets the tool. Default both." })),
   executorCommandSeconds: opt(
-    int({ minimum: 0, description: `Seconds one command may take when the call names no timeout, as @pivot/coding-tools' bash; a call may ask for up to ${COMMAND_TIMEOUT_MAX_SECONDS}. 0: neither. Default ${COMMAND_TIMEOUT_SECONDS}.` }),
+    int({ minimum: 0, description: `Seconds one command may take when the call names no timeout; a call may ask for up to ${BENCH_MAX_TIMEOUT_SECONDS}. 0: no default and no cap. Default ${BENCH_TIMEOUT_SECONDS}.` }),
   ),
-  mainAccess: opt(oneOf(["read-only", "full"] as const, { description: 'As @pivot/coding-tools\' bash: "read-only" lets Main run read-only commands only. Default "read-only".' })),
 });
 export type BashEntrySettings = Static<typeof bashEntrySettings>;
 
@@ -55,7 +59,7 @@ function bridgedBash(settings: BashEntrySettings, agentHome: string): Extension 
   return defineExtension({
     name: "pivot.bench.bash",
     tools: [
-      guarded(
+      withDefaultTimeout(
         createBashTool({
           prepare(execution: BashExecution) {
             execution.inheritEnv = false;
@@ -72,17 +76,27 @@ function bridgedBash(settings: BashEntrySettings, agentHome: string): Extension 
             execution.command = rewritten;
           },
         }),
-        settings,
+        settings.executorCommandSeconds ?? BENCH_TIMEOUT_SECONDS,
       ),
     ],
   });
 }
 
-// The guards Pivot's own bash has, in the same order: the default timeout inside, Main's read-only check outside. A
-// timed-out command is only abandoned by `bx`: it keeps running in the item container (the seam named at the top).
-function guarded(tool: ToolRegistration, settings: BashEntrySettings): ToolRegistration {
-  const timed = withCommandTimeout(tool, settings.executorCommandSeconds ?? COMMAND_TIMEOUT_SECONDS);
-  return (settings.mainAccess ?? "read-only") === "read-only" ? mainReadOnly(timed) : timed;
+// A command's deadline: the call's own, capped, or this entry's default when it names none (as Pivot's own runner sets a
+// deadline for both roles). No read-only guard: one behaviour for Main and an Executor (AGENTS.md), and this entry is the
+// bench's only bash. A timed-out command is only abandoned by `bx`: it keeps running in the item container (the seam
+// named at the top).
+function withDefaultTimeout(tool: ToolRegistration, seconds: number): ToolRegistration {
+  if (seconds <= 0) return tool;
+  const capped = Math.min(seconds, BENCH_MAX_TIMEOUT_SECONDS);
+  return {
+    ...tool,
+    async execute(args, api, context) {
+      const given = args as { readonly timeout?: unknown };
+      const timeout = typeof given.timeout === "number" ? Math.min(given.timeout, BENCH_MAX_TIMEOUT_SECONDS) : capped;
+      return tool.execute({ ...given, timeout } as never, api, context);
+    },
+  };
 }
 
 export const pivotExtension = definePivotExtensionDefinition<BashEntrySettings>({

@@ -2,6 +2,9 @@ import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 
+// The Reports that end a Ticket's period.
+export type EndingState = "ready" | "dropped" | "failed";
+
 const CHECKPOINT_AFTER_DELTAS = 8;
 const checkpointWhen = (_value: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }): boolean =>
   info.deltasSinceBase >= CHECKPOINT_AFTER_DELTAS;
@@ -34,7 +37,11 @@ export type TriggerState = {
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
   // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
   // earlier message it quoted); absent when Main added nothing and on every record written before the fields existed.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; answers?: string[]; context?: string; pointsAt?: string }[];
+  // `at`: when the hand-over was committed; the Ticket's own delivery ledger goes with its period, this one is kept.
+  // Absent on records written before the field existed.
+  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
+  // The receive span's propagation carrier, for the answer's send-span link (#1). Absent without propagation, on old rows.
+  trace?: Record<string, string>;
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -73,9 +80,13 @@ export type ThreadState = {
   channel?: EntryId;
   subscriptions: Subscription[];
   lastTriggerId: string;
+  // That Trigger's Source when another Source posted into the Thread; absent (older rows) reads as `entry`.
+  lastTriggerEntry?: EntryId;
   // Actual time and order of the newest confirmed Pivot post, not when a retry confirmed it.
   lastMessageAt?: number;
   lastMessageOrder?: string;
+  // Absent for threads that did not need a durable platform open, including pre-upgrade threads.
+  opening?: "pending" | "ready" | "failed";
 };
 
 export const THREAD_DOC_KIND = "pivot.thread";
@@ -117,6 +128,14 @@ export type ReceiptState = {
   openingDispatched?: boolean;
   // Last platform post observed at opening. Null means known empty; absent means unknown.
   openingAfter?: string | null;
+  // What this answers (#1): the Thread's newest Trigger at `reply` (`<entry>:<triggerId>`), its receive span carrier, and
+  // the reply's idempotency key (Main's `reply` tool: `tool:<taskId>:<callId>`, its tool call). Absent on openings, old rows.
+  triggerRef?: string;
+  trace?: Record<string, string>;
+  key?: string;
+  // A person closed this `failed` Receipt (`dismissReceipt`): when and who. Absent on every other Receipt.
+  dismissedAt?: number;
+  dismissedBy?: string;
 };
 
 export const ReceiptDoc = defineDocFamily<ReceiptState, null>({
@@ -216,12 +235,8 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
-  reportSeq: number;
-  // How this period ended: its own Report, or `retry`'s synthetic `dropped` result when a switch ends it so the Ticket
-  // can move to another Executor. Nothing reads which. A record stored with the `switched` flag F4f added carries a
-  // field no reader asks for.
-  result: { state: "ready" | "dropped"; text: string; evidence: string | null; at: number } | null;
-  assignments: number;
+  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`).
+  result: { state: EndingState; text: string; evidence: string | null; at: number } | null;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
@@ -234,10 +249,8 @@ export type TicketStateValue = {
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
   // Absent before S6, read as false.
   stopping?: boolean;
-  // Retried Assignments of this period, in order (S6). `afterReportSeq` is the reportSeq the retry answered. Absent before S6.
-  retries?: { number: number; at: number; text: string; afterReportSeq: number }[];
   // When this period's newest Assignment started (S10), so a heartbeat can say how long it has run. Written by the start
-  // phase and by a retry. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
+  // phase. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
   assignmentStartedAt?: number;
   // The newest heartbeat the progress tool relayed: `content` is the step/detail/blocker the throttle compares (the
   // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
@@ -261,25 +274,63 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   kind: "pivot.ticket-state",
   version: 1,
   scope: "task",
-  initial: () => ({ latestReport: null, reportSeq: 0, result: null, assignments: 0, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false, retries: [] }),
+  initial: () => ({ latestReport: null, result: null, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
   checkpointWhen: () => false,
 });
 
-// The newest Assignment number a Ticket ever started, across periods (S6). A faulted period has no result, so its count of
-// Assignments is unknown; this counter keeps numbers from repeating. Tickets without a retry have no record (reads 0).
-export const AssignmentCountDoc = defineDocFamily<{ latest: number }, null>({
-  kind: "pivot.ticket-assignments",
+// One Ticket's life, in one record of its own (re0 step 4, option B). A Ticket's work still runs in one Durable task per
+// generation, so a task's terminal state stays the answer to "is this generation over?" (`isEnded`); this record is what a
+// follow-up, a retry and a reader consult without scanning every task the store ever held for the Ticket.
+//
+// It holds the facts that outlive a generation. `generations` is the Assignment counter (S6): a faulted generation has no
+// result to count, so the count cannot be re-derived from records, and a monotonic counter is what keeps numbers from
+// repeating. `lane` is the Executor conversation, which a generation reuses instead of reaching the earlier tasks for it.
+export type TicketRecordValue = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  ticketId: string;
+  // The newest generation's task; 0 before the first one is created.
+  latestTaskId: number;
+  // Assignments the Ticket has ever started, across generations.
+  generations: number;
+  // The Executor conversation a new generation reuses; null when it must create one (a first generation, or a retry that
+  // switched Executor, whose old conversation was set up for the other profile).
+  lane: number | null;
+  // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
+  // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
+  reportSeq: number;
+};
+
+export const TICKET_RECORD_KIND = "pivot.ticket-record";
+
+// The ids of every Ticket with a record. A document family cannot be scanned (see OutboxDoc above), so every reader that
+// asks "which Tickets exist" — a search, the Health board, the session count — reads this list instead of walking tasks.
+// A Ticket is added in the commit that writes its record and removed in the commit that deletes it, so the list and the
+// records cannot drift.
+export const TICKET_INDEX_KIND = "pivot.ticket-index";
+
+type TicketIndexState = { ticketIds: string[] };
+
+export const TicketIndexDoc = defineDoc<TicketIndexState>({
+  kind: TICKET_INDEX_KIND,
   version: 1,
   scope: "session",
-  family: true,
-  initial: () => ({ latest: 0 }),
+  initial: () => ({ ticketIds: [] }),
   checkpointWhen,
 });
 
-/** Who the job's result goes to. A Main job becomes a Ticket job at the handover; a Ticket job never changes owner. */
+export const TicketRecordDoc = defineDocFamily<TicketRecordValue, null>({
+  kind: TICKET_RECORD_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ ticketId: "", latestTaskId: 0, generations: 0, lane: null, reportSeq: 0 }),
+  checkpointWhen,
+});
+
+/** Who the job's result goes to: Main, or the Executor of the Ticket whose shell started it. A job never changes owner. */
 export type JobOwner = { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: string };
 
-/** What the owning run was answering when the command started: what a handover builds its Ticket from. */
+/** What Main's run was answering when the command started: its end names the thread the person asked in. */
 export type JobOrigin =
   | { readonly kind: "trigger"; readonly triggerRef: string; readonly threadKey: string; readonly text: string }
   | { readonly kind: "report"; readonly ticketId: string }
@@ -303,9 +354,9 @@ export type JobRecordValue = {
   owner: JobOwner;
   origin: JobOrigin;
   startedAtMs: number;
-  // Main only: when the job must become a Ticket. Null once it has an owner no threshold applies to.
-  handoverAtMs: number | null;
   state: JobState;
+  // When the record left `running`; absent while it runs and on a record written before this field existed.
+  endedAtMs?: number;
   // Where the end of the job was announced, so a rerun of the deliver phase never announces it twice.
   deliveredTo?: JobDelivery;
 };
@@ -314,7 +365,7 @@ export type JobRecordValue = {
 export type JobDelivery = { kind: "main" } | { kind: "ticket"; ticketId: string } | { kind: "nobody" };
 
 // One background shell job (`.scratch/main-never-blocks/issues/02`). Session scope, because a job outlives the run and
-// the conversation that started it: Main's jobs move to a Ticket.
+// the conversation that started it.
 export const JobDoc = defineDocFamily<JobRecordValue, null>({
   kind: "pivot.job",
   version: 1,
@@ -327,7 +378,6 @@ export const JobDoc = defineDocFamily<JobRecordValue, null>({
     owner: { kind: "main" },
     origin: { kind: "none" },
     startedAtMs: 0,
-    handoverAtMs: null,
     state: { kind: "running" },
   }),
   checkpointWhen,
@@ -344,5 +394,45 @@ export const JobIndexDoc = defineDoc<JobIndexState>({
   version: 1,
   scope: "session",
   initial: () => ({ seq: 0, running: [], recent: [] }),
+  checkpointWhen,
+});
+
+/** One compaction a person asked for (`Core.compact`), keyed by its requestId. `requestId` is "" on an unwritten seed. */
+export type CompactionRequestRecord = {
+  requestId: string;
+  conversationId: number;
+  // The reference the person used: "main", or the Ticket whose Executor conversation it is.
+  ref: "main" | { ticketId: string };
+  instructions: string | null;
+  startedAt: number;
+  tokensBefore: number;
+  // Durable's compaction task; null between the commit that records the request and the one that admits it.
+  taskId: number | null;
+  // The newest compaction task of the conversation before this request: Recovery adopts the first manual one after it.
+  taskFloor: number;
+  state: "running" | "compacted" | "nothing" | "failed" | "aborted";
+  endedAt: number | null;
+  tokensAfter: number | null;
+  error: string | null;
+};
+
+export const CompactionRequestDoc = defineDocFamily<CompactionRequestRecord, null>({
+  kind: "pivot.compaction-request",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ requestId: "", conversationId: 0, ref: "main", instructions: null, startedAt: 0, tokensBefore: 0, taskId: null, taskFloor: 0, state: "running", endedAt: null, tokensAfter: null, error: null }),
+  checkpointWhen,
+});
+
+// A family cannot be scanned: the requests still running (Recovery follows them again), and each conversation's newest.
+// `latest` is keyed by the conversation id as text.
+type CompactionIndexState = { pending: { requestId: string; conversationId: number }[]; latest: Record<string, string> };
+
+export const CompactionIndexDoc = defineDoc<CompactionIndexState>({
+  kind: "pivot.compaction-requests",
+  version: 1,
+  scope: "session",
+  initial: () => ({ pending: [], latest: {} }),
   checkpointWhen,
 });

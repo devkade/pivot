@@ -3,9 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutRepository } from "./git-env.ts";
+import { splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 
 // Runs only the e2e suites a change can reach, so a session in the development loop does not pay for the whole suite
-// (one full run keeps about 8 of 10 cores busy for ~36 s, and several sessions run it at once). CI still runs all of it.
+// (one full run keeps about 8 of 10 cores busy for ~36 s, and several sessions run it at once). A pull request in CI
+// runs this selection too; a push to dev or main runs all of it.
 // Paths under packages/e2e/test are followed through the tests' own imports; any other path goes through the ordered
 // rules in e2e-affected.json, first match wins, and a path no rule names runs everything.
 
@@ -88,12 +91,30 @@ export function select(verdicts: readonly Verdict[]): Selection {
   return tests;
 }
 
+// The console suite drives the page in a real browser and is the heaviest and most load-sensitive e2e suite. A
+// per-change run leaves it out unless asked (`--with-console` or PIVOT_E2E_CONSOLE=1) or unless the change edits the
+// suite itself; the full run after merges (`npm run check`, `npm run test:e2e`, CI on a push) always includes it.
+export const CONSOLE_SUITE = "console";
+
+export function consoleWanted(args: readonly string[], env: NodeJS.ProcessEnv = process.env, changed: readonly string[] = []): boolean {
+  const suite = `${posix.join(TEST_DIR, CONSOLE_SUITE)}/`;
+  return args.includes("--with-console") || env.PIVOT_E2E_CONSOLE === "1" || changed.some((path) => path.startsWith(suite));
+}
+
+/** The test files to run: the selection, minus the console suite unless it is wanted, and how many were left out. */
+export function filesToRun(selection: Selection, withConsole: boolean, root = repoRoot): { readonly files: readonly string[]; readonly skipped: number } {
+  const all = selection === ALL ? listTs(TEST_DIR, root).filter((f) => f.endsWith(".test.ts")) : [...selection];
+  const consoleDir = `${posix.join(TEST_DIR, CONSOLE_SUITE)}/`;
+  const files = (withConsole ? all : all.filter((f) => !f.startsWith(consoleDir))).sort();
+  return { files, skipped: all.length - files.length };
+}
+
 function git(args: string[]): string[] {
   return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).split("\n").filter(Boolean);
 }
 
 // Staged, unstaged and untracked files: what the next commit can carry. With a base, also what was committed since the
-// merge base with it (`--base origin/main` checks a whole branch).
+// merge base with it (`--base origin/dev` checks a whole branch).
 export function changedPaths(base?: string): string[] {
   const paths = new Set([
     ...(base ? git(["diff", "--name-only", `${base}...HEAD`]) : []),
@@ -103,34 +124,36 @@ export function changedPaths(base?: string): string[] {
   return [...paths].sort();
 }
 
-function main(argv: readonly string[]): number {
+function main(all: readonly string[]): number {
+  const { args: argv, passthrough } = splitTestArgs(all);
   const listOnly = argv.includes("--list");
   const baseAt = argv.indexOf("--base");
   const base = baseAt >= 0 ? argv[baseAt + 1]! : undefined;
   const since = base ? `since ${base}` : "in the working tree";
   const rules = loadRules();
   const graph = testGraph();
-  const verdicts = changedPaths(base).map((p) => classify(p, rules, graph));
+  const changed = changedPaths(base);
+  const verdicts = changed.map((p) => classify(p, rules, graph));
   for (const v of verdicts) {
     if (!listOnly && v.tests !== ALL && v.tests.length === 0) continue;
     const what = v.tests === ALL ? "ALL" : v.tests.length === 0 ? "none" : v.tests.map((t) => relative(TEST_DIR, t)).join(" ");
     console.log(`${v.path}: ${what} (${v.why})`);
   }
   const selection = select(verdicts);
-  const files = selection === ALL ? [`${TEST_DIR}/**/*.test.ts`] : [...selection].sort();
+  const { files, skipped } = filesToRun(selection, consoleWanted(argv, process.env, changed));
+  if (skipped > 0) console.log(`e2e-affected: ${skipped} console browser test file(s) left out; --with-console or PIVOT_E2E_CONSOLE=1 runs them`);
   if (files.length === 0) {
-    console.log(`e2e-affected: no e2e suite reached from ${verdicts.length} changed path(s) ${since}`);
+    console.log(`e2e-affected: no e2e suite to run from ${verdicts.length} changed path(s) ${since}`);
     return 0;
   }
-  console.log(`e2e-affected: ${selection === ALL ? "all suites" : `${files.length} test file(s)`} ${since}`);
+  console.log(`e2e-affected: ${selection === ALL ? "all suites" : "the reached suites"}, ${files.length} test file(s) ${since}`);
   if (listOnly) return 0;
-  const env = {
+  const env = withoutRepository({
     ...process.env,
-    PIVOT_KILL_REPEATS: process.env.PIVOT_KILL_REPEATS ?? "1",
     PIVOT_KILL_SET: process.env.PIVOT_KILL_SET ?? "merge",
     NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), "pivot-node-compile-cache"),
-  };
-  return spawnSync(process.execPath, ["--test", ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
+  });
+  return spawnSync(process.execPath, ["--test", ...testRunnerArgs(passthrough), ...files], { cwd: repoRoot, env, stdio: "inherit" }).status ?? 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

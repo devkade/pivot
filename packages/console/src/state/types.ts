@@ -4,9 +4,6 @@
 /** The views a person can open: Main, All, or one Ticket. */
 export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
 
-/** Whose conversation a row belongs to: Main's, or an Executor's (a Ticket's). */
-export type Role = "main" | "executor";
-
 export interface Usage {
   readonly input: number;
   readonly output: number;
@@ -29,6 +26,8 @@ export interface Entry {
   readonly model?: string;
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
+  /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
   readonly tag?: string;
   readonly role?: string;
 }
@@ -118,3 +117,73 @@ export interface ConversationState {
   loaded: boolean;
   error: string | undefined;
 }
+
+/** One compaction a person asked for, as `GET /api/compaction` reports it (the core's `CompactionRequestView`). */
+export interface CompactionRequest {
+  readonly requestId: string;
+  readonly state: "running" | "compacted" | "nothing" | "failed" | "aborted";
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  readonly tokensBefore: number;
+  readonly tokensAfter?: number;
+  readonly error?: string;
+}
+
+/** `GET /api/compaction`: a conversation's size, its running compactions and the newest requested one. */
+export interface CompactionStatus {
+  readonly tokens: number;
+  readonly running: readonly { readonly trigger: string; readonly blocking: boolean; readonly attempt: number }[];
+  readonly last?: CompactionRequest;
+  readonly failure?: { readonly trigger: string; readonly error: string };
+}
+
+/** Where a command's lines sit in its conversation: after the row that was newest when it ran, and what was typed. */
+export interface EchoStart {
+  readonly id: string;
+  /** The key of that row; absent when the conversation had none, or once the row is gone, the lines sit at the end. */
+  readonly after: string | undefined;
+  readonly typed: string;
+}
+
+/**
+ * A compaction a person asked for with /compact: `starting` until the core answered, `running` while the page follows
+ * it, `busy` when another one already ran there, `stopping` while an abort settles, `done` once it ended; `said` is how
+ * it ended and `tone` how that reads.
+ */
+export interface CompactEcho extends EchoStart {
+  readonly kind: "compact";
+  readonly phase: "starting" | "running" | "busy" | "stopping" | "done";
+  readonly requestId?: string;
+  /** The request as last read; its `startedAt` times the running line. */
+  readonly last?: CompactionRequest;
+  readonly said?: string;
+  readonly tone?: "ok" | "quiet" | "error";
+  /** Why the last read failed, while the request is still followed. */
+  readonly error?: string;
+  /** Why a Stop left it running: refused, or failed. */
+  readonly notice?: string;
+  /** Which follow loop owns it: a Stop that leaves it running starts the next, and an older loop's read is dropped. */
+  readonly loop?: number;
+}
+
+/** /session: what the page knows of the open conversation when it ran, and its size as the host counts it. */
+export interface SessionEcho extends EchoStart {
+  readonly kind: "session";
+  /** Main, or the Ticket's title. */
+  readonly who: string;
+  readonly model: string | undefined;
+  readonly thinkingLevel: string | undefined;
+  readonly messages: { readonly user: number; readonly assistant: number; readonly tools: number };
+  /** Summed over every answer the page has read. */
+  readonly usage: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly cost: number };
+  /** Older entries remain unread, so the counts and sums cover only the part read. */
+  readonly partial: boolean;
+  /** The conversation's size in tokens (`GET /api/compaction`), once read; null when it has none yet. */
+  readonly tokens?: number | null;
+  /** Why the size could not be read. */
+  readonly sizeError?: string;
+  readonly contextWindow: number | undefined;
+}
+
+/** What a slash command wrote into its conversation's transcript: on this page only, never sent, gone on a reload. */
+export type Echo = CompactEcho | SessionEcho | (EchoStart & { readonly kind: "help" });

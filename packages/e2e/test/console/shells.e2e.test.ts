@@ -213,7 +213,7 @@ test("a search typed on the desktop shows in the phone's own search entry, where
     assert.equal(await page.inputValue(".phone-search"), "no Ticket is called this", "the filter is in sight");
     await page.fill(".phone-search", "");
     await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
-    assert.ok(await page.isVisible('.phone-list .nav-item:has-text("Main")'));
+    assert.ok(await page.isVisible('.phone-list .ws-item:has-text("Main")'));
   } finally {
     await context.close();
   }

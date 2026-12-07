@@ -18,12 +18,16 @@ import { loadPivotConfig } from "../src/config.ts";
 const BEFORE = {
   profile: ["pivot.core.builtin-executor"],
   tools: ["bash", "read", "write", "edit", "codemode"],
-  sections: ["codemode", "skills", "pivot-self-check"],
+  // The core's bundle later gained pi's preamble, tool snippets and tool guidelines ahead of its self-check.
+  sections: ["codemode", "skills", "preamble", "tools", "rules", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
-  // allow-comment: improve-125 appended the read-the-provided-skills-first line to prompts/executor.md
-  promptSha256: "3f6d875a53f9db464257098178f3b0c8c1abf1e3f10e6a55f34d9d7c559a60af",
+  // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
+  // reports (one table, no code).
+  promptSha256: "58da288d00908f2237c93b18bb6a1a2541a4851bab248fc385c7bfbafad1d6a9",
 };
+
+const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -111,13 +115,13 @@ async function executorBundle(path: string): Promise<{ profile: readonly string[
   };
 }
 
-test("off state: a settings file naming no agent entry gets the tools, sections and prompt it got before entries existed", async () => {
+test("the default entries give Main and the Executor the same tools, and keep the existing prompt", async () => {
   const bundle = await executorBundle(await deployment());
-  assert.deepEqual(bundle.tools, BEFORE.tools, "the same tools, in the same order");
+  assert.deepEqual(bundle.tools, DEFAULT_EXECUTOR_TOOLS);
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
-  // Main gets the coding tools and the skills entry now (agent-entries 02): the tools behave as they do in an Executor,
-  // and the skills section stays silent there until Main is given one of the tools that can open a skill.
-  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills"]);
+  // Main gets the same coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor
+  // unless its settings name another scope, so Main's prompt does not carry one line per skill on every request.
+  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode"]);
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
     bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
@@ -128,10 +132,10 @@ test("off state: a settings file naming no agent entry gets the tools, sections 
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {
-  const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
-  assert.deepEqual(bundle.tools, BEFORE.tools.filter((name) => name !== "bash"));
+  const bundle = await executorBundle(await deployment({ "tool-edit": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
+  assert.deepEqual(bundle.tools, BEFORE.tools.filter((tool) => tool !== "edit"));
   assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
-  assert.deepEqual(bundle.profile, ["pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile], "only bash went");
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "codemode", "pivot.skills", ...BEFORE.profile], "only edit went");
 });
 
 // Issue 04's "done when", at the boundary the panel writes to: the scope the page sets is what each role gets after the
@@ -144,6 +148,15 @@ test("scope executor on the codemode entry: Main no longer holds codemode, the E
   assert.ok(mainOnly.main.includes("pivot.tool.bash") && !mainOnly.tools.includes("bash"), "and main keeps a tool to Main alone");
 });
 
+test("scope both on the skills entry gives Main the skills list again, and the Executor keeps it", async () => {
+  const both = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { scope: "both" } } }));
+  assert.ok(both.main.includes("pivot.skills"), `Main's bundle is ${both.main.join(", ")}`);
+  assert.ok(both.sections.includes("skills"), "the Executor keeps the section");
+  const unset = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { include: ["*"] } } }));
+  assert.ok(!unset.main.includes("pivot.skills"), "a configured entry naming no scope serves the Executor alone");
+  assert.ok(unset.sections.includes("skills"));
+});
+
 test("a coding tool's entry id names its tool, and the scope it differs in is the only setting the default carries", () => {
   // `@pivot/coding-tools` is the one package serving several tools (agent-entries 02); an entry's id names its tool,
   // and this is where that is kept.
@@ -151,7 +164,7 @@ test("a coding tool's entry id names its tool, and the scope it differs in is th
     if (entry.package !== "@pivot/coding-tools") continue;
     const tool = entryId.replace(/^tool-/, "");
     assert.ok(entryId.startsWith("tool-"), `${entryId} is a coding-tool entry and must be named tool-<tool>`);
-    assert.deepEqual(entry.settings, { scope: "both" }, `${entryId} carries only what differs from the package's default`);
+    assert.deepEqual(entry.settings, { scope: "both" });
     assert.ok(["bash", "read", "write", "edit", "codemode"].includes(tool), `${entryId} names a tool the package serves`);
   }
 });

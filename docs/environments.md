@@ -34,7 +34,7 @@ Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 | `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
 | `packages/console/` (not `dist/`, not `test/`) | The gate builds the page into a directory of its own beside `dist/` and, only after the type checks and the config check have passed, replaces the three files in `dist/` one by one (a write beside each, then a rename). The process is then swapped like a core change. The host reads the built files on each request and sends them with `no-cache` and an ETag, so a reload of the tab shows the new page. A change that fails any step keeps both the old process and the old page. |
 | `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
-| `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md`, a `prompts.projects` dir's `AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
+| `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
 | `config.json`, a live key (table below, `automatic`) | Applied like SIGHUP: the live keys load into the running process, no restart needed. |
 | `config.json`, a restart-only key (table below, `automatic swap`) | The process is swapped, the same as a core change. |
 | `config.json`, a key only the supervisor reads (table below, `supervisor restart`) | Not applied: the host logs that a supervisor restart is needed, naming the keys (see below). |
@@ -75,7 +75,11 @@ Each environment tells Main and the Executor who it is through one file per role
 
 - `$PIVOT_HOME/bot/AGENTS.md`: Main's rules. The host reads it for Main.
 - `$PIVOT_HOME/agent/AGENTS.md`: the Executors' rules. A Ticket's cwd is `agent/tickets/<id>`, so searching upward from there reaches this file and never `bot/`.
-- `prompts.projects` in `config.json`: absolute paths of project directories whose `AGENTS.md` the Executor receives as quoted text. A settings file written before the rename says `instructions.projects` instead; `pivot migrate --settings-only` (`pivot update` runs it) renames the key, and until then the host stops with exit 78 naming the migration.
+- A Ticket's workspace: the `AGENTS.md` files of the repository the Ticket names, for that Ticket's Executor alone (below). The `prompts.projects` setting that quoted the same checkouts into every Executor is gone; a settings file that still has `prompts` (or the older `instructions`) stops with exit 78 until `pivot migrate --settings-only` (`pivot update` runs it) deletes the key.
+
+A Ticket with a workspace (the repository Main names in `create_ticket`) adds one more layer for its own Executor. This applies to an Executor that runs in Pivot's own conversations (the built-in one); an external Executor gets the Ticket's directory as before. The host makes the worktree `agent/tickets/<id>/<repository name>`. It asks the repository's remote (`origin`, else its only remote) which branch is its default, fetches that branch by name, whatever the clone's fetch refspec, and starts a new branch from it that tracks nothing. A `base` Main passes is used instead (after a plain fetch); a branch that already exists is checked out as it is. A repository with several remotes and none named `origin` needs a `base`; one with no remote starts from its own `HEAD`. Git runs with the host's own `HOME`, which holds the person's git credentials; an Executor's shell has the agent home and none. Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR` and `SSH_AUTH_SOCK` pass to git. SSH runs in batch mode, and hooks and fsmonitor are off, so a hook a Ticket wrote into the shared `.git` does not run as the host. The repository's other config (a filter, a credential helper) is not sandboxed: an Executor's shell already runs as the same OS user with every file open to it. One git operation runs per repository at a time.
+
+If the fetch or the worktree fails, Pivot does not fall back to the checkout's stale state. The Executor starts in the Ticket's directory, its prompt names the reason, and it reports blocked. The next message to the Ticket tries again, and once the worktree is made it moves the same conversation there. A blocked Report keeps the Ticket's period open, so that message is a delivery into the same conversation rather than a new period, and the hand-over of a pending delivery is what makes the worktree, whether a running process recorded the message or Recovery replays one a crash left; a Ticket that ended takes the message as a Resume, whose start phase does the same. The Executor's cwd is the worktree. The repository's context files inside the worktree follow the instance context as quoted project layers: the files a coding agent reads for a session started there, the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md` or `CLAUDE.MD` in each directory. They are read once, when the conversation is created or moved, as a coding agent reads them at its start. A worktree already there on the Ticket's branch is reused, so a start that runs again after a crash makes nothing new; one a crash left half made (still locked `initializing` by git) or an empty directory in its place is made again. Worktrees and branches stay after the Ticket ends.
 
 Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
 
@@ -83,16 +87,15 @@ Pivot adds a generated environment section (instance name, state and work direct
 
 ## Tuning
 
-Optional keys in `config.json`. Leave one out and the default stays. Every key below applies on its own: `automatic` loads it into the running process with no restart, `automatic swap` swaps the process for it the same as any other core change, and `supervisor restart` needs the supervisor itself restarted by hand (see Changes apply while it runs). Counts and token sizes only; Pivot has no timing keys.
+Optional keys in `config.json`. Leave one out and the default stays. Every key below applies on its own: `automatic` loads it into the running process with no restart, `automatic swap` swaps the process for it the same as any other core change, and `supervisor restart` needs the supervisor itself restarted by hand (see Changes apply while it runs). Counts and sizes, plus a few wall-clock thresholds a person thinks of in time, each with its unit in its name (`…Ms`, `…Seconds`, `…Days`).
 
 | Key | Meaning | Default | Applies |
 |---|---|---|---|
 | `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run. A run cut off at the cap is continued for up to three more runs and then ends with a `failed` Report, so one Ticket can take four times this many rounds | 120 | automatic |
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
 | `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
-| `executors.builtin.skills` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | next request |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | automatic swap |
-| `executors.builtin.images` | Downscale a large image in the Executor's `read` | true | automatic swap |
+| `executors.builtin.images` | Downscale a large image in `read`, Main's and the Executor's; off, an image over the model's size limits is refused | true | automatic swap |
 | `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | true | automatic swap |
 | `executors.builtin.codemode.inlineBudget` | Tokens (characters / 4) the codemode section may spend listing tools for scripts; 0 lists none | 0 | automatic swap |
 | `main.codemode.enabled` | The codemode experiment for Main: a script composes Main's own tools (measured, kept off) | false | automatic swap |
@@ -100,15 +103,18 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `main.loopRounds` | Opt-in loop stop: rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, what queued behind it reaches Main, and a person the run still owed an answer is asked for once more. 0 turns it off | 0 | automatic swap |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | automatic swap |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | automatic swap |
-| `runtime.compaction.reserveTokens` | Room kept free for the answer | 16384 | automatic swap |
-| `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | 20000 | automatic swap |
-| `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | 32768 | automatic swap |
+| `runtime.compaction.reserveTokens` | Room kept free for the answer | by Main's model window: 16384 below 500k tokens, 32768 from 500k | automatic swap |
+| `runtime.compaction.keepRecentTokens` | Recent context a summary keeps verbatim | by the window: 20000 below 500k tokens, 40000 from 500k, 60000 from 1M | automatic swap |
+| `runtime.compaction.backgroundTokens` | Background compaction starts this far below the threshold; 0 turns it off | by the window: 32768 below 500k tokens, 65536 from 500k, 131072 from 1M | automatic swap |
+| `logs.maxBytes` | Size in bytes past which the supervisor copies `pivot.out.log` / `pivot.err.log` to `<name>.1` and empties it (checked at start and hourly) | 10485760 | read at each check |
+| `logs.keep` | Rotated copies kept per log file | 5 | read at each check |
+| `telemetry.retentionDays` | Days raw telemetry (spans and 10 s metric rows in `telemetry.sqlite`) is kept before it is pruned | 90 | automatic swap |
 | `timeZone` | IANA zone the times in text a person or a model reads are shown in (read tools, `status`, Watchdog notices); state and the person's JSON stay UTC. Log lines (`pivot.out.log`, `pivot.err.log`) are stamped on the machine's own zone with its offset, whatever this says | the machine's zone (`UTC` when the OS names none) | automatic swap |
 | `extensions.<messenger>.settings.catchUpMaxPerThread` | Messages one catch-up pass reads per channel or thread; a channel or thread with more is read again in another pass about 5 s later | 500 | automatic swap |
 | `extensions.<watchdog>.settings.silentThreadMs` | How long an open Ticket's thread may stay without a single message before the Watchdog raises `ticket-silent` (the core itself posts one fact-only line after a minute of silence; this is the alarm when even that did not land). It replaces `receiptPendingMs`, which a settings file may no longer name | 900000 | automatic swap |
-| `extensions.tool-bash.settings.mainCommandSeconds` | Seconds one shell command may hold Main; one still running then keeps running as a background shell job and moves to a ticket of its own (a longer explicit timeout is refused); Executors are not limited; 0 leaves Main on the plain tool | 30 | automatic swap |
-| `extensions.tool-bash.settings.executorCommandSeconds` | Seconds one shell command an Executor runs may take when the call names no `timeout`; a call may ask for more, up to 3600 (60 min), never past it. One still running then stops, keeping its output, and the result says it timed out and to pass a larger `timeout`; 0 turns both the default and the cap off | 600 | automatic swap |
-| `extensions.tool-bash.settings.mainAccess` (`settings` of `tool-write`, `tool-edit` too) | `read-only`: Main may run only allowlisted read-only shell commands (ls, cat, grep, rg, find, sed line prints and the like; no git, no shell expansion) and `write`/`edit` refuse, telling Main to call `create_ticket`; `full` leaves Main's tools as they were | `"read-only"` | automatic swap |
+| `extensions.tool-bash.settings.backgroundSeconds` | Seconds one shell command may hold its call, in Main and in an Executor alike; one still running then keeps running as a background job of that role (Main's, or the Ticket's), with the timeout it started with, and its result arrives as a message that starts the next run; 0 leaves both roles on the plain tool, with no default timeout | 60 | automatic swap |
+| `extensions.skills.settings` | `paths` to look for `SKILL.md` and `include`, the shared skills to allow; `"*"` allows every shared skill not marked `disable-model-invocation: true` (name one beside it to add it). A skill folder may be a symbolic link. The list costs one line of up to about 300 characters per skill on every request of each role that gets it (and holds `read` or `bash`). A `SKILL.md` added or edited on disk shows at the next request | `~/.agents/skills` (nothing allowed) plus `agent/.agents/skills/` (all) | automatic swap |
+| `extensions.skills.settings.scope` | Which role gets the skills list: `executor`, `main` or `both`; the Entries panel switches it too. A change reaches Main at the next start and an Executor at its Ticket's next Assignment (a new Ticket, or a resumed one); an Assignment already running keeps the list it started with (untested) | `executor` (Main gets no list) | automatic swap |
 | `extensions.skills.settings.readFirst` | Name of one available skill a Ticket's first message opens with: "Read the <name> skill (<path>) first and follow its procedure." A name no skill has adds nothing | none (the message is unchanged) | next Ticket |
 | `extensions.checks` (`"package": "@pivot/agent-checks"`, no settings) | The check gate: an Executor registers a check (`check`: a file and a command) before changing anything, Pivot accepts it only if it fails then, and a ready report is accepted only when a registered check passes; a check file changed after registration is noted in the report's evidence. Absent: no gate | absent | next Ticket |
 | `server.enabled` | Serve the HTTP API and the webhook routes from the host itself. False: nothing binds a port | true | automatic swap |
@@ -117,9 +123,60 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.tailscale.allow` | Tailscale logins that may reach Pivot from the tailnet | the machine owner's login | supervisor restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
+| `PIVOT_TEST_CONCURRENCY` (environment, not `config.json`) | Test files one `node --test` of the repo's test scripts runs at once, unless the run passes its own `--test-concurrency` | 4 | each run |
+| `PIVOT_TEST_TIMEOUT_MS` (environment, not `config.json`) | Milliseconds one test of the repo's test scripts may run before it is cancelled, unless the test sets its own `timeout` or the run passes `--test-timeout`; with `--test-force-exit`, a file whose test left a handle open still ends | 300000 | each run |
+| `PIVOT_CHECK_LOCK_MAX_SECONDS` (environment, not `config.json`) | Seconds one run may hold the machine's test slot; a run still going then is stopped with everything it started and ends with 124. Raise it for a release's run of every kill test if that takes longer | 3600 | each run |
+| `PIVOT_CHECK_LOCK_PORT` (environment, not `config.json`) | Port on 127.0.0.1 of the machine's one slot for test runs and checks, which the check scripts and the bash tool share (see `docs/ci.md`) | 47317 | each run |
 
-`runtime.compaction` applies only to Main. Omit it or any of its fields to use Durable's defaults.
-Executor conversations use Durable's defaults regardless of Main's settings.
+Every conversation, Main's and each Ticket's Executor, follows one common policy from the Harness: automatic compaction with the
+thresholds above, chosen by the context window of the model that reads it, Durable's own retry of a failed model request, and
+a failed run leaving the inputs behind it queued. `runtime.compaction` overrides the compaction part for Main alone: the fields
+it sets win over the common policy, the fields it omits stay on it, and an Executor conversation never takes them
+(`packages/core/test/harness-policy.test.ts`).
+
+A built-in Executor run that ends on a provider failure after Durable's own retries is resumed only when the failure may pass: a
+rate limit, a server error or a dropped connection, as pi-ai's retry classifier reads the provider's text. The resumes wait 1, 5,
+15 and 30 minutes, then the Ticket's run ends with a `failed` Report. Any other failure, a context overflow above all, ends it at
+once with a `failed` Report that quotes the provider, because the same conversation would get the same refusal
+(`packages/core/test/builtin-self-check.test.ts`, `341-executor-model-error.test.ts`). A model whose `contextWindow` in
+`models.json` is larger than what its provider accepts is not compacted in time and ends this way; set the real window.
+
+### Compacting on request
+
+A person can compact one conversation now instead of waiting for the threshold: type `/compact` in the console's
+composer, optionally followed by what to keep (`/compact keep the invoice range`), in the conversation to compact (Main,
+or a Ticket's view for its Executor), or use the HTTP API (`GET /api/compaction?conversation=main|<ticketId>` for the size and what runs,
+`POST /api/compaction` with `{ conversation?, requestId, instructions? }` to start one, `POST /api/compaction/abort` with
+`{ conversation? }` to stop one; the writes need the same loopback `Origin` as every other write, for example
+`curl -H "Origin: http://127.0.0.1:<port>" -H 'content-type: application/json' -d '{"requestId":"r1"}' http://127.0.0.1:<port>/api/compaction`).
+It goes through Durable's own compaction task, so Main's summary is still the ticket-state snapshot and an Executor's is
+Durable's summarizer; the words in `instructions` become the summarizer's focus, or a `kept on request:` line at the end
+of Main's snapshot. A second request while any compaction runs in that conversation is refused as busy; a repeat of a
+`requestId` starts nothing. Recovery finishes a request a restart interrupted (`packages/core/test/manual-compaction.test.ts`,
+`packages/core/test/recovery/manual-compaction-recovery.test.ts`). The `pivot` launcher has no compact command: it runs
+the installed host's offline tools and holds no client of a running host's API, so curl or the console is the way in.
+
+What it costs: Main's summary makes no model call. The one-time cost is that the next response writes the new, short
+prefix (the snapshot plus about `keepRecentTokens` of recent context) to the prompt cache instead of reading the old one;
+at Opus 5.5's $5 per million cache-written tokens that is about $0.1, after which each response reads tens of thousands of
+tokens instead of ~800k (about $0.16 a response at $0.20 per million). An Executor's summarizer reads the part it
+compacts once, uncached: about $3 for 800k tokens at Opus 5.5's $4 per million input.
+
+The command runs as Pi's interactive `/compact` does and is never sent to Main or the Executor. Typing `/` at the
+start of the composer opens the command menu (filtered as you type; ↑ ↓, Tab to insert, Enter, Esc to close); its
+`/compact` row shows the cost note below for the open conversation. The command's line in the transcript shows it
+running with a Stop, then the tokens before and after and how long it took, or why it did not. `/help` lists the
+commands. A draft that starts with an unknown `/name` stays in the composer with an error; start it with a space to send
+it as a message. A path such as `/tmp/notes.md` is sent as usual (`packages/console/test/commands.test.ts`,
+`packages/e2e/test/console/slash.e2e.test.ts`). The other commands act on the open conversation the same way:
+`/model [provider/model]` and `/thinking [level]` open their pickers or, given a name, change to it; `/copy` puts the
+newest answer on the clipboard as written; `/session` shows the model, the message counts and the tokens and cost of
+what the page has read, and the conversation's size as the host counts it. Esc in Main's composer while Main works stops
+Main's run, as the header's 중지 does; an open slash menu, picker, panel or sheet closes first, and Esc in a Ticket's
+composer stops nothing (`packages/e2e/test/console/commands.e2e.test.ts`).
+
+Main has no tool to compact itself: when to give up the verbatim context is a person's call, compaction already runs on
+its own near the window, and a tool Main calls mid-run would drop the context the run is using.
 
 ## The host's own HTTP server
 
@@ -171,10 +228,12 @@ state is in the supervisor's log.
 
 ## Release and deploy
 
+Pull requests merge into `dev`, the default branch, and `main` holds releases: a release gathers what is on `dev` and brings it to `main`. `main` takes releases only, with no direct fixes. At a release, merge `dev` into `main` with a merge commit, run the steps below on that `main` (the release commit lands there), then merge the release tag back into `dev`; the [release-tag skill](../.agents/skills/release-tag/SKILL.md) has the order.
+
 Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
 
 1. Fetch tags. Run `.agents/skills/release-tag/scripts/release-bump.sh <version>` and `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD> --base origin/main`. If the changelog tool reports entries under a previous version, move those entries to `Unreleased` by hand and rerun. `--base` holds a section recorded after its tag (`## 0.2.0`) as `main` has it, and lets it give up only lines its tag never carried, moved to `Unreleased`. Review and commit the result. See the [release-tag skill](../.agents/skills/release-tag/SKILL.md) for choosing a version and getting approval.
-2. After merging, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag> --base origin/main`, `npm run check:changelog -- --base origin/main`, and `npm run check:soak` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging. Use the commit subject `Release v<x.y.z>` and the heading `## <x.y.z> — <YYYY-MM-DD>`.
+2. With the release commit on `main`, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag> --base origin/main`, `npm run check:changelog -- --base origin/main`, and `PIVOT_KILL_SET=all npm run check` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging. Use the commit subject `Release v<x.y.z>` and the heading `## <x.y.z> — <YYYY-MM-DD>`.
 3. Tag the verified commit, run the tag checks, build the assets locally, then publish the tag and release. The builder reads the tagged tree, not local changes. Never move a published tag or replace its assets; cut a new version instead.
 
 ```bash

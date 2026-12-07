@@ -9,6 +9,9 @@ export interface Assignment {
   readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
+  // The Ticket's first brief, present on a later Assignment (retry, resume). An Executor whose conversation no longer
+  // reads it (`ExecutorConversation.reads`, after a compaction) sends it again: the brief above says only what is new.
+  readonly firstBrief?: string;
   // allow-comment: `start` only: the person's message verbatim, never rewritten by Main; an Executor shows it beside `brief`
   readonly request?: string;
   // allow-comment: `start` only: the entry `request` came from when it was not a person (a webhook); such text never outranks `brief`

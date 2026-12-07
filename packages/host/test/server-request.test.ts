@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
+import fc from "fast-check";
 import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
 import { formatStatus, type StatusServer } from "../src/status.ts";
@@ -26,10 +27,29 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
 
   assert.deepEqual(get("/api/jobs"), { ok: true, request: { kind: "jobs" } });
   assert.deepEqual(post("/api/jobs/j1/kill", {}), { ok: true, request: { kind: "kill-job", jobId: "j1" } });
+  assert.deepEqual(post("/api/receipts/r_1/dismiss", {}), { ok: true, request: { kind: "dismiss-receipt", messageId: "r_1" } });
+  const longDismiss = post(`/api/receipts/${"r".repeat(BOUNDS.id + 1)}/dismiss`, {});
+  assert.equal(longDismiss.ok === false && longDismiss.error.code, "invalid_input", "a Receipt id past its bound");
+  assert.equal(get("/api/receipts/r_1/dismiss").ok, false, "a dismissal is a POST");
   assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
   assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
+
+  assert.deepEqual(get("/api/compaction"), { ok: true, request: { kind: "compaction", conversation: "main" } }, "Main by default");
+  assert.deepEqual(get("/api/compaction", "conversation=t-1"), { ok: true, request: { kind: "compaction", conversation: { ticketId: "t-1" } } });
+  assert.deepEqual(post("/api/compaction", { requestId: "c1" }), { ok: true, request: { kind: "compact", conversation: "main", requestId: "c1" } });
+  assert.deepEqual(post("/api/compaction", { conversation: "t-1", requestId: "c1", instructions: "keep the ids" }), {
+    ok: true,
+    request: { kind: "compact", conversation: { ticketId: "t-1" }, requestId: "c1", instructions: "keep the ids" },
+  });
+  for (const body of [{}, { requestId: "" }, { requestId: "c1", instructions: "k".repeat(2001) }, { requestId: "c1", conversation: 7 }]) {
+    const refused = post("/api/compaction", body);
+    assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 60));
+  }
+  assert.deepEqual(post("/api/compaction/abort", {}), { ok: true, request: { kind: "abort-compaction", conversation: "main" } });
+  assert.deepEqual(post("/api/compaction/abort", { conversation: "t-1" }), { ok: true, request: { kind: "abort-compaction", conversation: { ticketId: "t-1" } } });
+  assert.equal(get("/api/compaction/abort").ok, false, "an abort is a POST");
   assert.deepEqual(post("/api/tickets/t%2D1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } }, "the id decodes");
   const longStop = post(`/api/tickets/${"t".repeat(BOUNDS.id + 1)}/stop`, {});
   assert.equal(longStop.ok === false && longStop.error.code, "invalid_input", "a Ticket id past its bound");
@@ -53,6 +73,18 @@ test("parseRequest: a path id that is not valid percent-encoding is the caller's
   assert.equal(refused(post("/api/jobs/%ZZ/kill", {})), "invalid_input");
   assert.equal(refused(post("/api/entries/%E0%A4%A", { enabled: true })), "invalid_input");
   assert.deepEqual(get("/api/tickets/t%2D1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } }, "a valid escape still decodes");
+});
+
+test("parseRequest classifies malformed encodings as input errors (a94f3328)", () => {
+  fc.assert(fc.property(
+    fc.stringMatching(/^[a-z0-9-]{1,12}$/),
+    fc.constantFrom("%", "%A", "%G0"),
+    (id, bad) => {
+      assert.deepEqual(get(`/api/tickets/${id}%2D1`), { ok: true, request: { kind: "ticket", ticketId: `${id}-1` } });
+      const result = get(`/api/tickets/${id}${bad}`);
+      assert.equal(result.ok === false && result.error.code, "invalid_input");
+    },
+  ), { seed: 61, numRuns: 40 });
 });
 
 test("statusOf maps each code to one status", () => {
