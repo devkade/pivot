@@ -88,7 +88,7 @@ Each model action is one `harness.commit` or one non-commit step. Code as of the
 |---|---|
 | `Create` | `create-ticket.ts` `createTicketIn` |
 | `PhStart` | `ticket-task.ts` `phases.start`, the one `rt.commit` (refuse when `stopping`; else lane creation or unseal, `assignments`, checkpoint `settle`, and the sleep on the settle signal) |
-| `StartCheck`, `StartCall` | `ticket-task.ts` after that commit: `startAssignment` (`assignment.ts`): the `isStopping` commit, then (after `refuseOverLimit`'s awaits) the second `isStopping` commit and `executor.start` as one step, then `runtime.started.add`. Takes no `rt.lock` |
+| `StartCheck`, `StartCall` | `ticket-task.ts` after that commit: `startAssignment` (`assignment.ts`): the `isStopping` commit, then (after `refuseOverLimit`'s awaits) the second `isStopping` commit and `executor.start` as one step, then `runtime.started.add`. Takes no `rt.lock`. An overflowing retry (#341) makes a third such commit between the two, after its compaction gate: the model does not carry it, because the model has no retry action, and it cannot admit a start after a stop intent — the call's own re-check, with no await before `executor.start`, is still the last one |
 | `StartRefuse` | `assignment.ts` `refuseOverLimit`: a `failed` Report instead of a start when the Executor already runs `maxSessions` other Tickets (`executor-sessions.ts` `overLimit`) |
 | `ReportCommit`, `SignalSettle` | `report.ts` `report`: the commit, then `harness.signal(TicketSettled, settleKeyOf(task))` |
 | `Settle` | `ticket-task.ts` `phases.settle` |
@@ -102,6 +102,7 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 - One Ticket, at most 3 periods, at most 2 crashes, at most 2 stop intents, one delivery entry per period, Reports of state `ready` or `dropped` only.
 - `rt.lock(ticketId)` is a mutex held by stop, deliver and the drive; `StartCheck`, `StartCall` and `StartRefuse` do not take it. The first `isStopping` and the call are two steps (F2's shape); the re-check and the call are one.
+- The overflow-retry compaction gate (#341) sits in `startAssignment` between those two, and the model has no retry action: a start it lets through is a start the model's `StartCheck`/`StartCall` already describe, and one it stops ends the period with a `failed` Report, which is `StartRefuse`'s terminal state. Its third stop check keeps the call's re-check the last one, so `NoExecutorCallAfterStopIntent` is unaffected; its `compactNow` takes Durable's own compaction lock (`compaction:request`), never `rt.lock(ticketId)`.
 - `OverLimit` is an unconstrained flag: the model holds one Ticket, and `overLimit` counts *other* open Tickets of the same Executor, so the situation is external to the model. The refusal's `failed` Report ends the period (`ticket-task.ts` settle seals it as the failed end), which the model carries as a fourth terminal state.
 - A period cannot end while its start continuation is pending (`Settle` needs `~cont[p] /\ ~chk[p]`): the Ticket task is sequential, so its settle phase runs after the start phase returned. Without that, a stale continuation of an earlier period could start the Executor during a later period's stop and read as a false `StopLeavesQuiet` violation (found while modelling F2).
 - The settle wait is Durable's own sleep on a signal key (`settle-signal.ts`): `signalled[p]` says whether the key holds a value. A key that already woke a wait cannot be listed again, and each period is a task of its own, so one key per period (`settle:<task id>`) is enough; the model needs no wait status beyond that.
@@ -120,14 +121,24 @@ The model flags (`Constant=TRUE` in `base.cfg`) are guards that exist in the cod
 
 ## Sync record
 
-Sync commit: `162e9ddc` (2026-12-07; every Ticket read walks `TicketIndexDoc` instead of scanning tasks). A document
-family cannot be scanned, so the aggregate reads used to walk every `pivot.ticket` task; they now read one list of
-Ticket ids, written in the same commit as each record. This touches covered files and moves no modelled step: the
-generation is still one `pivot.ticket` task, its start, settle and stop steps are the same, and `run.sh` passes every
-check unchanged. `candidatesIn` resolves only the Tickets a Trigger named, `periodsIn` walks back through each
-generation's `prev`, and `recoverAssignments` keeps its start branch because a period already committed to `sleeping`
-has nothing for Durable's resume to re-run. Earlier syncs: `5962b791` put the Assignment count in the record alone,
-`8560e32f` resolved a Ticket through it, and `e17bab3b` moved the period onto a Durable signal.
+Sync commit: `35f0c23e` (2026-12-07; the overflow-retry compaction gate of #341, on `162e9ddc`). A retry whose last run
+ended on a context overflow now compacts the Executor conversation it reuses before the start phase hands the Assignment
+over: one more step in the covered `assignment.ts`, and no modelled step moves. `startAssignment` makes that step
+retry-only (`input.retry?.compact`); when the compaction produced a summary the Assignment starts, and any other end
+reports `failed`, which ends the period as `StartRefuse`'s terminal state does. The model has no retry action — the retry
+that reaches the gate is a new period created by `retry.ts`, which the bounds exclude — so the gate cannot affect any
+property. Between the gate and `executor.start` sits one more `startBlocked` commit, so the call's own re-check is still
+the last read before the call and `NoExecutorCallAfterStopIntent`, `StopLeavesQuiet` and `StopSealsLane` keep their
+shapes; the compaction takes Durable's own `compaction:request` lock and never `rt.lock(ticketId)`, so the lock
+assumption is unmoved. `run.sh` passes all 25 checks unchanged, and `sync-check.sh`'s `StartAssignChecksStop` anchor now
+counts three reads (pre-check, gate, re-check). Earlier sync: `162e9ddc` (every Ticket read walks `TicketIndexDoc`
+instead of scanning tasks). A document family cannot be scanned, so the aggregate reads used to walk every `pivot.ticket`
+task; they now read one list of Ticket ids, written in the same commit as each record. That touched covered files and
+moved no modelled step either: the generation is still one `pivot.ticket` task, its start, settle and stop steps are the
+same. `candidatesIn` resolves only the Tickets a Trigger named, `periodsIn` walks back through each generation's `prev`,
+and `recoverAssignments` keeps its start branch because a period already committed to `sleeping` has nothing for
+Durable's resume to re-run. Earlier syncs: `5962b791` put the Assignment count in the record alone, `8560e32f` resolved a
+Ticket through it, and `e17bab3b` moved the period onto a Durable signal.
 
 The model's actions and promises, before and after, so a reviewer can check the correspondence without reading both
 files. Compare the two revisions with
