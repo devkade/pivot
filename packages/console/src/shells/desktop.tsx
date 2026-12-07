@@ -1,4 +1,4 @@
-import { type CSSProperties, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
@@ -202,18 +202,6 @@ export function Desktop() {
     }
     if (wide && region === "body") frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus();
   });
-
-  // `]` folds the list on a wide window; on a narrow one it opens and closes the overlay. A field keeps its own `]`.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
-      event.preventDefault();
-      actions.toggleInboxList();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [actions]);
 
   function setSidebarShown(next: boolean) {
     if (narrow) {

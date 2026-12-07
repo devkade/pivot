@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
@@ -68,19 +68,6 @@ export function Phone() {
     actions.setPanelOpen(false);
     actions.setPhoneList(!store.state.phoneList);
   });
-  // `]` folds or unfolds the list here too, so the palette's key hint and the shortcuts sheet stay true.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
-      event.preventDefault();
-      actions.setPanelOpen(false);
-      actions.setPhoneList(!store.state.phoneList);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [actions, store]);
-
   // The palette shows the fold or unfold its row would perform.
   useLayoutEffect(() => {
     actions.setInboxListShown(listShown);

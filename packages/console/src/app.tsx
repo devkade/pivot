@@ -10,7 +10,7 @@ import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
 import { pageTitle } from "./state/route.ts";
-import { viewOfKey } from "./state/store.ts";
+import { type State, viewOfKey } from "./state/store.ts";
 
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
 const PHONE_QUERY = "(max-width: 720px)";
@@ -63,6 +63,14 @@ function handleKey(event: KeyboardEvent, console: Console) {
     }
     return;
   }
+  // `]` folds or unfolds the Inbox list through the mounted shell. A field keeps its own `]`, and the modal guards
+  // above keep a dialog's keyboard to itself, so the background never changes under an open palette or dialog.
+  if (event.key === "]" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
+    event.preventDefault();
+    actions.toggleInboxList();
+    return;
+  }
   if (event.key === "Escape") {
     closeOverlay(event, console);
     return;
@@ -88,6 +96,24 @@ function handleKey(event: KeyboardEvent, console: Console) {
   // Main's composer can sit beside an open Ticket; change the conversation in focus, not always the open view.
   const focused = document.activeElement?.closest<HTMLElement>(".composer[data-view], .conv[data-view]");
   if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
+}
+
+function focusable(node: HTMLElement | null | undefined): node is HTMLElement {
+  if (node === null || node === undefined) return false;
+  return node.isConnected && node.closest("[inert]") === null && node.checkVisibility();
+}
+
+// The action that closed an overlay can hide the control it would have returned to: hiding Main from the palette
+// takes the Main composer with it. Resolve the fallback against the layout that is visible now.
+function fallbackFocus(kind: "desktop" | "phone", state: State): HTMLElement | null {
+  if (kind === "phone" && state.phoneList) {
+    const search = document.querySelector<HTMLElement>(".phone-search");
+    if (focusable(search)) return search;
+  }
+  const input = inputOf(kind, state);
+  if (focusable(input)) return input;
+  const control = document.querySelector<HTMLElement>(kind === "desktop" ? ".frame .toggle-main" : ".frame .phone-list-toggle");
+  return focusable(control) ? control : null;
 }
 
 function usePageEffects({ store, actions }: Console) {
@@ -167,13 +193,13 @@ export function App() {
       </div>
       <CommandPalette
         shell={kind}
-        fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
+        fallbackFocus={() => fallbackFocus(kind, store.state)}
       />
       <WorkspaceDialog
         shell={kind}
-        fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
+        fallbackFocus={() => fallbackFocus(kind, store.state)}
       />
-      <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
+      <ShortcutsSheet fallbackFocus={() => fallbackFocus(kind, store.state)} />
     </>
   );
 }
