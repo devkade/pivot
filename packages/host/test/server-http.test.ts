@@ -169,6 +169,25 @@ test("the page is the allowlist and nothing else", async () => {
   }
 });
 
+test("the page names the bundle it came with, so a console knows its own build without asking", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  await writeFile(join(dir, "index.html"), '<!doctype html><script type="module" crossorigin src="/app.js"></script>');
+  await writeFile(join(dir, "app.js"), "console.log(1)");
+  try {
+    await withServer({ staticDir: dir }, async (server) => {
+      const served = await send(server.port, "/", { headers: loopback(server) });
+      const etag = String((await send(server.port, "/app.js", { headers: loopback(server) })).headers.etag);
+      assert.ok(served.text.includes(`src="/app.js?v=${etag.replace(/^"|"$/g, "")}"`), `the script URL carries the app.js digest: ${served.text}`);
+      await writeFile(join(dir, "app.js"), "console.log(2)");
+      const changed = await send(server.port, "/", { headers: loopback(server) });
+      assert.notEqual(changed.text, served.text, "a rebuilt bundle changes the page's script URL");
+      assert.equal((await send(server.port, "/", { headers: { ...loopback(server), "if-none-match": String(changed.headers.etag) } })).status, 304);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("the page revalidates on every load and answers 304 to an unchanged file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
   await writeFile(join(dir, "app.js"), "console.log(1)");

@@ -6,7 +6,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
-import { assetOf, assetReply } from "./assets.ts";
+import { assetOf, assetReply, buildIdOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../entries-panel.ts";
 import type { ModelsPanel } from "../models-panel.ts";
@@ -146,11 +146,24 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   };
   let streams = 0;
 
+  // The page names the bundle that came with it, as `/app.js?v=<digest>`: a console then knows which build it is
+  // running from its own module URL, with no request and whatever its HTTP cache answers (`build.ts` in the console).
+  const namedPage = async (dir: string, body: Buffer): Promise<Buffer> => {
+    try {
+      const id = buildIdOf(await readFile(join(dir, "app.js")));
+      return Buffer.from(body.toString("utf8").replace(/(<script[^>]*\ssrc="\/app\.js)"/, `$1?v=${id}"`));
+    } catch {
+      return body;
+    }
+  };
+
   const serveAsset = async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const asset = options.staticDir === undefined ? undefined : assetOf(name);
     if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
     try {
-      const reply = assetReply(asset, await readFile(join(options.staticDir!, asset.name)), req.headers["if-none-match"]);
+      const body = await readFile(join(options.staticDir!, asset.name));
+      const page = asset.name === "index.html" ? await namedPage(options.staticDir!, body) : body;
+      const reply = assetReply(asset, page, req.headers["if-none-match"]);
       res.writeHead(reply.status, reply.headers).end(reply.body);
     } catch {
       sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
