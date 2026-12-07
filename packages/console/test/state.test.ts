@@ -729,6 +729,29 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
   assert.equal(initialState({ sidebarSide: "up" }).sidebarSide, "left");
 });
 
+test("the columns' widths are kept for the next visit between their bounds; junk falls back to the default", () => {
+  const { actions, store, stored } = harness();
+  const heard: string[] = [];
+  store.on("frame", () => heard.push("frame"));
+  actions.setPaneWidth("sidebar", 300);
+  actions.setPaneWidth("sidebar", 300);
+  actions.setPaneWidth("inbox", 20);
+  actions.setPaneWidth("main", 900);
+  assert.deepEqual(Object.fromEntries(stored), {
+    "pivot.sidebar.width": "300",
+    "pivot.inbox.width": "200",
+    "pivot.main.width": "560",
+  });
+  assert.deepEqual(heard, ["frame", "frame", "frame"], "one emit per change; the repeat says nothing");
+  const saved = savedChoices({ getItem: (key) => stored.get(key) ?? null });
+  const state = initialState(saved);
+  assert.deepEqual([state.sidebarWidth, state.inboxWidth, state.mainWidth], [300, 200, 560]);
+  stored.set("pivot.sidebar.width", "wide");
+  stored.set("pivot.inbox.width", "999");
+  const junk = initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null }));
+  assert.deepEqual([junk.sidebarWidth, junk.inboxWidth], [232, 560], "unreadable is the default, out of range is clamped");
+});
+
 test("All shows the open Tickets' entries and never Main's: Main is read in its own sidebar", async () => {
   const { actions, store } = harness((call) => {
     if (call.path.startsWith("/api/tickets?")) return listed([{ ticketId: "T1", status: "working" }], call);

@@ -14,7 +14,18 @@ export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
 export const INBOX_HIDDEN_KEY = "pivot.inbox.hidden";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
 export const SIDEBAR_SIDE_KEY = "pivot.sidebar.side";
+export const SIDEBAR_WIDTH_KEY = "pivot.sidebar.width";
+export const INBOX_WIDTH_KEY = "pivot.inbox.width";
+export const MAIN_WIDTH_KEY = "pivot.main.width";
 export const draftKey = (view: View): string => `pivot.draft.${viewKey(view)}`;
+
+/** A saved pane width, or `undefined` for a missing or unreadable one (the pane then opens at its default). */
+function readWidth(storage: Pick<Storage, "getItem">, key: string): number | undefined {
+  const raw = storage.getItem(key);
+  if (raw === null) return undefined;
+  const width = Number(raw);
+  return Number.isFinite(width) ? width : undefined;
+}
 
 // The tabs as the routes that name them; anything stored that names no view is dropped.
 function readTabs(raw: string | null): readonly View[] {
@@ -39,5 +50,8 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     listHidden: storage.getItem(INBOX_HIDDEN_KEY) === "1",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
     sidebarSide: storage.getItem(SIDEBAR_SIDE_KEY) ?? undefined,
+    sidebarWidth: readWidth(storage, SIDEBAR_WIDTH_KEY),
+    inboxWidth: readWidth(storage, INBOX_WIDTH_KEY),
+    mainWidth: readWidth(storage, MAIN_WIDTH_KEY),
   };
 }

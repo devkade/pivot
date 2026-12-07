@@ -5,9 +5,10 @@ import { formatRoute } from "../route.ts";
 import { MAIN, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { View } from "../types.ts";
+import { clampWidth, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, MAIN_HIDDEN_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, TABS_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -30,6 +31,20 @@ function setUnsaved({ state, store }: Context, field: "mainWide" | "phoneList", 
   if (state[field] === on) return;
   state[field] = on;
   store.emit("frame");
+}
+
+const WIDTH_FIELD = { sidebar: "sidebarWidth", inbox: "inboxWidth", main: "mainWidth" } as const;
+const WIDTH_KEY = { sidebar: SIDEBAR_WIDTH_KEY, inbox: INBOX_WIDTH_KEY, main: MAIN_WIDTH_KEY } as const;
+
+// How wide one of the desktop's adjustable columns is: kept between the pane's bounds (widths.ts) and saved, so the next
+// visit opens the way this one was left.
+function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
+  const field = WIDTH_FIELD[pane];
+  const next = clampWidth(pane, width);
+  if (ctx.state[field] === next) return;
+  ctx.state[field] = next;
+  ctx.storage.setItem(WIDTH_KEY[pane], String(next));
+  ctx.store.emit("frame");
 }
 
 // The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
@@ -129,6 +144,8 @@ export function frameActions(ctx: Context) {
     /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
     setPhoneList: (shown: boolean) => setUnsaved(ctx, "phoneList", shown),
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
+    /** Sets a column's width from its boundary: a drag, the arrow keys, or the default a double-click restores. */
+    setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),
     /** Puts the Workspace sidebar on `side` ("left" or "right"); Main moves to the other side. */
     setSidebarSide(side: "left" | "right") {
       if (state.sidebarSide === side) return;

@@ -5,6 +5,7 @@ import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
+import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { Panels } from "../parts/panels.tsx";
 import { InboxList, inboxRows } from "../parts/inbox.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
@@ -12,10 +13,13 @@ import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { lookOf } from "../state/model.ts";
 import { MAIN } from "../state/store.ts";
+import { BODY_MIN, fitWidths, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
-// At 1230 px, the 232 px Workspace sidebar, the 288 px Inbox list and the 380 px Main leave the body 330 px to read and
-// write in. Narrower than that the Workspace sidebar and the Inbox list each lie over the body, one at a time.
+// At 1230 px, the default 232 px Workspace sidebar, 288 px Inbox list and 380 px Main leave the body 330 px to read and
+// write in. Narrower than that the Workspace sidebar and the Inbox list each lie over the body, one at a time. Each of
+// the three columns' boundaries can be dragged, moved with the arrow keys, or put back to its default with a
+// double-click (parts/pane-gutter.tsx); widths.ts keeps the range and the room the body must keep.
 const NARROW_QUERY = "(max-width: 1229px)";
 const TB = "tb inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-1 text-xs text-mute hover:bg-block hover:text-ink aria-pressed:bg-block aria-pressed:text-ink";
 const REGION_TITLE = "m-0 text-xs font-semibold text-mute";
@@ -115,12 +119,32 @@ export function Desktop() {
   const right = state.sidebarSide === "right";
   const tab = state.view.kind !== "main";
   const sideLabel = right ? "사이드바는 왼쪽으로, Main은 오른쪽으로 이동" : "사이드바는 오른쪽으로, Main은 왼쪽으로 이동";
-  const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
-    "--side-w": narrow || !sideShown ? "0px" : "232px",
-    "--main-w": hidden ? "0px" : narrow ? "clamp(240px, 32vw, 380px)" : "380px",
-  };
-
+  // The frame's measured width: what the columns may take without squeezing the body below its reading width. The first
+  // paint has no measurement yet and shows the saved widths; the layout effect fills it in before the next paint.
+  const [frameWidth, setFrameWidth] = useState<number | undefined>(undefined);
   const frame = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (node === null) return;
+    setFrameWidth(node.clientWidth);
+    const observer = new ResizeObserver(() => setFrameWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const widths = { sidebar: state.sidebarWidth, inbox: state.inboxWidth, main: state.mainWidth } as const;
+  // A narrow window overlays the Workspace sidebar and the Inbox list; only a wide one spends width on them.
+  const shown = { sidebar: sideShown && !narrow, inbox: inboxListShown && !narrow, main: !hidden && !narrow };
+  const room = (frameWidth ?? Number.POSITIVE_INFINITY) - BODY_MIN;
+  const fitted = frameWidth === undefined ? widths : fitWidths(widths, shown, room);
+  const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
+    "--side-w": narrow || !sideShown ? "0px" : `${fitted.sidebar}px`,
+    "--main-w": hidden ? "0px" : narrow ? "clamp(240px, 32vw, 380px)" : `${fitted.main}px`,
+  };
+  const maxOf = (pane: ResizablePane) => maxWidthFor(pane, fitted, shown, room);
+  const resizeTo = (pane: ResizablePane) => (width: number) => actions.setPaneWidth(pane, width);
+  const reset = (pane: ResizablePane) => () => actions.setPaneWidth(pane, PANE_DEFAULT[pane]);
+
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
   const sessionFocus = useRef(false);
 
@@ -246,7 +270,7 @@ export function Desktop() {
     <div
       ref={frame}
       className={cx(
-        "frame desk grid h-full grid-rows-[40px_minmax(0,1fr)_28px]",
+        "frame desk relative grid h-full grid-rows-[40px_minmax(0,1fr)_28px]",
         right
           ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)] [grid-template-areas:'title_title_title'_'aux_body_side'_'status_status_status']`
           : `grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'title_title_title'_'side_body_aux'_'status_status_status']`,
@@ -349,8 +373,9 @@ export function Desktop() {
             aria-label="Inbox"
             className={cx(
               "inbox flex min-h-0 flex-none flex-col overflow-hidden border-hair bg-chrome border-r",
-              narrow ? "absolute inset-y-0 left-0 z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)]" : "w-[288px]",
+              narrow ? "absolute inset-y-0 left-0 z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)]" : "",
             )}
+            style={narrow ? undefined : { width: fitted.inbox }}
             hidden={folded || !inboxShown}
             onClick={onInboxClick}
           >
@@ -362,9 +387,18 @@ export function Desktop() {
             </div>
             <InboxList />
           </aside>
-          {/* The list|Ticket boundary: a 12 px hot zone whose double-click folds the list, as in the prototype. */}
-          {!folded && !narrow && (
-            <div className="gutter relative z-1 -mr-3 w-3 flex-none hover:bg-block" aria-hidden="true" title="더블클릭: Inbox 목록 접기" onDoubleClick={foldInbox} />
+          {/* The list|Ticket boundary: drag it to resize the list, arrows to move it, double-click for the default. */}
+          {shown.inbox && (
+            <PaneGutter
+              pane="inbox"
+              label="Inbox 목록"
+              edge="right"
+              width={fitted.inbox}
+              max={maxOf("inbox")}
+              onWidth={resizeTo("inbox")}
+              onReset={reset("inbox")}
+              onFold={foldInbox}
+            />
           )}
           <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
             <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
@@ -411,6 +445,34 @@ export function Desktop() {
         <div className={CONVERSATION}><Conversation view={MAIN} /></div>
         <div className={COMPOSER}><Composer view={MAIN} /><Usage view={MAIN} /></div>
       </aside>
+      {/* The Workspace sidebar|body boundary, straddling the column's border: drag it, arrow keys, double-click default. */}
+      {shown.sidebar && (
+        <PaneGutter
+          pane="sidebar"
+          label="Workspace 사이드바"
+          edge={right ? "left" : "right"}
+          width={fitted.sidebar}
+          max={maxOf("sidebar")}
+          anchor={right ? { right: fitted.sidebar - 12 } : { left: fitted.sidebar - 12 }}
+          onWidth={resizeTo("sidebar")}
+          onReset={reset("sidebar")}
+          onFold={() => setSidebarShown(false)}
+        />
+      )}
+      {/* The body|Main boundary; an enlarged Main spans it, so it has none. */}
+      {shown.main && !wide && (
+        <PaneGutter
+          pane="main"
+          label="Main"
+          edge={right ? "right" : "left"}
+          width={fitted.main}
+          max={maxOf("main")}
+          anchor={right ? { left: fitted.main - 12 } : { right: fitted.main - 12 }}
+          onWidth={resizeTo("main")}
+          onReset={reset("main")}
+          onFold={() => actions.setMainHidden(true)}
+        />
+      )}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy status bar's region label. */}
       <footer className="statusbar flex min-w-0 items-center gap-4 overflow-hidden border-t border-hair bg-chrome px-3 font-mono text-xs leading-auto whitespace-nowrap text-mute [grid-area:status]" aria-label="상태 표시줄">
         <Connection />
