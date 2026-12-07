@@ -8,7 +8,6 @@ import { after, test } from "node:test";
 import { createElement } from "react";
 import { cardsFor, createActions } from "../src/state/actions/index.ts";
 import type { Row } from "../src/state/rows.ts";
-import type * as MarkdownModule from "../src/parts/markdown.ts";
 import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
@@ -17,7 +16,6 @@ import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged }
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
 const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
-const markdown = await load<typeof MarkdownModule>("parts/markdown.ts");
 after(closeLoader);
 
 interface DrawOptions {
@@ -284,8 +282,13 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   const { root } = draw([report]);
   const row = only(root, "report");
   assert.equal(only(row, "chip").textContent, "Ready");
-  const body = only(row, "report-text").textContent;
-  assert.equal(body, "<p><strong>Done</strong></p><ul><li>one</li><li>two</li></ul>");
+  const body = only(row, "report-text");
+  assert.deepEqual(
+    body.children.map((child) => child.tagName.toLowerCase()),
+    ["p", "ul"],
+    "the Report's Markdown draws as elements, not as an HTML string",
+  );
+  assert.equal(body.textContent, "Doneonetwo");
   assert.equal(only(row, "report-evidence").textContent, "근거npm test: 3 pass");
   for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
 });
@@ -298,11 +301,23 @@ test("a report with empty text shows nothing of Main's relay lines either", () =
   assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
 });
 
-test("a finished Ticket's result sends a click on a code block's copy button to the same handler as the conversation", () => {
+test("the answer being written is an assistant row with its tag and a writing line, not a committed row", () => {
+  const partial = { gen: "task-1:0:1", since: 1_000, blocks: [{ index: 0, kind: "text" as const, text: "half a **word", closed: false }] };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial, tag: "T-9" }));
+  const row = only(root, "streaming");
+  assert.equal(row.getAttribute("data-row-key"), "partial:task-1:0:1");
+  assert.equal(only(root, "tag").textContent, "T-9");
+  assert.match(only(root, "prose").textContent, /half a \*\*word/, "cut-off Markdown is shown as it stands until it closes");
+  assert.match(root.textContent, /작성 중…/);
+});
+
+test("a finished Ticket's result draws a code block with its own copy button", () => {
   const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
   const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
-  assert.match(outcome.textContent, /<button class="copy" type="button" data-copy>/, "the result draws a copy button");
-  assert.equal(outcome.props.onClick, markdown.copyCode, "the result area handles the button's click");
+  const copy = only(outcome, "copy");
+  assert.equal(copy.tagName.toLowerCase(), "button");
+  assert.equal(copy.textContent, "복사");
+  assert.equal(outcome.props.onClick, undefined, "the button carries its own handler");
 });
 
 test("an answer's time and model line are one footer line, not two", () => {

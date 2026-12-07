@@ -110,12 +110,32 @@ export interface OpenPicker {
   readonly which: "model" | "thinking";
 }
 
+/** What a part of the in-flight answer is: prose, the model's thinking, or a tool call (the core's PartialKind). */
+export type StreamingKind = "text" | "thinking" | "tool_call";
+
+/** One content part of the answer being written, by its index in the model message. */
+export interface StreamingBlock {
+  readonly index: number;
+  readonly kind: StreamingKind;
+  readonly text: string;
+  readonly closed: boolean;
+}
+
+/** The answer a conversation is writing now; `gen` and `since` key the provisional row. */
+export interface StreamingAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly StreamingBlock[];
+}
+
 export interface ConversationState {
   readonly entries: Map<string, Entry>;
   oldest: string | undefined;
   exhausted: boolean;
   loaded: boolean;
   error: string | undefined;
+  /** The answer being written now, when a follow has reported one. */
+  partial?: StreamingAnswer;
 }
 
 /** One compaction a person asked for, as `GET /api/compaction` reports it (the core's `CompactionRequestView`). */

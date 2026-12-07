@@ -38,6 +38,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
   disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
   (`desktop.e2e.test.ts`).
+- An answer appears in the console while Main or an Executor writes it: the follow stream carries the in-flight text as
+  blocks, a provisional assistant row grows under the transcript, and the committed entry replaces it without a
+  duplicate. The console's Markdown is now drawn from marked's tokens as React elements (GFM tables, nested lists,
+  task lists and CJK bold; raw HTML stays text and no image is fetched), with closed code blocks highlighted and a wide
+  table scrolling sideways at phone width. `#284`, `#285` (`stream.e2e.test.ts`, `markdown.test.ts`,
+  `partial-answer.test.ts`, `entries.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
   "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
   two deliverables are independent only when neither needs the other's result and they share no file, a chain or a

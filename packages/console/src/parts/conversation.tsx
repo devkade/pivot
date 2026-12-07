@@ -4,13 +4,12 @@ import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
-import { cardsFor, conversationsOf, entriesOfView, overridesFor } from "../state/actions/index.ts";
+import { cardsFor, conversationsOf, entriesOfView, overridesFor, partialsOfView } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
-import { copyCode } from "./markdown.ts";
-import { RowList } from "./transcript.tsx";
+import { RowList, StreamingRow } from "./transcript.tsx";
 
 const NEAR_BOTTOM_PX = 80;
 const MONO = "font-mono text-xs leading-auto";
@@ -149,6 +148,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   }
 
   const built = buildRows(entriesOfView(state, view));
+  const partials = partialsOfView(state, view);
   const echoes = placeEchoes(view, state.echoes.get(key), built.rows.map((row) => row.key));
   const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
   // Only a tool call with no result is work in progress, and the model says which run that is.
@@ -160,10 +160,9 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
         <div className="conv-column ml-[calc((100cqw-min(--spacing(184),100cqw-24px))/2)] flex w-[min(--spacing(184),100cqw-24px)] flex-col gap-4 pt-5 pb-10">
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the rows are not controls. */}
-          <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef} onClick={copyCode}>
-            {built.rows.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} after={echoes.after} /> : <Placeholder state={state} view={view} />}
+          <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
+            {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} /> : <Placeholder state={state} view={view} />}
+            {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} />)}
             {echoes.tail}
           </div>
           <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>

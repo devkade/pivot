@@ -1,11 +1,12 @@
 // The API client and the follow stream: the only module that reaches the server. `fetch` and `EventSource` are passed
 // in, so the actions run in a test with fakes and a shell has no way to the network but through them.
 
-import type { Entry } from "./types.ts";
+import type { Entry, StreamingAnswer } from "./types.ts";
 
 interface FollowHandlers {
   readonly onOpen: () => void;
   readonly onEntries: (entries: readonly Entry[]) => void;
+  readonly onPartial: (partial: StreamingAnswer | undefined) => void;
   readonly onError: () => void;
 }
 
@@ -33,12 +34,13 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
   return {
     request,
     post: (path, body) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    follow(conversation, after, { onOpen, onEntries, onError }) {
+    follow(conversation, after, { onOpen, onEntries, onPartial, onError }) {
       const source = new EventSource(new URL(`/api/follow?conversation=${encodeURIComponent(conversation)}${after ? `&after=${encodeURIComponent(after)}` : ""}`, origin).href);
       source.onopen = () => onOpen();
       source.onmessage = (event) => {
         const payload = JSON.parse(event.data);
         if (payload.type === "entries") onEntries(payload.entries);
+        else if (payload.type === "partial") onPartial(payload.partial ?? undefined);
       };
       source.onerror = () => {
         source.close();

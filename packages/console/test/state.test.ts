@@ -5,12 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
-import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { createActions, entriesOfView, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
+import { partialText } from "../src/state/rows.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, StreamingAnswer } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
@@ -48,6 +49,9 @@ class FakeEventSource {
   }
   push(entries: unknown[]): void {
     this.onmessage?.({ data: JSON.stringify({ type: "entries", entries }) });
+  }
+  pushPartial(partial: StreamingAnswer | null): void {
+    this.onmessage?.({ data: JSON.stringify({ type: "partial", partial }) });
   }
 }
 
@@ -292,6 +296,49 @@ test("a followed conversation merges its history, then streams after its newest 
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }]);
   assert.ok(calls.some((call) => call.path.startsWith("/api/tickets?")));
   release();
+});
+
+test("a followed conversation shows the answer being written, then drops it when the entry arrives", async () => {
+  const { actions, store, streams } = harness();
+  const release = actions.watch(MAIN);
+  await settle();
+  const partial: StreamingAnswer = { gen: "task-1:0:1", since: 1_000, blocks: [{ index: 0, kind: "text", text: "half", closed: false }] };
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial);
+  streams.open[0]!.push([{ id: "2", at: 2, kind: "assistant", text: "half an answer" }]);
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "the committed entry replaces the row even if the clear frame is lost");
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial, "a new generation after a tool round shows its own row");
+  streams.open[0]!.pushPartial(null);
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "a frame with no partial clears it");
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  streams.open[0]!.onerror?.();
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "a lost stream drops the row instead of freezing it");
+  release();
+});
+
+test("a partial answer draws only prose, and All tags each Ticket's answer with its Ticket", async () => {
+  const { actions, store } = harness((call) => listed([{ ticketId: "T1", status: "working" }], call));
+  await actions.refreshTickets();
+  const partial: StreamingAnswer = {
+    gen: "task-1:0:1",
+    since: 1_000,
+    blocks: [
+      { index: 0, kind: "text", text: "half", closed: true },
+      { index: 1, kind: "thinking", text: "not drawn", closed: true },
+      { index: 2, kind: "text", text: "rest", closed: false },
+    ],
+  };
+  store.state.conversations.set("ticket:T1", { entries: new Map(), oldest: undefined, exhausted: false, loaded: true, error: undefined, partial });
+  assert.equal(partialText(partial), "half\n\nrest");
+  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-T1" }]);
+  assert.deepEqual(partialsOfView(store.state, MAIN), [], "Main's answer is not part of All");
 });
 
 test("a watch released while its history is being announced opens no stream behind it", async () => {
