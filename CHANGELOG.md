@@ -54,7 +54,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   screen and then turns into formatting. A committed answer, and a block that has already closed while a later one
   grows, keeps a marker that never closed as text (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
   screen and then turns into formatting. A fence inside a quote or a list is recognized as a fence, so its markers never
-  enter the code a person copies, and a closing run that ends a nesting (`**outer *inner***`) closes all of it. A
+  enter the code a person copies, code text shaped like a list item and a fence stays code, and a closing run that ends a
+  nesting (`**outer *inner***`) closes all of it. A
   committed answer keeps a marker that never closed as text
   (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing

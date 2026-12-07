@@ -39,9 +39,12 @@ export class StreamingBlocks {
     this.#streaming = streaming;
     const tail = text.slice(this.#offset);
     // While an answer is written, the marker that closes its open block may not have arrived yet. Close the one it would
-    // close with, so `**bold` is bold now instead of literal asterisks; a committed answer keeps its text as it is.
-    const closing = streaming ? trailingMarker(tail) : undefined;
-    const tokens = lexMarkdown(closing === undefined ? tail : `${tail}${closing}`);
+    // close with, so `**bold` is bold now instead of literal asterisks; a committed answer keeps its text as it is. The
+    // lexer says which block is open, so a fence's own lines are code and never scanned for a marker.
+    let tokens = lexMarkdown(tail);
+    const openBlock = streaming ? openBlockOf(tokens) : undefined;
+    const closing = openBlock === undefined ? undefined : trailingMarker(openBlock.raw);
+    if (closing !== undefined) tokens = lexMarkdown(`${tail}${closing}`);
     const last = tokens.findLastIndex((token) => token.type !== "space");
     if (last < 0) {
       this.#blocks = this.#settled;
@@ -64,95 +67,64 @@ export class StreamingBlocks {
   }
 }
 
-// A fence may sit in a container - a blockquote (`> ``` `), nested or not, or a list item (`- ``` `, `1. ``` `), whose
-// prefix is not part of the fence. The scan only needs the line's content; where the fence really starts is marked's.
-const CONTAINER = /^\s*(?:>\s?|[-*+]\s+|\d+[.)]\s+)/;
-const FENCE = /^\s*(`{3,}|~{3,})/;
-const WORD = /[\p{L}\p{N}]/u;
-
-function contentOf(line: string): string {
-  let text = line;
-  for (let step = 0; step < 8; step += 1) {
-    const next = text.replace(CONTAINER, "");
-    if (next === text) return text;
-    text = next;
-  }
-  return text;
-}
+// Blocks whose source carries inline markers; every other block is literal text (a code block, a table, raw HTML).
+const INLINE_BLOCKS = new Set(["paragraph", "text", "heading"]);
 
 /**
- * The emphasis or code-span marker an open tail would close with: the last unmatched opener that has text after it. An
- * open fence returns none - marked already draws it as a code block. Used only while an answer streams (`StreamingBlocks`),
- * so a finished answer's literal `**`, `*`, `~~` or backtick stay as written.
+ * The block a growing document is still inside: the last leaf block of the last token. A blockquote or a list hides it
+ * one level down; a code block, table or rule is itself. Undefined when nothing is open.
  */
-export function trailingMarker(tail: string): string | undefined {
-  const open: string[] = [];
-  let fence: string | undefined;
-  let code = 0;
-  for (const line of tail.split("\n")) {
-    const bare = contentOf(line);
-    const marker = FENCE.exec(bare)?.[1];
-    if (fence !== undefined) {
-      // A closing fence is that marker alone on its line, at least as long as the one that opened it.
-      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && bare.trim().length === marker.length) fence = undefined;
-      continue;
-    }
-    if (marker !== undefined) {
-      fence = marker;
-      continue;
-    }
-    let at = 0;
-    while (at < bare.length) {
-      const char = bare[at];
-      if (char === undefined) break;
-      if (char === "\\") {
-        at += 2;
-        continue;
-      }
-      if (char === "`") {
-        let run = 1;
-        while (bare[at + run] === "`") run += 1;
-        if (code === 0) code = run;
-        else if (code === run) code = 0;
-        at += run;
-        continue;
-      }
-      if (code > 0) {
-        at += 1;
-        continue;
-      }
-      if (char === "*" || char === "_" || char === "~") {
-        let run = 1;
-        while (bare[at + run] === char) run += 1;
-        // A single `~` is not a delimiter; `_` inside a word (snake_case) is not one either.
-        if (char !== "~" || run >= 2) {
-          const delimiter = char === "~" ? "~~" : char.repeat(run);
-          const before = at === 0 ? " " : (bare[at - 1] ?? " ");
-          const after = bare[at + run] ?? " ";
-          const underscore = char === "_" ? WORD : undefined;
-          const canClose = !/\s/.test(before) && !(underscore?.test(after) ?? false);
-          const canOpen = !/\s/.test(after) && !(underscore?.test(before) ?? false);
-          // A closing run may close more than one pending opener: `***` ends both `*` and `**` of `**outer *inner***`.
-          if (canClose) {
-            let remaining = char === "~" ? Math.min(run, 2) : run;
-            while (remaining > 0) {
-              const top = open.at(-1);
-              if (top === undefined || top[0] !== char || top.length > remaining) break;
-              open.pop();
-              remaining -= top.length;
-            }
-            // A run longer than the openers it closed stays an opener for the rest, when text follows it.
-            if (remaining > 0 && canOpen) open.push(char === "~" ? "~~" : char.repeat(remaining));
-          } else if (canOpen) open.push(delimiter);
-        }
-        at += run;
-        continue;
-      }
-      at += 1;
-    }
+function openBlockOf(tokens: readonly Token[]): Token | undefined {
+  const last = tokens.findLastIndex((token) => token.type !== "space");
+  const token = tokens[last];
+  if (token === undefined) return undefined;
+  if (token.type === "blockquote") return openBlockOf((token as Tokens.Blockquote).tokens);
+  if (token.type === "list") {
+    const item = (token as Tokens.List).items.at(-1);
+    return item === undefined ? undefined : openBlockOf(item.tokens);
   }
-  // An open fence's own lines are a code block already; a backtick code span and an emphasis run are not.
-  if (fence !== undefined) return undefined;
+  return INLINE_BLOCKS.has(token.type) ? token : undefined;
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+
+/**
+ * The emphasis or code-span marker a block's text would close with: the last unmatched opener that has text after it.
+ * It is given one inline block's source, never a code block's, so backticks are the only fence it can see. Used only
+ * while an answer streams (`StreamingBlocks`), so a finished answer's literal `**`, `*`, `~~` or backtick stay as written.
+ */
+export function trailingMarker(text: string): string | undefined {
+  const open: string[] = [];
+  let code = 0;
+  let at = 0;
+  while (at < text.length) {
+    if (text[at] === "\\") {
+      at += 2;
+      continue;
+    }
+    if (text[at] === "`") {
+      let run = 1;
+      while (text[at + run] === "`") run += 1;
+      if (code === 0) code = run;
+      else if (code === run) code = 0;
+      at += run;
+      continue;
+    }
+    const char = text[at];
+    const width = char === "*" || char === "~" ? 2 : 1;
+    if ((char === "*" || char === "_" || char === "~") && text.slice(at, at + width) === char.repeat(width)) {
+      const before = text[at - 1];
+      const after = text[at + width];
+      const canOpen = after !== undefined && !/\s/.test(after) && (char !== "_" || before === undefined || !WORD.test(before));
+      const canClose = before !== undefined && !/\s/.test(before);
+      if (canClose && open.at(-1) === char.repeat(width)) open.pop();
+      else if (canOpen) open.push(char.repeat(width));
+      at += width;
+      continue;
+    }
+    at += 1;
+  }
+  // A code span is closed by as many backticks as opened it; an emphasis run by the same run.
   if (code > 0) return "`".repeat(code);
   return open.at(-1);
 }

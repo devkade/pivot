@@ -133,7 +133,6 @@ test("a streamed answer closes its marker when the answer writes it, and leaves 
 
 test("an open fence inside a quote or a list draws as code, and no marker lands in its text", () => {
   for (const text of ["> ```ts\n> const a = 1", "- ```ts\n  const a = 1"]) {
-    assert.equal(markdown.trailingMarker(text), undefined, "a container-prefixed fence is a fence, not a code span");
     const html = renderStreaming(text);
     assert.match(html, /const a = 1/, text);
     assert.doesNotMatch(html, /```/, text);
@@ -142,6 +141,16 @@ test("an open fence inside a quote or a list draws as code, and no marker lands 
   // An indented code block's ticks are its text: the scan must not add a closer to what the person copies.
   const indented = "    ```ts\n    const a = 1";
   assert.equal(renderStreaming(indented), render(indented));
+});
+
+test("code text shaped like a list and a fence never closes the fence or gains a marker", () => {
+  // Inside an open fence, `- ```` is code, not a closing fence; the lines after it must stay literal, so no provisional
+  // emphasis marker may be appended to what the person reads and copies.
+  const text = "```js\nconst a = 1;\n- ```\n**not bold";
+  const html = renderStreaming(text);
+  assert.equal(html, render(text), "the open fence draws as its committed code, with no invented closer");
+  assert.match(html, /\*\*not bold/, "the code keeps its own text");
+  assert.doesNotMatch(html, /<strong>/, "no synthetic marker lands in the code");
 });
 
 test("nested emphasis whose closers arrive together is seen as closed, so no marker is added", () => {
