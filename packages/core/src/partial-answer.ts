@@ -17,19 +17,33 @@ function blockOf(part: Part, index: number, last: number): PartialBlock | undefi
   return { index, kind, text, closed };
 }
 
-/** The current partial answer, or `undefined` when the conversation is not writing one. A retry has no message: no text. */
-export function partialAnswerOf(live: LiveState | undefined): PartialAnswer | undefined {
+/** The generation a live document is writing: its attempt, when it started, and the message so far. */
+export interface LiveGeneration {
+  readonly gen: string;
+  readonly since: number;
+  readonly message: AssistantMessage;
+}
+
+/** The generation the conversation is writing, or `undefined` when it is not writing one. A retry has no message. */
+export function generationOf(live: LiveState | undefined): LiveGeneration | undefined {
   const run = live?.run;
   const generation = live?.generation;
   const message = generation?.message;
   if (run === undefined || generation === undefined || message === undefined) return undefined;
-  const last = message.content.length - 1;
-  const blocks = message.content.flatMap((part, index) => {
+  return { gen: `${run.taskId}:${run.turns}:${generation.attempt}`, since: message.timestamp, message };
+}
+
+/** The current partial answer, or `undefined` when the conversation is not writing one. A retry has no message: no text. */
+export function partialAnswerOf(live: LiveState | undefined): PartialAnswer | undefined {
+  const generation = generationOf(live);
+  if (generation === undefined) return undefined;
+  const last = generation.message.content.length - 1;
+  const blocks = generation.message.content.flatMap((part, index) => {
     const block = blockOf(part, index, last);
     return block === undefined ? [] : [block];
   });
   if (blocks.length === 0) return undefined;
-  return { gen: `${run.taskId}:${run.turns}:${generation.attempt}`, since: message.timestamp, blocks };
+  return { gen: generation.gen, since: generation.since, blocks };
 }
 
 /** Whether two values say the same thing; a watch skips a commit that changed only something the answer does not show. */

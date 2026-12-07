@@ -1,3 +1,4 @@
+import type { BlockEvent } from "@pivot/extension-api";
 import type { ConsoleCore, ConversationEntry, ConversationRef, EntryWatch, PartialAnswer } from "@pivot/core";
 
 // One core watch per open stream. The console's Hub ref-counted one subscription per conversation to share one Unix
@@ -9,6 +10,7 @@ const BATCH = 10;
 interface StreamSink {
   entries(entries: readonly ConversationEntry[]): void;
   partial(partial: PartialAnswer | undefined): void;
+  block(event: BlockEvent): void;
   end(reason?: string): void;
 }
 
@@ -18,10 +20,16 @@ export interface OpenStream {
   stop(): Promise<void>;
 }
 
-type PendingFrame = { readonly kind: "entries"; readonly entries: readonly ConversationEntry[] } | { readonly kind: "partial"; readonly partial: PartialAnswer | undefined };
+/** What a stream carries for the answer being written: a page that understands blocks asks for those, an older one for snapshots. */
+type StreamFrames = "partial" | "blocks";
+
+type PendingFrame =
+  | { readonly kind: "entries"; readonly entries: readonly ConversationEntry[] }
+  | { readonly kind: "partial"; readonly partial: PartialAnswer | undefined }
+  | { readonly kind: "block"; readonly event: BlockEvent };
 
 /** Opens the watch now, so a conversation that does not exist fails here (`unknown_ticket`), before any framing. */
-export async function openStream(core: ConsoleCore, conversation: ConversationRef, after: string | undefined): Promise<OpenStream> {
+export async function openStream(core: ConsoleCore, conversation: ConversationRef, after: string | undefined, frames: StreamFrames = "partial"): Promise<OpenStream> {
   const pending: PendingFrame[] = [];
   let sink: StreamSink | undefined;
   const send = (entries: readonly ConversationEntry[]): void => {
@@ -33,17 +41,26 @@ export async function openStream(core: ConsoleCore, conversation: ConversationRe
       if (sink === undefined) pending.push({ kind: "entries", entries: [...entries] });
       else send(entries);
     },
-    (partial) => {
-      if (sink === undefined) pending.push({ kind: "partial", partial });
-      else sink.partial(partial);
-    },
+    frames === "partial"
+      ? (partial) => {
+          if (sink === undefined) pending.push({ kind: "partial", partial });
+          else sink.partial(partial);
+        }
+      : undefined,
+    frames === "blocks"
+      ? (events) => {
+          if (sink === undefined) for (const event of events) pending.push({ kind: "block", event });
+          else for (const event of events) sink.block(event);
+        }
+      : undefined,
   );
   return {
     start(opened) {
       sink = opened;
       for (const frame of pending.splice(0)) {
         if (frame.kind === "entries") send(frame.entries);
-        else opened.partial(frame.partial);
+        else if (frame.kind === "partial") opened.partial(frame.partial);
+        else opened.block(frame.event);
       }
       void watch.closed.then(() => opened.end("closed"));
     },

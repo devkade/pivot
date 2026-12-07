@@ -8,10 +8,9 @@ import fc from "fast-check";
 import { createActions, entriesOfView, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
-import { partialText } from "../src/state/rows.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus, StreamingAnswer } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
@@ -54,6 +53,9 @@ class FakeEventSource {
   }
   pushPartial(partial: StreamingAnswer | null): void {
     this.onmessage?.({ data: JSON.stringify({ type: "partial", partial }) });
+  }
+  pushBlock(event: StreamingEvent): void {
+    this.onmessage?.({ data: JSON.stringify({ type: "block", block: event }) });
   }
 }
 
@@ -298,6 +300,7 @@ test("a followed conversation merges its history, then streams after its newest 
   await settle();
   assert.equal(streams.open.length, 1);
   assert.equal(streams.open[0]!.url.searchParams.get("after"), "1", "the stream starts after what the history page gave");
+  assert.equal(streams.open[0]!.url.searchParams.get("blocks"), "1", "the page asks for block events");
   streams.open[0]!.push([{ id: "2", at: 2, kind: "assistant", text: "hello" }]);
   await settle();
   assert.deepEqual([...store.state.conversations.get("main")!.entries.keys()], ["1", "2"]);
@@ -328,6 +331,36 @@ test("a followed conversation shows the answer being written, then drops it when
   streams.open[0]!.onerror?.();
   await settle();
   assert.equal(store.state.conversations.get("main")?.partial, undefined, "a lost stream drops the row instead of freezing it");
+  release();
+});
+
+test("a block stream builds the provisional row block by block, and its end drops it", async () => {
+  const { actions, store, streams } = harness();
+  const release = actions.watch(MAIN);
+  await settle();
+  const source = streams.open[0]!;
+  const gen = "task-1:0:1";
+  const open = (id: string, index: number, kind: "text" | "thinking") => source.pushBlock({ type: "block.open", conversation: "main", gen, id, index, kind, at: 1_000 });
+  open(`${gen}#0.0`, 0, "text");
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.0`, text: "half" });
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, {
+    gen,
+    since: 1_000,
+    blocks: [{ id: `${gen}#0.0`, index: 0, kind: "text", text: "half", closed: false }],
+  });
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.0`, text: " an answer" });
+  source.pushBlock({ type: "block.close", conversation: "main", gen, id: `${gen}#0.0` });
+  open(`${gen}#0.1`, 0, "text");
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.1`, text: "rest" });
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial?.blocks, [
+    { id: `${gen}#0.0`, index: 0, kind: "text", text: "half an answer", closed: true },
+    { id: `${gen}#0.1`, index: 0, kind: "text", text: "rest", closed: false },
+  ]);
+  source.pushBlock({ type: "generation.end", conversation: "main", gen, entryIds: ["2.0"] });
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "the generation's end drops the row");
   release();
 });
 
@@ -363,7 +396,6 @@ test("a partial answer draws only prose, and All tags each Ticket's answer with 
     ],
   };
   store.state.conversations.set("ticket:T1", { entries: new Map(), oldest: undefined, exhausted: false, loaded: true, error: undefined, partial });
-  assert.equal(partialText(partial), "half\n\nrest");
   assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-T1" }]);
   assert.deepEqual(partialsOfView(store.state, MAIN), [], "Main's answer is not part of All");
 });

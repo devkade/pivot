@@ -39,6 +39,7 @@ test("an Executor answer shows while it is written, then the committed entry rep
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
     await page.waitForSelector(`${STREAM} >> text=write the answer`);
+    assert.equal(server.follows.some((follow) => follow.conversation === "T1" && follow.blocks), true, "the page asked for block events");
     const base = { gen: "task-1:0:1", since: Date.now() };
     const first: PartialAnswer = { ...base, blocks: [{ index: 0, kind: "text", text: "The first **half", closed: false }] };
     server.partial("T1", first);

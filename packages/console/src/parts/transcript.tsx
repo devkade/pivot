@@ -5,7 +5,7 @@
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
-import { partialText, type Row, type RunSummary, type ThoughtItem, type ToolItem } from "../state/rows.ts";
+import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
@@ -287,14 +287,18 @@ function AssistantRow({ row, now, markdownKey }: RowProps) {
 
 /** The answer being written now: a normal assistant row whose text grows, replaced by the entry when it commits. */
 export function StreamingRow({ partial, tag, now }: { readonly partial: StreamingAnswer; readonly tag?: string; readonly now?: number }) {
-  const text = partialText(partial);
-  if (text.length === 0) return null;
+  const blocks = partial.blocks.filter((block) => block.kind === "text" && block.text.length > 0);
+  if (blocks.length === 0) return null;
   return (
     <div className={cx(ROW, "assistant", "streaming", COLUMN)} data-row-key={`partial:${partial.gen}`}>
       <Tag label={tag} />
       <div className="prose">
-        {/* Markers the answer has not closed yet (`**bold`, an open fence) draw as what they will be, not as plain text. */}
-        <Markdown text={text} cacheKey={`partial:${partial.gen}`} streaming />
+        {/* One Markdown block per element: a closed block is lexed once and kept, and only the open tail is lexed again.
+            The open block also draws the markers it has not closed yet as what they will become. */}
+        {blocks.map((block) => {
+          const key = block.id ?? `${partial.gen}#${block.index}`;
+          return <Markdown key={key} text={block.text} cacheKey={`partial:${partial.gen}:${key}`} streaming={!block.closed} />;
+        })}
       </div>
       <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0 text-faint">
         <Stamp at={partial.since} now={now} footer />

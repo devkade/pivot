@@ -4,6 +4,7 @@ export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { entryId, isEntryId } from "./entry.ts";
 export type { EntryId } from "./entry.ts";
+export type { BlockCloseEvent, BlockDeltaEvent, BlockEvent, BlockKind, BlockMeta, BlockOpenEvent, GenerationEndEvent } from "./block-events.ts";
 export { ATTACH_POINTS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";

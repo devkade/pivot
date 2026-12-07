@@ -6,17 +6,9 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { toolSummary } from "./tools.ts";
-import type { Entry, StreamingAnswer, Usage } from "./types.ts";
+import type { Entry, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
-
-/** The prose of the answer being written; thinking and tool calls are not text the page draws. */
-export function partialText(partial: StreamingAnswer): string {
-  return partial.blocks
-    .filter((block) => block.kind === "text")
-    .map((block) => block.text)
-    .join("\n\n");
-}
 
 const ERROR_LINE_MAX = 120;
 

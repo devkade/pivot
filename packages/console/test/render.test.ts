@@ -313,6 +313,28 @@ test("the answer being written is an assistant row with its tag and a writing li
   assert.match(root.textContent, /작성 중…/);
 });
 
+test("the answer being written draws each text block once, in order, and no thinking or tool block", () => {
+  const partial = {
+    gen: "task-1:0:1",
+    since: 1_000,
+    blocks: [
+      { id: "task-1:0:1#0.0", index: 0, kind: "text" as const, text: "first paragraph", closed: true },
+      { id: "task-1:0:1#0.1", index: 0, kind: "text" as const, text: "| name | value |\n| --- | --- |\n| alpha | 1 |", closed: true },
+      { id: "task-1:0:1#0.2", index: 0, kind: "text" as const, text: "```mermaid\ngraph TD; A-->B\n```", closed: false },
+      { id: "task-1:0:1#0.3", index: 0, kind: "text" as const, text: "a closed **marker", closed: true },
+      { id: "task-1:0:1#1", index: 1, kind: "thinking" as const, text: "not drawn", closed: true },
+    ],
+  };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial }));
+  const prose = only(root, "prose");
+  assert.equal(prose.children.length, 4, "one element per text block");
+  assert.equal(prose.children[0]?.textContent, "first paragraph");
+  assert.match(prose.children[1]?.textContent ?? "", /alpha/);
+  assert.equal(tagged(prose.children[2] as Fake, "code-block").length, 1, "the fence is drawn as one code block of its own");
+  assert.equal(prose.children[3]?.textContent, "a closed **marker", "a closed block keeps a marker the answer never closed as text");
+  assert.equal(root.textContent.includes("not drawn"), false, "thinking is not prose");
+});
+
 test("a finished Ticket's result draws a code block with its own copy button", () => {
   const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
   const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");

@@ -33,6 +33,7 @@ test("a partial answer is its own frame, and a clear follows the entries it clea
   opened.start({
     entries: (entries) => void frames.push(`entries:${entries.length}`),
     partial: (partial) => void frames.push(partial === undefined ? "partial:none" : `partial:${partial.gen}`),
+    block: () => undefined,
     end: () => undefined,
   });
   fake.entries([ENTRY]);
@@ -51,6 +52,7 @@ test("a partial that arrives while the stream is still opening is held in order 
   opened.start({
     entries: (entries) => void frames.push(`entries:${entries.length}`),
     partial: (partial) => void frames.push(partial === undefined ? "partial:none" : `partial:${partial.gen}`),
+    block: () => undefined,
     end: () => undefined,
   });
   assert.deepEqual(frames, ["partial:task-1:0:1", "entries:1"], "what happened first is sent first");

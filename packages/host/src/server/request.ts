@@ -24,7 +24,7 @@ export type Request =
   | { readonly kind: "ticket"; readonly ticketId: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
-  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string }
+  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
   | { readonly kind: "agents"; readonly conversation?: ConversationRef }
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
   | { readonly kind: "models" }
@@ -309,7 +309,8 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/follow") {
         const after = optional("after");
-        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }) };
+        const blocks = query.get("blocks") === "1";
+        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }), ...(blocks ? { blocks: true } : {}) };
       }
       if (path === "/api/agents") return { kind: "agents", conversation: conversationOfString(query.get("conversation")) };
       if (path === "/api/agent") return { kind: "agent", conversation: conversationOfString(query.get("conversation")) };

@@ -4,7 +4,7 @@
 
 import { conversationParam, viewKey, viewOfKey } from "../store.ts";
 import { answerWords } from "../status.ts";
-import type { Entry, Page, StreamingAnswer, View } from "../types.ts";
+import type { Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
@@ -25,6 +25,39 @@ export function addEntries(ctx: Context, view: View, entries: readonly Entry[], 
 
 function onPartial(ctx: Context, view: View, partial: StreamingAnswer | undefined): void {
   conversationIn(ctx.state, view).partial = partial;
+  ctx.state.lastEventAt = ctx.now();
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+/** Applies one block event; a block's open creates or replaces its place in the provisional row. */
+function onBlock(ctx: Context, view: View, event: StreamingEvent): void {
+  const conversation = conversationIn(ctx.state, view);
+  if (event.type === "generation.end") {
+    if (conversation.partial?.gen !== event.gen) return;
+    conversation.partial = undefined;
+    ctx.state.lastEventAt = ctx.now();
+    ctx.store.emit("conversation", viewKey(view));
+    return;
+  }
+  const current = conversation.partial?.gen === event.gen ? conversation.partial : undefined;
+  if (event.type === "block.open") {
+    const row: StreamingAnswer = current ?? { gen: event.gen, since: event.at, blocks: [] };
+    const block = { id: event.id, index: event.index, kind: event.kind, text: "", closed: false };
+    const at = row.blocks.findIndex((each) => each.id === event.id);
+    conversation.partial = { ...row, blocks: at < 0 ? [...row.blocks, block] : row.blocks.map((each, index) => (index === at ? block : each)) };
+  } else {
+    if (current === undefined) return;
+    const found = current.blocks.some((block) => block.id === event.id);
+    if (!found) return;
+    conversation.partial = {
+      ...current,
+      blocks: current.blocks.map((block) => {
+        if (block.id !== event.id) return block;
+        if (event.type === "block.delta") return { ...block, text: block.text + event.text };
+        return { ...block, closed: true, ...(event.text === undefined ? {} : { text: event.text }) };
+      }),
+    };
+  }
   ctx.state.lastEventAt = ctx.now();
   ctx.store.emit("conversation", viewKey(view));
 }
@@ -82,6 +115,7 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
     onOpen: () => setConnected(ctx, true),
     onEntries: (entries) => onEntries(ctx, view, entries),
     onPartial: (partial) => onPartial(ctx, view, partial),
+    onBlock: (event) => onBlock(ctx, view, event),
     // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
     onError: () => {
       if (holder.closed) return;
