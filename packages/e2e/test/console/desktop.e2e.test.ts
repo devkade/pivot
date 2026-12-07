@@ -756,11 +756,11 @@ test("the sidebar + opens the new-Workspace dialog: name, five layouts, a previe
   }
 });
 
-test("the palette's 새 Workspace row opens the dialog, and the sidebar hint offers no compose entry", async () => {
+test("the palette's 새 Workspace row opens the dialog, and the sidebar carries no hint and no compose entry", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
   try {
-    assert.equal(await page.locator(".sidebar .ws-add-hint").count(), 0, "the owner's direction: the hint does not offer composing a Workspace");
-    assert.equal(await page.locator(".sidebar .ws-hint").textContent(), "Workspace는 지금 Inbox와 Main이에요.", "the hint states the two workspaces");
+    assert.equal(await page.locator(".sidebar .ws-hint").count(), 0, "the owner's direction: the sidebar carries no hint");
+    assert.equal(await page.locator(".sidebar .ws-add-hint").count(), 0, "the owner's direction: the sidebar does not offer composing a Workspace");
     await page.keyboard.press("Control+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["새 Workspace…"]);

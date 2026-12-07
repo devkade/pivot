@@ -10,9 +10,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
-- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**: the Workspace list is Inbox and Main, and
-  the hint under it says so and nothing more. The sidebar's `+` and the palette's **새 Workspace…** row still open the
-  stub dialog (`desktop.e2e.test.ts`).
+- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**, nor the hint under the Workspace list: the
+  list is Inbox and Main, and nothing stands between it and the Ticket list. The sidebar's `+` and the palette's
+  **새 Workspace…** row still open the stub dialog (`desktop.e2e.test.ts`).
 - The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
   (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
   each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
