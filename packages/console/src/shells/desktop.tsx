@@ -99,13 +99,14 @@ export function Desktop() {
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
   const folded = !narrow && state.listHidden;
-  const inboxListShown = narrow ? inboxShown : !state.listHidden;
   // The rail summarizes the Inbox: who is waiting on a person, then one dot per in-flight Ticket in the list's order.
   const inFlight = sortInFlight(state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
   const waiting = inFlight.filter((ticket) => ticket.status === "blocked" || ticket.status === "attention").length;
   const dots = inFlight.map((ticket) => ({ id: ticket.ticketId, title: ticket.title || ticket.ticketId, tone: lookOf(ticket.status).tone }));
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
+  // An enlarged Main makes the body - and the Inbox inside it - invisible and inert, so it is not in sight.
+  const inboxListShown = !wide && (narrow ? inboxShown : !state.listHidden);
   const right = state.sidebarSide === "right";
   const tab = state.view.kind !== "main";
   const sideLabel = right ? "사이드바는 왼쪽으로, Main은 오른쪽으로 이동" : "사이드바는 오른쪽으로, Main은 왼쪽으로 이동";
@@ -132,18 +133,27 @@ export function Desktop() {
     setPeek(undefined);
   }
 
+  function toggleInbox() {
+    rememberFocus();
+    if (inboxListShown) {
+      if (narrow) setPeek(undefined);
+      else actions.setListHidden(true);
+      return;
+    }
+    if (wide) actions.setMainWide(false);
+    if (narrow) setPeek("inbox");
+    else actions.setListHidden(false);
+  }
+
   useStoreEvent("frame", rememberFocus);
   // Every Inbox entry point (the sidebar, the palette) ends here; a narrow window opens its overlay too.
   useStoreEvent("inbox", () => {
     rememberFocus();
     if (narrow) setPeek("inbox");
   });
-  // The palette's list row ends in the same place as the header and `]`: the saved rail wide, the overlay narrow.
-  useStoreEvent("inbox-list", () => {
-    rememberFocus();
-    if (narrow) setPeek((now) => (now === "inbox" ? undefined : "inbox"));
-    else actions.setListHidden(!store.state.listHidden);
-  });
+  // The palette's list row and `]` show the Inbox when it is not in sight (an enlarged Main hides the body), else
+  // fold it: the saved rail wide, the overlay narrow.
+  useStoreEvent("inbox-list", toggleInbox);
   useStoreEvent("panel", rememberFocus);
   useStoreEvent("view", closePeek);
   // The palette shows the fold or unfold its row would perform, whatever made the list visible.
@@ -188,16 +198,11 @@ export function Desktop() {
       if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
       event.preventDefault();
-      if (narrow) {
-        setPeek((now) => (now === "inbox" ? undefined : "inbox"));
-        return;
-      }
-      rememberFocus();
-      actions.setListHidden(!store.state.listHidden);
+      actions.toggleInboxList();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [narrow, actions, store, rememberFocus]);
+  }, [actions]);
 
   function setSidebarShown(next: boolean) {
     if (narrow) {

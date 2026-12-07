@@ -66,10 +66,11 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
       setActive(0);
       input.current?.focus();
     } else {
-      // An overlay can have taken the opener's place meanwhile: a focus target inside an inert subtree is no target.
+      // An overlay can have taken the opener's place meanwhile: neither an inert nor a hidden target can take focus.
+      const visible = (node: HTMLElement) => node.isConnected && node.closest("[inert]") === null && node.checkVisibility();
       const before = focusBefore.current;
-      const back = before instanceof HTMLElement && before !== document.body && before.isConnected && before.closest("[inert]") === null ? before : fallbackFocus();
-      back?.focus();
+      const back = before instanceof HTMLElement && before !== document.body && visible(before) ? before : fallbackFocus();
+      if (back && visible(back)) back.focus();
     }
   }, [open, fallbackFocus]);
 

@@ -270,3 +270,24 @@ test("the palette's Inbox opens the phone list, its list row toggles it, and Mai
     await context.close();
   }
 });
+
+test("folding the phone list from the palette gives focus back to a visible control", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.click('.topbar [aria-label="목록"]');
+    await page.waitForSelector(".phone-list", { state: "visible" });
+    await page.focus(".phone-search");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".phone-list"), false, "the row folded the list");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.classList.contains("composer-input")),
+      true,
+      "focus goes to the visible composer, not the hidden search the palette was opened from",
+    );
+  } finally {
+    await context.close();
+  }
+});

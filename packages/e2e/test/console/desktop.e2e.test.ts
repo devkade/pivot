@@ -674,3 +674,47 @@ test("at a narrow width the palette's list row moves the same overlay as the hea
     await context.close();
   }
 });
+
+test("unfolding the Inbox from the palette brings it into sight over enlarged Main, wide and narrow", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
+  const wide = () => page.getAttribute("[data-main-wide]", "data-main-wide");
+  try {
+    await page.click(".inbox-fold");
+    assert.equal(await page.isVisible(".inbox"), false, "the list is folded");
+    await page.click(".mainbar-wide");
+    assert.equal(await wide(), "true", "Main covers the body");
+    assert.equal(await page.isVisible(".inbox"), false, "and the folded list with it");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 펴기]"], "the row says it will show the list");
+    await page.keyboard.press("Enter");
+    assert.equal(await wide(), "false", "the row brought Main back to its column");
+    assert.ok(await page.isVisible(".inbox"), "and the list into sight");
+    assert.equal(await page.isVisible(".inbox-rail"), false);
+    await page.click(".mainbar-wide");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("]");
+    assert.equal(await wide(), "false", "] does the same when Main is enlarged");
+    assert.ok(await page.isVisible(".inbox"));
+  } finally {
+    await context.close();
+  }
+});
+
+test("at a narrow width the palette's list row also reveals the overlay over enlarged Main", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
+  try {
+    await page.click(".toggle-sidebar");
+    await page.click('.ws-item:has-text("Main")');
+    assert.equal(await page.getAttribute("[data-main-wide]", "data-main-wide"), "true", "Main covers the body");
+    assert.equal(await page.isVisible(".inbox"), false);
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.getAttribute("[data-main-wide]", "data-main-wide"), "false", "the row brought Main back");
+    assert.ok(await page.isVisible(".inbox"), "and the overlay with it");
+  } finally {
+    await context.close();
+  }
+});
