@@ -40,6 +40,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
         actions.setMainWide(true);
       },
     },
+    { id: "new-workspace", group: "Workspace", label: "새 Workspace…", run: () => actions.setWorkspaceOpen(true) },
     {
       id: "fold-inbox",
       group: "보기",
