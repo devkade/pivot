@@ -23,6 +23,8 @@ interface Call {
   readonly method: string;
   readonly path: string;
   readonly body?: unknown;
+  /** The fetch cache mode: the build check reads `/app.js` from the cache once and revalidates it after. */
+  readonly cache?: string;
 }
 
 class Streams {
@@ -78,8 +80,8 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
     setItem: (key: string, value: string) => void stored.set(key, value),
     removeItem: (key: string) => void stored.delete(key),
   };
-  const fetch = async (url: URL, init?: { method?: string; body?: string }) => {
-    const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
+  const fetch = async (url: URL, init?: { method?: string; body?: string; cache?: string }) => {
+    const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.cache === undefined ? {} : { cache: init.cache }), ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
     calls.push(call);
     const answer = (await route(call)) ?? listed([], call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
     return {
@@ -515,8 +517,9 @@ test("a failed Health board read keeps the entries of the last read that worked"
 test("a page reloads itself when the host serves a new build, and not for the build it booted with", async () => {
   let tag = "etag-1";
   const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: tag } : undefined));
+  await actions.baselineBuild();
   await actions.refreshBuild();
-  assert.equal(reloads.count, 0, "the first read records the bundle this page loaded");
+  assert.equal(reloads.count, 0, "the bundle the page loaded is its baseline");
   await actions.refreshBuild();
   assert.equal(reloads.count, 0, "the same bundle again says nothing changed");
   tag = "etag-2";
@@ -526,10 +529,28 @@ test("a page reloads itself when the host serves a new build, and not for the bu
   assert.equal(reloads.count, 1, "a rebuilt bundle that held reloads the page");
 });
 
-test("a build check that cannot read the page keeps the page, and a send in flight holds the reload to the next check", async () => {
-  let tag: string | undefined = "etag-1";
-  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? { status: tag === undefined ? 503 : 200, body: null, ...(tag === undefined ? {} : { etag: tag }) } : undefined));
+test("the baseline is the bundle the page loaded, so a rebuild before the first check still reloads", async () => {
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: call.cache === "only-if-cached" ? "bundle-a" : "bundle-b" } : undefined));
+  await actions.baselineBuild();
   await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "the served bundle is the page's candidate, not its own code");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "a rebuild that landed before the first check is still a change");
+});
+
+test("a browser that will not answer without a request falls back to the first served read", async () => {
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? (call.cache === "only-if-cached" ? { status: 500, body: null } : { status: 200, body: null, etag: "served" }) : undefined));
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "no baseline read means no reload on the first served read");
+});
+
+test("a build check that cannot read the page keeps the page, and a send holds the reload to the next check", async () => {
+  let tag: string | undefined = "etag-1";
+  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? (tag === undefined ? { status: 503, body: null } : { status: 200, body: null, etag: tag }) : undefined));
+  await actions.baselineBuild();
   tag = undefined;
   await actions.refreshBuild();
   assert.equal(reloads.count, 0, "a host that serves no page is not a new build");
@@ -541,6 +562,21 @@ test("a build check that cannot read the page keeps the page, and a send in flig
   store.state.sending.delete("main");
   await actions.refreshBuild();
   assert.equal(reloads.count, 1, "the next check reloads once the send is over");
+});
+
+test("a send that starts while the check is in flight keeps the page, and the confirmed build waits for it", async () => {
+  let tag = "etag-1";
+  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: tag } : undefined));
+  await actions.baselineBuild();
+  tag = "etag-2";
+  await actions.refreshBuild();
+  const reading = actions.refreshBuild();
+  store.state.sending.add("main");
+  await reading;
+  assert.equal(reloads.count, 0, "the page a send just left is not replaced under it");
+  store.state.sending.delete("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "the confirmed build reloads at the next check");
 });
 
 test("a conversation released and taken again in one turn keeps its stream, as a shell swap does; released for good, it closes", async () => {
