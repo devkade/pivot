@@ -246,7 +246,7 @@ test("the palette's Inbox opens the phone list, its list row toggles it, and Mai
   try {
     assert.equal(await page.isVisible(".phone-list"), false, "the list starts closed");
     await page.keyboard.press("Control+KeyK");
-    assert.equal(await page.locator(".palette-row").count(), 4, "the phone lists only what it can do: no Main sidebar toggle");
+    assert.equal(await page.locator(".palette-row").count(), 5, "the phone lists what it can do, plus 새 Workspace…; no Main sidebar toggle");
     await page.fill(".palette-query", "Inbox");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
     await page.keyboard.press("Enter");

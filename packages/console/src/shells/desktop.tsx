@@ -295,7 +295,12 @@ export function Desktop() {
         )}
         hidden={!sideShown}
       >
-        <h2 className={cx("side-title px-4 pt-3", REGION_TITLE)}>Workspace</h2>
+        <div className="side-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
+          <h2 className={cx("side-title flex-1", REGION_TITLE)}>Workspace</h2>
+          <button type="button" className={cx(TB, "ws-add")} title="새 Workspace (구현 전)" aria-label="새 Workspace 만들기 (구현 전)" onClick={() => actions.setWorkspaceOpen(true)}>
+            <Icon name="plus" />
+          </button>
+        </div>
         <nav className="ws-items flex flex-col gap-1 px-2 py-2" aria-label="Workspace">
           <button
             type="button"
@@ -316,6 +321,13 @@ export function Desktop() {
             <span className="truncate">Main</span>
           </button>
         </nav>
+        <div className="ws-hint mx-2 mt-1 border-t border-hair px-2 py-2 text-xs">
+          <b className="block text-ink">Workspace는 지금 Inbox와 Main이에요.</b>
+          <span className="mt-1 block text-mute">{"Ticket과 Main을 원하는 배치로 모아 직접 만들 수 있게 될 예정입니다."}</span>
+          <button type="button" className="ws-add-hint mt-2 flex items-center gap-1 rounded-sm px-2 text-xs text-mute hover:bg-block hover:text-ink" onClick={() => actions.setWorkspaceOpen(true)}>
+            <Icon name="plus" size={14} /> 새 Workspace 구성해 보기
+          </button>
+        </div>
       </aside>
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
       <main aria-label="본문" className={cx("body flex min-h-0 min-w-0 flex-col [grid-area:body]", wide && "invisible")} inert={wide}>
