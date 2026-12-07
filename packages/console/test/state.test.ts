@@ -847,6 +847,44 @@ test("the Inbox workspace returns to the Ticket it had open and tells the shell 
   assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
 });
 
+test("an Inbox report row opens its Ticket's newest Report read, and the mark is kept across visits", () => {
+  const { actions, store, stored } = harness();
+  const heard: string[] = [];
+  store.on("inbox", () => heard.push("inbox"));
+  actions.openReport(ticket("T1"), 500);
+  assert.deepEqual(store.state.view, ticket("T1"), "the Ticket it names opens");
+  assert.equal(store.state.inboxRead.get("T1"), 500, "its report is read");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500 }, "the conversation is asked to show that card");
+  assert.deepEqual(JSON.parse(stored.get("pivot.inbox.read") ?? "{}"), { T1: 500 }, "the mark is kept between visits");
+  assert.ok(heard.includes("inbox"));
+
+  actions.markReportRead("T1", 400);
+  assert.equal(store.state.inboxRead.get("T1"), 500, "an older report never moves the mark back");
+  actions.markReportRead("T1", 600);
+  assert.equal(store.state.inboxRead.get("T1"), 600, "a newer one is read next");
+
+  actions.clearReportFocus();
+  assert.equal(store.state.reportFocus, undefined, "the conversation drew the card");
+  assert.deepEqual(savedChoices({ getItem: (key: string) => stored.get(key) ?? null }).inboxRead, { T1: 600 }, "a reload reads the marks back");
+});
+
+test("opening another view ends a report focus, so a later visit is not scrolled", () => {
+  const { actions, store } = harness();
+  actions.openReport(ticket("T1"), 500);
+  actions.open(ticket("T2"));
+  assert.equal(store.state.reportFocus, undefined);
+  actions.openReport(ticket("T2"), 700);
+  actions.open(MAIN);
+  assert.equal(store.state.reportFocus, undefined);
+});
+
+test("saved read marks drop what is not a Ticket id and a positive time", () => {
+  const saved = savedChoices({ getItem: (key: string) => (key === "pivot.inbox.read" ? JSON.stringify({ T1: 500, "": 10, T2: "soon", T3: -1 }) : null) });
+  assert.deepEqual(saved.inboxRead, { T1: 500 });
+  assert.deepEqual(initialState(saved).inboxRead, new Map([["T1", 500]]));
+  assert.deepEqual(savedChoices({ getItem: () => "not json" }).inboxRead, {}, "a broken record is no marks, not a broken page");
+});
+
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
   const { actions, store, streams } = harness();
   const release = actions.watch(MAIN);

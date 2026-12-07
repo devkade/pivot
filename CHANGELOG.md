@@ -46,6 +46,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
   every question as a Ticket attention item and lowers the questions into their own stored Interview surface; the answer
   route and the decision UI follow (`interview-surface.test.ts`).
+- The console's Inbox lists each Ticket's newest Report as an arrival beside the decisions that wait on a person: a
+  fresh report has an unread mark and its state, opening it marks it read, opens the Ticket on that report's card - the
+  newest one, with its diagram, chart, table or file - and a newer report than the mark is fresh again. Read reports
+  stay under a folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest
+  report's state, clipped text and time (`read-tickets.test.ts`, `inbox.test.ts`, `state.test.ts`,
+  `inbox-reports.e2e.test.ts`).
+  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
+  its A2UI surface (or its picture, on a Report from before surfaces), where the core admitted the report - and
+  becomes read only once the card is drawn; a newer report than the mark is fresh again. Read reports stay under a
+  folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest report's state,
+  clipped text, accept time and place in the Ticket's report count, and the Main entry carries the same pair so a card
+  is matched to the report it names (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`,
+  `inbox-reports.e2e.test.ts`).
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working

@@ -82,7 +82,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", ["rows", key], ["echo", key], ...specs);
+  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -111,6 +111,21 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     updateBottom(scroller);
   }
 
+  // An Inbox report row named this Ticket's newest Report: bring that card into view and mark it, so the person sees
+  // where the arrival is. Only the newest card, and only while the focus stands; a report the page does not hold yet
+  // is retried on the next draw rather than dropped.
+  function focusReport(rows: HTMLElement) {
+    const focus = state.reportFocus;
+    if (focus === undefined || view.kind !== "ticket" || focus.ticketId !== view.id) return;
+    const cards = rows.querySelectorAll<HTMLElement>(".row.report");
+    const card = cards[cards.length - 1];
+    if (card === undefined) return;
+    card.scrollIntoView({ block: "center" });
+    card.setAttribute("data-report-focus", "1");
+    setTimeout(() => card.removeAttribute("data-report-focus"), 2_000);
+    actions.clearReportFocus();
+  }
+
   useStoreEvent("sent", (sentKey) => {
     if (sentKey !== undefined && (sentKey === key || conversations.includes(sentKey))) jumpToBottom();
   });
@@ -135,14 +150,14 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       const saved = state.scroll.get(key);
       state.scroll.delete(key);
       restore(scroller, rows, saved);
-      updateBottom(scroller);
-      return;
+    } else {
+      const keep = keepRow.current;
+      keepRow.current = undefined;
+      const row = keep && rows.querySelector(rowSelector(keep.key));
+      if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
+      else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
     }
-    const keep = keepRow.current;
-    keepRow.current = undefined;
-    const row = keep && rows.querySelector(rowSelector(keep.key));
-    if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
-    else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+    focusReport(rows);
     updateBottom(scroller);
   });
 

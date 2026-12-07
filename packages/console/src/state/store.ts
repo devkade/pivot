@@ -31,6 +31,8 @@ export interface SavedChoices {
   readonly finishedOpen?: boolean;
   readonly mainHidden?: boolean;
   readonly listHidden?: boolean;
+  /** The newest Report of each Ticket a person has read, ticketId → its receivedAt. */
+  readonly inboxRead?: Readonly<Record<string, number>>;
   readonly sidebarHidden?: boolean;
   readonly sidebarSide?: string;
   readonly sidebarWidth?: number;
@@ -90,6 +92,12 @@ export interface State {
   mainWide: boolean;
   // The Inbox list folded to its 40 px rail. Kept between visits, like the sidebar's own choice.
   listHidden: boolean;
+  // The newest Report of each Ticket a person has read, kept between visits: ticketId → that report's receivedAt.
+  // A Report newer than the mark is the row the Inbox shows as unread.
+  inboxRead: Map<string, number>;
+  // The Ticket whose newest Report the Inbox opened, and which report: the Ticket's conversation scrolls that card
+  // into view, marks it, and clears this.
+  reportFocus: { readonly ticketId: string; readonly receivedAt: number } | undefined;
   // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
   // the last tab.
   inboxView: View | undefined;
@@ -117,6 +125,13 @@ export interface State {
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
+}
+
+/** Marks a saved read record takes only when it names a Ticket and a positive time; anything else is dropped. */
+function readReports(saved: SavedChoices["inboxRead"]): Map<string, number> {
+  const read = new Map<string, number>();
+  for (const [ticketId, at] of Object.entries(saved ?? {})) if (ticketId !== "" && Number.isFinite(at) && at > 0) read.set(ticketId, at);
+  return read;
 }
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
@@ -151,6 +166,8 @@ export function initialState(saved: SavedChoices = {}): State {
     mainHidden: saved.mainHidden === true,
     mainWide: false,
     listHidden: saved.listHidden === true,
+    inboxRead: readReports(saved.inboxRead),
+    reportFocus: undefined,
     inboxView: undefined,
     phoneList: false,
     inboxListShown: true,
