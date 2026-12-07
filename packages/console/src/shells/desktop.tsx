@@ -11,7 +11,6 @@ import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
 import { MAIN } from "../state/store.ts";
-import type { View } from "../state/types.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
 // At 1230 px, the 232 px Workspace sidebar, the 288 px Inbox list and the 380 px Main leave the body 330 px to read and
@@ -116,9 +115,6 @@ export function Desktop() {
 
   const frame = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
-  // The Ticket (or All) the Inbox had open, so its workspace can come back to it after Main.
-  const inboxView = useRef<View | undefined>(state.view.kind === "main" ? undefined : state.view);
-  const wasListHidden = useRef(state.listHidden);
 
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
@@ -130,21 +126,16 @@ export function Desktop() {
     else pendingFocus.current = undefined;
   }, []);
 
-  useEffect(() => {
-    if (state.view.kind !== "main") inboxView.current = state.view;
-  }, [state.view]);
-
   function closePeek() {
     rememberFocus();
     setPeek(undefined);
   }
 
-  useStoreEvent("frame", () => {
+  useStoreEvent("frame", rememberFocus);
+  // Every Inbox entry point (the sidebar, the palette) ends here; a narrow window opens its overlay too.
+  useStoreEvent("inbox", () => {
     rememberFocus();
-    // On a narrow window the same fold state opens and closes the list's overlay, so `]` reaches it there too.
-    if (store.state.listHidden === wasListHidden.current) return;
-    wasListHidden.current = store.state.listHidden;
-    if (narrow) setPeek(store.state.listHidden ? undefined : "inbox");
+    if (narrow) setPeek("inbox");
   });
   useStoreEvent("panel", rememberFocus);
   useStoreEvent("view", closePeek);
@@ -204,23 +195,14 @@ export function Desktop() {
     } else actions.setSidebarHidden(!next);
   }
 
-  // The Inbox workspace: Main goes back to its column and the Ticket it had open comes back, not an empty body. On a
-  // narrow window its list opens over the body as well.
-  function openInbox() {
-    actions.setMainWide(false);
-    if (state.view.kind === "main") {
-      const back = inboxView.current ?? state.tabs.at(-1);
-      if (back !== undefined) actions.open(back);
-    }
-    if (narrow) {
-      actions.setListHidden(false);
-      setPeek("inbox");
-    }
-  }
-
-  // Folding from the pane's own header or its handle; the frame event moves focus to the rail.
+  // Folding from the pane's own header or its handle. A narrow window folds its overlay with the same gesture that `]`
+  // uses, so the header and the key never disagree; a wide one saves the fold to its rail.
   function foldInbox() {
     rememberFocus();
+    if (narrow) {
+      setPeek(undefined);
+      return;
+    }
     actions.setListHidden(true);
   }
 
@@ -303,7 +285,7 @@ export function Desktop() {
             type="button"
             className={cx("ws-item flex min-h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm", wide ? "text-mute hover:bg-block hover:text-ink" : "bg-block text-ink")}
             aria-current={wide ? undefined : "page"}
-            onClick={openInbox}
+            onClick={() => actions.openInbox()}
           >
             <Icon name="inbox" />
             <span className="truncate">Inbox</span>

@@ -22,6 +22,7 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
   const open = state.paletteOpen;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const focusBefore = useRef<Element | null>(null);
   const wasOpen = useRef(false);
   const [query, setQuery] = useState("");
@@ -29,7 +30,7 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
 
   // The frame's actions, named as they are on screen. A label reads the state it would change.
   const items: PaletteItem[] = [
-    { id: "inbox", group: "Workspace", label: "Inbox 열기", run: () => actions.setMainWide(false) },
+    { id: "inbox", group: "Workspace", label: "Inbox 열기", run: () => actions.openInbox() },
     {
       id: "main",
       group: "Workspace",
@@ -80,6 +81,17 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
     item.run();
   }
 
+  // Tab stays inside the dialog: the background is inert, and the first and last controls wrap.
+  function onTab(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab") return;
+    const nodes = [...(sheet.current?.querySelectorAll<HTMLElement>("input, button:not([disabled]), [href]") ?? [])].filter((node) => node.offsetParent !== null);
+    if (nodes.length === 0) return;
+    const index = nodes.indexOf(document.activeElement as HTMLElement);
+    const next = event.shiftKey ? (index <= 0 ? nodes.length - 1 : index - 1) : index === nodes.length - 1 || index === -1 ? 0 : index + 1;
+    event.preventDefault();
+    nodes[next]?.focus();
+  }
+
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -100,10 +112,12 @@ export function CommandPalette({ fallbackFocus }: { fallbackFocus: () => HTMLEle
       }}
     >
       <div
+        ref={sheet}
         className="palette-sheet w-[min(576px,calc(100vw_-_24px))] overflow-hidden rounded-lg border border-soft bg-paper shadow-[0_24px_60px_-12px_rgb(0_0_0/0.4)]"
         role="dialog"
         aria-modal="true"
         aria-label="명령 팔레트"
+        onKeyDown={onTab}
       >
         <input
           ref={input}

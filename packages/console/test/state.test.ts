@@ -634,6 +634,18 @@ test("the panel and an enlarged Main exclude each other: opening the panel shrin
   assert.equal(store.state.mainWide, true, "closing the panel leaves Main as it was");
 });
 
+test("the Inbox workspace returns to the Ticket it had open and tells the shell every time it is chosen", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T1"));
+  actions.open(MAIN);
+  const heard: string[] = [];
+  store.on("inbox", () => heard.push("inbox"));
+  actions.openInbox();
+  assert.deepEqual(store.state.view, ticket("T1"), "the Ticket it had open is selected again");
+  actions.openInbox();
+  assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
+});
+
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
   const { actions, store, streams } = harness();
   const release = actions.watch(MAIN);

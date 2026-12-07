@@ -126,7 +126,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status");
+  const { store, actions, state } = useStore("status", "palette");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -136,6 +136,7 @@ export function App() {
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
         href="#body"
+        inert={state.paletteOpen}
         onClick={(event) => {
           event.preventDefault();
           const content = contentOf(kind, store.state);
@@ -146,7 +147,7 @@ export function App() {
       >
         본문으로 건너뛰기
       </a>
-      <div id="app" data-shell={kind} className="peer h-full">
+      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       <div

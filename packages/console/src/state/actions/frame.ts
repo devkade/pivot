@@ -55,6 +55,8 @@ export function open(ctx: Context, view: View): void {
   setUnsaved(ctx, "phoneList", false);
   if (sameView(view, state.view)) return;
   state.view = view;
+  // The Inbox remembers what it had open, whichever way the view changed.
+  if (view.kind !== "main") state.inboxView = view;
   setTabs(ctx, withTab(state.tabs, view));
   // A view opens as it did the first time: its composer sends to its default, with no error left from before.
   state.targets.delete(viewKey(view));
@@ -91,6 +93,19 @@ export function frameActions(ctx: Context) {
     },
     /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
     setListHidden: (hidden: boolean) => setFrame(ctx, "listHidden", INBOX_HIDDEN_KEY, hidden),
+    /**
+     * The Inbox workspace, from any entry point: Main goes back to its column, the Ticket it had open comes back, and
+     * the shell opens its narrow overlay. Emits `inbox` every time, even when nothing else changed, so `]`, the
+     * header, the rail, the sidebar and the palette all end in the same place.
+     */
+    openInbox: (): void => {
+      if (state.mainWide) setUnsaved(ctx, "mainWide", false);
+      if (state.view.kind === "main") {
+        const back = state.inboxView ?? state.tabs.at(-1);
+        if (back !== undefined) open(ctx, back);
+      }
+      store.emit("inbox");
+    },
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
     setMainHidden(hidden: boolean) {
       if (hidden) setUnsaved(ctx, "mainWide", false);
