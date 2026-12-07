@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -753,9 +753,12 @@ export interface Core {
   /**
    * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
    * time. When `partialListener` is given, it also receives the answer being written (and `undefined` once that answer
-   * commits or the run ends), from the same watch value and without a second subscription. Without that listener the
-   * watch reads no partial answer and behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and
-   * `unavailable` (retryable) for a Ticket whose Executor conversation does not exist yet.
+   * commits or the run ends), from the same watch value and without a second subscription. When `blockListener` is
+   * given, it receives that answer as block events instead: each open, delta and close, then the generation's end with
+   * the committed entries that replace it. A watch that opens while an answer is in flight first receives the blocks
+   * still open, once; closed blocks are never replayed. Without those listeners the watch reads no partial answer and
+   * behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a
+   * Ticket whose Executor conversation does not exist yet.
    *
    * @slice S9
    */
@@ -763,6 +766,7 @@ export interface Core {
     input: WatchEntriesInput,
     listener: (entries: readonly ConversationEntry[]) => void,
     partialListener?: (partial: PartialAnswer | undefined) => void,
+    blockListener?: (events: readonly BlockEvent[]) => void,
   ): Promise<EntryWatch>;
 
   /**

@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
+import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type PartialAnswer } from "@pivot/core";
 import { startHostServer, type HostServer } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
@@ -88,6 +89,8 @@ export interface ConsoleServer {
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
   partial(conversation: string, partial: PartialAnswer | null): void;
+  /** Every follow the page has open: its conversation and whether it asked for block events. */
+  readonly follows: readonly { readonly conversation: string; readonly blocks: boolean }[];
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
   update(ticketId: string, change: Partial<FakeTicket>): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
@@ -105,7 +108,10 @@ function keyOf(conversation: unknown): string {
 type Listener = {
   readonly key: string;
   readonly listener: (entries: readonly FakeEntry[]) => void;
-  readonly partial: (partial: PartialAnswer | undefined) => void;
+  readonly partial?: (partial: PartialAnswer | undefined) => void;
+  readonly blocks?: (events: readonly BlockEvent[]) => void;
+  /** The generation a `partial` handed this listener, for the synthesised block events. */
+  gen?: string;
   readonly end: () => void;
 };
 
@@ -189,9 +195,9 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
     // A follow hears what `push` and `partial` hand it, until it stops or `dropFollows` ends it.
-    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"]) => {
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"], blocks: Listener["blocks"]) => {
       const { promise: closed, resolve: end } = Promise.withResolvers<void>();
-      const watch: Listener = { key: keyOf(input.conversation), listener, partial, end };
+      const watch: Listener = { key: keyOf(input.conversation), listener, ...(partial === undefined ? {} : { partial }), ...(blocks === undefined ? {} : { blocks }), end };
       listeners.add(watch);
       return { stop: async () => void listeners.delete(watch), closed };
     },
@@ -231,8 +237,29 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
   };
+  // A page that asks for blocks (`blocks=1`) gets events; this fake maps the snapshot it is handed onto them, as a core
+  // would, so the old and new frames both drive the same page stop.
   const partial = (conversation: string, value: PartialAnswer | null) => {
-    for (const each of listeners) if (each.key === conversation) each.partial(value ?? undefined);
+    for (const each of listeners) {
+      if (each.key !== conversation) continue;
+      if (each.partial !== undefined) {
+        each.partial(value ?? undefined);
+        continue;
+      }
+      if (each.blocks === undefined) continue;
+      const events: BlockEvent[] = [];
+      if (each.gen !== undefined && each.gen !== value?.gen) events.push({ type: "generation.end", conversation, gen: each.gen, entryIds: [] });
+      each.gen = value?.gen;
+      if (value !== null) {
+        for (const block of value.blocks) {
+          const id = `${value.gen}#${block.index}`;
+          events.push({ type: "block.open", conversation, gen: value.gen, id, index: block.index, kind: block.kind, at: value.since });
+          if (block.text !== "") events.push({ type: "block.delta", conversation, gen: value.gen, id, text: block.text });
+          if (block.closed) events.push({ type: "block.close", conversation, gen: value.gen, id });
+        }
+      }
+      each.blocks(events);
+    }
   };
   const update = (ticketId: string, change: Partial<FakeTicket>) => {
     const ticket = tickets.find((each) => each.ticketId === ticketId);
@@ -245,7 +272,22 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, aborted, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, partial, update, dropFollows, close: () => server.close() };
+  return {
+    url: `http://127.0.0.1:${server.port}/`,
+    sent,
+    stopped,
+    aborted,
+    compacted,
+    compaction: { hold: compaction.hold, release: compaction.release },
+    push,
+    partial,
+    get follows() {
+      return [...listeners].map((each) => ({ conversation: each.key, blocks: each.blocks !== undefined }));
+    },
+    update,
+    dropFollows,
+    close: () => server.close(),
+  };
 }
 
 /**

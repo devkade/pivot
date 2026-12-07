@@ -1,7 +1,9 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import type { BlockEvent } from "@pivot/extension-api";
 import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
+import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
@@ -132,6 +134,7 @@ export async function watchEntries(
   input: WatchEntriesInput,
   listener: (entries: readonly ConversationEntry[]) => void,
   partialListener?: (partial: PartialAnswer | undefined) => void,
+  blockListener?: (events: readonly BlockEvent[]) => void,
 ): Promise<EntryWatch> {
   const ref = validConversationRef(input.conversation, "entries");
   const after = input.after === undefined ? undefined : entryIdOf(input.after, "after");
@@ -140,12 +143,15 @@ export async function watchEntries(
   const handle = await conversation.watch(CTX, after === undefined ? { min: REPLAY_MIN, max: REPLAY_MAX } : { from: (after + 1) as EntryId, min: REPLAY_MIN, max: REPLAY_MAX });
 
   let last = after ?? (handle.value.entries.at(-1)?.id ?? 0);
+  const blocks = blockListener === undefined ? undefined : new BlockStream(ref === "main" ? "main" : ref.ticketId);
   const deliver = (entries: readonly EntryRecord[]): void => {
     const fresh = entries.filter((entry) => entry.id > last);
     if (fresh.length === 0) return;
     last = Math.max(...fresh.map((entry) => entry.id));
     const lines = fresh.flatMap(renderEntry);
     if (lines.length === 0) return;
+    // The committed output replaces the generation's provisional blocks; hold its ids until that generation ends.
+    blocks?.commit(lines.flatMap((line) => (line.kind === "assistant" || line.kind === "tool_call" || line.kind === "thinking" ? [line.id] : [])));
     try {
       listener(lines);
     } catch (error) {
@@ -155,10 +161,23 @@ export async function watchEntries(
   };
   let lastPartial: PartialAnswer | undefined;
   let partialSent = false;
+  let firstDocs = true;
   const deliverPartial = (docs: Readonly<Record<string, unknown>>): void => {
-    if (partialListener === undefined) return;
     // Durable wrote this document with LiveDoc's type; the view carries documents by their kind only.
     const live = docs[LiveDoc.definition.kind] as LiveState | undefined;
+    if (blocks !== undefined) {
+      const events = firstDocs ? blocks.initial(outputSnapshotOf(live)) : blocks.update(outputSnapshotOf(live));
+      firstDocs = false;
+      if (events.length > 0) {
+        try {
+          blockListener?.(events);
+        } catch (error) {
+          // a listener that throws must not end the watch
+          rt.reportExtension(error);
+        }
+      }
+    }
+    if (partialListener === undefined) return;
     const partial = partialAnswerOf(live);
     // Nothing to clear before the first text; after it, `undefined` is how the row goes away.
     if (partial === undefined && !partialSent) return;

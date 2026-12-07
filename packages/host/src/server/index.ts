@@ -122,6 +122,7 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
   stream.start({
     entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
     partial: (partial) => void res.write(`data: ${JSON.stringify({ type: "partial", partial: partial ?? null })}\n\n`),
+    block: (event) => void res.write(`data: ${JSON.stringify({ type: "block", block: event })}\n\n`),
     end: () => {
       cleanup();
       res.end();
@@ -156,13 +157,13 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     }
   };
 
-  const serveStream = async (res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string }): Promise<void> => {
+  const serveStream = async (res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }): Promise<void> => {
     const core = options.core();
     if (core === undefined) return sendError(res, { code: "unavailable", message: "Pivot is not open" });
     if (streams >= maxStreams) return sendError(res, { code: "too_many", message: "too many open streams" });
     // The slot is taken before the watch opens, so a follow that arrives during the await already counts it.
     streams += 1;
-    await serveFollow(res, openStream(core, follow.conversation, follow.after), () => { streams -= 1; });
+    await serveFollow(res, openStream(core, follow.conversation, follow.after, follow.blocks === true ? "blocks" : "partial"), () => { streams -= 1; });
   };
 
   const requestOf = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<Request | undefined> => {

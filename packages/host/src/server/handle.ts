@@ -13,7 +13,7 @@ export type Reply =
   | { readonly kind: "json"; readonly status: number; readonly body: unknown }
   | { readonly kind: "asset"; readonly name: string }
   // The shell opens the stream; `handle` decides nothing about SSE framing.
-  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string };
+  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean };
 
 export interface ServerIdentity {
   readonly instance: string;
@@ -254,7 +254,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     }
 
     case "follow":
-      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }) };
+      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }), ...(request.blocks === true ? { blocks: true } : {}) };
 
     case "agents":
       return handleAgents(request, deps, need);

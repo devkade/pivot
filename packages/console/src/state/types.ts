@@ -110,11 +110,12 @@ export interface OpenPicker {
   readonly which: "model" | "thinking";
 }
 
-/** What a part of the in-flight answer is: prose, the model's thinking, or a tool call (the core's PartialKind). */
-export type StreamingKind = "text" | "thinking" | "tool_call";
+/** What a part of the in-flight answer is: Markdown prose, thinking, a tool call or its result, or a Report (BlockKind). */
+export type StreamingKind = "text" | "thinking" | "tool_call" | "tool_result" | "report";
 
-/** One content part of the answer being written, by its index in the model message. */
+/** One block of the answer being written. `id` names it across its deltas; an older host's snapshot has none. */
 export interface StreamingBlock {
+  readonly id?: string;
   readonly index: number;
   readonly kind: StreamingKind;
   readonly text: string;
@@ -127,6 +128,13 @@ export interface StreamingAnswer {
   readonly since: number;
   readonly blocks: readonly StreamingBlock[];
 }
+
+/** One event of the core's block stream, as the follow stream carries it (the extension API's BlockEvent). */
+export type StreamingEvent =
+  | { readonly type: "block.open"; readonly conversation: string; readonly gen: string; readonly id: string; readonly index: number; readonly kind: StreamingKind; readonly at: number }
+  | { readonly type: "block.delta"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text: string }
+  | { readonly type: "block.close"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text?: string }
+  | { readonly type: "generation.end"; readonly conversation: string; readonly gen: string; readonly entryIds: readonly string[] };
 
 export interface ConversationState {
   readonly entries: Map<string, Entry>;

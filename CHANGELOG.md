@@ -37,6 +37,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The console's command palette has a **새 Workspace…** row; it opens a new-Workspace dialog with a name, five layout
   compositions, a live preview and a disabled **만들기** that says making one is not implemented. It is a stub: no
   Workspace is stored or compiled (`desktop.e2e.test.ts`).
+- The answer being written travels as block events (`block.open`, `block.delta`, `block.close`, `generation.end`)
+  instead of repeated snapshots when the page asks for them (`blocks=1`): a reconnecting page receives the blocks still
+  open, once, and never a closed block twice. pi, Claude Code and Codex output map onto the same sequence. The page
+  draws each text block on its own, so a settled block keeps its element tree and only the open one is drawn again;
+  the open block also draws the markers it has not closed yet as what they will become (`block-stream.test.ts`,
+  `block-adapters.test.ts`, `stream-blocks.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
 - An answer appears in the console while Main or an Executor writes it: the follow stream carries the in-flight text as
   blocks, a provisional assistant row grows under the transcript, and the committed entry replaces it without a
   duplicate. The console's Markdown is now drawn from marked's tokens as React elements (GFM tables, nested lists,
@@ -45,8 +51,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `partial-answer.test.ts`, `entries.test.ts`).
 - An answer still being written draws the markers it has not closed yet as what they will become: `**bold` is bold,
   `~~gone` struck, a backtick code span is code, and a fence is the code block it is becoming, so no marker flashes on
-  screen and then turns into formatting. A committed answer keeps a marker that never closed as text
-  (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
+  screen and then turns into formatting. A committed answer, and a block that has already closed while a later one
+  grows, keeps a marker that never closed as text (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
   "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
   two deliverables are independent only when neither needs the other's result and they share no file, a chain or a
