@@ -287,3 +287,15 @@
 .sh__token--number { color: var(--code-number); }
 .sh__token--comment { color: var(--faint); font-style: italic; }
 .sh__token--function, .sh__token--class { color: var(--brand); }
+
+/* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
+.row.report[data-report-focus] {
+  animation: report-focus 2s ease-out;
+}
+@keyframes report-focus {
+  0%, 25% { box-shadow: 0 0 0 2px var(--focus); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row.report[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
+}

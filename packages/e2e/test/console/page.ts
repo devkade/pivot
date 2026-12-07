@@ -64,6 +64,8 @@ export interface FakeTicket {
   readonly source?: string;
   /** Its open questions, oldest first, as the core lists them. */
   readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+  /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
 }
 
 export interface ConsoleFixture {

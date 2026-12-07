@@ -1,0 +1,102 @@
+// An Executor's Report reaches the Inbox as an arrival: the row, the unread mark, opening it on the Ticket's own report
+// card, and the marks that outlive a reload. The page, host routes and files are real; the core is the console fake.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { DESKTOP, launchBrowser, openConsole, startConsole } from "./page.ts";
+
+const AT = 1_790_000_000_000;
+
+let browser: Browser;
+before(async () => {
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+});
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+}
+
+const table = {
+  type: "table",
+  columns: ["case", "result"],
+  rows: [
+    ["10,000 steps", "9,840"],
+    ["peak energy drift", "3.1e-8"],
+  ],
+};
+
+const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT };
+
+test("a Report arrives in the Inbox, opens on the Ticket's card, and its read mark survives a reload", async () => {
+  const fixture = await startConsole({
+    tickets: [
+      { ticketId: "T1", title: "벤치 B 실행", status: "working", updatedAt: AT, latestReport: PROGRESS },
+      {
+        ticketId: "T2",
+        title: "설치 실패",
+        status: "blocked",
+        updatedAt: AT - 1000,
+        questions: [{ id: "q1", text: "호환되는 설치 패키지가 없습니다. 버전을 바꿀까요?", blocking: true, askedAt: AT - 2000 }],
+        latestReport: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", receivedAt: AT - 1000 },
+      },
+    ],
+    entries: {
+      T1: [
+        {
+          id: "r1",
+          at: AT,
+          kind: "report",
+          text: "[report ticket T1] state: progress; reply in thread fake\n벤치 B 62% · 08:45 종료 예상",
+          report: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", picture: table },
+        },
+      ],
+      T2: [{ id: "r2", at: AT - 1000, kind: "report", text: "Report: blocked.", report: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", ticketId: "T2" } }],
+      main: [{ id: "m1", at: AT, kind: "user", text: "start" }],
+    },
+  });
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
+  try {
+    await page.waitForSelector(".inbox-rows");
+    const bands = page.locator(".inbox-band");
+    assert.deepEqual(await bands.allTextContents(), ["결정1", "새 보고2"], "the decision and both arrivals are listed, each under its own band");
+    assert.equal(await page.locator('.inbox-row:has-text("버전을 바꿀까요?")').count(), 1, "the blocking question keeps its decision row");
+    assert.equal(await page.locator('.inbox-report:has-text("벤치 B 62%")').count(), 1, "the progress Report is an arrival");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "both reports are unread");
+    await shot(page, "after-inbox");
+
+    await page.click('.inbox-report:has-text("벤치 B 62%")');
+    await page.waitForSelector('.conv[data-view="ticket:T1"] .row.report');
+    await page.waitForSelector('.conv[data-view="ticket:T1"] .row.report[data-report-focus]');
+    const card = page.locator('.conv[data-view="ticket:T1"] .row.report').last();
+    assert.match((await card.textContent()) ?? "", /벤치 B 62%/, "the card is the Report the Inbox named");
+    assert.equal(await card.locator('.report-picture[data-picture="table"] table').count(), 1, "the #384 card draws the Report's picture");
+    await shot(page, "after-report");
+
+    const seen = page.locator(".inbox-seen");
+    assert.match((await seen.textContent()) ?? "", /읽은 보고1/, "the opened report moved under 읽은 보고");
+    assert.match((await seen.textContent()) ?? "", /벤치 B 62%/);
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "only the blocked Ticket's report stays unread");
+
+    await page.reload();
+    await page.waitForSelector(".inbox-rows");
+    assert.match((await page.locator(".inbox-seen").textContent()) ?? "", /벤치 B 62%/, "the read mark survives the reload");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "and does not come back unread");
+
+    fixture.update("T1", { latestReport: { state: "ready", text: "벤치 B 완료 · 9,840/10,000", receivedAt: AT + 5000 } });
+    await page.reload();
+    await page.waitForSelector('.inbox-report:has-text("벤치 B 완료")');
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "a newer Report than the mark is fresh again");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
