@@ -22,6 +22,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The console's Workspace sidebar has a **새 Workspace** `+` (and a footer hint) and the command palette a
+  **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
+  disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
+  (`desktop.e2e.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
   "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
   two deliverables are independent only when neither needs the other's result and they share no file, a chain or a

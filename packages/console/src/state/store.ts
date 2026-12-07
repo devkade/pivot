@@ -100,6 +100,8 @@ export interface State {
   query: string;
   // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
   paletteOpen: boolean;
+  // The new-Workspace dialog. UI only: nothing it shows can be created yet.
+  workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
   // What the last action did, said on the page's one status line.
@@ -147,6 +149,7 @@ export function initialState(saved: SavedChoices = {}): State {
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
     query: "",
     paletteOpen: false,
+    workspaceOpen: false,
     sheetOpen: false,
     status: "",
     echoes: new Map(),
@@ -156,12 +159,12 @@ export function initialState(saved: SavedChoices = {}): State {
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `inbox`, `inbox-list`,
- * `inbox-shown`, `sheet`, `status`, `echo` (viewKey).
+ * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * `inbox-list`, `inbox-shown`, `sheet`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "inbox" | "inbox-list" | "inbox-shown" | "sheet" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "sheet" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

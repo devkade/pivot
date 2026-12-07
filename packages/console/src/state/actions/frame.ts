@@ -164,6 +164,12 @@ export function panelActions(ctx: Context) {
       state.paletteOpen = shown;
       store.emit("palette");
     },
+    /** The new-Workspace dialog, UI only: it has no create path yet. */
+    setWorkspaceOpen(shown: boolean) {
+      if (state.workspaceOpen === shown) return;
+      state.workspaceOpen = shown;
+      store.emit("workspace");
+    },
     setSheetOpen(shown: boolean) {
       if (state.sheetOpen === shown) return;
       state.sheetOpen = shown;

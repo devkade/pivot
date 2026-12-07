@@ -557,7 +557,7 @@ test("Cmd/Ctrl+K opens the command palette, and its Inbox row folds and unfolds 
     await page.keyboard.press("Control+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "the palette's field has focus");
-    assert.equal(await page.locator(".palette-row").count(), 5, "the frame's actions");
+    assert.equal(await page.locator(".palette-row").count(), 6, "the frame's actions");
     await page.fill(".palette-query", "Inbox 목록");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
     await page.keyboard.press("Enter");
@@ -634,9 +634,11 @@ test("the palette keeps keyboard focus inside itself, makes the page inert and g
     assert.notEqual(await page.getAttribute("#app", "inert"), null, "the page behind the palette is inert");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true);
     await page.keyboard.press("Shift+Tab");
+    console.log("AFTER SHIFTTAB:", await page.evaluate(() => document.activeElement?.outerHTML.slice(0,120)));
     assert.equal(await insideSheet(), true, "Shift+Tab from the first control wraps to the last, inside the dialog");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-row")), true);
     await page.keyboard.press("Tab");
+    console.log("AFTER TAB:", await page.evaluate(() => document.activeElement?.outerHTML.slice(0,120)));
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "Tab from the last wraps to the field");
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible(".command-palette"), false);
@@ -714,6 +716,55 @@ test("at a narrow width the palette's list row also reveals the overlay over enl
     await page.keyboard.press("Enter");
     assert.equal(await page.getAttribute("[data-main-wide]", "data-main-wide"), "false", "the row brought Main back");
     assert.ok(await page.isVisible(".inbox"), "and the overlay with it");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the sidebar + opens the new-Workspace dialog: name, five layouts, a preview, a disabled 만들기, and focus that stays in", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
+  const dialog = ".workspace-dialog";
+  const preview = '.workspace-dialog .ws-lab:has-text("미리보기")';
+  try {
+    await page.focus(".sidebar .ws-add");
+    await page.click(".sidebar .ws-add");
+    await page.waitForSelector(dialog, { state: "visible" });
+    assert.notEqual(await page.getAttribute("#app", "inert"), null, "the page behind the dialog is inert");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-in")), true, "the name field has focus");
+    assert.equal(await page.locator(".ws-pre").count(), 5, "five compositions");
+    assert.equal(await page.isDisabled('.workspace-dialog button:has-text("만들기")'), true, "making one is not implemented");
+    assert.equal(await page.textContent(preview), "미리보기 · Inbox + Ticket");
+    await page.click('.ws-pre:has-text("2열")');
+    assert.equal(await page.textContent(preview), "미리보기 · 2열", "choosing a layout updates the preview");
+    await page.focus(".ws-in");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".workspace-dialog") !== null), true, "Shift+Tab wraps inside the dialog");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-in")), true, "Tab from the last control wraps to the field");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(dialog), false);
+    assert.equal(await page.getAttribute("#app", "inert"), null, "the page is usable again");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-add")), true, "focus goes back to the + that opened it");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the sidebar hint and the palette's 새 Workspace row open the same dialog", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
+  try {
+    await page.click(".ws-add-hint");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".workspace-dialog", { state: "hidden" });
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["새 Workspace…"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible(".workspace-dialog"), true, "the palette's row opens the dialog");
+    assert.equal(await page.isVisible(".command-palette"), false, "and closes the palette");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
   } finally {
     await context.close();
   }

@@ -3,6 +3,7 @@ import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
 import { CommandPalette } from "./parts/palette.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
+import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
 import { isSheetKey } from "./parts/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
@@ -43,6 +44,14 @@ function handleKey(event: KeyboardEvent, console: Console) {
     if (event.key === "Escape") {
       event.preventDefault();
       actions.setSheetOpen(false);
+    }
+    return;
+  }
+  // A dialog's field has every other key; only Escape is the page's.
+  if (state.workspaceOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setWorkspaceOpen(false);
     }
     return;
   }
@@ -126,7 +135,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status", "palette");
+  const { store, actions, state } = useStore("status", "palette", "workspace");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -136,7 +145,7 @@ export function App() {
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
         href="#body"
-        inert={state.paletteOpen}
+        inert={state.paletteOpen || state.workspaceOpen}
         onClick={(event) => {
           event.preventDefault();
           const content = contentOf(kind, store.state);
@@ -147,7 +156,7 @@ export function App() {
       >
         본문으로 건너뛰기
       </a>
-      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen}>
+      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       <div
@@ -160,6 +169,7 @@ export function App() {
         shell={kind}
         fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
       />
+      <WorkspaceDialog fallbackFocus={() => inputOf(kind, store.state)} />
       <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
     </>
   );
