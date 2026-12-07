@@ -218,6 +218,43 @@ for (const [viewport] of SIZES.slice(0, 3)) {
   });
 }
 
+test("1280 wide: the Ticket's send ends its bottom row 16 px from the pane edge, as Main's does", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows .row');
+      const placed = await page.evaluate(() => {
+        const one = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetParent !== null);
+        const of = (view: string) => {
+          const send = one(`.composer[data-view="${view}"] .composer-send`);
+          const foot = one(`.composer[data-view="${view}"] .composer-foot`);
+          const frame = one(`.composer[data-view="${view}"] .composer-frame`);
+          const pane = one(view === "main" ? "aside.mainbar" : "main.body");
+          if (!send || !foot || !frame || !pane) return undefined;
+          const box = send.getBoundingClientRect();
+          return {
+            inset: Math.round((pane.getBoundingClientRect().right - box.right) * 100) / 100,
+            size: `${box.width}x${box.height}`,
+            radius: getComputedStyle(frame).borderTopLeftRadius,
+            past: [...foot.children].filter((child) => child.getBoundingClientRect().right > box.right + 0.5).length,
+          };
+        };
+        return { main: of("main"), ticket: of("ticket:T1") };
+      });
+      assert.ok(placed.main && placed.ticket, `${colorScheme}: both composers are drawn`);
+      for (const [view, box] of Object.entries(placed)) {
+        assert.ok(box, `${colorScheme} ${view}: measured`);
+        assert.equal(box.size, "28x28", `${colorScheme} ${view}: the send is the decided 28 px`);
+        assert.equal(box.inset, 16, `${colorScheme} ${view}: the send is 16 px from the pane edge`);
+        assert.equal(box.radius, "12px", `${colorScheme} ${view}: the composer is one 12 px shell`);
+        assert.equal(box.past, 0, `${colorScheme} ${view}: nothing in the bottom row reaches past the send`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
   test(`${viewport.width} wide: Escape closes the panel or a picker from any focus, and focus returns to what opened it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);

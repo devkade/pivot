@@ -165,6 +165,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   person does changes, and an upgrade moves every in-flight period onto the new wait before Durable opens it, ending the
   old latch records, so a Ticket open during the upgrade still finishes (`follow-lifecycle.test.ts` DR1, `recovery/recovery-report.test.ts`,
   `recovery/recovery-latch.test.ts`, `verification/ticket-periods`).
+- The console's Ticket send takes the decided v24p shape: it ends the composer's bottom row 16 px from the pane's edge,
+  in line with Main's, as a 28 px brand button inside the one 12 px shell. Sending keeps no undo; the message only
+  appears in the transcript (`look.e2e.test.ts`).
 - Main is hidden and shown from one button: the title bar's toggle keeps one glyph in both states, and its pressed
   background says whether Main is open, the way the sidebar's button already did. Main's own header carried a second
   control on the close glyph for the same state, so one action read as two; it is gone (`desktop.e2e.test.ts`).
