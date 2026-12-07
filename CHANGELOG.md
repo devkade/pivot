@@ -7,6 +7,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**: the Workspace list is Inbox and Main, and
+  the hint under it says so and nothing more. The sidebar's `+` and the palette's **새 Workspace…** row still open the
+  stub dialog (`desktop.e2e.test.ts`).
 - The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
   (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
   each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
@@ -28,7 +31,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- The console's Workspace sidebar has a **새 Workspace** `+` (and a footer hint) and the command palette a
+- The console's Workspace sidebar has a **새 Workspace** `+` and the command palette a
   **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
   disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
   (`desktop.e2e.test.ts`).

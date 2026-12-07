@@ -756,13 +756,11 @@ test("the sidebar + opens the new-Workspace dialog: name, five layouts, a previe
   }
 });
 
-test("the sidebar hint and the palette's 새 Workspace row open the same dialog", async () => {
+test("the palette's 새 Workspace row opens the dialog, and the sidebar hint offers no compose entry", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
   try {
-    await page.click(".ws-add-hint");
-    await page.waitForSelector(".workspace-dialog", { state: "visible" });
-    await page.keyboard.press("Escape");
-    await page.waitForSelector(".workspace-dialog", { state: "hidden" });
+    assert.equal(await page.locator(".sidebar .ws-add-hint").count(), 0, "the owner's direction: the hint does not offer composing a Workspace");
+    assert.equal(await page.locator(".sidebar .ws-hint").textContent(), "Workspace는 지금 Inbox와 Main이에요.", "the hint states the two workspaces");
     await page.keyboard.press("Control+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["새 Workspace…"]);
