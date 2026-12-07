@@ -138,6 +138,12 @@ for (const { viewport, name } of viewports) {
         const broken = page.locator(`${TICKET} .row.report`).filter({ has: page.locator(".diagram-failed") });
         assert.match((await broken.textContent()) ?? "", /A broken diagram keeps this summary\./, "an invalid Mermaid keeps the Report's summary");
         assert.match((await broken.textContent()) ?? "", /flowchart LR/, "and shows its source");
+        const strays = await page.evaluate(() => ({
+          nodes: [...document.body.children].filter((element) => element.id.startsWith("dpivot-mermaid-")).map((element) => element.id),
+          errors: (document.body.textContent?.match(/Syntax error in text/g) ?? []).length,
+        }));
+        assert.deepEqual(strays.nodes, [], "a broken Mermaid leaves no temporary element in the page body");
+        assert.equal(strays.errors, 0, "and no Mermaid error diagram");
 
         await page.waitForSelector(`${TICKET} .row.report:has-text("An unknown picture keeps this summary.")`);
         assert.equal(await page.locator(`${TICKET} .report-picture[data-picture="gantt"]`).count(), 0, "an unknown picture draws nothing and hides nothing");
