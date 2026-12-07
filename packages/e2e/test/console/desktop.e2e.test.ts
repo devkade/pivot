@@ -445,3 +445,117 @@ test("a window narrowed and widened again keeps the wide sidebar choice the narr
     await context.close();
   }
 });
+
+// ---- the Inbox list folds to its rail (v24p F4) ---------------------------------------------------------------------
+
+const railDots = ".inbox-rail span[title]";
+
+test("the Inbox folds from its header and the rail unfolds it; the fold is kept for the next visit", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.click(".inbox-fold");
+    assert.equal(await page.isVisible(".inbox"), false, "the list is folded away");
+    assert.ok(await page.isVisible(".inbox-rail"), "the rail takes its place, 40 px wide");
+    assert.equal(await page.locator(".inbox-rail").evaluate((node) => node.getBoundingClientRect().width), 40);
+    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기", "nothing waits on a person in this fixture");
+    assert.equal(await page.locator(railDots).count(), 2, "one dot per in-flight Ticket");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-ink", "bg-ink"], "both working Tickets take the list's working tone");
+    await page.click(".inbox-rail");
+    assert.ok(await page.isVisible(".inbox"), "the rail brings the list back");
+    assert.equal(await page.isVisible(".inbox-rail"), false);
+    // A fold is a frame choice, kept like the sidebar's.
+    await page.click(".inbox-fold");
+    await page.reload();
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    assert.ok(await page.isVisible(".inbox-rail"), "the next visit opens folded");
+    assert.equal(await page.isVisible(".inbox"), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle folds it", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox-rail"), "] folds the list");
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox"), "] unfolds it again");
+    // The composer keeps its own ].
+    await page.focus('.composer[data-view="ticket:T1"] .composer-input');
+    await page.keyboard.press("]");
+    assert.equal(await page.inputValue('.composer[data-view="ticket:T1"] .composer-input'), "]");
+    assert.ok(await page.isVisible(".inbox"), "typing ] does not fold the list");
+    await page.dblclick(".gutter");
+    assert.ok(await page.isVisible(".inbox-rail"), "a double-click on the list|Ticket handle folds it");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the rail counts the Tickets waiting on a person and draws one dot per in-flight Ticket, in the list's order", async () => {
+  const rail = await startConsole({
+    tickets: [
+      { ticketId: "W1", title: "Working", status: "working", updatedAt: Date.now() },
+      { ticketId: "B1", title: "Blocked", status: "blocked", updatedAt: Date.now() - 1000, questions: [{ id: "q1", text: "which?", blocking: true, askedAt: Date.now() - 2000 }] },
+      { ticketId: "A1", title: "Attention", status: "attention", updatedAt: Date.now() - 500, questions: [{ id: "q2", text: "how?", blocking: false, askedAt: Date.now() - 1000 }] },
+      { ticketId: "C1", title: "Done", status: "completed", updatedAt: Date.now() - 90_000 },
+    ],
+    entries: { main: [{ id: "m1", at: Date.now(), kind: "user", text: "main entry 1" }] },
+  });
+  const { context, page } = await openConsole(browser, `${rail.url}#/main`, LAPTOP);
+  try {
+    await page.waitForSelector('.inbox .nav-item:has-text("Blocked")');
+    await page.click(".inbox-fold");
+    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 답을 기다리는 Ticket 2건");
+    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "2");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["Blocked", "Attention", "Working"], "the list's order, one dot each");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error", "bg-warn", "bg-ink"], "each dot takes the list's tone for its status");
+    assert.equal(await page.locator(railDots).count(), 3, "the finished Ticket has no dot");
+  } finally {
+    await context.close();
+    await rail.close();
+  }
+});
+
+test("on a narrow window ] opens and closes the Inbox over the body", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
+  try {
+    assert.equal(await page.isVisible(".inbox"), false, "the list starts closed");
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible(".inbox"), "] opens it over the body");
+    assert.equal(await page.isVisible(".inbox-rail"), false, "a narrow window has the overlay, not the rail");
+    await page.keyboard.press("]");
+    assert.equal(await page.isVisible(".inbox"), false, "] closes it");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Cmd/Ctrl+K opens the command palette, and its Inbox row folds and unfolds the list", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "the palette's field has focus");
+    assert.equal(await page.locator(".palette-row").count(), 5, "the frame's actions");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
+    await page.keyboard.press("Enter");
+    assert.ok(await page.isVisible(".inbox-rail"), "the row folded the list");
+    assert.equal(await page.isVisible(".command-palette"), false, "and closed the palette");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    assert.ok(await page.isVisible(".inbox"), "the same row unfolds it");
+    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".command-palette"), false, "Escape closes it");
+  } finally {
+    await context.close();
+  }
+});

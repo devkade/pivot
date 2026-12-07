@@ -32,6 +32,8 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     group: "패널",
     items: [
       { label: "Main 표시 또는 숨기기", keys: ["alt", "M"] },
+      { label: "명령 팔레트", keys: ["mod", "K"] },
+      { label: "Inbox 목록 접기 또는 펴기", keys: ["]"] },
       { label: "패널: 작업, 모델, Extension", keys: ["mod", "."] },
       { label: "팝오버 또는 패널 닫기", keys: ["esc"] },
       { label: "단축키", keys: ["mod", "\u21e7", "/"] },

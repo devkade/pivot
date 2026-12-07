@@ -7,7 +7,7 @@ import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { View } from "../types.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, MAIN_HIDDEN_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, TABS_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, MAIN_HIDDEN_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, TABS_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -17,7 +17,7 @@ function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit
 }
 
 // One of the desktop frame's on/off choices, kept for the next visit.
-function setFrame({ state, storage, store }: Context, field: "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
+function setFrame({ state, storage, store }: Context, field: "listHidden" | "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
   if (state[field] === on) return;
   state[field] = on;
   storage.setItem(key, on ? "1" : "0");
@@ -89,6 +89,8 @@ export function frameActions(ctx: Context) {
       }
       setUnsaved(ctx, "mainWide", wide);
     },
+    /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
+    setListHidden: (hidden: boolean) => setFrame(ctx, "listHidden", INBOX_HIDDEN_KEY, hidden),
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
     setMainHidden(hidden: boolean) {
       if (hidden) setUnsaved(ctx, "mainWide", false);
@@ -126,6 +128,11 @@ export function panelActions(ctx: Context) {
       state.finishedOpen = shown;
       storage.setItem(FINISHED_OPEN_KEY, shown ? "1" : "0");
       store.emit("sidebar");
+    },
+    setPaletteOpen(shown: boolean) {
+      if (state.paletteOpen === shown) return;
+      state.paletteOpen = shown;
+      store.emit("palette");
     },
     setSheetOpen(shown: boolean) {
       if (state.sheetOpen === shown) return;

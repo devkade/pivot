@@ -11,6 +11,7 @@ export const PANEL_TAB_KEY = "pivot.panel.tab";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
+export const INBOX_HIDDEN_KEY = "pivot.inbox.hidden";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
 export const SIDEBAR_SIDE_KEY = "pivot.sidebar.side";
 export const draftKey = (view: View): string => `pivot.draft.${viewKey(view)}`;
@@ -35,6 +36,7 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
+    listHidden: storage.getItem(INBOX_HIDDEN_KEY) === "1",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
     sidebarSide: storage.getItem(SIDEBAR_SIDE_KEY) ?? undefined,
   };
