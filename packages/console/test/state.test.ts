@@ -55,7 +55,7 @@ class FakeEventSource {
   }
 }
 
-type Answer = { status: number; body: unknown } | undefined;
+type Answer = { status: number; body: unknown; etag?: string } | undefined;
 // A route may answer later (a promise), as a slow server would.
 type Route = (call: Call) => Answer | Promise<Answer>;
 
@@ -69,6 +69,7 @@ function listed(tickets: readonly { ticketId: string; status?: string }[], call:
 }
 
 function harness(route: Route = () => undefined, randomId = () => "m-1", stored = new Map<string, string>()) {
+  const reloads = { count: 0 };
   FakeEventSource.streams = new Streams();
   const calls: Call[] = [];
   const timers: (() => void)[] = [];
@@ -81,14 +82,19 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
     const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
     calls.push(call);
     const answer = (await route(call)) ?? listed([], call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
-    return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+    return {
+      ok: answer.status < 400,
+      status: answer.status,
+      json: async () => answer.body,
+      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : null) },
+    };
   };
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
   const store = createStore(initialState());
   const topics: string[] = [];
   for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
-  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId });
-  return { store, actions, calls, timers, stored, topics, client, streams: FakeEventSource.streams };
+  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId, reload: () => void (reloads.count += 1) });
+  return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
 
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
@@ -504,6 +510,37 @@ test("a failed Health board read keeps the entries of the last read that worked"
   fail = true;
   await actions.refreshHealth();
   assert.deepEqual(store.state.health, { entries, failed: true, readAt });
+});
+
+test("a page reloads itself when the host serves a new build, and not for the build it booted with", async () => {
+  let tag = "etag-1";
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: tag } : undefined));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "the first read records the bundle this page loaded");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "the same bundle again says nothing changed");
+  tag = "etag-2";
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a changed id waits for a second read: a build being written is not a finished one");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "a rebuilt bundle that held reloads the page");
+});
+
+test("a build check that cannot read the page keeps the page, and a send in flight holds the reload to the next check", async () => {
+  let tag: string | undefined = "etag-1";
+  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? { status: tag === undefined ? 503 : 200, body: null, ...(tag === undefined ? {} : { etag: tag }) } : undefined));
+  await actions.refreshBuild();
+  tag = undefined;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a host that serves no page is not a new build");
+  tag = "etag-2";
+  await actions.refreshBuild();
+  store.state.sending.add("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a message being written is not reloaded away");
+  store.state.sending.delete("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "the next check reloads once the send is over");
 });
 
 test("a conversation released and taken again in one turn keeps its stream, as a shell swap does; released for good, it closes", async () => {

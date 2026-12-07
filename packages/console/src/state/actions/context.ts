@@ -19,6 +19,8 @@ export interface ActionDeps {
   readonly now?: () => number;
   /** Puts text on the clipboard (/copy); absent, there is none to write to. */
   readonly copy?: (text: string) => Promise<void>;
+  /** Loads the page again on new code; absent (a test), the page never reloads itself. */
+  readonly reload?: () => void;
 }
 
 /** A follow's handle: the stream once it is open, and whether it was closed before it could open. */
@@ -37,6 +39,10 @@ export interface Context {
   readonly randomId: () => string;
   readonly now: () => number;
   readonly copy: (text: string) => Promise<void>;
+  readonly reload: () => void;
+  // The served page's build id (`build.ts`): the first read records the one this page booted with, and a changed one
+  // reloads once it held for a second read.
+  readonly build: { seen: string | undefined; pending: string | undefined };
   // keyed by viewKey: { count, holder } for each conversation followed now.
   readonly follows: Map<string, { count: number; holder: Holder }>;
   // Each read of the list starts over; only the newest one started is applied.
@@ -53,6 +59,8 @@ export function createContext(deps: ActionDeps): Context {
     randomId: deps.randomId,
     now: deps.now ?? (() => Date.now()),
     copy: deps.copy ?? (() => Promise.reject(new Error("이 페이지는 클립보드에 쓸 수 없습니다"))),
+    reload: deps.reload ?? (() => undefined),
+    build: { seen: undefined, pending: undefined },
     follows: new Map(),
     listReads: { count: 0 },
   };
