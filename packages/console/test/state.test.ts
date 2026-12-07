@@ -323,6 +323,25 @@ test("a followed conversation shows the answer being written, then drops it when
   release();
 });
 
+test("loading older assistant history keeps the answer that is still being written", async () => {
+  const { actions, store, streams } = harness((call) => {
+    if (!call.path.startsWith("/api/history")) return undefined;
+    return call.path.includes("before=")
+      ? { status: 200, body: { items: [{ id: "1", at: 1_000, kind: "assistant", text: "an older answer" }], next: undefined } }
+      : { status: 200, body: { items: [{ id: "2", at: 2_000, kind: "assistant", text: "the previous answer" }], next: "1" } };
+  });
+  const release = actions.watch(MAIN);
+  await settle();
+  const partial: StreamingAnswer = { gen: "task-1:0:1", since: 3_000, blocks: [{ index: 0, kind: "text", text: "half", closed: false }] };
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  await actions.loadOlder(MAIN);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial, "a person reading earlier messages does not lose the answer being written");
+  assert.equal(store.state.conversations.get("main")?.entries.has("1"), true, "the older page did merge");
+  release();
+});
+
 test("a partial answer draws only prose, and All tags each Ticket's answer with its Ticket", async () => {
   const { actions, store } = harness((call) => listed([{ ticketId: "T1", status: "working" }], call));
   await actions.refreshTickets();

@@ -12,13 +12,14 @@ import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } 
 
 const RETRY_MS = 2000;
 
-export function addEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
+export function addEntries(ctx: Context, view: View, entries: readonly Entry[], live = false): void {
   const conversation = conversationIn(ctx.state, view);
   conversation.loaded = true;
   conversation.error = undefined;
   for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
-  // A committed answer replaces the provisional row even if the clear frame is lost with the connection.
-  if (entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
+  // A live answer replaces the provisional row even if the clear frame is lost with the connection. A history page may
+  // sit before the answer being written, so loading older messages must not take it away.
+  if (live && entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
   ctx.store.emit("conversation", viewKey(view));
 }
 
@@ -59,7 +60,7 @@ async function mergeHistory(ctx: Context, view: View, holder: Holder, retry: () 
 
 function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
   ctx.state.lastEventAt = ctx.now();
-  addEntries(ctx, view, entries);
+  addEntries(ctx, view, entries, true);
   // The finished answers are said once, as the stream brings them, in one line for the batch (a later one would
   // overwrite an earlier); a history page read on (re)open is never said.
   const name = view.kind === "main" ? "Main" : ticketOf(ctx.state, view)?.title || (view.kind === "ticket" ? view.id : "");
