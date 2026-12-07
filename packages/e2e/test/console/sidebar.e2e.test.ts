@@ -29,7 +29,7 @@ after(async () => {
   await server?.close();
 });
 
-const rows = ".inbox .nav-item";
+const rows = ".sidebar .nav-item";
 
 test("every Ticket in flight is listed, Blocked then Attention first, each row saying its state in a word", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
@@ -50,17 +50,17 @@ test("the finished section counts every finished Ticket and shows them a page at
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   const finished = `${rows}[data-section="finished"]`;
   try {
-    await page.waitForSelector(".inbox .nav-section-toggle >> text=종료 (45)");
-    await page.click(".inbox .nav-section-toggle");
+    await page.waitForSelector(".sidebar .nav-section-toggle >> text=종료 (45)");
+    await page.click(".sidebar .nav-section-toggle");
     await page.waitForSelector(finished);
     assert.equal(await page.locator(finished).count(), 20);
-    await page.click(".inbox .nav-more");
+    await page.click(".sidebar .nav-more");
     await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 40, finished);
     assert.equal(await page.evaluate(() => document.activeElement?.querySelector(".nav-title")?.textContent), "Done 20", "focus moves to the first row the read added");
-    await page.click(".inbox .nav-more");
+    await page.click(".sidebar .nav-more");
     await page.waitForFunction((selector) => document.querySelectorAll(selector).length === 45, finished);
-    assert.equal(await page.isVisible(".inbox .nav-more"), false, "nothing more to show");
-    assert.ok(await page.isVisible(".inbox .nav-section-toggle >> text=종료 (45)"));
+    assert.equal(await page.isVisible(".sidebar .nav-more"), false, "nothing more to show");
+    assert.ok(await page.isVisible(".sidebar .nav-section-toggle >> text=종료 (45)"));
   } finally {
     await context.close();
   }

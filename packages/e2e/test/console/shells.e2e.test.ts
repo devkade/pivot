@@ -206,14 +206,14 @@ test("a search typed on the desktop shows in the phone's own search entry, where
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
     await page.fill(".title-search", "no Ticket is called this");
-    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")', { state: "detached" });
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")', { state: "detached" });
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
     await page.click(".phone-list-toggle");
     assert.equal(await page.inputValue(".phone-search"), "no Ticket is called this", "the filter is in sight");
     await page.fill(".phone-search", "");
     await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
-    assert.ok(await page.isVisible('.phone-list .nav-item:has-text("Main")'));
+    assert.ok(await page.isVisible('.phone-list .ws-item:has-text("Main")'));
   } finally {
     await context.close();
   }

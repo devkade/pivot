@@ -6,10 +6,11 @@ import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
 import { Panels } from "../parts/panels.tsx";
+import { InboxList, inboxRows } from "../parts/inbox.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
-import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
+import { lookOf } from "../state/model.ts";
 import { MAIN } from "../state/store.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
@@ -50,13 +51,13 @@ type RailProps = {
   readonly onOpen: () => void;
 };
 
-/** The folded Inbox: a 40 px rail with the number of Tickets waiting on a person and one dot per in-flight Ticket. */
+/** The folded Inbox: a 40 px rail with the number of decisions and one dot per decision. */
 function InboxRail({ waiting, dots, onOpen }: RailProps) {
   return (
     <button
       type="button"
       className="inbox-rail flex w-10 flex-none flex-col items-center gap-2 overflow-hidden border-r border-hair bg-chrome py-2 text-mute hover:bg-block hover:text-ink"
-      aria-label={waiting > 0 ? `Inbox 목록 펴기 · 답을 기다리는 Ticket ${waiting}건` : "Inbox 목록 펴기"}
+      aria-label={waiting > 0 ? `Inbox 목록 펴기 · 결정 ${waiting}건` : "Inbox 목록 펴기"}
       title="Inbox 목록 펴기 (])"
       onClick={onOpen}
     >
@@ -99,10 +100,14 @@ export function Desktop() {
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
   const folded = !narrow && state.listHidden;
-  // The rail summarizes the Inbox: who is waiting on a person, then one dot per in-flight Ticket in the list's order.
-  const inFlight = sortInFlight(state.tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
-  const waiting = inFlight.filter((ticket) => ticket.status === "blocked" || ticket.status === "attention").length;
-  const dots = inFlight.map((ticket) => ({ id: ticket.ticketId, title: ticket.title || ticket.ticketId, tone: lookOf(ticket.status).tone }));
+  // The rail summarizes the minimal Inbox: each blocking question, one dot per decision.
+  const decisions = inboxRows(state.tickets);
+  const waiting = decisions.length;
+  const dots = decisions.map(({ ticket, question }) => ({
+    id: `${ticket.ticketId}:${question.id ?? question.askedAt}`,
+    title: question.text ?? ticket.title ?? ticket.ticketId,
+    tone: lookOf(ticket.status).tone,
+  }));
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
   // An enlarged Main makes the body - and the Inbox inside it - invisible and inert, so it is not in sight.
@@ -117,6 +122,7 @@ export function Desktop() {
 
   const frame = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
+  const sessionFocus = useRef(false);
 
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
@@ -174,6 +180,11 @@ export function Desktop() {
   // A hidden or inert region may have already lost focus by the time React has committed it.
   useLayoutEffect(() => {
     rememberFocus();
+    if (sessionFocus.current) {
+      sessionFocus.current = false;
+      if (!sideShown) frame.current?.querySelector<HTMLElement>(".body .composer-input")?.focus();
+      return;
+    }
     const region = pendingFocus.current;
     pendingFocus.current = undefined;
     if (hidden && region === "main") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
@@ -230,7 +241,17 @@ export function Desktop() {
 
   function onInboxClick(event: MouseEvent<HTMLElement>) {
     // Picking from the list closes it, including the item that's already open.
-    if (event.target instanceof Element && event.target.closest(".nav-item")) closePeek();
+    if (event.target instanceof Element && event.target.closest(".inbox-row")) closePeek();
+  }
+
+  function onSidebarClick(event: MouseEvent<HTMLElement>) {
+    // A narrow sidebar is the drawer: picking a Ticket closes it, even the Ticket that is already open, and the
+    // session it opens takes focus.
+    if (!narrow) return;
+    if (!(event.target instanceof Element) || event.target.closest(".nav-item") === null) return;
+    rememberFocus();
+    sessionFocus.current = true;
+    setPeek(undefined);
   }
 
   return (
@@ -262,11 +283,11 @@ export function Desktop() {
           value={state.query}
           onChange={(event) => {
             actions.setQuery(event.currentTarget.value);
-            // The list lives in the body: a search must bring it into sight even from an enlarged Main, and a
-            // folded list unfolds to show its matches.
+            // The Ticket list lives in the Workspace sidebar: a search must bring that into sight, even from an
+            // enlarged Main or a hidden sidebar.
             if (wide) actions.setMainWide(false);
-            if (state.listHidden) actions.setListHidden(false);
-            if (narrow) setPeek("inbox");
+            if (narrow) setPeek("sidebar");
+            else if (state.sidebarHidden) actions.setSidebarHidden(false);
           }}
         />
         <div className="tbs inline-flex flex-none items-center gap-1">
@@ -285,6 +306,7 @@ export function Desktop() {
           <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
         </div>
       </header>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: The Ticket rows are native buttons; this click only closes the narrow overlay. */}
       <aside
         aria-label="Workspace"
         className={cx(
@@ -294,6 +316,7 @@ export function Desktop() {
           narrow && (right ? "justify-self-end" : "justify-self-start"),
         )}
         hidden={!sideShown}
+        onClick={onSidebarClick}
       >
         <div className="side-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
           <h2 className={cx("side-title flex-1", REGION_TITLE)}>Workspace</h2>
@@ -328,6 +351,11 @@ export function Desktop() {
             <Icon name="plus" size={14} /> 새 Workspace 구성해 보기
           </button>
         </div>
+        {/* The owner's v24p decision: a Ticket's session entry lives here, under the Workspace list, not in the Inbox pane. */}
+        <div className="side-tickets flex min-h-0 flex-1 flex-col border-t border-hair pt-1">
+          <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>
+          <TicketList mainItem={false} />
+        </div>
       </aside>
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
       <main aria-label="본문" className={cx("body flex min-h-0 min-w-0 flex-col [grid-area:body]", wide && "invisible")} inert={wide}>
@@ -354,7 +382,7 @@ export function Desktop() {
                 <Icon name="panel" />
               </button>
             </div>
-            <TicketList mainItem={false} />
+            <InboxList />
           </aside>
           {/* The list|Ticket boundary: a 12 px hot zone whose double-click folds the list, as in the prototype. */}
           {!folded && !narrow && (
