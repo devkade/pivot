@@ -4,7 +4,7 @@
 
 import { useStore, useTick } from "../lib/hooks.ts";
 import { cx } from "../lib/cx.ts";
-import { lookOf, sortInFlight } from "../state/model.ts";
+import { sortInFlight } from "../state/model.ts";
 import { ago } from "../state/time.ts";
 import type { Question, Ticket } from "../state/types.ts";
 
@@ -31,7 +31,6 @@ export function InboxList() {
   return (
     <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
       {rows.map(({ ticket, question }) => {
-        const tone = lookOf(ticket.status).tone;
         return (
           <button
             key={`${ticket.ticketId}:${question.id ?? question.askedAt}`}
@@ -40,7 +39,7 @@ export function InboxList() {
             onClick={() => actions.open({ kind: "ticket", id: ticket.ticketId })}
           >
             <span className="inbox-line flex min-w-0 items-baseline gap-2">
-              <span className={cx("inbox-kind flex-none font-mono text-xs leading-auto", tone === "error" ? "text-error" : "text-warn")}>결정</span>
+              <span className={cx("inbox-kind flex-none font-mono text-xs leading-auto", ticket.status === "blocked" ? "text-error" : "text-warn")}>결정</span>
               <span className="inbox-question truncate text-sm text-ink">{question.text ?? "답을 기다리는 질문"}</span>
             </span>
             <span className="inbox-meta flex min-w-0 gap-2 font-mono text-xs leading-auto text-faint">
