@@ -131,6 +131,29 @@ test("a streamed answer closes its marker when the answer writes it, and leaves 
   assert.equal(renderStreaming(done, key), render(done), "the finished answer draws as its committed entry");
 });
 
+test("an open fence inside a quote or a list draws as code, and no marker lands in its text", () => {
+  for (const text of ["> ```ts\n> const a = 1", "- ```ts\n  const a = 1"]) {
+    assert.equal(markdown.trailingMarker(text), undefined, "a container-prefixed fence is a fence, not a code span");
+    const html = renderStreaming(text);
+    assert.match(html, /const a = 1/, text);
+    assert.doesNotMatch(html, /```/, text);
+  }
+  assert.match(renderStreaming("> ```ts\n> const a = 1"), /<blockquote[\s\S]*code-block/, "the quote keeps its code block");
+  // An indented code block's ticks are its text: the scan must not add a closer to what the person copies.
+  const indented = "    ```ts\n    const a = 1";
+  assert.equal(renderStreaming(indented), render(indented));
+});
+
+test("nested emphasis whose closers arrive together is seen as closed, so no marker is added", () => {
+  const done = "**outer *inner***";
+  assert.equal(markdown.trailingMarker(done), undefined, "the run closes both openers");
+  assert.equal(renderStreaming(done), render(done), "a finished nesting draws as its committed text");
+  assert.match(renderStreaming(done), /<strong>outer <em>inner<\/em><\/strong>/);
+  const key = "stream:nested";
+  assert.match(renderStreaming("**outer *in", key), /<em>in<\/em>/, "the inner opener alone still draws provisionally");
+  assert.equal(renderStreaming(done, key), render(done), "and the growth ends at the committed rendering");
+});
+
 test("a closing fence that arrives in pieces is trimmed; an open fence is not highlighted", () => {
   const partial = render("```ts\nconst a = 1\n``");
   assert.match(partial, /const a = 1/);
