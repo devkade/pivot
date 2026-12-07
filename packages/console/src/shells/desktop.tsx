@@ -308,9 +308,6 @@ export function Desktop() {
       >
         <div className="side-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
           <h2 className={cx("side-title flex-1", REGION_TITLE)}>Workspace</h2>
-          <button type="button" className={cx(TB, "ws-add")} title="새 Workspace (구현 전)" aria-label="새 Workspace 만들기 (구현 전)" onClick={() => actions.setWorkspaceOpen(true)}>
-            <Icon name="plus" />
-          </button>
         </div>
         <nav className="ws-items flex flex-col gap-1 px-2 py-2" aria-label="Workspace">
           <button

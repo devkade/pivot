@@ -10,9 +10,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
-- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**, nor the hint under the Workspace list: the
-  list is Inbox and Main, and nothing stands between it and the Ticket list. The sidebar's `+` and the palette's
-  **새 Workspace…** row still open the stub dialog (`desktop.e2e.test.ts`).
+- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**, nor the hint under the Workspace list, nor
+  the **새 Workspace** `+`: the list is Inbox and Main, nothing stands between it and the Ticket list, and the palette's
+  **새 Workspace…** row is the only entry to the stub dialog (`desktop.e2e.test.ts`).
 - The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
   (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
   each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
@@ -34,10 +34,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- The console's Workspace sidebar has a **새 Workspace** `+` and the command palette a
-  **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
-  disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
-  (`desktop.e2e.test.ts`).
+- The console's command palette has a **새 Workspace…** row; it opens a new-Workspace dialog with a name, five layout
+  compositions, a live preview and a disabled **만들기** that says making one is not implemented. It is a stub: no
+  Workspace is stored or compiled (`desktop.e2e.test.ts`).
 - An answer appears in the console while Main or an Executor writes it: the follow stream carries the in-flight text as
   blocks, a provisional assistant row grows under the transcript, and the committed entry replaces it without a
   duplicate. The console's Markdown is now drawn from marked's tokens as React elements (GFM tables, nested lists,
