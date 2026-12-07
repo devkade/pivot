@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
+import type { PartialAnswer } from "@pivot/core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 
 const AT = 1_790_000_000_000;
@@ -91,7 +92,9 @@ for (const { viewport, name } of viewports) {
         await shot(page, `chart-${name}`);
         await page.click(`${TICKET} .report-picture[data-picture="chart"] .picture-toggle`);
         await page.waitForSelector(`${TICKET} .report-picture[data-picture="chart"] .tablewrap table`);
-        assert.match((await page.textContent(`${TICKET} .report-picture[data-picture="chart"] .tablewrap`)) ?? "", /Mon/);
+        const chartRows = page.locator(`${TICKET} .report-picture[data-picture="chart"] .tablewrap tbody tr`);
+        assert.equal(await chartRows.count(), 2, "the table view lists every category");
+        assert.match((await chartRows.nth(1).textContent()) ?? "", /Tue\s*5\s*0/, "and every series value");
         await shot(page, `chart-table-${name}`);
 
         const diagram = await page.waitForSelector(`${TICKET} .prose .diagramwrap svg`);
@@ -196,5 +199,30 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
   } finally {
     await server.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a wide table that is still being written says it scrolls", async () => {
+  const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"];
+  const markdown = [`| ${columns.join(" | ")} |`, `| ${columns.map(() => "---").join(" | ")} |`, `| ${columns.map((_, index) => `cell ${index + 1}`).join(" | ")} |`].join("\n");
+  const server = await startConsole({
+    tickets: [{ ticketId: "T2", title: "Write a table", status: "working", updatedAt: AT }],
+    entries: { T2: [{ id: "start", at: AT - 1, kind: "user", text: "write the table" }] },
+  });
+  try {
+    const view = ".conv[data-view='ticket:T2']";
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T2`, PHONE);
+    try {
+      await page.waitForSelector(`${view} >> text=write the table`);
+      const partial: PartialAnswer = { gen: "task-2:0:1", since: AT, blocks: [{ index: 0, kind: "text", text: markdown, closed: false }] };
+      server.partial("T2", partial);
+      await page.waitForSelector(`${view} .row.streaming .tablewrap table`);
+      await page.waitForSelector(`${view} .row.streaming .table-hint`);
+      assert.match((await page.textContent(`${view} .row.streaming .table-hint`)) ?? "", /옆으로 넘겨 보기/);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
   }
 });
