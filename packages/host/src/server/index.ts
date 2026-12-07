@@ -121,6 +121,7 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
   heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
   stream.start({
     entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
+    partial: (partial) => void res.write(`data: ${JSON.stringify({ type: "partial", partial: partial ?? null })}\n\n`),
     end: () => {
       cleanup();
       res.end();
