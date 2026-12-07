@@ -403,6 +403,15 @@ export interface TicketSummary {
   readonly assignments: number;
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
+  /**
+   * The newest Report (the outcome for an ended Ticket) as its own fields, without evidence or picture: what a list
+   * of arrivals reads, text clipped and `receivedAt` naming the one report a person has or has not seen.
+   */
+  readonly latestReport?: {
+    readonly state: ReportState;
+    readonly text: string;
+    readonly receivedAt: number;
+  };
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
   /** As `TicketView.activity`. */

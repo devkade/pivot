@@ -49,6 +49,7 @@ function summaryOf(view: TicketView): TicketSummary {
     updatedAt: view.updatedAt,
     assignments: view.assignments,
     ...(latest === undefined ? {} : { latest: clip(latest, CARD_TEXT_MAX) }),
+    ...(report === undefined ? {} : { latestReport: { state: report.state, text: clip(report.text, CARD_TEXT_MAX), receivedAt: report.receivedAt } }),
     questions: view.questions.map((question) => ({ ...question, text: clip(question.text, CARD_TEXT_MAX) })),
     ...(view.activity === undefined ? {} : { activity: view.activity }),
   };
