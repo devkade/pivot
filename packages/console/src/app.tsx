@@ -169,7 +169,7 @@ export function App() {
         shell={kind}
         fallbackFocus={() => (kind === "phone" && store.state.phoneList ? document.querySelector<HTMLElement>(".phone-search") : inputOf(kind, store.state))}
       />
-      <WorkspaceDialog fallbackFocus={() => inputOf(kind, store.state)} />
+      <WorkspaceDialog shell={kind} fallbackFocus={() => inputOf(kind, store.state)} />
       <ShortcutsSheet fallbackFocus={() => inputOf(kind, store.state)} />
     </>
   );

@@ -291,3 +291,27 @@ test("folding the phone list from the palette gives focus back to a visible cont
     await context.close();
   }
 });
+
+test("at a phone width the new-Workspace dialog is one column with the phone's target sizes", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    const cards = await page.locator(".ws-pre").evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
+    assert.equal(cards[0]?.left, cards[1]?.left, "one column: both cards start at the same left");
+    assert.ok(cards[1] !== undefined && cards[0] !== undefined && cards[1].top > cards[0].top, "and the second is below the first");
+    const cancel = await page.locator('.workspace-dialog button:has-text("취소")').boundingBox();
+    assert.ok(cancel !== null && cancel.height >= 44, "Cancel is a 44 px phone target");
+    const field = await page.locator(".ws-in").boundingBox();
+    assert.ok(field !== null && field.height >= 44, "the name field is 44 px tall, so the phone does not zoom on focus");
+    assert.ok(cards[0] !== undefined && cards[0].height >= 44, "a layout card is a 44 px phone target");
+    const width = await page.locator(".workspace-dialog").evaluate((node) => node.getBoundingClientRect().width);
+    assert.ok(width <= 390, "the dialog fits the screen");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
+  } finally {
+    await context.close();
+  }
+});
