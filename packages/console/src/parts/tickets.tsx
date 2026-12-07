@@ -85,7 +85,7 @@ export function TicketList({ mainItem = true }: { readonly mainItem?: boolean } 
     />
   );
   return (
-    <nav ref={nav} className="nav-items flex flex-col gap-0 overflow-y-auto py-2" aria-label="대화">
+    <nav ref={nav} className="nav-items flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto py-2" aria-label="대화">
       {stale !== undefined && <div className="nav-stale mx-4 mt-2 text-xs text-warn">{stale}</div>}
       {query === "" ? (
         <>

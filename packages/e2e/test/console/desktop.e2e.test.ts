@@ -71,7 +71,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
       assert.equal(await selectedTab(page), "Fix the build", "the Ticket it had open is selected again");
       // All shows the Tickets, never Main's entries, and has no composer of its own to reach Main through.
-      await page.click('.inbox .nav-item:has-text("전체")');
+      await page.click('.sidebar .nav-item:has-text("전체")');
       await page.waitForSelector('.conv[data-view="all"] >> text=notes entry 4');
       assert.equal(await page.locator('.conv[data-view="all"] >> text=main entry').count(), 0);
       assert.equal(await page.isVisible('.composer[data-view="all"]'), false);
@@ -143,8 +143,8 @@ for (const viewport of [WIDE, LAPTOP]) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
-      await page.click('.inbox .nav-item:has-text("Write the notes")');
-      await page.click('.inbox .nav-item:has-text("Fix the build")');
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
+      await page.click('.sidebar .nav-item:has-text("Fix the build")');
       await page.fill(MAIN_INPUT, "a note for Main");
       await page.evaluate((conv) => {
         const scroller = document.querySelector(`${conv} .conv-scroller`)!;
@@ -234,7 +234,7 @@ test("a fresh open with no view in the address is the Inbox: Main docked and the
     assert.ok(await page.isVisible("main.body"), "the body is the screen");
     assert.ok(await page.isVisible(".inbox"), "the Ticket list is the first screen, not folded");
     assert.equal(await page.getAttribute('.sidebar .ws-item:has-text("Inbox")', "aria-current"), "page");
-    await page.click('.inbox .nav-item:has-text("Fix the build")');
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
     assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
     // A reload names the Ticket in the address, so it opens the Ticket beside a narrow Main.
@@ -249,9 +249,9 @@ test("a fresh open with no view in the address is the Inbox: Main docked and the
 test("a Ticket opens as a tab, opening it again focuses that tab, and a reload restores the tabs and the open one", async () => {
   const { context, page } = await openConsole(browser, server.url, LAPTOP);
   try {
-    await page.click('.inbox .nav-item:has-text("Fix the build")');
-    await page.click('.inbox .nav-item:has-text("Write the notes")');
-    await page.click('.inbox .nav-item:has-text("Fix the build")');
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
+    await page.click('.sidebar .nav-item:has-text("Write the notes")');
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
     assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
     assert.equal(await selectedTab(page), "Fix the build");
     await page.reload();
@@ -267,8 +267,8 @@ test("a Ticket opens as a tab, opening it again focuses that tab, and a reload r
 test("the tab strip answers the arrow keys and Delete, and each close button is named after its tab", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
-    await page.click('.inbox .nav-item:has-text("Write the notes")');
-    await page.click('.inbox .nav-item:has-text("전체")');
+    await page.click('.sidebar .nav-item:has-text("Write the notes")');
+    await page.click('.sidebar .nav-item:has-text("전체")');
     assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "전체"]);
     assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "전체 닫기"]);
     await page.focus(`${BODY_TAB}:has-text("전체")`);
@@ -351,30 +351,34 @@ test("Shift+Tab changes the thinking level of the conversation in focus: Main's 
 });
 
 for (const width of [721, 768, 800]) {
-  test(`${width} wide: the body keeps room to read and write in, and the Ticket list lies over it only while opened`, async () => {
+  test(`${width} wide: the body keeps room to read and write in, and the sidebar and Inbox pane lie over it only while opened`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 800 });
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
       assert.equal(await page.getAttribute("#app", "data-shell"), "desktop");
       const widthOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().width);
-      const room = async () => ({ body: await widthOf("main.body"), input: await widthOf('.composer[data-view="ticket:T1"] .composer-input') });
+      const room = async () => ({ body: await widthOf("main.body"), input: await widthOf("main.body .composer-input") });
       const first = await room();
       assert.ok(first.body >= 400, `the body is ${first.body} px wide`);
       assert.ok(first.input >= 320, `the Ticket's input is ${first.input} px wide`);
       assert.ok(await page.isVisible(MAIN_INPUT), "Main stays beside it");
       assert.equal(await page.isVisible(".sidebar"), false, "the Workspace sidebar starts closed");
-      assert.equal(await page.isVisible(".inbox"), false, "the Ticket list starts closed, not narrowing the body");
+      assert.equal(await page.isVisible(".inbox"), false, "the Inbox pane starts closed, not narrowing the body");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
 
       await page.click(".toggle-sidebar");
       assert.ok(await page.isVisible(".sidebar"));
-      await page.click('.sidebar .ws-item:has-text("Inbox")');
-      assert.ok(await page.isVisible(".inbox"), "the Inbox list lies over the body");
-      assert.deepEqual(await room(), first, "the open list lies over the body without narrowing it");
-      await page.click('.inbox .nav-item:has-text("Write the notes")');
+      await page.waitForSelector('.sidebar .nav-item:has-text("Write the notes")');
+      assert.deepEqual(await room(), first, "the open sidebar lies over the body without narrowing it");
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
       await page.waitForSelector('.conv[data-view="ticket:T3"] >> text=notes entry 4');
-      assert.equal(await page.isVisible(".inbox"), false, "picking a Ticket closes the list");
-      assert.equal(await page.isVisible(".sidebar"), false, "and the Workspace sidebar it was opened from");
+      assert.equal(await page.isVisible(".sidebar"), false, "picking a Ticket closes the sidebar");
+      await page.click(".toggle-sidebar");
+      await page.click('.sidebar .ws-item:has-text("Inbox")');
+      assert.ok(await page.isVisible(".inbox"), "the Inbox pane lies over the body");
+      assert.deepEqual(await room(), first, "and does not narrow it");
+      await page.click(".inbox-fold");
+      assert.equal(await page.isVisible(".inbox"), false);
     } finally {
       await context.close();
     }
@@ -382,7 +386,7 @@ for (const width of [721, 768, 800]) {
 }
 
 for (const width of [1280, 800]) {
-  test(`${width} wide: a search from an enlarged Main brings the Inbox into sight`, async () => {
+  test(`${width} wide: a search from an enlarged Main brings the Ticket list into sight`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 800 });
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
@@ -392,8 +396,8 @@ for (const width of [1280, 800]) {
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       await page.fill(".title-search", "Write the notes");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "the search shrinks Main so the list can show");
-      await page.waitForSelector('.inbox .nav-item:has-text("Write the notes")');
-      assert.ok(await page.isVisible('.inbox .nav-item:has-text("Write the notes")'), "the matching Ticket is in sight");
+      await page.waitForSelector('.sidebar .nav-item:has-text("Write the notes")');
+      assert.ok(await page.isVisible('.sidebar .nav-item:has-text("Write the notes")'), "the matching Ticket is in sight");
       assert.ok(await page.isVisible("main.body"), "and the body is not left under Main");
     } finally {
       await context.close();
@@ -401,7 +405,7 @@ for (const width of [1280, 800]) {
   });
 }
 
-test("a narrow window returns keyboard focus to the opened Ticket when the Inbox overlay closes", async () => {
+test("a narrow window returns keyboard focus to the opened Ticket when the sidebar overlay closes", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });
   const focused = () =>
     page.evaluate(() => {
@@ -410,21 +414,20 @@ test("a narrow window returns keyboard focus to the opened Ticket when the Inbox
     });
   const openList = async () => {
     await page.click(".toggle-sidebar");
-    await page.click('.sidebar .ws-item:has-text("Inbox")');
-    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
   };
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
     await openList();
-    await page.focus('.inbox .nav-item:has-text("Fix the build")');
+    await page.focus('.sidebar .nav-item:has-text("Fix the build")');
     await page.keyboard.press("Enter");
-    await page.waitForSelector(".inbox", { state: "hidden" });
+    await page.waitForSelector(".sidebar", { state: "hidden" });
     assert.deepEqual(await focused(), { inTicket: true, visible: true }, "the opened Ticket's composer has focus, not a hidden row");
     // The row that is already open closes the list the same way and still leaves focus in sight.
     await openList();
-    await page.focus('.inbox .nav-item:has-text("Fix the build")');
+    await page.focus('.sidebar .nav-item:has-text("Fix the build")');
     await page.keyboard.press("Enter");
-    await page.waitForSelector(".inbox", { state: "hidden" });
+    await page.waitForSelector(".sidebar", { state: "hidden" });
     assert.deepEqual(await focused(), { inTicket: true, visible: true }, "the already selected Ticket, picked again");
   } finally {
     await context.close();
@@ -469,14 +472,13 @@ const railDots = ".inbox-rail span[title]";
 test("the Inbox folds from its header and the rail unfolds it; the fold is kept for the next visit", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
-    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
     await page.click(".inbox-fold");
     assert.equal(await page.isVisible(".inbox"), false, "the list is folded away");
     assert.ok(await page.isVisible(".inbox-rail"), "the rail takes its place, 40 px wide");
     assert.equal(await page.locator(".inbox-rail").evaluate((node) => node.getBoundingClientRect().width), 40);
     assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기", "nothing waits on a person in this fixture");
-    assert.equal(await page.locator(railDots).count(), 2, "one dot per in-flight Ticket");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-ink", "bg-ink"], "both working Tickets take the list's working tone");
+    assert.equal(await page.locator(railDots).count(), 0, "no decisions in this fixture, so no dots");
     await page.click(".inbox-rail");
     assert.ok(await page.isVisible(".inbox"), "the rail brings the list back");
     assert.equal(await page.isVisible(".inbox-rail"), false);
@@ -494,7 +496,7 @@ test("the Inbox folds from its header and the rail unfolds it; the fold is kept 
 test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle folds it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
-    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
     await page.keyboard.press("]");
     assert.ok(await page.isVisible(".inbox-rail"), "] folds the list");
     await page.keyboard.press("]");
@@ -511,7 +513,7 @@ test("] folds and unfolds the Inbox unless a field has the key, and a double-cli
   }
 });
 
-test("the rail counts the Tickets waiting on a person and draws one dot per in-flight Ticket, in the list's order", async () => {
+test("the rail counts the Inbox decisions and draws one dot per decision", async () => {
   const rail = await startConsole({
     tickets: [
       { ticketId: "W1", title: "Working", status: "working", updatedAt: Date.now() },
@@ -523,20 +525,20 @@ test("the rail counts the Tickets waiting on a person and draws one dot per in-f
   });
   const { context, page } = await openConsole(browser, `${rail.url}#/main`, LAPTOP);
   try {
-    await page.waitForSelector('.inbox .nav-item:has-text("Blocked")');
+    await page.waitForSelector('.sidebar .nav-item:has-text("Blocked")');
     await page.click(".inbox-fold");
-    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 답을 기다리는 Ticket 2건");
-    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "2");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["Blocked", "Attention", "Working"], "the list's order, one dot each");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error", "bg-warn", "bg-ink"], "each dot takes the list's tone for its status");
-    assert.equal(await page.locator(railDots).count(), 3, "the finished Ticket has no dot");
+    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 결정 1건", "one blocking question waits");
+    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "1");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["which?"], "one dot per decision");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error"], "the dot takes the blocked Ticket's tone");
+    assert.equal(await page.locator(railDots).count(), 1, "the non-blocking question and the finished Ticket have no dot");
   } finally {
     await context.close();
     await rail.close();
   }
 });
 
-test("on a narrow window ] opens and closes the Inbox over the body", async () => {
+test("on a narrow window ] opens and closes the Inbox pane over the body", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 800, height: 800 });
   try {
     assert.equal(await page.isVisible(".inbox"), false, "the list starts closed");
@@ -553,7 +555,7 @@ test("on a narrow window ] opens and closes the Inbox over the body", async () =
 test("Cmd/Ctrl+K opens the command palette, and its Inbox row folds and unfolds the list", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
-    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+    await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
     await page.keyboard.press("Control+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "the palette's field has focus");
