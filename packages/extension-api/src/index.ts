@@ -61,7 +61,19 @@ export type {
   SurfaceExtension,
   WatchdogExtension,
 } from "./extension.ts";
-export type { Assignment, AssignmentReason, Report, ReportChartLabels, ReportChartPoints, ReportChartValues, ReportPicture, ReportState } from "./report.ts";
+export type { Assignment, AssignmentReason, Report, ReportChartLabels, ReportChartPoints, ReportChartValues, ReportNext, ReportOption, ReportParts, ReportPicture, ReportState } from "./report.ts";
+export { SURFACE_CATALOGS } from "./surface.ts";
+export type {
+  CreateSurfaceMessage,
+  ReportSurface,
+  SurfaceCatalog,
+  SurfaceComponent,
+  SurfaceMessage,
+  SurfacePath,
+  SurfaceValue,
+  UpdateComponentsMessage,
+  UpdateDataModelMessage,
+} from "./surface.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";

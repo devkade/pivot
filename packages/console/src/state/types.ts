@@ -36,6 +36,36 @@ export interface TicketFile {
   readonly data?: string;
 }
 
+/** A binding to the surface's data model, resolved by the page. */
+export interface SurfacePath {
+  readonly "@path": string;
+}
+
+export type SurfaceValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly SurfaceValue[]
+  | { readonly [key: string]: SurfaceValue }
+  | SurfacePath;
+
+/** One entry of the flat A2UI component list the core stored with a Report. */
+export interface SurfaceComponent {
+  readonly id: string;
+  readonly component: string;
+  readonly [prop: string]: SurfaceValue | undefined;
+}
+
+export interface SurfaceMessage {
+  readonly version: string;
+  readonly createSurface?: { readonly surfaceId: string; readonly catalogId: string };
+  readonly updateComponents?: { readonly surfaceId: string; readonly components: readonly SurfaceComponent[] };
+  readonly updateDataModel?: { readonly surfaceId: string; readonly path?: string; readonly value?: SurfaceValue };
+}
+
+export type SurfaceMessages = readonly SurfaceMessage[];
+
 export interface Usage {
   readonly input: number;
   readonly output: number;
@@ -59,7 +89,7 @@ export interface Entry {
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture };
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture; readonly surface?: { readonly messages: SurfaceMessages } };
   readonly tag?: string;
   readonly role?: string;
 }

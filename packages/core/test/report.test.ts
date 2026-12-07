@@ -27,6 +27,20 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const picture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] } as const;
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open" }, "a repeat with the same picture changes nothing");
+    const parts = {
+      how: "Rebuilt the wrapper.",
+      changed: { lines: ["+ added.ts"], files: ["added.ts"] },
+      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      next: {
+        question: "Ship it?",
+        options: [
+          { key: "a", label: "Ship", result: "merges", recommended: true },
+          { key: "b", label: "Hold", result: "waits" },
+        ],
+      },
+    } as const;
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "accepted", stage: "open" });
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "ignored", stage: "open" }, "a repeat with the same parts changes nothing");
     assert.deepEqual(await core.report({ ticketId, state: "blocked", text: "need a key" }), { result: "accepted", stage: "open" });
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "open");
@@ -36,14 +50,33 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       core.report({ ticketId, state: "progress", text: "bad picture", picture: { type: "sequence", actors: ["a"], messages: [{ from: "a", to: "b", label: "x" }] } as never }),
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
-    await withTimeout(main.whenCalls(3), "the three relayed Reports");
+    await withTimeout(main.whenCalls(4), "the four relayed Reports");
     assert.deepEqual(
       main.calls.map((last) => parseReport(last.text)?.body),
-      ["halfway", "with a picture", "need a key"],
+      ["halfway", "with a picture", "with parts", "need a key"],
     );
     const relayed = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with a picture");
     assert.deepEqual(relayed?.report?.picture, picture, "the stored entry carries the picture the Console draws");
     assert.equal(relayed?.report?.ticketId, ticketId);
+    const withParts = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with parts");
+    assert.equal(withParts?.report?.surface?.messages.length, 3, "the parts were lowered into one A2UI surface");
+    const model = withParts?.report?.surface?.messages.find((message) => "updateDataModel" in message);
+    assert.ok(model !== undefined && "updateDataModel" in model);
+    const value = model.updateDataModel.value;
+    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value) && "content" in value && "records" in value);
+    assert.deepEqual(value.content, {
+      lead: "with parts",
+      how: "Rebuilt the wrapper.",
+      changed: { lines: ["+ added.ts"], files: ["added.ts"] },
+      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      next: { question: "Ship it?", options: parts.next.options },
+    });
+    const records = value.records;
+    assert.ok(records !== null && typeof records === "object" && !Array.isArray(records));
+    assert.ok("ticketId" in records && "state" in records && "at" in records);
+    assert.equal(records.ticketId, ticketId);
+    assert.equal(records.state, "progress");
+    assert.equal(typeof records.at, "number");
 
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it" }), {
       result: "accepted",
@@ -59,8 +92,8 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it" }), { result: "ignored", stage: "completed" });
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "late" }), { result: "ignored", stage: "completed" });
     assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
-    await withTimeout(main.whenCalls(3), "the ready Report's relay");
-    assert.equal(main.calls.length, 3, "ignored Reports were not relayed");
+    await withTimeout(main.whenCalls(4), "the ready Report's relay");
+    assert.equal(main.calls.length, 4, "ignored Reports were not relayed");
   });
 });
 

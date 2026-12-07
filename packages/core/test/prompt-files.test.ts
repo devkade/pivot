@@ -61,7 +61,8 @@ const TOOL_PINS: Record<string, string> = {
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
-  report: "09bb654ab9b7d77a15ffb5e7ef2b82cf0ec565f1fb819d90231e5e29729a7e64",
+  // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
+  report: "2c6bfea8630373b32dd6845e0af12e9c5ebe7a9edecbf798729dc07b8feaea15",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
