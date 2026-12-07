@@ -151,14 +151,89 @@ export async function compact(rt: Runtime, raw: CompactInput): Promise<CompactRe
   });
 }
 
+/** How a compaction a caller waited for ended: only `compacted` says the context it will read is smaller. */
+export type CompactionOutcome =
+  | { readonly kind: "compacted" }
+  | { readonly kind: "failed"; readonly error: string }
+  | { readonly kind: "aborted" }
+  | { readonly kind: "nothing"; readonly error?: string }
+  | { readonly kind: "busy" }
+  | { readonly kind: "no_model" };
+
 /**
- * Admits one request and waits for its task to end, for a caller that must see the conversation shrink before it goes on:
- * a retry of a run the provider refused for size. A request already recorded (`repeat`) is followed to the same end; a
- * refused admission (`busy`, `no_model`) returns at once and the caller continues with the context as it is.
+ * Admits one request and waits for it to end, for a caller that must see the conversation shrink before it goes on: a
+ * retry of a run the provider refused for size. The caller must check the outcome: a request that ended failed or
+ * aborted leaves the context as it was, and only `compacted` says the next request is smaller.
+ *
+ * Before admitting, every request of this conversation left running by a crash is adopted under the admission lock: the
+ * process may have died between the request's first commit and the one linking its task, and Recovery runs assignments
+ * before compactions, so this caller cannot rely on that order. Adoption is the same work Recovery does, so either side
+ * can be the one that adopts, and neither starts a second task.
+ *
+ * A compaction already running in the conversation (Durable's threshold one) is waited for; if it shrank the context the
+ * request is not made, and if it did not, admission is tried again a bounded number of times.
  */
-export async function compactNow(rt: Runtime, ref: ConversationRef, requestId: string): Promise<void> {
-  const result = await compact(rt, { conversation: ref, requestId });
-  if (result.result === "started" || result.result === "repeat") await settle(rt, requestId);
+export async function compactNow(rt: Runtime, ref: ConversationRef, requestId: string): Promise<CompactionOutcome> {
+  const conversation = await conversationOf(rt, ref, "compact");
+  if (conversation === undefined) throw new CoreError("unavailable", "compact: the Ticket's Executor conversation does not exist yet");
+  await adoptPending(rt, conversation);
+  const before = await tokensOf(conversation);
+  for (let attempt = 0; attempt < BUSY_RETRIES; attempt += 1) {
+    const result = await compact(rt, { conversation: ref, requestId });
+    if (result.result === "no_model") return { kind: "no_model" };
+    if (result.result === "busy") {
+      await waitForCompactions(rt, conversation);
+      if ((await tokensOf(conversation)) < before) return { kind: "compacted" };
+      continue;
+    }
+    await settle(rt, requestId);
+    const stored = await rt.harness.snapshot(CompactionRequestDoc, requestId, CTX);
+    if (stored === undefined) return { kind: "failed", error: "the compaction request is no longer recorded" };
+    if (stored.state === "running") return { kind: "busy" };
+    if (stored.state === "nothing" && (await tokensOf(conversation)) < stored.tokensBefore) {
+      // This request had nothing to cut, but something else (a threshold compaction) shrank the context meanwhile.
+      return { kind: "compacted" };
+    }
+    return outcomeOf(stored);
+  }
+  return { kind: "busy" };
+}
+
+// How many times a request is admitted again after a compaction that ran in the conversation did not shrink it.
+const BUSY_RETRIES = 3;
+
+// Every request of the conversation a crash left without a task, adopted or admitted now: Recovery's own step, done here
+// because Recovery runs assignments before compactions.
+async function adoptPending(rt: Runtime, conversation: Conversation): Promise<void> {
+  await rt.lock(COMPACT_LOCK, async () => {
+    const index = await rt.harness.snapshot(CompactionIndexDoc, CTX);
+    for (const pending of index?.pending ?? []) {
+      if (pending.conversationId !== conversation.id) continue;
+      const stored = await rt.harness.snapshot(CompactionRequestDoc, pending.requestId, CTX);
+      if (stored !== undefined && stored.state === "running" && stored.taskId === null) await readmit(rt, stored);
+    }
+  });
+}
+
+function outcomeOf(record: Readonly<CompactionRequestRecord>): CompactionOutcome {
+  switch (record.state) {
+    case "compacted":
+      return { kind: "compacted" };
+    case "aborted":
+      return { kind: "aborted" };
+    case "nothing":
+      return { kind: "nothing", ...(record.error === null ? {} : { error: record.error }) };
+    case "failed":
+      return { kind: "failed", error: record.error ?? "the compaction failed" };
+    default:
+      return { kind: "busy" };
+  }
+}
+
+// Every compaction running in the conversation now, Durable's own included, to its end.
+async function waitForCompactions(rt: Runtime, conversation: Conversation): Promise<void> {
+  const live = await rt.harness.snapshot(LiveDoc, conversation.id, CTX);
+  for (const status of live?.compactions ?? []) await rt.harness.waitForTask(status.taskId, CTX);
 }
 
 interface Ending {

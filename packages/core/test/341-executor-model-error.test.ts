@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { waitForValue } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, withPivot, workDirEnv } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, startPivot, withPivot, workDirEnv } from "./kit.ts";
+import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 
@@ -27,13 +29,23 @@ const SECOND_REPLY = "context ".repeat(52_000);
 
 // A provider that refuses a request above REFUSE_CHARS and otherwise plays the Executor of a Ticket that never reports on
 // its own: two long replies (each ends the run unreported, so the self-check nudges), then the Report the work needs.
-function refusingProvider() {
+// `summaryFailure` makes the summarizer call fail instead of answering, which is how a compaction ends `failed`.
+const RETRY_CARD = "Your last attempt on this ticket ended with a report of failure.";
+
+function refusingProvider(options: { readonly summaryFailure?: string } = {}) {
   let replies = 0;
-  const stats = { refused: 0, summaries: 0 };
+  const stats = { refused: 0, summaries: 0, retried: 0, summariesAtRetry: -1, order: [] as string[] };
   const factory = (context: { readonly messages: readonly { readonly role: string; readonly content?: unknown }[] }) => {
     if (context.messages.some((message) => message.role === "system" && JSON.stringify(message.content).includes("context summarization assistant"))) {
       stats.summaries += 1;
+      if (options.summaryFailure !== undefined) return fauxAssistantMessage([], { stopReason: "error", errorMessage: options.summaryFailure });
+      stats.order.push("summary");
       return say(SUMMARY);
+    }
+    if (JSON.stringify(context.messages.at(-1)?.content ?? "").includes(RETRY_CARD)) {
+      stats.retried += 1;
+      stats.order.push("exec-retry");
+      if (stats.summariesAtRetry < 0) stats.summariesAtRetry = stats.summaries;
     }
     if (JSON.stringify(context.messages).length > REFUSE_CHARS) {
       stats.refused += 1;
@@ -118,5 +130,73 @@ test("a retry of a run the provider refused for its size compacts the conversati
       assert.equal(compaction?.last?.state, "compacted");
       assert.ok((compaction?.last?.tokensAfter ?? Number.POSITIVE_INFINITY) < (compaction?.last?.tokensBefore ?? 0));
     });
+  });
+});
+
+test("a compaction that fails does not start the retried Assignment on the context the provider refused", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const provider = refusingProvider({ summaryFailure: "401 invalid api key" });
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec: { ...provider, calls: [], conversations: [], whenCalls: async () => {} }, builtin, env: workDirEnv, messengerless: true, execContextWindow: 1_048_576 }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("m1", "please write hello.txt"));
+      await waitForValue(async () => (reportsOf(await probe.mainMessages(), "failed") > 0 ? { value: true } : undefined), "the failed Report");
+      await probe.mainIdle();
+      assert.equal((await core.retry({ ticketId })).result, "retried");
+      // The summarizer fails, so the request ends `failed` and the Assignment must not be sent: it would be the same
+      // oversized request the provider just refused.
+      const second = await waitForValue(async () => {
+        const messages = await probe.mainMessages();
+        return reportsOf(messages, "failed") > 1 ? { value: messages } : undefined;
+      }, "the failed Report of the retry");
+      await probe.mainIdle();
+      assert.equal(provider.stats.summaries, 1, "the compaction was tried once");
+      assert.equal(provider.stats.retried, 0, "no retry Assignment was sent");
+      assert.equal(provider.stats.refused, 1, "the provider saw the refused request once");
+      const compaction = await core.read({ kind: "compaction", conversation: { ticketId } });
+      assert.equal(compaction?.last?.state, "failed");
+      assert.ok(second.value.some((message) => message.text.includes("401 invalid api key")), "the Report says why the compaction failed");
+    });
+  });
+});
+
+test("a restart between the compaction request and its task: the retried Assignment waits for the compaction", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const storage = new MemoryStorage();
+    const provider = refusingProvider();
+    const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+    const options = {
+      main: mainThatAnswersInText(),
+      exec: { ...provider, calls: [], conversations: [], whenCalls: async () => {} },
+      builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+      env: workDirEnv,
+      messengerless: true,
+      execContextWindow: 1_048_576,
+    };
+    const crash = crashAt("compact.after-record");
+    const first = await startPivot({ ...options, storage: crash.wrap(storage), testHooks: crash.hooks });
+    await first.core.receive(consoleTrigger("m1", "please write hello.txt"));
+    await waitForValue(async () => (reportsOf(await first.probe.mainMessages(), "failed") > 0 ? { value: true } : undefined), "the failed Report");
+    await first.probe.mainIdle();
+    // The retry records its compaction request; the process dies before the admitted task is linked to that record.
+    void first.core.retry({ ticketId }).catch(() => undefined);
+    await fell(first, crash);
+
+    const second = await startPivot({ ...options, storage: shield(storage) });
+    try {
+      // The point of the fix: the retry Assignment reaches the model only after a summary, though Recovery runs assignments
+      // before compactions.
+      await waitForValue(async () => (provider.stats.retried > 0 ? { value: true } : undefined), "the retry Assignment to reach the model", { ms: 30_000 });
+      assert.ok(provider.stats.summariesAtRetry >= 1, "the adopted compaction finished before the retry Assignment was sent");
+      await waitForValue(async () => ((await second.core.read({ kind: "ticket", ticketId }))?.stage === "completed" ? { value: true } : undefined), "the retried Ticket to finish", { ms: 30_000 });
+      const compaction = await second.core.read({ kind: "compaction", conversation: { ticketId } });
+      assert.equal(compaction?.last?.requestId, `retry-compact:${ticketId}:2`);
+      assert.equal(compaction?.last?.state, "compacted", "the request the crash left behind was adopted and finished");
+      assert.ok(provider.stats.order.includes("summary"), "the summarizer ran");
+      assert.ok(provider.stats.order.indexOf("summary") < provider.stats.order.indexOf("exec-retry"), "the compaction ended before the retry Assignment was sent");
+      assert.equal(provider.stats.order.filter((entry) => entry === "exec-retry").length, 1, "one retry Assignment");
+    } finally {
+      await second.stop();
+    }
   });
 });

@@ -2,6 +2,7 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
+import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
 import { compactNow } from "./manual-compaction.ts";
@@ -51,6 +52,31 @@ async function reportStartFailure(runtime: Runtime, ticketId: string, reserved: 
   });
 }
 
+// The compaction an overflowing retry waits for before its Assignment starts. `go`: the context is smaller; `stop`: the
+// Ticket is stopped, or the compaction did not produce a summary and a failed Report says why.
+async function compactBeforeRetry(runtime: Runtime, input: TicketInput, onError: (error: unknown) => void): Promise<"go" | "stop"> {
+  const outcome = await compactNow(runtime, { ticketId: input.ticketId }, `retry-compact:${input.ticketId}:${input.base + 1}`);
+  switch (outcome.kind) {
+    case "compacted":
+      return "go";
+    case "no_model":
+      // A conversation sealed by an ended Ticket has no model to compact with, so a start the Ticket's own retry recorded
+      // while it was open must be the one that compacts; there is nothing to try again.
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "the Executor conversation has no model to compact with"), onError);
+      return "stop";
+    case "aborted":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "the compaction of the Executor conversation was aborted"), onError);
+      return "stop";
+    case "busy":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", "another compaction is still running in the Executor conversation"), onError);
+      return "stop";
+    case "failed":
+    case "nothing":
+      await reportStartFailure(runtime, input.ticketId, undefined, new CoreError("unavailable", `the Executor conversation was not compacted: ${outcome.error ?? "nothing was summarised"}`), onError);
+      return "stop";
+  }
+}
+
 // Used by the start phase and by Recovery. The extension must treat a repeated start of the same Assignment as one.
 export async function startAssignment(
   runtime: Runtime,
@@ -63,14 +89,11 @@ export async function startAssignment(
   if (await startBlocked(runtime, input.ticketId)) return;
   // A retry after the provider refused the conversation for its size (#341): compact before the new Assignment is sent,
   // or the same oversized request goes out again. The request resumes a conversation, so only its lane can be compacted;
-  // the request id is fixed by the generation, so a start that runs twice follows one compaction.
+  // the request id is fixed by the generation, so a start that runs twice follows one compaction. Only a compaction that
+  // produced a summary lets the Assignment start: any other end leaves the context the provider refused, so the failed
+  // Report says why instead of sending it again (what #341 saw 25 times).
   if (input.retry?.compact === true && lane !== undefined) {
-    try {
-      await compactNow(runtime, { ticketId: input.ticketId }, `retry-compact:${input.ticketId}:${input.base + 1}`);
-    } catch (error) {
-      // Without the compaction the next request is the one the provider just refused; fail the Assignment saying why.
-      return reportStartFailure(runtime, input.ticketId, undefined, error, onError);
-    }
+    if ((await compactBeforeRetry(runtime, input, onError)) === "stop") return;
     if (await startBlocked(runtime, input.ticketId)) return;
   }
   const session = await reserveSession(runtime, executor, input.ticketId);
