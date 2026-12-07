@@ -1,4 +1,4 @@
-import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
@@ -10,6 +10,7 @@ import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { MAIN } from "../state/store.ts";
+import type { View } from "../state/types.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
 // At 1230 px, the 232 px Workspace sidebar, the 288 px Inbox list and the 380 px Main leave the body 330 px to read and
@@ -20,7 +21,7 @@ const REGION_TITLE = "m-0 text-xs font-semibold text-mute";
 const CONVERSATION = "center-conversation flex min-h-0 flex-1 flex-col";
 const COMPOSER = "center-composer flex-none";
 
-type FocusRegion = "main" | "sidebar" | "body";
+type FocusRegion = "main" | "sidebar" | "inbox" | "body";
 // A narrow window has no room for a sidebar column: one of its two panes lies over the body, on request.
 type Peek = "sidebar" | "inbox" | undefined;
 
@@ -73,15 +74,22 @@ export function Desktop() {
 
   const frame = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
+  // The Ticket (or All) the Inbox had open, so its workspace can come back to it after Main.
+  const inboxView = useRef<View | undefined>(state.view.kind === "main" ? undefined : state.view);
 
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
     if (!frame.current?.contains(focused)) return;
     if (focused?.closest(".mainbar")) pendingFocus.current = "main";
     else if (focused?.closest(".sidebar")) pendingFocus.current = "sidebar";
+    else if (focused?.closest(".inbox")) pendingFocus.current = "inbox";
     else if (focused?.closest(".body")) pendingFocus.current = "body";
     else pendingFocus.current = undefined;
   }, []);
+
+  useEffect(() => {
+    if (state.view.kind !== "main") inboxView.current = state.view;
+  }, [state.view]);
 
   function closePeek() {
     rememberFocus();
@@ -109,6 +117,16 @@ export function Desktop() {
     pendingFocus.current = undefined;
     if (hidden && region === "main") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
     if (!sideShown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
+    // The narrow Inbox lies over the body and is gone; focus goes to what it opened, not to a hidden row.
+    if (region === "inbox" && narrow && !inboxShown) {
+      const composer = frame.current?.querySelector<HTMLElement>(".body .composer-input");
+      if (composer) composer.focus();
+      else {
+        const body = frame.current?.querySelector<HTMLElement>(".body");
+        if (body) body.tabIndex = -1;
+        body?.focus();
+      }
+    }
     if (wide && region === "body") frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus();
   });
 
@@ -119,9 +137,14 @@ export function Desktop() {
     } else actions.setSidebarHidden(!next);
   }
 
-  // The Inbox workspace: Main goes back to its column, and on a narrow window its Ticket list opens over the body.
+  // The Inbox workspace: Main goes back to its column and the Ticket it had open comes back, not an empty body. On a
+  // narrow window its list opens over the body as well.
   function openInbox() {
     actions.setMainWide(false);
+    if (state.view.kind === "main") {
+      const back = inboxView.current ?? state.tabs.at(-1);
+      if (back !== undefined) actions.open(back);
+    }
     if (narrow) setPeek("inbox");
   }
 
@@ -165,6 +188,8 @@ export function Desktop() {
           value={state.query}
           onChange={(event) => {
             actions.setQuery(event.currentTarget.value);
+            // The list now lives in the body: a search must bring it into sight even from an enlarged Main.
+            if (wide) actions.setMainWide(false);
             if (narrow) setPeek("inbox");
           }}
         />
