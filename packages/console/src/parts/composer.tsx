@@ -207,7 +207,7 @@ function Destination({ view, inputId, input, actions, state }: {
   const sending = state.sending.has(key);
   const slash = useCommandMenu(view, key, input);
   return (
-    <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-md border border-soft bg-paper">
+    <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-lg bg-paper [box-shadow:inset_0_0_0_1px_var(--soft)]">
       {slash.menu}
       <label className="composer-label block px-3 pt-2 text-xs text-mute" htmlFor={inputId}>{to.label}</label>
       <p className="composer-note m-0 px-3 pt-0.5 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
@@ -226,7 +226,7 @@ function Destination({ view, inputId, input, actions, state }: {
         }}
         onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
       />
-      <div className="composer-foot flex items-center gap-2 px-2 pb-2">
+      <div className="composer-foot flex items-center gap-2 pb-2 pr-1 pl-2">
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
         <button
           type="button"
@@ -249,7 +249,7 @@ function Destination({ view, inputId, input, actions, state }: {
         </button>
         <button
           type="submit"
-          className={cx("composer-send ml-auto size-8 flex-none rounded-sm bg-brand text-base text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className={cx("composer-send ml-auto size-7 flex-none rounded-sm bg-brand text-base text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
           title="보내기"
           aria-label="보내기"
           disabled={sending}
