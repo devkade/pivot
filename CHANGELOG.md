@@ -34,6 +34,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
+  table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
+  are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working
+  folder), and a picture with no drawing keeps its text form. A `file` picture previews an HTML report in a frame with
+  no script permission, an image, or Markdown read through a new read-only route confined to the Ticket's working folder
+  (`#226`, `#180`'s file half). Report pictures (`report-picture.test.ts`, `picture.test.ts`, `render.test.ts`,
+  `server-file.test.ts`, `report-picture.e2e.test.ts`).
+- A wide Markdown table now says it scrolls: when the rows are wider than the box, a hint under the table appears, and it
+  appears while an answer streams too (`#378`; `report-picture.e2e.test.ts`).
 - The console's command palette has a **새 Workspace…** row; it opens a new-Workspace dialog with a name, five layout
   compositions, a live preview and a disabled **만들기** that says making one is not implemented. It is a stub: no
   Workspace is stored or compiled (`desktop.e2e.test.ts`).

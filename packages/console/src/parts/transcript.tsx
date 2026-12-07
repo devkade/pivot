@@ -10,6 +10,7 @@ import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
+import { type ReadFile, ReportPicture } from "./picture.tsx";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -52,6 +53,8 @@ interface RowListProps extends CardProps {
   readonly cacheKey?: string;
   /** What a slash command placed after the row of this key. */
   readonly after?: (rowKey: string) => ReactNode;
+  /** Reads a file a Report's file picture names; absent, that card says it cannot open one. */
+  readonly readFile?: ReadFile;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
@@ -222,7 +225,7 @@ function Tag({ label }: { label: string | undefined }) {
 }
 
 /** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-function ReportRow({ row, now, markdownKey }: RowProps) {
+function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly readFile?: ReadFile }) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
@@ -239,6 +242,7 @@ function ReportRow({ row, now, markdownKey }: RowProps) {
       <div className="report-text prose [word-break:break-word] leading-[1.6]">
         <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
       </div>
+      {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
       {row.reportEvidence && (
         <details className="report-evidence">
           <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
@@ -318,13 +322,13 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} />;
     default: return <QuietRow key={key} row={row} now={now} />;

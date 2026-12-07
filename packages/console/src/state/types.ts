@@ -4,6 +4,38 @@
 /** The views a person can open: Main, All, or one Ticket. */
 export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
 
+/** The labels and units a chart's axes carry. */
+export interface ChartLabels {
+  readonly title?: string;
+  readonly xLabel?: string;
+  readonly yLabel?: string;
+  readonly xUnit?: string;
+  readonly yUnit?: string;
+}
+
+/**
+ * A picture a Report carries, as data (the core's ReportPicture): the page draws it and never parses HTML from it.
+ * Unknown types and malformed values are refused by the core; the page draws only the kinds it knows.
+ */
+export type Picture =
+  | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
+  | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
+  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
+  | { readonly type: "mermaid"; readonly source: string }
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
+export interface TicketFile {
+  readonly path: string;
+  readonly kind: "html" | "markdown" | "image" | "text";
+  readonly mime: string;
+  readonly text?: string;
+  readonly data?: string;
+}
+
 export interface Usage {
   readonly input: number;
   readonly output: number;
@@ -27,7 +59,7 @@ export interface Entry {
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture };
   readonly tag?: string;
   readonly role?: string;
 }

@@ -4,6 +4,7 @@ import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
+import { readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -220,6 +221,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       if (view === undefined) throw new RequestError("unknown_ticket", "no such Ticket");
       return json(view);
     }
+
+    case "file":
+      return json(await readTicketFile(need(), request.ticketId, request.path));
 
     case "tasks": {
       const { items, total, counts, asOf } = await need().read({ kind: "tickets", where: { status: [...OPEN_STATUSES] }, limit: BOUNDS.tickets });

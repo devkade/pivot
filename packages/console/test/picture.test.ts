@@ -1,0 +1,82 @@
+// What a Report's picture draws, without a browser: `tree.ts` expands the real component into plain nodes, so this pins
+// the diagram shapes, the text fallback, and that a file the page cannot read says so instead of drawing nothing.
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { after, test } from "node:test";
+import type { Picture } from "../src/state/types.ts";
+import type * as PictureModule from "../src/parts/picture.tsx";
+import { classes, closeLoader, draw, load, only, tagged } from "./tree.ts";
+
+const part = await load<typeof PictureModule>("parts/picture.tsx");
+after(closeLoader);
+
+const render = (picture: Picture) => draw(createElement(part.ReportPicture, { picture }));
+
+test("a sequence draws actors and arrows as a diagram, with the text behind a toggle", () => {
+  const root = render({
+    type: "sequence",
+    actors: ["person", "executor"],
+    messages: [
+      { from: "person", to: "executor", label: "fix the build" },
+      { from: "executor", to: "person", label: "ready" },
+    ],
+  });
+  assert.equal(tagged(root, "picture-sequence").length, 1);
+  assert.equal(tagged(root, "picture-svg").length, 1);
+  assert.match(root.textContent, /person/);
+  assert.match(root.textContent, /fix the build/);
+  assert.match(only(root, "picture-toggle").textContent, /텍스트로 보기/);
+});
+
+test("a structure draws boxes in columns and keeps the columns as text behind the toggle", () => {
+  const root = render({ type: "structure", columns: [["web"], ["api", "worker"], ["postgres"]] });
+  assert.equal(tagged(root, "structure-box").length, 4);
+  assert.match(root.textContent, /worker/);
+});
+
+test("a table keeps every row and cell inside a sideways scroller", () => {
+  const root = render({ type: "table", columns: ["one", "two"], rows: [["a", "b"], ["c", "d"]] });
+  assert.equal(tagged(root, "tablewrap").length, 1);
+  assert.equal(tagged(root, "tableblock").length, 1);
+  assert.equal(root.textContent.match(/[abcd]/g)?.length, 4);
+});
+
+test("a chart draws an SVG with its series and offers the values as a table", () => {
+  const root = render({
+    type: "chart",
+    variant: "bar",
+    title: "Runs per day",
+    yLabel: "runs",
+    categories: ["Mon", "Tue"],
+    series: [
+      { name: "pass", values: [3, 5] },
+      { name: "fail", values: [1, 0] },
+    ],
+  });
+  assert.equal(tagged(root, "picture-chart").length, 1);
+  assert.equal(tagged(root, "picture-svg").length, 1);
+  assert.match(root.textContent, /pass/);
+  assert.match(root.textContent, /fail/);
+  assert.match(root.textContent, /Mon/);
+  assert.match(only(root, "picture-toggle").textContent, /표로 보기/);
+});
+
+test("a tree and a diff carry their line tones", () => {
+  const root = render({ type: "tree", lines: ["  src", "+ added.ts", "- removed.ts", "~ changed.ts"] });
+  const tones = tagged(root, "picture-line").map((node) => classes(node.className).sort().join(" "));
+  assert.ok(tones.some((name) => name.includes("add")));
+  assert.ok(tones.some((name) => name.includes("del")));
+  assert.ok(tones.some((name) => name.includes("mod")));
+});
+
+test("a mermaid picture shows its source until the renderer has an SVG", () => {
+  const root = render({ type: "mermaid", source: "flowchart LR\nA-->B" });
+  assert.match(root.textContent, /flowchart LR/);
+  assert.equal(tagged(root, "picture-mermaid").length, 1);
+});
+
+test("a file picture says it cannot read one when the page has no reader", () => {
+  const root = render({ type: "file", path: "out/report.html", kind: "html" });
+  assert.match(root.textContent, /out\/report\.html/);
+  assert.match(root.textContent, /파일을 열 수 없습니다/);
+});

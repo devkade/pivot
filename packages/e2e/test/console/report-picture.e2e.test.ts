@@ -1,0 +1,200 @@
+// A Report's pictures in the built page against the real host: diagrams and charts drawn, tables wide enough to need the
+// scroll cue at phone width, a Mermaid fence drawn instead of shown as code, and a file opened in a frame that runs no
+// script. The core is the console fake that serves the entries; the page, host routes and files are real.
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+
+const AT = 1_790_000_000_000;
+const TICKET = ".conv[data-view='ticket:T1']";
+
+let browser: Browser;
+before(async () => {
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+});
+
+const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"].map((name) => `${name}`);
+const table = { type: "table", columns, rows: [columns.map((_, index) => `cell ${index + 1}`)] };
+const sequence = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix the build" }, { from: "executor", to: "person", label: "ready" }] };
+const chart = {
+  type: "chart",
+  variant: "bar",
+  title: "Runs per day",
+  yLabel: "runs",
+  yUnit: "count",
+  categories: ["Mon", "Tue"],
+  series: [
+    { name: "pass", values: [3, 5] },
+    { name: "fail", values: [1, 0] },
+  ],
+};
+const mermaid = "flowchart LR\n  A[request] --> B[work]\n  B --> C[report]";
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+}
+
+const viewports: readonly { viewport: Viewport; name: string }[] = [
+  { viewport: DESKTOP, name: "desktop" },
+  { viewport: PHONE, name: "phone" },
+];
+
+for (const { viewport, name } of viewports) {
+  test(`${viewport.width} wide: a Report draws its sequence, table, chart and Mermaid, and the table says it scrolls`, async () => {
+    const server = await startConsole({
+      tickets: [{ ticketId: "T1", title: "Draw the report", status: "working", updatedAt: AT }],
+      entries: {
+        T1: [
+          {
+            id: "r1",
+            at: AT,
+            kind: "report",
+            text: "[report ticket T1] state: ready; reply in thread fake\nstatus: working\ntitle: Draw the report\nthreads: start fake",
+            report: { state: "ready", text: "The build passes.", ticketId: "T1", picture: sequence },
+          },
+          { id: "r2", at: AT + 1, kind: "report", text: "Report: table.", report: { state: "ready", text: "Steps:", ticketId: "T1", picture: table } },
+          { id: "r3", at: AT + 2, kind: "report", text: "Report: chart.", report: { state: "ready", text: "Runs:", ticketId: "T1", picture: chart } },
+          { id: "r4", at: AT + 3, kind: "assistant", text: ["```mermaid", mermaid, "```"].join("\n") },
+          { id: "r5", at: AT + 4, kind: "report", text: "Report: unknown.", report: { state: "ready", text: "An unknown picture keeps this summary.", ticketId: "T1", picture: { type: "gantt", lines: ["x"] } } },
+          { id: "r6", at: AT + 5, kind: "report", text: "Report: broken mermaid.", report: { state: "ready", text: "A broken diagram keeps this summary.", ticketId: "T1", picture: { type: "mermaid", source: "flowchart LR\n  A -->" } } },
+        ],
+      },
+    });
+    try {
+      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+      try {
+        await page.waitForSelector(`${TICKET} .report-picture[data-picture="sequence"] svg`);
+        const sequenceText = (await page.textContent(`${TICKET} .report-picture[data-picture="sequence"]`)) ?? "";
+        assert.match(sequenceText, /person/);
+        assert.match(sequenceText, /fix the build/);
+        await page.locator(`${TICKET} .report-picture[data-picture="sequence"]`).scrollIntoViewIfNeeded();
+        await shot(page, `sequence-${name}`);
+        await page.click(`${TICKET} .report-picture[data-picture="sequence"] .picture-toggle`);
+        const lines = await page.waitForSelector(`${TICKET} .report-picture[data-picture="sequence"] .picture-lines`);
+        assert.match((await lines.textContent()) ?? "", /person → executor: fix the build/, "the text form is the same data");
+
+        const chartSvg = await page.waitForSelector(`${TICKET} .report-picture[data-picture="chart"] svg`);
+        assert.ok(await chartSvg.isVisible());
+        assert.match((await page.textContent(`${TICKET} .report-picture[data-picture="chart"]`)) ?? "", /Runs per day/);
+        await page.locator(`${TICKET} .report-picture[data-picture="chart"]`).scrollIntoViewIfNeeded();
+        await shot(page, `chart-${name}`);
+        await page.click(`${TICKET} .report-picture[data-picture="chart"] .picture-toggle`);
+        await page.waitForSelector(`${TICKET} .report-picture[data-picture="chart"] .tablewrap table`);
+        assert.match((await page.textContent(`${TICKET} .report-picture[data-picture="chart"] .tablewrap`)) ?? "", /Mon/);
+        await shot(page, `chart-table-${name}`);
+
+        const diagram = await page.waitForSelector(`${TICKET} .prose .diagramwrap svg`);
+        assert.ok(await diagram.isVisible(), "a Mermaid fence is drawn, not only marked");
+
+        const mobile = `${TICKET} .row.report[data-row-key="r1"]`;
+        const card = (await page.textContent(mobile)) ?? "";
+        assert.doesNotMatch(card, /status:|title:|threads:/, "Main's relay lines stay out of the rendered Report");
+        assert.match(card, /The build passes\./);
+
+        await page.waitForSelector(`${TICKET} .diagram-failed`);
+        const broken = page.locator(`${TICKET} .row.report`).filter({ has: page.locator(".diagram-failed") });
+        assert.match((await broken.textContent()) ?? "", /A broken diagram keeps this summary\./, "an invalid Mermaid keeps the Report's summary");
+        assert.match((await broken.textContent()) ?? "", /flowchart LR/, "and shows its source");
+
+        await page.waitForSelector(`${TICKET} .row.report:has-text("An unknown picture keeps this summary.")`);
+        assert.equal(await page.locator(`${TICKET} .report-picture[data-picture="gantt"]`).count(), 0, "an unknown picture draws nothing and hides nothing");
+
+        const table = `${TICKET} .report-picture[data-picture="table"]`;
+        await page.waitForSelector(`${table} .tablewrap table`);
+        const measured = await page.evaluate((selector) => {
+          const wrap = document.querySelector(`${selector} .tablewrap`);
+          const picture = document.querySelector(selector);
+          return {
+            overflow: wrap === null ? "" : getComputedStyle(wrap).overflowX,
+            scroll: wrap?.scrollWidth ?? 0,
+            client: wrap?.clientWidth ?? 0,
+            hint: picture?.querySelector(".table-hint")?.textContent ?? "",
+          };
+        }, table);
+        assert.equal(measured.overflow, "auto");
+        if (viewport.width === PHONE.width) {
+          assert.ok(measured.scroll > measured.client, `the table overflows at ${viewport.width} (${measured.scroll} > ${measured.client})`);
+          assert.match(measured.hint, /옆으로 넘겨 보기/);
+        }
+        await page.locator(table).scrollIntoViewIfNeeded();
+        await shot(page, `table-${name}`);
+
+        await page.locator(`${TICKET} .prose .diagramwrap`).first().scrollIntoViewIfNeeded();
+        await shot(page, `mermaid-${name}`);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+}
+
+test("a file picture opens an HTML report in a frame with no scripts, and refuses a path that climbs out", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-report-file-"));
+  const workingDir = join(root, "ticket");
+  await mkdir(workingDir);
+  await writeFile(join(workingDir, "report.html"), '<!doctype html><html><body><h1>report body</h1><script>window.__ran = 1</script></body></html>');
+  await writeFile(join(workingDir, "notes.md"), "# Notes\n\n- one\n- two\n");
+  await writeFile(join(workingDir, "shot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  await writeFile(join(root, "secret.html"), "<h1>outside</h1>");
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Open its report", status: "working", updatedAt: AT, workingDir }],
+    entries: {
+      T1: [{ id: "start", at: AT - 1, kind: "user", text: "open the report" }],
+    },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+    try {
+      // The reports arrive after the shell is up: their file reads are expected to log the refusals the assertions are
+      // about, and the shell's own load must stay error-free.
+      server.push("T1", [
+        { id: "f1", at: AT, kind: "report", text: "Report: file.", report: { state: "ready", text: "The report is in the folder.", ticketId: "T1", picture: { type: "file", path: "report.html", kind: "html" } } },
+        { id: "f2", at: AT + 1, kind: "report", text: "Report: escape.", report: { state: "ready", text: "A path outside:", ticketId: "T1", picture: { type: "file", path: "../secret.html", kind: "html" } } },
+        { id: "f3", at: AT + 2, kind: "report", text: "Report: image.", report: { state: "ready", text: "The screenshot:", ticketId: "T1", picture: { type: "file", path: "shot.png", kind: "image" } } },
+        { id: "f4", at: AT + 3, kind: "report", text: "Report: notes.", report: { state: "ready", text: "The notes:", ticketId: "T1", picture: { type: "file", path: "notes.md", kind: "markdown" } } },
+        { id: "f5", at: AT + 4, kind: "report", text: "Report: absent.", report: { state: "ready", text: "A file not written:", ticketId: "T1", picture: { type: "file", path: "missing.html", kind: "html" } } },
+      ]);
+      const frameElement = await page.waitForSelector(`${TICKET} .row.report[data-row-key="f1"] iframe`);
+      const frame = await frameElement.contentFrame();
+      assert.ok(frame !== null, "the HTML report is in a frame");
+      await frame.waitForSelector("h1");
+      assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "the file's script did not run");
+      assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body");
+      assert.equal(await frameElement.getAttribute("sandbox"), "", "the frame has an empty sandbox: no script permission");
+      await page.locator(`${TICKET} .row.report[data-row-key="f1"]`).scrollIntoViewIfNeeded();
+      await shot(page, "report-html-file");
+
+      await page.waitForSelector(`${TICKET} .row.report[data-row-key="f2"] .file-missing`);
+      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f2"]`)) ?? "", /inside the Ticket's/);
+
+      const image = await page.waitForSelector(`${TICKET} .row.report[data-row-key="f3"] .file-image`);
+      assert.match(await image.evaluate((element) => (element as HTMLImageElement).src), /^data:image\/png;base64,iVBOR/);
+
+      await page.waitForSelector(`${TICKET} .row.report[data-row-key="f4"] .file-markdown li`);
+      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f4"]`)) ?? "", /Notes/);
+      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f4"]`)) ?? "", /one/);
+
+      await page.waitForSelector(`${TICKET} .row.report[data-row-key="f5"] .file-missing`);
+      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f5"]`)) ?? "", /no file missing\.html/);
+      await shot(page, "report-file");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

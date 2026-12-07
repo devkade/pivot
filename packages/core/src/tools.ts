@@ -22,6 +22,8 @@ import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { checkReportPicture } from "./report-picture.ts";
+import { reportPictureSchema } from "./report-picture-schema.ts";
 import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
@@ -298,6 +300,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
       text: str({ description: "The summary a person reads" }),
       evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+      picture: opt(reportPictureSchema),
       question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
       blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
@@ -313,6 +316,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
+          ...(args.picture === undefined ? {} : { picture: checkReportPicture(args.picture) }),
           ...(args.question === undefined ? {} : { question: args.question }),
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),

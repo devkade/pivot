@@ -1,13 +1,13 @@
 // A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
 
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { cardsFor, conversationsOf, entriesOfView, overridesFor, partialsOfView } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
 import { openTickets, type State, viewKey } from "../state/store.ts";
-import type { ScrollPosition, View } from "../state/types.ts";
+import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
 
@@ -91,6 +91,11 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const restored = useRef(false);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
+  // One stable reader for every file picture: the card fetches on mount, and a new function each render would refetch.
+  const readFile = useCallback(
+    (ticketId: string, path: string) => actions.request<TicketFile>(`/api/tickets/${encodeURIComponent(ticketId)}/file?path=${encodeURIComponent(path)}`),
+    [actions],
+  );
 
   function updateBottom(scroller: HTMLElement) {
     // A hidden region has no height: it is at no position, so what it last knew stands.
@@ -161,7 +166,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-3 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-3 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-3 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
-            {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} />)}
             {echoes.tail}
           </div>

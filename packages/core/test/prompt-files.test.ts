@@ -60,7 +60,8 @@ const TOOL_PINS: Record<string, string> = {
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
-  report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
+  // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
+  report: "09bb654ab9b7d77a15ffb5e7ef2b82cf0ec565f1fb819d90231e5e29729a7e64",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",

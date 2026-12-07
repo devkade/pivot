@@ -217,6 +217,9 @@ export type StoredReport = {
   question?: string | null;
   blocking?: boolean;
   withdraw?: string[];
+  // The evidence the Console draws beside the summary, as stored JSON (the core validated it before writing). Absent on
+  // a Report that carries none, and on records written before Report pictures existed.
+  picture?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
@@ -295,6 +298,10 @@ export type TicketRecordValue = {
   // The Executor conversation a new generation reuses; null when it must create one (a first generation, or a retry that
   // switched Executor, whose old conversation was set up for the other profile).
   lane: number | null;
+  // The directory the newest period's Executor works in (its worktree when the Ticket has one): recorded at the start
+  // phase and kept after the period ends, so the page can read files a Report names. Absent before a start and on
+  // records written before it was recorded.
+  workingDir?: string;
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
