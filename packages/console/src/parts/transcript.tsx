@@ -5,10 +5,11 @@
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
-import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
+import { partialText, type Row, type RunSummary, type ThoughtItem, type ToolItem } from "../state/rows.ts";
+import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { Markdown } from "./markdown.tsx";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -33,6 +34,8 @@ type ToggleRow = (rowKey: string, role: string | undefined, kind: "steps" | "tho
 interface RowProps {
   readonly row: Row;
   readonly now?: number;
+  /** Names this row's growing Markdown store: a view and an entry, stable across chunks. */
+  readonly markdownKey?: string;
 }
 
 interface FoldProps extends RowProps {
@@ -45,6 +48,8 @@ interface RowListProps extends CardProps {
   readonly overrides: ReadonlyMap<string, string>;
   readonly runningRowId?: string;
   readonly onToggle: ToggleRow;
+  /** The view these rows belong to; with an entry's key it names a Markdown store. */
+  readonly cacheKey?: string;
   /** What a slash command placed after the row of this key. */
   readonly after?: (rowKey: string) => ReactNode;
 }
@@ -217,7 +222,7 @@ function Tag({ label }: { label: string | undefined }) {
 }
 
 /** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-function ReportRow({ row, now }: RowProps) {
+function ReportRow({ row, now, markdownKey }: RowProps) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
@@ -231,8 +236,9 @@ function ReportRow({ row, now }: RowProps) {
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
-      <div className="report-text prose [word-break:break-word] leading-[1.6]" dangerouslySetInnerHTML={{ __html: renderMarkdown(row.reportBody ?? text) }} />
+      <div className="report-text prose [word-break:break-word] leading-[1.6]">
+        <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
+      </div>
       {row.reportEvidence && (
         <details className="report-evidence">
           <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
@@ -262,17 +268,36 @@ function assistantMeta(row: Row): string {
   return parts.join(" \u00b7 ");
 }
 
-function AssistantRow({ row, now }: RowProps) {
+function AssistantRow({ row, now, markdownKey }: RowProps) {
   const meta = assistantMeta(row);
   return (
     <div className={cx(ROW, "assistant", COLUMN)} data-row-key={row.key ?? row.id}>
       <Tag label={row.tag} />
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
-      <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(row.text) }} />
+      <div className="prose">
+        <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
+      </div>
       {/* The time and the model line share one footer; two siblings in the row itself would take two lines. */}
       <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0">
         <Stamp at={row.at} now={now} footer />
         {meta && <span className={cx("ts meta text-faint", MONO, "min-w-0 flex-[0_1_auto] [overflow-wrap:anywhere] before:mr-2 before:content-['·']")}>{meta}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** The answer being written now: a normal assistant row whose text grows, replaced by the entry when it commits. */
+export function StreamingRow({ partial, tag, now }: { readonly partial: StreamingAnswer; readonly tag?: string; readonly now?: number }) {
+  const text = partialText(partial);
+  if (text.length === 0) return null;
+  return (
+    <div className={cx(ROW, "assistant", "streaming", COLUMN)} data-row-key={`partial:${partial.gen}`}>
+      <Tag label={tag} />
+      <div className="prose">
+        <Markdown text={text} cacheKey={`partial:${partial.gen}`} />
+      </div>
+      <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0 text-faint">
+        <Stamp at={partial.since} now={now} footer />
+        <span className={cx("ts", MONO)}>작성 중…</span>
       </div>
     </div>
   );
@@ -288,14 +313,15 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey }: RowListProps): ReactNode {
+  const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report": return <ReportRow key={key} row={row} now={now} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
-    case "assistant": return <AssistantRow key={key} row={row} now={now} />;
+    case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} />;
     default: return <QuietRow key={key} row={row} now={now} />;
   }
 }

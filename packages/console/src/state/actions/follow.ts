@@ -4,7 +4,7 @@
 
 import { conversationParam, viewKey, viewOfKey } from "../store.ts";
 import { answerWords } from "../status.ts";
-import type { Entry, Page, View } from "../types.ts";
+import type { Entry, Page, StreamingAnswer, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
@@ -17,6 +17,22 @@ export function addEntries(ctx: Context, view: View, entries: readonly Entry[]):
   conversation.loaded = true;
   conversation.error = undefined;
   for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
+  // A committed answer replaces the provisional row even if the clear frame is lost with the connection.
+  if (entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+function onPartial(ctx: Context, view: View, partial: StreamingAnswer | undefined): void {
+  conversationIn(ctx.state, view).partial = partial;
+  ctx.state.lastEventAt = ctx.now();
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+/** Drops a provisional row whose stream is gone, so it does not stay on screen until the next event. */
+function clearPartial(ctx: Context, view: View): void {
+  const conversation = conversationIn(ctx.state, view);
+  if (conversation.partial === undefined) return;
+  conversation.partial = undefined;
   ctx.store.emit("conversation", viewKey(view));
 }
 
@@ -55,6 +71,7 @@ function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
 async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void> {
   if (holder.closed) return;
   const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
+  clearPartial(ctx, view);
   if (!(await mergeHistory(ctx, view, holder, retry))) return;
   // Telling the parts about the merged entries can release the last watcher, and its queued close runs before this
   // continuation: a stream opened now would have no owner left to close it.
@@ -63,9 +80,11 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
     onOpen: () => setConnected(ctx, true),
     onEntries: (entries) => onEntries(ctx, view, entries),
+    onPartial: (partial) => onPartial(ctx, view, partial),
     // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
     onError: () => {
       if (holder.closed) return;
+      clearPartial(ctx, view);
       setConnected(ctx, false);
       retry();
     },

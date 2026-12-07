@@ -175,8 +175,8 @@
    Outside the layers, so no utility on a field can lower it. */
 [data-shell="phone"] :is(input, textarea, select) { font-size: 16px; }
 
-/* An assistant's answer is Markdown the page turns into HTML (parts/markdown.ts), so its elements have no component to
-   carry utilities: the body is styled by element, once, here. */
+/* An assistant's answer is Markdown the page draws as elements (parts/markdown.tsx), so its elements have no component
+   to carry utilities: the body is styled by element, once, here. */
 .prose { font-size: var(--fs-3); line-height: 1.6; word-break: break-word; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
@@ -198,3 +198,39 @@
 .prose .code-block .copy { position: absolute; top: 4px; right: 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); opacity: 0; transition: opacity 120ms ease; }
 .prose .code-block:hover .copy, .prose .code-block .copy:focus { opacity: 1; }
 @media (hover: none) { .prose .code-block .copy { opacity: 1; } }
+.prose .raw-html { white-space: pre-wrap; }
+.prose .tablewrap { margin: 12px 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+.prose table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
+.prose th, .prose td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.prose th { background: var(--block); font-weight: 600; white-space: nowrap; }
+.prose tr:last-child td { border-bottom: 0; }
+.prose li.task-item { list-style: none; }
+.prose li.task-item input { margin: 0 6px 0 -18px; vertical-align: middle; }
+/* sugar-high writes color:var(--sh-<type>) inline and a sh__token-- class; without these the declarations are invalid
+   and every token inherits the body colour. */
+:root {
+  --code-key: oklch(0.48 0.16 300);
+  --code-string: oklch(0.45 0.12 150);
+  --code-number: oklch(0.48 0.14 40);
+  --sh-identifier: var(--ink);
+  --sh-keyword: var(--code-key);
+  --sh-string: var(--code-string);
+  --sh-class: var(--brand);
+  --sh-property: var(--code-key);
+  --sh-entity: var(--code-number);
+  --sh-jsxliterals: var(--code-string);
+  --sh-sign: var(--mute);
+  --sh-comment: var(--faint);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --code-key: oklch(0.78 0.13 300);
+    --code-string: oklch(0.78 0.12 150);
+    --code-number: oklch(0.8 0.12 60);
+  }
+}
+.sh__token--keyword, .sh__token--constant { color: var(--code-key); }
+.sh__token--string, .sh__token--template { color: var(--code-string); }
+.sh__token--number { color: var(--code-number); }
+.sh__token--comment { color: var(--faint); font-style: italic; }
+.sh__token--function, .sh__token--class { color: var(--brand); }

@@ -2,7 +2,7 @@
 
 import { destination, type Destination } from "./destination.ts";
 import { openTickets, type State, viewKey } from "../store.ts";
-import type { Agent, CatalogueItem, ConversationState, Entry, Ticket, TicketDetail, View } from "../types.ts";
+import type { Agent, CatalogueItem, ConversationState, Entry, StreamingAnswer, Ticket, TicketDetail, View } from "../types.ts";
 
 export const roleOfView = (view: View): "main" | "executor" => (view.kind === "main" ? "main" : "executor");
 
@@ -29,6 +29,20 @@ export function entriesOfView(state: State, view: View): Entry[] {
   return openTickets(state.tickets)
     .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
     .sort((a, b) => a.at - b.at);
+}
+
+/** The answer each conversation of a view is writing now; All tags each with its Ticket, oldest first. */
+export function partialsOfView(state: State, view: View): { readonly partial: StreamingAnswer; readonly tag?: string }[] {
+  if (view.kind !== "all") {
+    const partial = state.conversations.get(viewKey(view))?.partial;
+    return partial === undefined ? [] : [{ partial }];
+  }
+  return openTickets(state.tickets)
+    .flatMap((ticket) => {
+      const partial = state.conversations.get(viewKey({ kind: "ticket", id: ticket.ticketId }))?.partial;
+      return partial === undefined ? [] : [{ partial, tag: `T-${ticket.ticketId}` }];
+    })
+    .sort((a, b) => a.partial.since - b.partial.since || (a.tag ?? "").localeCompare(b.tag ?? ""));
 }
 
 /** The views whose conversations a view reads: All reads the open Tickets, any other view its own. */
