@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
-import { CoreError, type ConsoleCore } from "@pivot/core";
+import { CoreError, type ConsoleCore, type PartialAnswer } from "@pivot/core";
 import { startHostServer, type HostServer } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
@@ -86,6 +86,8 @@ export interface ConsoleServer {
   readonly compaction: { hold(): void; release(): void };
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
+  /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
+  partial(conversation: string, partial: PartialAnswer | null): void;
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
   update(ticketId: string, change: Partial<FakeTicket>): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
@@ -100,7 +102,12 @@ function keyOf(conversation: unknown): string {
   throw new Error(`not a conversation: ${JSON.stringify(conversation)}`);
 }
 
-type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void; readonly end: () => void };
+type Listener = {
+  readonly key: string;
+  readonly listener: (entries: readonly FakeEntry[]) => void;
+  readonly partial: (partial: PartialAnswer | undefined) => void;
+  readonly end: () => void;
+};
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
@@ -181,10 +188,10 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
       const start = Math.max(0, end - (input.limit ?? 50));
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
-    // A follow hears what `push` hands it, until it stops or `dropFollows` ends it.
-    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"]) => {
+    // A follow hears what `push` and `partial` hand it, until it stops or `dropFollows` ends it.
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"]) => {
       const { promise: closed, resolve: end } = Promise.withResolvers<void>();
-      const watch: Listener = { key: keyOf(input.conversation), listener, end };
+      const watch: Listener = { key: keyOf(input.conversation), listener, partial, end };
       listeners.add(watch);
       return { stop: async () => void listeners.delete(watch), closed };
     },
@@ -224,6 +231,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
   };
+  const partial = (conversation: string, value: PartialAnswer | null) => {
+    for (const each of listeners) if (each.key === conversation) each.partial(value ?? undefined);
+  };
   const update = (ticketId: string, change: Partial<FakeTicket>) => {
     const ticket = tickets.find((each) => each.ticketId === ticketId);
     if (ticket === undefined) throw new Error(`update: no Ticket ${ticketId}`);
@@ -235,7 +245,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, aborted, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, update, dropFollows, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, aborted, compacted, compaction: { hold: compaction.hold, release: compaction.release }, push, partial, update, dropFollows, close: () => server.close() };
 }
 
 /**
