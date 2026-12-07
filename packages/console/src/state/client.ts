@@ -15,6 +15,8 @@ export interface Client {
   post<T = unknown>(path: string, body: unknown): Promise<T>;
   /** Opens the follow stream of one conversation after entry `after`; returns `{ close() }`. */
   follow(conversation: string, after: string | undefined, handlers: FollowHandlers): { close(): void };
+  /** The served page's build id (the host's ETag for `app.js`), revalidated each call; undefined when it cannot be read. */
+  buildTag(): Promise<string | undefined>;
 }
 
 interface ClientDeps {
@@ -34,6 +36,16 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
   return {
     request,
     post: (path, body) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    // `no-cache` revalidates the page's own bundle: a 304 costs a request, a rebuild answers with the new ETag and the
+    // browser keeps the bytes either way (`assets.ts` sends the same ETag).
+    async buildTag() {
+      try {
+        const res = await fetch(new URL("/app.js", origin), { cache: "no-cache" });
+        return res.ok ? (res.headers.get("etag") ?? undefined) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     follow(conversation, after, { onOpen, onEntries, onPartial, onError }) {
       const source = new EventSource(new URL(`/api/follow?conversation=${encodeURIComponent(conversation)}${after ? `&after=${encodeURIComponent(after)}` : ""}`, origin).href);
       source.onopen = () => onOpen();

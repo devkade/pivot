@@ -6,6 +6,7 @@
 import { MAIN } from "../store.ts";
 import type { View } from "../types.ts";
 import { agentActions } from "./agent.ts";
+import { refreshBuild } from "./build.ts";
 import { compactionActions } from "./compaction.ts";
 import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
@@ -53,6 +54,8 @@ function serverActions(ctx: Context) {
     refreshTickets: () => refreshTickets(ctx),
     showMoreFinished: () => showMoreFinished(ctx),
     refreshHealth: () => refreshHealth(ctx),
+    /** Reload the page when the host serves a new build of it (`build.ts`). */
+    refreshBuild: () => refreshBuild(ctx),
     refreshAccess: () => refreshAccess(ctx),
     loadTicket: (view: View & { kind: "ticket" }) => loadTicket(ctx, view),
     resolve: (view: View) => resolve(ctx, view),

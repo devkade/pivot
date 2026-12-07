@@ -447,6 +447,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A console left open across a deploy or a dev rebuild reloads itself within a minute, and when its window is focused
+  again, instead of keeping the bundle it loaded. After #378's renderer shipped, a page opened before the rebuild drew
+  answers only when they committed, which reads as the answer arriving all at once. The page revalidates `app.js` on
+  the Health cadence, takes a new id only once it held for a second read (a build being written is readable while its
+  file is partial), and holds the reload while a message is being sent; drafts live in storage and the URL names the
+  view, so the reload gives back the same page (`state.test.ts`).
 - A retry of a Ticket whose last run the provider refused for the request's size compacts the Executor's conversation
   before it sends the new Assignment, and runs that Assignment in the compacted conversation. Before, the retry reused
   the same lane and the same oversized request went out again, to the same refusal. Whether the failure was that refusal
