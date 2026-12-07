@@ -3,6 +3,7 @@
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
 import type { Access, Agent, Caret, Echo, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
 export const MAIN: View = Object.freeze({ kind: "main" });
@@ -32,6 +33,9 @@ export interface SavedChoices {
   readonly listHidden?: boolean;
   readonly sidebarHidden?: boolean;
   readonly sidebarSide?: string;
+  readonly sidebarWidth?: number;
+  readonly inboxWidth?: number;
+  readonly mainWidth?: number;
 }
 
 export interface State {
@@ -96,6 +100,11 @@ export interface State {
   inboxListShown: boolean;
   sidebarHidden: boolean;
   sidebarSide: "left" | "right";
+  // How wide each adjustable desktop column is, in px: the Workspace sidebar, the Inbox list and Main. Kept between
+  // visits; the shell fits them to the window (widths.ts), so a saved width never squeezes the body away.
+  sidebarWidth: number;
+  inboxWidth: number;
+  mainWidth: number;
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
   // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
@@ -147,6 +156,9 @@ export function initialState(saved: SavedChoices = {}): State {
     inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
+    sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
+    inboxWidth: clampWidth("inbox", saved.inboxWidth ?? PANE_DEFAULT.inbox),
+    mainWidth: clampWidth("main", saved.mainWidth ?? PANE_DEFAULT.main),
     query: "",
     paletteOpen: false,
     workspaceOpen: false,

@@ -493,7 +493,7 @@ test("the Inbox folds from its header and the rail unfolds it; the fold is kept 
   }
 });
 
-test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle folds it", async () => {
+test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle restores its width", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
@@ -506,8 +506,10 @@ test("] folds and unfolds the Inbox unless a field has the key, and a double-cli
     await page.keyboard.press("]");
     assert.equal(await page.inputValue('.composer[data-view="ticket:T1"] .composer-input'), "]");
     assert.ok(await page.isVisible(".inbox"), "typing ] does not fold the list");
+    // A double-click on the list|Ticket boundary puts its width back to the default and never folds the list.
     await page.dblclick(".gutter");
-    assert.ok(await page.isVisible(".inbox-rail"), "a double-click on the list|Ticket handle folds it");
+    assert.ok(await page.isVisible(".inbox"), "the double-click leaves the list open");
+    assert.equal(await page.getAttribute(".gutter", "aria-valuenow"), "288", "and the default width is back");
   } finally {
     await context.close();
   }
