@@ -226,3 +226,39 @@ test("a wide table that is still being written says it scrolls", async () => {
     await server.close();
   }
 });
+
+test("the table hint follows the window after the table is drawn", async () => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T3", title: "Wide table", status: "working", updatedAt: AT }],
+    entries: {
+      T3: [
+        {
+          id: "r1",
+          at: AT,
+          kind: "report",
+          text: "Report: wide table.",
+          report: { state: "ready", text: "The steps:", ticketId: "T3", picture: table },
+        },
+      ],
+    },
+  });
+  try {
+    const view = ".conv[data-view='ticket:T3']";
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T3`, { width: 1600, height: 900 });
+    try {
+      const wrap = `${view} .report-picture[data-picture="table"] .tablewrap`;
+      await page.waitForSelector(`${wrap} table`);
+      await page.waitForFunction((selector) => {
+        const element = document.querySelector(selector);
+        return element !== null && element.scrollWidth <= element.clientWidth + 1;
+      }, wrap);
+      assert.equal(await page.locator(`${view} .table-hint`).count(), 0, "a table that fits has no hint");
+      await page.setViewportSize(PHONE);
+      await page.waitForSelector(`${view} .report-picture[data-picture="table"] .table-hint`);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
+});

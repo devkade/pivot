@@ -343,6 +343,14 @@ export function TableWrap({ children }: { readonly children: ReactNode }) {
     const wrap = ref.current;
     if (wrap !== null) setWide(wrap.scrollWidth > wrap.clientWidth + 1);
   });
+  useEffect(() => {
+    const wrap = ref.current;
+    if (wrap === null || typeof ResizeObserver === "undefined") return;
+    const measure = (): void => setWide(wrap.scrollWidth > wrap.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div className="tableblock">
       <div className="tablewrap" ref={ref}>
