@@ -345,6 +345,7 @@ test("a blocked Ticket whose worktree could not be made gets it with the person'
       const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work", workspace: { path: "/src/repo" } });
       await quiesce(pivot);
       assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.status, "blocked", "the Executor blocked on the failed worktree");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.workingDir, join(builtin.workRoot, ticketId), "the record names the folder the blocked Executor is in");
       assert.equal(calls.prepare.length, 1);
       assert.equal((await pivot.probe.periods(ticketId)).length, 1, "a blocked Report leaves the period open");
 
@@ -353,6 +354,7 @@ test("a blocked Ticket whose worktree could not be made gets it with the person'
       await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
       assert.equal(calls.prepare.length, 2, "the person's message made the worktree");
       assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the shell starts in the worktree");
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.workingDir, join(builtin.workRoot, ticketId, "repo"), "the record follows the repaired worktree, so a file card reads the right folder");
       assert.match((await pivot.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
       assert.equal((await pivot.probe.periods(ticketId)).length, 1, "the same period: no Resume was needed");
     } finally {
@@ -402,6 +404,7 @@ test("a restart between recording the follow-up and moving into the worktree sti
       await telemetry.waitFor(async () => (await reopened.core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
       assert.equal(calls.prepare.length, 2, "Recovery's replay made the worktree before the message reached the Executor");
       assert.equal((await reopened.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, join(builtin.workRoot, ticketId, "repo"), "the message was answered in the worktree");
+      assert.equal((await reopened.core.read({ kind: "ticket", ticketId }))?.workingDir, join(builtin.workRoot, ticketId, "repo"), "the record moved with the replayed delivery");
       assert.match((await reopened.probe.executorPrompt(ticketId)) ?? "", /This directory is a git worktree of \/src\/repo/);
       assert.equal((await reopened.probe.periods(ticketId)).length, 1, "the same period throughout");
     } finally {

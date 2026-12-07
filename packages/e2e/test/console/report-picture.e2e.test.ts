@@ -32,9 +32,17 @@ const chart = {
   yUnit: "count",
   categories: ["Mon", "Tue"],
   series: [
-    { name: "pass", values: [3, 5] },
-    { name: "fail", values: [1, 0] },
+    { name: "pass", values: [3.25, 5] },
+    { name: "fail", values: [1, 0.004] },
   ],
+};
+const scatter = {
+  type: "chart",
+  variant: "scatter",
+  title: "Latency",
+  xLabel: "seconds",
+  yLabel: "errors",
+  series: [{ name: "run", points: [{ x: 1.234, y: 0.004 }, { x: 2.5, y: 3.75 }] }],
 };
 const mermaid = "flowchart LR\n  A[request] --> B[work]\n  B --> C[report]";
 
@@ -69,6 +77,7 @@ for (const { viewport, name } of viewports) {
           { id: "r4", at: AT + 3, kind: "assistant", text: ["```mermaid", mermaid, "```"].join("\n") },
           { id: "r5", at: AT + 4, kind: "report", text: "Report: unknown.", report: { state: "ready", text: "An unknown picture keeps this summary.", ticketId: "T1", picture: { type: "gantt", lines: ["x"] } } },
           { id: "r6", at: AT + 5, kind: "report", text: "Report: broken mermaid.", report: { state: "ready", text: "A broken diagram keeps this summary.", ticketId: "T1", picture: { type: "mermaid", source: "flowchart LR\n  A -->" } } },
+          { id: "r7", at: AT + 6, kind: "report", text: "Report: scatter.", report: { state: "ready", text: "Latency:", ticketId: "T1", picture: scatter } },
         ],
       },
     });
@@ -85,17 +94,37 @@ for (const { viewport, name } of viewports) {
         const lines = await page.waitForSelector(`${TICKET} .report-picture[data-picture="sequence"] .picture-lines`);
         assert.match((await lines.textContent()) ?? "", /person → executor: fix the build/, "the text form is the same data");
 
-        const chartSvg = await page.waitForSelector(`${TICKET} .report-picture[data-picture="chart"] svg`);
+        const bar = `${TICKET} .row.report[data-row-key="r3"] .report-picture[data-picture="chart"]`;
+        const chartSvg = await page.waitForSelector(`${bar} svg`);
         assert.ok(await chartSvg.isVisible());
-        assert.match((await page.textContent(`${TICKET} .report-picture[data-picture="chart"]`)) ?? "", /Runs per day/);
-        await page.locator(`${TICKET} .report-picture[data-picture="chart"]`).scrollIntoViewIfNeeded();
+        assert.match((await page.textContent(bar)) ?? "", /Runs per day/);
+        await page.locator(bar).scrollIntoViewIfNeeded();
         await shot(page, `chart-${name}`);
-        await page.click(`${TICKET} .report-picture[data-picture="chart"] .picture-toggle`);
-        await page.waitForSelector(`${TICKET} .report-picture[data-picture="chart"] .tablewrap table`);
-        const chartRows = page.locator(`${TICKET} .report-picture[data-picture="chart"] .tablewrap tbody tr`);
+        await page.click(`${bar} .picture-toggle`);
+        await page.waitForSelector(`${bar} .tablewrap table`);
+        const chartRows = page.locator(`${bar} .tablewrap tbody tr`);
         assert.equal(await chartRows.count(), 2, "the table view lists every category");
-        assert.match((await chartRows.nth(1).textContent()) ?? "", /Tue\s*5\s*0/, "and every series value");
+        const monday = chartRows.nth(0).locator("td");
+        assert.equal(await monday.nth(1).textContent(), "3.25", "a decimal value keeps its precision in the table");
+        assert.equal(await monday.nth(2).textContent(), "1");
+        const tuesday = chartRows.nth(1).locator("td");
+        assert.equal(await tuesday.nth(0).textContent(), "Tue");
+        assert.equal(await tuesday.nth(1).textContent(), "5");
+        assert.equal(await tuesday.nth(2).textContent(), "0.004", "a small value is not rounded to 0.00");
         await shot(page, `chart-table-${name}`);
+
+        const scatterPicture = `${TICKET} .row.report[data-row-key="r7"] .report-picture[data-picture="chart"]`;
+        await page.waitForSelector(`${scatterPicture} svg`);
+        await page.click(`${scatterPicture} .picture-toggle`);
+        await page.waitForSelector(`${scatterPicture} .tablewrap table`);
+        const scatterRows = page.locator(`${scatterPicture} .tablewrap tbody tr`);
+        assert.equal(await scatterRows.count(), 2);
+        const firstPoint = scatterRows.nth(0).locator("td");
+        assert.equal(await firstPoint.nth(0).textContent(), "1.234", "a scatter table keeps x's precision");
+        assert.equal(await firstPoint.nth(2).textContent(), "0.004", "and y's precision");
+        const secondPoint = scatterRows.nth(1).locator("td");
+        assert.equal(await secondPoint.nth(0).textContent(), "2.5");
+        assert.equal(await secondPoint.nth(2).textContent(), "3.75");
 
         const diagram = await page.waitForSelector(`${TICKET} .prose .diagramwrap svg`);
         assert.ok(await diagram.isVisible(), "a Mermaid fence is drawn, not only marked");
