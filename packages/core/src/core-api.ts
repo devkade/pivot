@@ -66,7 +66,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     retry: (request) => guarded(() => retry(runtime, request)),
     read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
-    watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
+    watchEntries: (input, listener, partialListener) => guarded(() => watchEntries(runtime, input, listener, partialListener)),
     setAgent: (input) => guarded(() => setAgent(runtime, input)),
     abortMain: () => guarded(() => abortMain(runtime)),
     jobs: () => guarded(() => listJobs(runtime)),

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { CoreError, type ConversationEntry } from "../src/index.ts";
+import { CoreError, type ConversationEntry, type PartialAnswer } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
@@ -173,6 +173,33 @@ test("watchEntries replays after an entry, then delivers new entries in order, a
     await core.receive(consoleTrigger("w2", "third"));
     await probe.mainIdle();
     assert.equal(seen.length, count, "a stopped watch delivers nothing");
+  });
+});
+
+test("watchEntries sends the answer being written and clears it when the entry commits", OPTIONS, async () => {
+  const main = scripted(() => say("a streamed answer"));
+  await withPivot({ main, messengerless: true, mainTokensPerSecond: 4, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    const partials: (PartialAnswer | undefined)[] = [];
+    const firstText = deferred();
+    const cleared = deferred();
+    let seen = false;
+    const watch = await core.watchEntries({ conversation: "main" }, () => {}, (partial) => {
+      partials.push(partial);
+      if (partial?.blocks.some((block) => block.kind === "text" && block.text.length > 0)) {
+        seen = true;
+        firstText.resolve();
+      } else if (seen && partial === undefined) cleared.resolve();
+    });
+    await core.receive(consoleTrigger("stream-1", "go"));
+    await withTimeout(firstText.promise, "the first partial text");
+    await probe.mainIdle();
+    await withTimeout(cleared.promise, "the partial answer to clear");
+    const shown = partials.filter((partial): partial is PartialAnswer => partial !== undefined);
+    const text = shown.at(-1)?.blocks.find((block) => block.kind === "text")?.text ?? "";
+    assert.ok(text.length > 0 && "a streamed answer".startsWith(text), `a prefix of the answer arrived first: ${JSON.stringify(text)}`);
+    assert.ok(text.length < "a streamed answer".length, "the provisional text was not the whole answer already");
+    assert.equal(partials.at(-1), undefined, "the committed entry replaced the provisional answer");
+    await watch.stop();
   });
 });
 

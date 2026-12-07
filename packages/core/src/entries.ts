@@ -1,7 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
-import type { EntryId, EntryRecord } from "@earendil-works/pi-durable";
-import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, WatchEntriesInput } from "./api.ts";
+import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
+import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
+import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
@@ -126,7 +127,12 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
   };
 }
 
-export async function watchEntries(rt: Runtime, input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch> {
+export async function watchEntries(
+  rt: Runtime,
+  input: WatchEntriesInput,
+  listener: (entries: readonly ConversationEntry[]) => void,
+  partialListener?: (partial: PartialAnswer | undefined) => void,
+): Promise<EntryWatch> {
   const ref = validConversationRef(input.conversation, "entries");
   const after = input.after === undefined ? undefined : entryIdOf(input.after, "after");
   const conversation = await conversationOf(rt, ref, "entries");
@@ -147,9 +153,33 @@ export async function watchEntries(rt: Runtime, input: WatchEntriesInput, listen
       rt.reportExtension(error);
     }
   };
+  let lastPartial: PartialAnswer | undefined;
+  let partialSent = false;
+  const deliverPartial = (docs: Readonly<Record<string, unknown>>): void => {
+    if (partialListener === undefined) return;
+    // Durable wrote this document with LiveDoc's type; the view carries documents by their kind only.
+    const live = docs[LiveDoc.definition.kind] as LiveState | undefined;
+    const partial = partialAnswerOf(live);
+    // Nothing to clear before the first text; after it, `undefined` is how the row goes away.
+    if (partial === undefined && !partialSent) return;
+    if (partialSent && samePartialAnswer(lastPartial, partial)) return;
+    partialSent = true;
+    lastPartial = partial;
+    try {
+      partialListener(partial);
+    } catch (error) {
+      // a listener that throws must not end the watch
+      rt.reportExtension(error);
+    }
+  };
   if (after !== undefined) deliver(handle.value.entries);
+  // A reconnect shows the answer already in flight; no earlier partial states are replayed.
+  deliverPartial(handle.value.docs);
   handle.start(async (call) => {
-    if (call.kind === "value") deliver(call.value.entries);
+    if (call.kind === "value") {
+      deliver(call.value.entries);
+      deliverPartial(call.value.docs);
+    }
   });
   return {
     closed: handle.closed.then(() => undefined),
