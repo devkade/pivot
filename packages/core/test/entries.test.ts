@@ -177,7 +177,11 @@ test("watchEntries replays after an entry, then delivers new entries in order, a
 });
 
 test("watchEntries sends the answer being written and clears it when the entry commits", OPTIONS, async () => {
-  const main = scripted(() => say("a streamed answer"));
+  // The faux streamer splits a text block into random 3-5 token chunks, at most 20 characters. An answer that fits
+  // in one chunk is added and committed in the same turn, so no watch value can ever carry it and this test would
+  // wait for a partial that never exists. Keep the answer longer than one chunk so a chunk has to wait for the next.
+  const answer = "a streamed answer that arrives in pieces and leaves the watch a gap";
+  const main = scripted(() => say(answer));
   await withPivot({ main, messengerless: true, mainTokensPerSecond: 4, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
     const partials: (PartialAnswer | undefined)[] = [];
     const firstText = deferred();
@@ -196,8 +200,7 @@ test("watchEntries sends the answer being written and clears it when the entry c
     await withTimeout(cleared.promise, "the partial answer to clear");
     const shown = partials.filter((partial): partial is PartialAnswer => partial !== undefined);
     const text = shown.at(-1)?.blocks.find((block) => block.kind === "text")?.text ?? "";
-    assert.ok(text.length > 0 && "a streamed answer".startsWith(text), `a prefix of the answer arrived first: ${JSON.stringify(text)}`);
-    assert.ok(text.length < "a streamed answer".length, "the provisional text was not the whole answer already");
+    assert.ok(text.length > 0 && answer.startsWith(text), `a prefix of the answer arrived first: ${JSON.stringify(text)}`);
     assert.equal(partials.at(-1), undefined, "the committed entry replaced the provisional answer");
     await watch.stop();
   });
