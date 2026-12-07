@@ -24,18 +24,24 @@ export function lexMarkdown(text: string): Token[] {
  */
 export class StreamingBlocks {
   #text = "";
+  #streaming = false;
   #offset = 0;
   #settled: Block[] = [];
   #blocks: readonly Block[] = [];
 
-  update(text: string): readonly Block[] {
-    if (text === this.#text) return this.#blocks;
+  update(text: string, streaming = false): readonly Block[] {
+    if (text === this.#text && streaming === this.#streaming) return this.#blocks;
     if (!text.startsWith(this.#text)) {
       this.#offset = 0;
       this.#settled = [];
     }
     this.#text = text;
-    const tokens = lexMarkdown(text.slice(this.#offset));
+    this.#streaming = streaming;
+    const tail = text.slice(this.#offset);
+    // While an answer is written, the marker that closes its open block may not have arrived yet. Close the one it would
+    // close with, so `**bold` is bold now instead of literal asterisks; a committed answer keeps its text as it is.
+    const closing = streaming ? trailingMarker(tail) : undefined;
+    const tokens = lexMarkdown(closing === undefined ? tail : `${tail}${closing}`);
     const last = tokens.findLastIndex((token) => token.type !== "space");
     if (last < 0) {
       this.#blocks = this.#settled;
@@ -56,6 +62,75 @@ export class StreamingBlocks {
     this.#blocks = [...this.#settled, { raw: open.raw, token: open }];
     return this.#blocks;
   }
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const WORD = /[\p{L}\p{N}]/u;
+
+/**
+ * The emphasis or code-span marker an open tail would close with: the last unmatched opener that has text after it. An
+ * open fence returns none - marked already draws it as a code block. Used only while an answer streams (`StreamingBlocks`),
+ * so a finished answer's literal `**`, `*`, `~~` or backtick stay as written.
+ */
+export function trailingMarker(tail: string): string | undefined {
+  const open: string[] = [];
+  let fence: string | undefined;
+  let code = 0;
+  for (const line of tail.split("\n")) {
+    const marker = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      // A closing fence is that marker alone on its line, at least as long as the one that opened it.
+      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && line.trim().length === marker.length) fence = undefined;
+      continue;
+    }
+    if (marker !== undefined) {
+      fence = marker;
+      continue;
+    }
+    let at = 0;
+    while (at < line.length) {
+      const char = line[at];
+      if (char === undefined) break;
+      if (char === "\\") {
+        at += 2;
+        continue;
+      }
+      if (char === "`") {
+        let run = 1;
+        while (line[at + run] === "`") run += 1;
+        if (code === 0) code = run;
+        else if (code === run) code = 0;
+        at += run;
+        continue;
+      }
+      if (code > 0) {
+        at += 1;
+        continue;
+      }
+      if (char === "*" || char === "_" || char === "~") {
+        let run = 1;
+        while (line[at + run] === char) run += 1;
+        // A single `~` is not a delimiter; `_` inside a word (snake_case) is not one either.
+        if (char !== "~" || run >= 2) {
+          const delimiter = char === "~" ? "~~" : char.repeat(run);
+          const before = at === 0 ? " " : (line[at - 1] ?? " ");
+          const after = line[at + run] ?? " ";
+          const underscore = char === "_" ? WORD : undefined;
+          const canClose = !/\s/.test(before) && !(underscore?.test(after) ?? false);
+          const canOpen = !/\s/.test(after) && !(underscore?.test(before) ?? false);
+          if (canClose && open.at(-1) === delimiter) open.pop();
+          else if (canOpen) open.push(delimiter);
+        }
+        at += run;
+        continue;
+      }
+      at += 1;
+    }
+  }
+  // An open fence's own lines are a code block already; a backtick code span and an emphasis run are not.
+  if (fence !== undefined) return undefined;
+  if (code > 0) return "`".repeat(code);
+  return open.at(-1);
 }
 
 /** Drop the last line of an open code block while it is a strict prefix of the opening fence (` ````, ` `` `). */
@@ -93,8 +168,8 @@ function storeFor(key: string): StreamingBlocks {
  * The Markdown in `text`, as elements. The caller gives it a `.prose` box; this adds no wrapper of its own. `cacheKey`
  * names the row whose text grows (`<view>:<entry id>:<entry time>`); two documents must not share one.
  */
-export function Markdown({ text, cacheKey = "" }: { readonly text: string; readonly cacheKey?: string }) {
-  const blocks = storeFor(cacheKey).update(text);
+export function Markdown({ text, cacheKey = "", streaming = false }: { readonly text: string; readonly cacheKey?: string; readonly streaming?: boolean }) {
+  const blocks = storeFor(cacheKey).update(text, streaming);
   return blocks.map((block, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: top-level blocks are positional, and only the last one grows.
     <BlockView key={index} block={block} />

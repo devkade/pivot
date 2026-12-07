@@ -12,7 +12,7 @@ import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
-import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
+import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
 const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
@@ -307,7 +307,9 @@ test("the answer being written is an assistant row with its tag and a writing li
   const row = only(root, "streaming");
   assert.equal(row.getAttribute("data-row-key"), "partial:task-1:0:1");
   assert.equal(only(root, "tag").textContent, "T-9");
-  assert.match(only(root, "prose").textContent, /half a \*\*word/, "cut-off Markdown is shown as it stands until it closes");
+  const prose = only(root, "prose");
+  assert.equal(prose.textContent, "half a word", "an open bold draws as bold, not as its markers, until it closes");
+  assert.deepEqual(walk(prose).filter((node) => node.tagName === "strong").map((node) => node.textContent), ["word"]);
   assert.match(root.textContent, /작성 중…/);
 });
 
