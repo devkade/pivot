@@ -775,3 +775,42 @@ test("the sidebar hint and the palette's 새 Workspace row open the same dialog"
     await context.close();
   }
 });
+test("hiding Main from the palette leaves focus on the visible Main toggle", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
+  try {
+    await page.waitForSelector(MAIN_INPUT);
+    await page.focus(MAIN_INPUT);
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.fill(".palette-query", "Main 숨");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".command-palette", { state: "hidden" });
+    assert.equal(await page.isVisible(".mainbar"), false, "the Main column is hidden");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".toggle-main") !== null), true, "focus is on the visible Main toggle, not the hidden composer");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the list shortcut leaves the background unchanged while a modal owns focus", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
+  try {
+    await page.click(".ws-add");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a dialog button");
+    await page.keyboard.press("]");
+    assert.equal(await page.locator(".inbox-rail").count(), 0, "the dialog's key does not fold the Inbox list behind it");
+    assert.equal(await page.isVisible(".workspace-dialog"), true);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".workspace-dialog", { state: "hidden" });
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");
+    await page.keyboard.press("]");
+    assert.equal(await page.locator(".inbox-rail").count(), 0, "and the palette's key does not fold it either");
+  } finally {
+    await context.close();
+  }
+});

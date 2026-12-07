@@ -40,7 +40,6 @@ test("the sheet lists only keys the page answers: each one appears in the handle
   const app = await read("app.tsx");
   const composer = await read("parts/command-menu.tsx");
   const tabs = await read("shells/desktop-tabs.tsx");
-  const desktop = await read("shells/desktop.tsx");
   const handled: Record<string, [string, RegExp]> = {
     "보내기": [composer, /isSendKey\(event\)/],
     "줄바꿈": [composer, /isSendKey\(event\)/],
@@ -51,7 +50,7 @@ test("the sheet lists only keys the page answers: each one appears in the handle
     "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
     "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
     "명령 팔레트": [app, /event\.code === "KeyK" && \(event\.metaKey \|\| event\.ctrlKey\)/],
-    "Inbox 목록 접기 또는 펴기": [desktop, /event\.key !== "\]" \|\| event\.metaKey/],
+    "Inbox 목록 접기 또는 펴기": [app, /event\.key === "\]" && !event\.metaKey/],
     "패널: 작업, 모델, Extension": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
     "팝오버 또는 패널 닫기": [app, /event\.key === "Escape"/],
     "단축키": [app, /isSheetKey\(event\)/],
