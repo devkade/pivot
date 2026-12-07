@@ -581,8 +581,8 @@ test("the search entry and the frame's toggles tell their listeners once per cha
 
 // ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
 
-test("a fresh open with no view in the URL gives an enlarged Main; a URL that names a view gives that view, not enlarged", () => {
-  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: true });
+test("a fresh open with no view in the URL opens the Inbox, Main docked; a URL that names a view gives that view, not enlarged", () => {
+  assert.deepEqual(firstScreen(undefined), { view: MAIN, mainWide: false }, "the Inbox is the first screen");
   assert.deepEqual(firstScreen(ticket("T1")), { view: ticket("T1"), mainWide: false });
   assert.deepEqual(firstScreen(MAIN), { view: MAIN, mainWide: false }, "#/main names Main in its sidebar");
 });

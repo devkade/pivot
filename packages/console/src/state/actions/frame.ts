@@ -97,7 +97,7 @@ export function frameActions(ctx: Context) {
     /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
     setPhoneList: (shown: boolean) => setUnsaved(ctx, "phoneList", shown),
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
-    /** Puts the primary sidebar on `side` ("left" or "right"); Main moves to the other side. */
+    /** Puts the Workspace sidebar on `side` ("left" or "right"); Main moves to the other side. */
     setSidebarSide(side: "left" | "right") {
       if (state.sidebarSide === side) return;
       state.sidebarSide = side;

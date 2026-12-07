@@ -243,8 +243,10 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
  * Playwright manages. A machine with neither fails here, by name, rather than skipping the check.
  */
 export async function launchBrowser(options: { classicScrollbars?: boolean } = {}): Promise<Browser> {
-  // Headless Chrome hides scrollbars; a desktop with a mouse draws them and they take width.
-  const launch = options.classicScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {};
+  // Headless Chrome hides scrollbars; a desktop with a mouse draws them and they take width. Chrome 158 also draws
+  // overlay scrollbars, which take none, so that feature is off too: the test that asks for classic scrollbars measures
+  // a column narrowed by one.
+  const launch = options.classicScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] } : {};
   try {
     return await chromium.launch({ channel: "chrome", ...launch });
   } catch (chrome) {

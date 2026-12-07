@@ -12,14 +12,17 @@ import { Usage } from "../parts/usage.tsx";
 import { MAIN } from "../state/store.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
-// At 721 px, the 48 px activity bar, 288 px sidebar and 380 px Main leave the body no room to read and write.
-const NARROW_QUERY = "(max-width: 1099px)";
+// At 1230 px, the 232 px Workspace sidebar, the 288 px Inbox list and the 380 px Main leave the body 330 px to read and
+// write in. Narrower than that the Workspace sidebar and the Inbox list each lie over the body, one at a time.
+const NARROW_QUERY = "(max-width: 1229px)";
 const TB = "tb inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-1 text-xs text-mute hover:bg-block hover:text-ink aria-pressed:bg-block aria-pressed:text-ink";
 const REGION_TITLE = "m-0 text-xs font-semibold text-mute";
 const CONVERSATION = "center-conversation flex min-h-0 flex-1 flex-col";
 const COMPOSER = "center-composer flex-none";
 
 type FocusRegion = "main" | "sidebar" | "body";
+// A narrow window has no room for a sidebar column: one of its two panes lies over the body, on request.
+type Peek = "sidebar" | "inbox" | undefined;
 
 type ToggleProps = {
   name: string;
@@ -53,16 +56,18 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
 export function Desktop() {
   const { actions, store, state } = useStore("frame", "panel", "view", "query");
   const narrow = useMedia(NARROW_QUERY);
-  // Narrow windows overlay the sidebar on the body; peeking doesn't change the saved wide-window preference.
-  const [peek, setPeek] = useState(false);
-  const shown = narrow ? peek : !state.sidebarHidden;
+  // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
+  // wide-window sidebar preference.
+  const [peek, setPeek] = useState<Peek>();
+  const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
+  const inboxShown = narrow ? peek === "inbox" : true;
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
   const right = state.sidebarSide === "right";
   const tab = state.view.kind !== "main";
   const sideLabel = right ? "사이드바는 왼쪽으로, Main은 오른쪽으로 이동" : "사이드바는 오른쪽으로, Main은 왼쪽으로 이동";
   const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
-    "--side-w": narrow || !shown ? "0px" : "288px",
+    "--side-w": narrow || !sideShown ? "0px" : "232px",
     "--main-w": hidden ? "0px" : narrow ? "clamp(240px, 32vw, 380px)" : "380px",
   };
 
@@ -80,7 +85,7 @@ export function Desktop() {
 
   function closePeek() {
     rememberFocus();
-    setPeek(false);
+    setPeek(undefined);
   }
 
   useStoreEvent("frame", rememberFocus);
@@ -91,7 +96,7 @@ export function Desktop() {
     const media = matchMedia(NARROW_QUERY);
     const resetPeek = () => {
       rememberFocus();
-      setPeek(false);
+      setPeek(undefined);
     };
     media.addEventListener("change", resetPeek);
     return () => media.removeEventListener("change", resetPeek);
@@ -103,18 +108,30 @@ export function Desktop() {
     const region = pendingFocus.current;
     pendingFocus.current = undefined;
     if (hidden && region === "main") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
-    if (!shown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
+    if (!sideShown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
     if (wide && region === "body") frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus();
   });
 
   function setSidebarShown(next: boolean) {
     if (narrow) {
       rememberFocus();
-      setPeek(next);
+      setPeek(next ? "sidebar" : undefined);
     } else actions.setSidebarHidden(!next);
   }
 
-  function onSidebarClick(event: MouseEvent<HTMLElement>) {
+  // The Inbox workspace: Main goes back to its column, and on a narrow window its Ticket list opens over the body.
+  function openInbox() {
+    actions.setMainWide(false);
+    if (narrow) setPeek("inbox");
+  }
+
+  // The Main workspace: Main covers the body, and the body's tabs stay under it.
+  function openMain() {
+    actions.open(MAIN);
+    actions.setMainWide(true);
+  }
+
+  function onInboxClick(event: MouseEvent<HTMLElement>) {
     // Picking from the list closes it, including the item that's already open.
     if (event.target instanceof Element && event.target.closest(".nav-item")) closePeek();
   }
@@ -125,8 +142,8 @@ export function Desktop() {
       className={cx(
         "frame desk grid h-full grid-rows-[40px_minmax(0,1fr)_28px]",
         right
-          ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)_48px] [grid-template-areas:'title_title_title_title'_'aux_body_side_act'_'status_status_status_status']`
-          : `grid-cols-[48px_var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'title_title_title_title'_'act_side_body_aux'_'status_status_status_status']`,
+          ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)] [grid-template-areas:'title_title_title'_'aux_body_side'_'status_status_status']`
+          : `grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'title_title_title'_'side_body_aux'_'status_status_status']`,
       )}
       data-side={state.sidebarSide}
       data-narrow={narrow}
@@ -148,11 +165,11 @@ export function Desktop() {
           value={state.query}
           onChange={(event) => {
             actions.setQuery(event.currentTarget.value);
-            if (!shown) setSidebarShown(true);
+            if (narrow) setPeek("inbox");
           }}
         />
         <div className="tbs inline-flex flex-none items-center gap-1">
-          <Toggle name="toggle-sidebar" label="기본 사이드바" icon="sidebar" pressed={shown} onClick={() => setSidebarShown(!shown)} />
+          <Toggle name="toggle-sidebar" label="Workspace 사이드바" icon="sidebar" pressed={sideShown} onClick={() => setSidebarShown(!sideShown)} />
           <Toggle
             name="toggle-panel"
             label="패널: 작업, 모델, Extension (⌘. / Ctrl+.)"
@@ -167,51 +184,71 @@ export function Desktop() {
           <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
         </div>
       </header>
-      <nav aria-label="활동 표시줄" className={cx("activitybar flex flex-col items-center gap-1 border-hair bg-chrome pt-1 [grid-area:act]", right ? "border-l" : "border-r")}>
-        <button
-          className="act grid size-10 place-items-center rounded-md text-mute hover:text-ink aria-pressed:bg-block aria-pressed:text-ink"
-          type="button"
-          title="Ticket"
-          aria-label="Ticket"
-          aria-pressed={shown}
-          onClick={() => setSidebarShown(!shown)}
-        >
-          <Icon name="tickets" size={22} />
-        </button>
-      </nav>
-      {/* TicketList owns the keyboard-accessible items; this handler just dismisses the peek after activation. */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: The nav item's own keyboard activation emits this same click. */}
       <aside
-        aria-label="기본 사이드바"
+        aria-label="Workspace"
         className={cx(
           "sidebar flex min-w-0 flex-col overflow-hidden border-hair bg-chrome",
           right ? "border-l" : "border-r",
           narrow ? "z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)] [grid-area:body]" : "[grid-area:side]",
           narrow && (right ? "justify-self-end" : "justify-self-start"),
         )}
-        hidden={!shown}
-        onClick={onSidebarClick}
+        hidden={!sideShown}
       >
-        <h2 className={cx("side-title px-4 pt-3", REGION_TITLE)}>Ticket</h2>
-        <TicketList />
+        <h2 className={cx("side-title px-4 pt-3", REGION_TITLE)}>Workspace</h2>
+        <nav className="ws-items flex flex-col gap-1 px-2 py-2" aria-label="Workspace">
+          <button
+            type="button"
+            className={cx("ws-item flex min-h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm", wide ? "text-mute hover:bg-block hover:text-ink" : "bg-block text-ink")}
+            aria-current={wide ? undefined : "page"}
+            onClick={openInbox}
+          >
+            <Icon name="inbox" />
+            <span className="truncate">Inbox</span>
+          </button>
+          <button
+            type="button"
+            className={cx("ws-item flex min-h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm", wide ? "bg-block text-ink" : "text-mute hover:bg-block hover:text-ink")}
+            aria-current={wide ? "page" : undefined}
+            onClick={openMain}
+          >
+            <Icon name="main" />
+            <span className="truncate">Main</span>
+          </button>
+        </nav>
       </aside>
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
       <main aria-label="본문" className={cx("body flex min-h-0 min-w-0 flex-col [grid-area:body]", wide && "invisible")} inert={wide}>
         <div className="body-tabs flex-none border-b border-hair bg-chrome">
           <TabStrip />
         </div>
-        <div className="body-panel flex min-h-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
-          <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
-            Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
-          </div>
-          {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
-          <div className={CONVERSATION}>
-            {tab && <TicketHead view={state.view} />}
-            {tab && <Conversation view={state.view} />}
-          </div>
-          <div className={COMPOSER}>
-            {tab && <Composer view={state.view} />}
-            {tab && <Usage view={state.view} />}
+        <div className="body-panel relative flex min-h-0 flex-1">
+          {/* The Inbox workspace's list: a fixed 288 px pane on a wide window, an overlay on a narrow one. */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: The nav item's own keyboard activation emits this same click. */}
+          <aside
+            aria-label="Inbox"
+            className={cx(
+              "inbox flex min-h-0 flex-none flex-col overflow-hidden border-hair bg-chrome border-r",
+              narrow ? "absolute inset-y-0 left-0 z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)]" : "w-[288px]",
+            )}
+            hidden={!inboxShown}
+            onClick={onInboxClick}
+          >
+            <h2 className={cx("inbox-title px-4 pt-3", REGION_TITLE)}>Inbox</h2>
+            <TicketList mainItem={false} />
+          </aside>
+          <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
+            <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
+              Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
+            </div>
+            {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
+            <div className={CONVERSATION}>
+              {tab && <TicketHead view={state.view} />}
+              {tab && <Conversation view={state.view} />}
+            </div>
+            <div className={COMPOSER}>
+              {tab && <Composer view={state.view} />}
+              {tab && <Usage view={state.view} />}
+            </div>
           </div>
         </div>
         <section className="bottom-panel flex min-h-40 flex-[0_0_38%] flex-col overflow-hidden border-t border-hair bg-chrome" id="panel" aria-label="패널" hidden={!state.panelOpen}>
@@ -223,7 +260,7 @@ export function Desktop() {
         className={cx(
           "mainbar flex min-h-0 min-w-0 flex-col border-hair bg-paper",
           right ? "border-r" : "border-l",
-          wide ? (right ? "[grid-area:2/1/3/3]" : "[grid-area:2/3/3/5]") : "[grid-area:aux]",
+          wide ? (right ? "[grid-area:2/1/3/3]" : "[grid-area:2/2/3/4]") : "[grid-area:aux]",
         )}
         hidden={hidden}
       >
