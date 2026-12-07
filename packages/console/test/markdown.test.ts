@@ -93,6 +93,44 @@ test("a mermaid fence is marked for the diagram step and shows its source meanwh
   assert.match(html, /flowchart LR\n\s{2}A --&gt; B/);
 });
 
+const renderStreaming = (text: string, cacheKey = `stream:${text}`): string => renderToStaticMarkup(createElement(markdown.Markdown, { text, cacheKey, streaming: true }));
+
+test("an answer still being written draws the marker it has not closed yet as what it will be", () => {
+  assert.match(renderStreaming("Here is **bold"), /<strong>bold<\/strong>/);
+  assert.match(renderStreaming("Use *it and _it"), /<em>it<\/em>/);
+  assert.match(renderStreaming("a ~~gone"), /<del>gone<\/del>/);
+  assert.match(renderStreaming("run `npm test"), /<code>npm test<\/code>/);
+});
+
+test("a committed answer keeps a marker that never closed as text", () => {
+  assert.doesNotMatch(render("Here is **bold"), /<strong>/);
+  assert.match(render("Here is **bold"), /\*\*bold/);
+  assert.doesNotMatch(render("run `npm test"), /<code>npm test<\/code>/);
+  assert.match(render("run `npm test"), /`npm test/);
+});
+
+test("an open fence is a code block while it streams, with no closing marker invented inside it", () => {
+  for (const html of [renderStreaming("```ts\nconst a = 1"), render("```ts\nconst a = 1")]) {
+    assert.match(html, /data-lang="ts"/);
+    assert.match(html, /const a = 1/);
+    assert.doesNotMatch(html, /```/);
+  }
+});
+
+test("a marker a finished answer would not close stays literal while streaming", () => {
+  assert.doesNotMatch(renderStreaming("2 ** 3 = 8"), /<strong>/);
+  assert.doesNotMatch(renderStreaming("read_entries and write_entries"), /<em>/);
+  assert.doesNotMatch(renderStreaming("escape \\*\\*not bold"), /<strong>/);
+});
+
+test("a streamed answer closes its marker when the answer writes it, and leaves no stray one", () => {
+  const key = "stream:grow";
+  assert.match(renderStreaming("Here is **bol", key), /<strong>bol<\/strong>/);
+  assert.match(renderStreaming("Here is **bold** and `co", key), /<strong>bold<\/strong> and <code>co<\/code>/);
+  const done = "Here is **bold** and `code`";
+  assert.equal(renderStreaming(done, key), render(done), "the finished answer draws as its committed entry");
+});
+
 test("a closing fence that arrives in pieces is trimmed; an open fence is not highlighted", () => {
   const partial = render("```ts\nconst a = 1\n``");
   assert.match(partial, /const a = 1/);

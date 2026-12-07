@@ -293,7 +293,8 @@ export function StreamingRow({ partial, tag, now }: { readonly partial: Streamin
     <div className={cx(ROW, "assistant", "streaming", COLUMN)} data-row-key={`partial:${partial.gen}`}>
       <Tag label={tag} />
       <div className="prose">
-        <Markdown text={text} cacheKey={`partial:${partial.gen}`} />
+        {/* Markers the answer has not closed yet (`**bold`, an open fence) draw as what they will be, not as plain text. */}
+        <Markdown text={text} cacheKey={`partial:${partial.gen}`} streaming />
       </div>
       <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0 text-faint">
         <Stamp at={partial.since} now={now} footer />
