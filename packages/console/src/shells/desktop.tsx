@@ -361,13 +361,12 @@ export function Desktop() {
       </aside>
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
       <main aria-label="본문" className={cx("body flex min-h-0 min-w-0 flex-col [grid-area:body]", wide && "invisible")} inert={wide}>
-        <div className="body-tabs flex-none border-b border-hair bg-chrome">
-          <TabStrip />
-        </div>
-        <div className="body-panel relative flex min-h-0 flex-1">
+        {/* The Inbox column runs the body's whole height, so its head sits beside the tab bar; the tab bar spans the
+            Ticket column only, and the list|Ticket boundary resizes the list. */}
+        <div className="body-row relative flex min-h-0 flex-1">
           {/* Folded, the Inbox is its 40 px rail; the list stays mounted (hidden) so a fold keeps its content and scroll. */}
           {folded && <InboxRail waiting={waiting} dots={dots} onOpen={() => actions.setListHidden(false)} />}
-          {/* The Inbox workspace's list: a fixed 288 px pane on a wide window, an overlay on a narrow one. */}
+          {/* The Inbox workspace's list: the saved width on a wide window, an overlay over the body on a narrow one. */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: The nav item's own keyboard activation emits this same click. */}
           <aside
             aria-label="Inbox"
@@ -400,18 +399,23 @@ export function Desktop() {
               onFold={foldInbox}
             />
           )}
-          <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
-            <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
-              Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
+          <div className="body-col flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="body-tabs flex-none border-b border-hair bg-chrome">
+              <TabStrip />
             </div>
-            {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
-            <div className={CONVERSATION}>
-              {tab && <TicketHead view={state.view} />}
-              {tab && <Conversation view={state.view} />}
-            </div>
-            <div className={COMPOSER}>
-              {tab && <Composer view={state.view} />}
-              {tab && <Usage view={state.view} />}
+            <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
+              <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
+                Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
+              </div>
+              {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
+              <div className={CONVERSATION}>
+                {tab && <TicketHead view={state.view} />}
+                {tab && <Conversation view={state.view} />}
+              </div>
+              <div className={COMPOSER}>
+                {tab && <Composer view={state.view} />}
+                {tab && <Usage view={state.view} />}
+              </div>
             </div>
           </div>
         </div>

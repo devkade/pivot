@@ -36,7 +36,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - The console's desktop columns can be resized: drag the Workspace sidebar's, the Inbox list's or Main's boundary, move
   it 24 px at a time with ← →, or double-click for the default width. Each width is kept between visits, a drag stops at
-  the pane's minimum and folds it 40 px past, and no drag squeezes the body below its 330 px to read and write in
+  the pane's minimum and folds it 40 px past, and no drag squeezes the body below its 330 px to read and write in. The
+  Inbox column now runs the body's full height with its head beside the tab bar, which spans the Ticket column only
   (`resize.e2e.test.ts`, `widths.test.ts`, `state.test.ts`).
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
