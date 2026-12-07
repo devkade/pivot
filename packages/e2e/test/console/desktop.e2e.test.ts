@@ -65,10 +65,11 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.deepEqual(await tabNames(page), ["Fix the build"], "the tab stays under it");
       assert.equal(await page.locator(`${BODY_TAB}[aria-selected="true"]`).count(), 0);
       assert.equal(await page.isVisible("main.body"), false, "Main covers the body");
-      // The Inbox workspace puts Main back in its column and shows the list again.
+      // The Inbox workspace puts Main back in its column and returns to the Ticket it had open.
       await page.click('.sidebar .ws-item:has-text("Inbox")');
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
-      assert.ok(await page.isVisible(".body-empty"));
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      assert.equal(await selectedTab(page), "Fix the build", "the Ticket it had open is selected again");
       // All shows the Tickets, never Main's entries, and has no composer of its own to reach Main through.
       await page.click('.inbox .nav-item:has-text("전체")');
       await page.waitForSelector('.conv[data-view="all"] >> text=notes entry 4');
@@ -379,6 +380,56 @@ for (const width of [721, 768, 800]) {
     }
   });
 }
+
+for (const width of [1280, 800]) {
+  test(`${width} wide: a search from an enlarged Main brings the Inbox into sight`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 800 });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      // Enlarge Main the way each width offers: the Main workspace on a wide window, its own button on a narrow one.
+      if (width >= 1230) await page.click('.sidebar .ws-item:has-text("Main")');
+      else await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      await page.fill(".title-search", "Write the notes");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "the search shrinks Main so the list can show");
+      await page.waitForSelector('.inbox .nav-item:has-text("Write the notes")');
+      assert.ok(await page.isVisible('.inbox .nav-item:has-text("Write the notes")'), "the matching Ticket is in sight");
+      assert.ok(await page.isVisible("main.body"), "and the body is not left under Main");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("a narrow window returns keyboard focus to the opened Ticket when the Inbox overlay closes", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });
+  const focused = () =>
+    page.evaluate(() => {
+      const element = document.activeElement as HTMLElement | null;
+      return { inTicket: element?.closest('.composer[data-view="ticket:T1"]') !== null, visible: element?.checkVisibility() === true };
+    });
+  const openList = async () => {
+    await page.click(".toggle-sidebar");
+    await page.click('.sidebar .ws-item:has-text("Inbox")');
+    await page.waitForSelector('.inbox .nav-item:has-text("Fix the build")');
+  };
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+    await openList();
+    await page.focus('.inbox .nav-item:has-text("Fix the build")');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".inbox", { state: "hidden" });
+    assert.deepEqual(await focused(), { inTicket: true, visible: true }, "the opened Ticket's composer has focus, not a hidden row");
+    // The row that is already open closes the list the same way and still leaves focus in sight.
+    await openList();
+    await page.focus('.inbox .nav-item:has-text("Fix the build")');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".inbox", { state: "hidden" });
+    assert.deepEqual(await focused(), { inTicket: true, visible: true }, "the already selected Ticket, picked again");
+  } finally {
+    await context.close();
+  }
+});
 
 test("a window narrowed and widened again keeps the wide sidebar choice the narrow one never stored", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
