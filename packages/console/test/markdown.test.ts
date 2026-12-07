@@ -153,6 +153,18 @@ test("code text shaped like a list and a fence never closes the fence or gains a
   assert.doesNotMatch(html, /<strong>/, "no synthetic marker lands in the code");
 });
 
+test("a single asterisk opens italics while it streams, and its closer ends it", () => {
+  const key = "stream:star";
+  assert.match(renderStreaming("Use *it", key), /<em>it<\/em>/, "an unfinished single-asterisk span draws as italics");
+  assert.equal(renderStreaming("Use *it*", key), render("Use *it*"), "its closer ends it at the committed rendering");
+});
+
+test("a literal emphasis run inside inline code adds no closer", () => {
+  const code = "a `**literal` b";
+  assert.equal(renderStreaming(code, "stream:code"), render(code), "the closed code span keeps its text");
+  assert.doesNotMatch(renderStreaming(code, "stream:code"), /\*\*b/, "no marker lands after the closed code span");
+});
+
 test("nested emphasis whose closers arrive together is seen as closed, so no marker is added", () => {
   const done = "**outer *inner***";
   assert.equal(markdown.trailingMarker(done), undefined, "the run closes both openers");

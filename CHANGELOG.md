@@ -50,14 +50,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   table scrolling sideways at phone width. `#284`, `#285` (`stream.e2e.test.ts`, `markdown.test.ts`,
   `partial-answer.test.ts`, `entries.test.ts`).
 - An answer still being written draws the markers it has not closed yet as what they will become: `**bold` is bold,
-  `~~gone` struck, a backtick code span is code, and a fence is the code block it is becoming, so no marker flashes on
-  screen and then turns into formatting. A committed answer, and a block that has already closed while a later one
+  `*italic*` is italic, `~~gone` struck, a backtick code span is code, and a fence is the code block it is becoming, so
+  no marker flashes on screen and then turns into formatting. A fence inside a quote or a list is recognized as a fence,
+  so its markers never enter the code a person copies, code text shaped like a list item and a fence stays code, a
+  literal marker inside an inline code span adds no closer, and a closing run that ends a nesting
+  (`**outer *inner***`) closes all of it. A committed answer, and a block that has already closed while a later one
   grows, keeps a marker that never closed as text (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
-  screen and then turns into formatting. A fence inside a quote or a list is recognized as a fence, so its markers never
-  enter the code a person copies, code text shaped like a list item and a fence stays code, and a closing run that ends a
-  nesting (`**outer *inner***`) closes all of it. A
-  committed answer keeps a marker that never closed as text
-  (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
   "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
   two deliverables are independent only when neither needs the other's result and they share no file, a chain or a

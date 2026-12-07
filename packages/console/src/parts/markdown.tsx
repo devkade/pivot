@@ -111,15 +111,28 @@ export function trailingMarker(text: string): string | undefined {
       continue;
     }
     const char = text[at];
-    const width = char === "*" || char === "~" ? 2 : 1;
-    if ((char === "*" || char === "_" || char === "~") && text.slice(at, at + width) === char.repeat(width)) {
+    // Inside an inline code span every character is literal, so a `**` in it is never an opener.
+    if (code === 0 && (char === "*" || char === "_" || char === "~")) {
+      let run = 1;
+      while (text[at + run] === char) run += 1;
+      // A single `~` is a literal; GFM deletion is always a pair.
+      const unit = char === "~" ? 2 : 1;
       const before = text[at - 1];
-      const after = text[at + width];
+      const after = text[at + run];
       const canOpen = after !== undefined && !/\s/.test(after) && (char !== "_" || before === undefined || !WORD.test(before));
       const canClose = before !== undefined && !/\s/.test(before);
-      if (canClose && open.at(-1) === char.repeat(width)) open.pop();
-      else if (canOpen) open.push(char.repeat(width));
-      at += width;
+      // A closing run can close several spans written one inside another (`**outer *inner***`).
+      let rest = run;
+      if (canClose) {
+        while (rest > 0 && open.length > 0) {
+          const top = open[open.length - 1] as string;
+          if (top[0] !== char || top.length > rest) break;
+          rest -= top.length;
+          open.pop();
+        }
+      }
+      if (rest === run && rest >= unit && canOpen) open.push(char.repeat(rest));
+      at += run;
       continue;
     }
     at += 1;
