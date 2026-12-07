@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
+  (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
+  each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
+  At 390 the list overlay became the sidebar drawer: the Workspace list over the Ticket search and Ticket list. The
+  new-Workspace dialog returns focus to a visible phone control (the drawer's search or the conversation). The aggregate
+  Inbox-item source is #373 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`, `sidebar.e2e.test.ts`).
 - The command palette's Inbox list row moves the list the mounted shell actually shows: a wide desktop's rail, a
   narrow window's overlay, or the phone's list over the conversation, and its label reads that list's visibility. The
   palette's Inbox row opens the phone's list too, and the phone's palette no longer offers Main's sidebar toggle, which

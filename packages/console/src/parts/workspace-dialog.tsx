@@ -73,9 +73,11 @@ export function WorkspaceDialog({ fallbackFocus, shell }: { fallbackFocus: () =>
       setPreset(PRESETS[0].id);
       input.current?.focus();
     } else {
+      // A hidden or inert opener cannot take focus (the list may still be open); use the shell's visible fallback.
+      const visible = (node: HTMLElement) => node.isConnected && node.closest("[inert]") === null && node.checkVisibility();
       const before = focusBefore.current;
-      const back = before instanceof HTMLElement && before !== document.body && before.isConnected ? before : fallbackFocus();
-      back?.focus();
+      const back = before instanceof HTMLElement && before !== document.body && visible(before) ? before : fallbackFocus();
+      if (back && visible(back)) back.focus();
     }
   }, [open, fallbackFocus]);
 
