@@ -171,6 +171,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Main is hidden and shown from one button: the title bar's toggle keeps one glyph in both states, and its pressed
   background says whether Main is open, the way the sidebar's button already did. Main's own header carried a second
   control on the close glyph for the same state, so one action read as two; it is gone (`desktop.e2e.test.ts`).
+- The console's sidebar is now the Workspace list, Inbox and Main, and the Ticket list moved into its own 288 px Inbox
+  pane inside the body; the 48 px activity bar is gone. A fresh open shows the Inbox with Main docked instead of Main
+  enlarged, and on a window narrower than 1230 px the Workspace sidebar and the Inbox list each lie over the body
+  (`desktop.e2e.test.ts`, `sidebar.e2e.test.ts`, `look.e2e.test.ts`).
 - The console takes the decided v24p look: one palette in oklch at hue 270 for both schemes with a single violet
   accent on the things a person acts with, and a type scale of 11 / 13 / 15 / 19 / 22 px instead of 12 / 13.5 / 15 /
   18 / 22. The page keeps following the system's light or dark setting and its four rules the look test measures:

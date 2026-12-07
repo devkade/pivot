@@ -79,8 +79,8 @@ export interface State {
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
   finishedPages: number;
-  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the primary sidebar collapsed, and the side
-  // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
+  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the Workspace sidebar collapsed, and the side
+  // the Workspace sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
   mainHidden: boolean;
   mainWide: boolean;
   // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.

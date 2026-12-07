@@ -23,7 +23,7 @@ export async function boot({ store, actions }: Console): Promise<void> {
     else history.replaceState(null, "", hash);
   }
 
-  // With no route named, Main opens enlarged on the desktop and full screen on the phone.
+  // With no route named, the Inbox is the first screen: Main docked on the desktop, full screen on the phone.
   const named = parseRoute(location.hash);
   const first = firstScreen(named === undefined ? undefined : await actions.resolve(named));
   if (first.mainWide) actions.setMainWide(true);

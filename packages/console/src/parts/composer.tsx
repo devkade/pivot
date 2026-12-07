@@ -108,13 +108,14 @@ function AgentControl({ which, id, label, open, toggle, children }: {
   children: ReactNode;
 }) {
   return (
-    // The control must be at least as wide as a target, so the two toggles cannot overlap.
+    // The control must be at least as wide as a target, so the two toggles cannot overlap; the toggle is as wide as that
+    // control, so a narrow composer truncates its label instead of drawing it over its neighbour.
     <div className="agent-control relative min-w-(--target)">
       <button
         type="button"
         className={cx(
           which === "model" ? "model-toggle" : "thinking-toggle",
-          "max-w-72 truncate rounded-sm px-2 text-mute transition-[background-color,color] duration-120 ease-[ease] [&:hover]:bg-block [&:hover]:text-ink",
+          "w-full max-w-72 truncate rounded-sm px-2 text-mute transition-[background-color,color] duration-120 ease-[ease] [&:hover]:bg-block [&:hover]:text-ink",
           mono,
         )}
         aria-haspopup="true"
