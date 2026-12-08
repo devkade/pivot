@@ -58,7 +58,7 @@ function useTicketReads(view: View) {
   return { actions, ticket, finished, error, shown };
 }
 
-export function TicketSummary({ finished, error, shown }: { readonly finished: boolean; readonly error?: string; readonly shown?: EndedSummary }) {
+export function TicketSummary({ finished, error, shown, word }: { readonly finished: boolean; readonly error?: string; readonly shown?: EndedSummary; readonly word?: string }) {
   // The old head left hidden summary contents alone until it had another summary to show.
   const last = useRef({ outcome: "", outcomeHidden: false, evidence: "", evidenceHidden: false });
   const outcome = finished && error !== undefined
@@ -70,9 +70,19 @@ export function TicketSummary({ finished, error, shown }: { readonly finished: b
   useLayoutEffect(() => {
     last.current = contents;
   }, [contents]);
+  const title = shown === undefined ? undefined : `${dateTime.format(new Date(shown.endedAt))} 종료${shown.partial ? " · 비용은 불러온 기록만 더한 값입니다" : ""}`;
+  const state = shown?.word ?? word;
   return (
-    <div className="ticket-summary flex flex-[1_0_100%] flex-col gap-1 pb-1" hidden={!finished || (shown === undefined && error === undefined)}>
-      <div className="ticket-outcome prose m-0 max-h-30 overflow-y-auto leading-[1.6] [word-break:break-word] text-ink" hidden={contents.outcomeHidden}>
+    <div className="ticket-summary flex flex-col gap-2 pt-4 pb-1" hidden={!finished || (shown === undefined && error === undefined)}>
+      <div className="ticket-summary-line flex flex-wrap items-center gap-2">
+        <span className="chip ticket-status rounded-sm border border-solid border-soft bg-paper px-2 font-mono text-xs leading-auto text-mute" hidden={state === undefined}>
+          {state ?? ""}
+        </span>
+        <span className="ticket-facts min-w-0 [overflow-wrap:anywhere] font-mono text-xs leading-auto text-mute" hidden={shown === undefined} title={title}>
+          {shown === undefined ? "" : factsOf(shown)}
+        </span>
+      </div>
+      <div className="ticket-outcome prose m-0 leading-[1.6] [word-break:break-word] text-ink" hidden={contents.outcomeHidden}>
         <Markdown text={contents.outcome} cacheKey={`ticket-outcome:${shown?.endedAt ?? 0}:${contents.outcome.length}`} />
       </div>
       <details className="ticket-evidence" hidden={contents.evidenceHidden}>
@@ -83,8 +93,16 @@ export function TicketSummary({ finished, error, shown }: { readonly finished: b
   );
 }
 
+/** An ended Ticket's summary, drawn after the last entry of its transcript (#422): the head above is for one in flight. */
+export function TicketTail({ view }: { readonly view: View }) {
+  const { ticket, finished, error, shown } = useTicketReads(view);
+  return <TicketSummary finished={finished} error={error} shown={shown} word={ticket === undefined ? undefined : stateLabel(ticket.status)} />;
+}
+
 export function TicketHead({ view }: { readonly view: View }) {
-  const { actions, ticket, finished, error, shown } = useTicketReads(view);
+  const { actions, state } = useStore("view", "tickets", ["ticket", view.kind === "ticket" ? view.id : ""]);
+  const ticket = ticketOf(state, view);
+  const finished = ticket !== undefined && TICKET_SECTION[ticket.status] === "finished";
   const stoppable = view.kind === "ticket" && ticket !== undefined && TICKET_SECTION[ticket.status] === "inFlight";
   // Another view, or the Ticket ending, takes the question away. Stopped Tickets never resume.
   const [asking, setAsking] = useState<TicketOf>();
@@ -100,21 +118,10 @@ export function TicketHead({ view }: { readonly view: View }) {
     focusNext.current = undefined;
   });
 
-  const factsTitle = useRef<string>(undefined);
-  const title = shown === undefined
-    ? factsTitle.current
-    : `${dateTime.format(new Date(shown.endedAt))} 종료${shown.partial ? " · 비용은 불러온 기록만 더한 값입니다" : ""}`;
-  useLayoutEffect(() => {
-    factsTitle.current = title;
-  }, [title]);
-
   return (
-    <div className="ticket-head flex flex-none flex-wrap items-center gap-2 border-b border-solid border-hair bg-chrome px-3 py-1 desktop:px-6" hidden={view.kind !== "ticket"}>
+    <div className="ticket-head flex flex-none flex-wrap items-center gap-2 border-b border-solid border-hair bg-chrome px-3 py-1 desktop:px-6" hidden={view.kind !== "ticket" || finished}>
       <span className="chip ticket-status rounded-sm border border-solid border-soft bg-paper px-2 font-mono text-xs leading-auto text-mute" hidden={ticket === undefined}>
         {ticket === undefined ? "" : stateLabel(ticket.status)}
-      </span>
-      <span className="ticket-facts min-w-0 [overflow-wrap:anywhere] font-mono text-xs leading-auto text-mute" hidden={!finished} title={title}>
-        {shown === undefined ? "" : factsOf(shown)}
       </span>
       <button
         ref={stop}
@@ -161,7 +168,6 @@ export function TicketHead({ view }: { readonly view: View }) {
           취소
         </button>
       </div>
-      <TicketSummary finished={finished} error={error} shown={shown} />
     </div>
   );
 }

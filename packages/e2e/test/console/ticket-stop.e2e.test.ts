@@ -42,9 +42,10 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
 
       await page.click(`${head} .ticket-stop`);
       await page.click(`${head} .ticket-stop-confirm`);
-      await page.waitForSelector(`${head} .ticket-status >> text=Stopped`);
+      await page.waitForSelector(`.ticket-summary .ticket-status >> text=Stopped`);
       assert.deepEqual(server.stopped, [id], "one stop, of this Ticket");
-      assert.equal(await page.isVisible(`${head} .ticket-stop`), false, "nothing left to stop");
+      assert.equal(await page.isVisible(head), false, "the head above the transcript is gone");
+      assert.equal(await page.isVisible(".ticket-stop"), false, "nothing left to stop");
       assert.equal(await page.textContent(".status-line"), "Ticket을 중지했습니다");
       if (name === "phone") await page.click(".phone-list-toggle");
       const finished = page.locator(".nav-section-toggle:visible");
@@ -58,14 +59,15 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
   });
 }
 
-test("an ended Ticket has no Stop, and Main has no Ticket head", async () => {
+test("an ended Ticket has no head and no Stop, and Main has no Ticket head", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T3`, DESKTOP);
   try {
-    await page.waitForSelector(".ticket-head .ticket-status >> text=Completed");
-    assert.equal(await page.isVisible(".ticket-head .ticket-stop"), false);
+    await page.waitForSelector(".ticket-summary .ticket-status >> text=Completed");
+    assert.equal(await page.locator(".ticket-head:visible").count(), 0, "an ended Ticket has no head above its transcript");
     await page.goto(`${server.url}#/main`);
     await page.waitForSelector('.conv[data-view="main"] >> text=main: run the tests');
     assert.equal(await page.locator(".ticket-head:visible").count(), 0);
+    assert.equal(await page.locator(".ticket-summary:visible").count(), 0, "Main has no summary either");
   } finally {
     await context.close();
   }
@@ -84,9 +86,10 @@ test("an older Ticket in flight, behind newer ones, shows its state and stops fr
     await page.waitForSelector(`${head} .ticket-status >> text=진행 중`);
     await page.click(`${head} .ticket-stop`);
     await page.click(`${head} .ticket-stop-confirm`);
-    await page.waitForSelector(`${head} .ticket-status >> text=Stopped`);
+    await page.waitForSelector(".ticket-summary .ticket-status >> text=Stopped");
     assert.deepEqual(paged.stopped, ["T0"]);
-    assert.equal(await page.isVisible(`${head} .ticket-stop`), false, "nothing left to stop");
+    assert.equal(await page.isVisible(head), false, "the head above the transcript is gone");
+    assert.equal(await page.isVisible(".ticket-stop"), false, "nothing left to stop");
   } finally {
     await context.close();
     await paged.close();

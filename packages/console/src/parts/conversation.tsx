@@ -11,6 +11,7 @@ import { openTickets, type ReportRef, type State, viewKey } from "../state/store
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
+import { TicketTail } from "./ticket-head.tsx";
 
 const NEAR_BOTTOM_PX = 80;
 const MONO = "font-mono text-xs leading-auto";
@@ -83,7 +84,9 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ...specs);
+  // A Ticket's own view read (its ended summary) can land after its entries: a transcript at its bottom follows the
+  // summary it gained (#422).
+  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -219,6 +222,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
             <span className="dot size-2 rounded-full bg-ink" />
             <span>{built.working ? "진행 중…" : "Ticket 진행 중…"}</span>
           </div>
+          {view.kind === "ticket" ? <TicketTail view={view} /> : null}
         </div>
       </div>
       <button type="button" className="conv-bottom absolute bottom-3 left-1/2 size-8 rounded-full border border-soft bg-paper text-ink [transform:translateX(-50%)]" title="최신 기록으로 이동" aria-label="최신 기록으로 이동" ref={bottomRef} hidden onClick={jumpToBottom}>{"\u2193"}</button>

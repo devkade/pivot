@@ -1,8 +1,11 @@
-// An ended Ticket's view (#153), on the desktop and the phone: the summary at the top (the outcome in a word, when it
-// ended, how long it ran, its Assignments, what its answers cost, the outcome text and evidence) shows without
-// scrolling; a Completed Ticket's composer says that sending reopens it, and sending does (decision D4); a Stopped one
-// says it never reopens.
+// An ended Ticket's view (#153) and its summary at the end of the transcript (#422), on the desktop and the phone: the
+// outcome in a word, when it ended, how long it ran, its Assignments, what its answers cost, the outcome text and
+// evidence sit after the last entry, where opening the Ticket lands on them; the head above the transcript is for a
+// Ticket in flight. A Completed Ticket's composer says that sending reopens it, and sending does (decision D4); a
+// Stopped one says it never reopens.
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer, type FakeEntry } from "./page.ts";
@@ -56,14 +59,16 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
   test(`${name}: a Completed Ticket opens on its outcome, and its composer says that sending reopens it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T5`, viewport);
     try {
-      await page.waitForSelector(".ticket-head .ticket-facts >> text=Assignment 2개");
-      assert.equal(await page.textContent(".ticket-head .ticket-status"), "Completed");
-      const facts = (await page.textContent(".ticket-head .ticket-facts")) ?? "";
+      await page.waitForSelector(".ticket-summary .ticket-facts >> text=Assignment 2개");
+      assert.equal(await page.textContent(".ticket-summary .ticket-status"), "Completed");
+      const facts = (await page.textContent(".ticket-summary .ticket-facts")) ?? "";
       assert.match(facts, / 종료 · 3시간 12분 실행 · Assignment 2개 · \$0\.750$/, "two answers with usage, one without, every entry loaded");
-      assert.equal(await page.textContent(".ticket-head .ticket-outcome"), "The build passes again; the lockfile pins 1.3.0.");
-      for (const part of [".ticket-head .ticket-facts", ".ticket-head .ticket-outcome", ".ticket-head .ticket-evidence > summary"]) assert.ok(await inView(page, part), `${part} shows without scrolling`);
-      await page.click(".ticket-head .ticket-evidence > summary");
-      assert.equal(await page.textContent(".ticket-head .ticket-evidence .code"), "pnpm test: 128 pass, 0 fail");
+      assert.equal(await page.textContent(".ticket-summary .ticket-outcome"), "The build passes again; the lockfile pins 1.3.0.");
+      for (const part of [".ticket-summary .ticket-status", ".ticket-summary .ticket-facts", ".ticket-summary .ticket-outcome", ".ticket-summary .ticket-evidence > summary"]) assert.ok(await inView(page, part), `${part} shows without scrolling`);
+      assert.equal(await page.locator(".ticket-head:visible").count(), 0, "an ended Ticket has no head above its transcript");
+      assert.equal(await page.locator(".ticket-summary").count(), 1, "the summary appears once");
+      await page.click(".ticket-summary .ticket-evidence > summary");
+      assert.equal(await page.textContent(".ticket-summary .ticket-evidence .code"), "pnpm test: 128 pass, 0 fail");
       assert.equal(await label(page, "T5"), "이 Ticket의 Executor에게 (보내면 Ticket이 다시 열립니다)");
     } finally {
       await context.close();
@@ -73,10 +78,10 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
   test(`${name}: a Stopped Ticket's summary uses its last activity as its end, and says it never reopens`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T7`, viewport);
     try {
-      await page.waitForSelector(".ticket-head .ticket-facts >> text=50분 실행");
-      assert.equal(await page.textContent(".ticket-head .ticket-status"), "Stopped");
-      assert.equal(await page.textContent(".ticket-head .ticket-outcome"), "중지된 Ticket입니다. 다시 열리지 않습니다.");
-      assert.equal(await page.isVisible(".ticket-head .ticket-evidence"), false, "no evidence to show");
+      await page.waitForSelector(".ticket-summary .ticket-facts >> text=50분 실행");
+      assert.equal(await page.textContent(".ticket-summary .ticket-status"), "Stopped");
+      assert.equal(await page.textContent(".ticket-summary .ticket-outcome"), "중지된 Ticket입니다. 다시 열리지 않습니다.");
+      assert.equal(await page.isVisible(".ticket-summary .ticket-evidence"), false, "no evidence to show");
       assert.equal(await page.isVisible(".ticket-head .ticket-stop"), false);
       // Its Executor never resumes, so its composer sends to Main and says why (#147).
       assert.equal(await label(page, "T7"), "Main에게 (이 Ticket에 대해)");
@@ -90,9 +95,9 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
 test("an outcome written in Markdown is drawn as Markdown, and raw HTML in it stays text", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T9`, DESKTOP);
   try {
-    await page.waitForSelector(".ticket-head .ticket-outcome strong >> text=Fixed.");
-    assert.deepEqual(await page.locator(".ticket-head .ticket-outcome li").allTextContents(), ["one", "<b>two</b>"]);
-    assert.equal(await page.locator(".ticket-head .ticket-outcome b").count(), 0);
+    await page.waitForSelector(".ticket-summary .ticket-outcome strong >> text=Fixed.");
+    assert.deepEqual(await page.locator(".ticket-summary .ticket-outcome li").allTextContents(), ["one", "<b>two</b>"]);
+    assert.equal(await page.locator(".ticket-summary .ticket-outcome b").count(), 0);
   } finally {
     await context.close();
   }
@@ -101,12 +106,12 @@ test("an outcome written in Markdown is drawn as Markdown, and raw HTML in it st
 test("sending to a Completed Ticket resumes it: the status line says so, and the view reads it as working again", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T6`, DESKTOP);
   try {
-    await page.waitForSelector(".ticket-head .ticket-facts >> text=Assignment 2개");
+    await page.waitForSelector(".ticket-summary .ticket-facts >> text=Assignment 2개");
     await page.fill('.composer[data-view="ticket:T6"] .composer-input', "one more section, please");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".status-line >> text=보냈고, 이 Ticket이 다시 열렸습니다");
     await page.waitForSelector(".ticket-head .ticket-status >> text=진행 중");
-    assert.equal(await page.isVisible(".ticket-head .ticket-summary"), false, "a working Ticket has no summary");
+    assert.equal(await page.isVisible(".ticket-summary"), false, "a working Ticket has no summary");
     assert.equal(await page.isVisible(".ticket-head .ticket-stop"), true, "and can be stopped again");
     assert.equal(await label(page, "T6"), "이 Ticket의 Executor에게");
     assert.deepEqual(
@@ -121,7 +126,7 @@ test("sending to a Completed Ticket resumes it: the status line says so, and the
 test("a Ticket that resumes and ends again shows its new outcome, not the one read before it reopened", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T8`, DESKTOP);
   try {
-    await page.waitForSelector(".ticket-head .ticket-outcome >> text=The first pass is done.");
+    await page.waitForSelector(".ticket-summary .ticket-outcome >> text=The first pass is done.");
     await page.fill('.composer[data-view="ticket:T8"] .composer-input', "a second pass, please");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".ticket-head .ticket-status >> text=진행 중");
@@ -129,9 +134,9 @@ test("a Ticket that resumes and ends again shows its new outcome, not the one re
     const ended = Date.now();
     server.update("T8", { status: "completed", updatedAt: ended, assignments: 3, outcome: { state: "ready", text: "The second pass is done.", endedAt: ended } });
     server.push("main", [{ id: "main.next", at: ended, kind: "assistant", text: "T8 finished again" }]);
-    await page.waitForSelector(".ticket-head .ticket-status >> text=Completed");
-    await page.waitForSelector(".ticket-head .ticket-outcome >> text=The second pass is done.");
-    assert.match((await page.textContent(".ticket-head .ticket-facts")) ?? "", /Assignment 3개/);
+    await page.waitForSelector(".ticket-summary .ticket-status >> text=Completed");
+    await page.waitForSelector(".ticket-summary .ticket-outcome >> text=The second pass is done.");
+    assert.match((await page.textContent(".ticket-summary .ticket-facts")) ?? "", /Assignment 3개/);
   } finally {
     await context.close();
   }
@@ -146,10 +151,76 @@ test("an ended Ticket past the list's first page says in its composer that sendi
   });
   const { context, page } = await openConsole(browser, `${paged.url}#/ticket/T0`, DESKTOP);
   try {
-    await page.waitForSelector(".ticket-head .ticket-outcome >> text=Done long ago.");
+    await page.waitForSelector(".ticket-summary .ticket-outcome >> text=Done long ago.");
     assert.equal(await label(page, "T0"), "이 Ticket의 Executor에게 (보내면 Ticket이 다시 열립니다)");
   } finally {
     await context.close();
     await paged.close();
+  }
+});
+
+test("an ended Ticket whose transcript is taller than the window still opens on its summary", async () => {
+  // Every line is its own row, so the conversation runs well past the window's height.
+  const long = Array.from({ length: 60 }, (_, i) => ({ id: `long.${i}`, at: STARTED + i * MINUTE, kind: i % 2 === 0 ? "user" : "assistant", text: `line ${i}` }));
+  const tall = await startConsole({
+    tickets: [{ ticketId: "TL", title: "A long session", status: "completed", startedAt: STARTED, updatedAt: STARTED + 60 * MINUTE, assignments: 1, outcome: { state: "ready", text: "All of it is done.", endedAt: STARTED + 60 * MINUTE } }],
+    entries: { main: answers("main", [undefined]), TL: long },
+  });
+  const { context, page } = await openConsole(browser, `${tall.url}#/ticket/TL`, DESKTOP);
+  try {
+    await page.waitForSelector(".ticket-summary .ticket-outcome");
+    assert.ok(await inView(page, ".ticket-summary"), "the summary ends the transcript on screen");
+    const followed = await page.locator('.conv[data-view="ticket:TL"] .conv-scroller').evaluate((node) => Math.abs(node.scrollHeight - node.scrollTop - node.clientHeight) < 2);
+    assert.equal(followed, true, "the transcript follows the summary it gained");
+  } finally {
+    await context.close();
+    await tall.close();
+  }
+});
+
+test("a Ticket in flight that ends brings its summary into view at the end of a long transcript", async () => {
+  const long = Array.from({ length: 60 }, (_, i) => ({ id: `live.${i}`, at: STARTED + i * MINUTE, kind: i % 2 === 0 ? "user" : "assistant", text: `line ${i}` }));
+  const live = await startConsole({
+    tickets: [{ ticketId: "TX", title: "A long run", status: "working", startedAt: STARTED, updatedAt: STARTED + 60 * MINUTE, assignments: 1 }],
+    entries: { main: answers("main", [undefined]), TX: long },
+  });
+  const { context, page } = await openConsole(browser, `${live.url}#/ticket/TX`, DESKTOP);
+  try {
+    await page.waitForSelector('.conv[data-view="ticket:TX"] .conv-scroller');
+    const ended = STARTED + 61 * MINUTE;
+    live.update("TX", { status: "completed", updatedAt: ended, assignments: 2, outcome: { state: "ready", text: "The long run is done.", endedAt: ended } });
+    live.push("main", [{ id: "main.next", at: ended, kind: "assistant", text: "TX finished" }]);
+    await page.waitForSelector(".ticket-summary .ticket-outcome");
+    assert.ok(await inView(page, ".ticket-summary"), "the summary it gained ends the transcript on screen");
+  } finally {
+    await context.close();
+    await live.close();
+  }
+});
+
+// The owner asked for these shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR): an ended Ticket opens
+// at the end of its transcript, where the summary now sits.
+test("an ended Ticket's summary at the transcript's end: screenshots at 1440 light and dark and 390", async () => {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  for (const [name, viewport, media] of [
+    ["ticket-summary-light-1440", { width: 1440, height: 900 }, { colorScheme: "light" as const }],
+    ["ticket-summary-dark-1440", { width: 1440, height: 900 }, { colorScheme: "dark" as const }],
+    ["ticket-summary-light-390", PHONE, { colorScheme: "light" as const }],
+  ] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T5`, viewport, media);
+    try {
+      await page.waitForSelector(".ticket-summary .ticket-outcome");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.evaluate(() => {
+        const drawn = Promise.withResolvers<undefined>();
+        requestAnimationFrame(() => requestAnimationFrame(() => drawn.resolve(undefined)));
+        return drawn.promise;
+      });
+      await mkdir(dir, { recursive: true });
+      await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+    } finally {
+      await context.close();
+    }
   }
 });

@@ -14,6 +14,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
+  and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended
+  Ticket draws no head above the transcript, and the summary appears once, after the last entry
+  (`ended-ticket.e2e.test.ts`, `ticket-stop.e2e.test.ts`, #422).
+
 - The bar above the body runs on to the window's right edge while Main is enlarged, so the frame no longer leaves a
   44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
   (`desktop.e2e.test.ts`, #413).
