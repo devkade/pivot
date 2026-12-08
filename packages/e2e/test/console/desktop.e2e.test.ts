@@ -161,6 +161,62 @@ for (const viewport of [WIDE, LAPTOP]) {
 
 const mainWidth = (page: Page) => page.locator("aside.mainbar").evaluate((node) => node.getBoundingClientRect().width);
 
+/** The frame's boxes as drawn: the body's bar, the status bar and an enlarged Main between them. */
+const frameBoxes = (page: Page) =>
+  page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+    return { bodyBar: box(".body-bar"), main: box("aside.mainbar"), status: box("footer.statusbar"), sidebar: box("aside.sidebar"), width: innerWidth };
+  });
+
+for (const width of [1440, 1280, 1100]) {
+  test(`${width} wide: enlarged Main fills the body, from under its bar down to the status bar`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
+    try {
+      await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+      assert.deepEqual(
+        { bodyBar: await page.locator(".body-bar").count(), status: await page.locator("footer.statusbar").count() },
+        { bodyBar: 1, status: 1 },
+        "the frame draws the body's bar above Main and the status bar below it",
+      );
+      const docked = await frameBoxes(page);
+      await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      const enlarged = await frameBoxes(page);
+      // #404 lost the frame's rows, so Main fell into an implicit second row: it covered the window's bottom half and
+      // cut the sidebar in half. It belongs in the body's own row, its top under the body's bar and its bottom on the bar.
+      assert.deepEqual(
+        { top: Math.round(enlarged.main.top), bottom: Math.round(enlarged.main.bottom), left: Math.round(enlarged.main.left), right: Math.round(enlarged.main.right) },
+        { top: Math.round(enlarged.bodyBar.bottom), bottom: Math.round(enlarged.status.top), left: Math.round(enlarged.bodyBar.left), right: enlarged.width },
+        `an enlarged Main fills the body's cells: ${JSON.stringify(enlarged)}`,
+      );
+      assert.equal(Math.round(enlarged.sidebar.height), Math.round(docked.sidebar.height), "enlarging moves nothing else");
+      // At 1100 the sidebar is a drawer over the body, so it has no column of its own to end at.
+      if (width >= 1280) assert.equal(Math.round(enlarged.sidebar.bottom), Math.round(enlarged.status.top), `the sidebar ends at the bar: ${JSON.stringify(enlarged.sidebar)}`);
+      assert.equal(Math.round(enlarged.status.height), 28, "and the status bar stays at the window's bottom");
+      // Back in its column, exactly where it was.
+      await page.click(".mainbar-wide");
+      const shrunk = await frameBoxes(page);
+      assert.deepEqual(
+        { top: Math.round(shrunk.main.top), bottom: Math.round(shrunk.main.bottom), left: Math.round(shrunk.main.left), right: Math.round(shrunk.main.right) },
+        { top: Math.round(docked.main.top), bottom: Math.round(docked.main.bottom), left: Math.round(docked.main.left), right: Math.round(docked.main.right) },
+        "shrinking puts Main back in its column",
+      );
+      // The frame's cells mirror with the sides: enlarged, Main still fills the body's columns, now from the left edge.
+      // At 1100 the sides button is in the sidebar's drawer, which has to be open to reach it.
+      if (width < 1280) await page.click(".toggle-sidebar");
+      await page.click(".toggle-side");
+      if (width < 1280) await page.click(".side-close");
+      await page.click(".mainbar-wide");
+      const swapped = await frameBoxes(page);
+      assert.equal(Math.round(swapped.main.left), 0, `enlarged Main starts at the frame's left edge: ${JSON.stringify(swapped.main)}`);
+      assert.equal(Math.round(swapped.main.top), Math.round(swapped.bodyBar.bottom), "and under the body's bar");
+      assert.equal(Math.round(swapped.main.bottom), Math.round(swapped.status.top), "and ends at the status bar");
+      if (width >= 1280) assert.ok(Math.abs(swapped.main.right - swapped.sidebar.left) <= 1, `reaching the swapped sidebar: ${JSON.stringify({ main: swapped.main, sidebar: swapped.sidebar })}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
 for (const viewport of [WIDE, LAPTOP]) {
   test(`${viewport.width} wide: enlarging and shrinking Main keeps its draft, its reading position and the tabs under it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
@@ -175,21 +231,30 @@ for (const viewport of [WIDE, LAPTOP]) {
         scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       }, MAIN_CONV);
       const narrow = await mainWidth(page);
+      // The line being read: the row at the top of Main's transcript and how far below the scroller's edge it sits. A
+      // wider Main re-wraps every row, so `scrollTop` moves even when the line stays; the row is the promise (#334).
+      const readingLine = () =>
+        page.evaluate((conv) => {
+          const scroller = document.querySelector(`${conv} .conv-scroller`)!;
+          const top = scroller.getBoundingClientRect().top;
+          const row = [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1)!;
+          // `|| 0` because a rounded `-0` is not `0` to this test's assertion.
+          return { key: row.getAttribute("data-row-key"), offset: Math.round(row.getBoundingClientRect().top - top) || 0 };
+        }, MAIN_CONV);
       const kept = async () => ({
         draft: await page.inputValue(MAIN_INPUT),
-        scroll: await page.locator(`${MAIN_CONV} .conv-scroller`).evaluate((node) => Math.round(node.scrollTop)),
+        line: await readingLine(),
         tabs: await tabNames(page),
         open: await selectedTab(page),
       });
       const before = await kept();
-      assert.deepEqual({ draft: before.draft, tabs: before.tabs, open: before.open }, { draft: "a note for Main", tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
+      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
 
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       assert.ok((await mainWidth(page)) > narrow * 2, "Main covers the body");
       assert.equal(await page.getAttribute(".body-row", "inert"), "", "the body is under it, inert");
       assert.deepEqual(await kept(), before, "enlarged: the same draft, line, tabs and open tab");
-
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
       assert.equal(await mainWidth(page), narrow);
@@ -313,22 +378,34 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
 });
 
 for (const width of [1440, 1280, 1100]) {
-  test(`${width} wide: the Workspace sidebar runs the full window height, and the body bar runs only from it to Main`, async () => {
+  test(`${width} wide: the Workspace sidebar runs from the top down to the status bar, and the body bar runs only from it to Main`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
     try {
       await page.waitForSelector("aside.sidebar", { state: "attached" });
       if (!(await page.isVisible("aside.sidebar"))) await page.click(".toggle-sidebar");
+      assert.equal(await page.locator("footer.statusbar").count(), 1, "the frame draws its status bar");
       const boxes = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
-        return { sidebar: box("aside.sidebar"), bodyBar: box(".body-bar"), main: box("aside.mainbar"), height: innerHeight, width: innerWidth };
+        return { sidebar: box("aside.sidebar"), bodyBar: box(".body-bar"), main: box("aside.mainbar"), status: box("footer.statusbar"), height: innerHeight, width: innerWidth };
       });
-      assert.ok(Math.abs(boxes.sidebar.top) <= 1 && Math.abs(boxes.sidebar.bottom - boxes.height) <= 1, `the sidebar spans the height: ${JSON.stringify(boxes.sidebar)}`);
-      assert.equal(await page.locator("header.titlebar, footer.statusbar").count(), 0, "nothing spans the window above or below it");
+      // The owner's footer (2026-12-08, kept after #404): one status bar runs the window's whole width along its bottom,
+      // and every column above it ends where it starts.
+      assert.equal(await page.locator("header.titlebar").count(), 0, "no bar spans the window above the frame");
+      assert.deepEqual({ left: Math.round(boxes.status.left), right: Math.round(boxes.status.right), bottom: Math.round(boxes.status.bottom), height: Math.round(boxes.status.height) }, { left: 0, right: boxes.width, bottom: boxes.height, height: 28 }, `the status bar runs the bottom edge: ${JSON.stringify(boxes.status)}`);
+      assert.ok(Math.abs(boxes.sidebar.top) <= 1 && Math.abs(boxes.sidebar.bottom - boxes.status.top) <= 1, `the sidebar runs down to the bar: ${JSON.stringify(boxes.sidebar)}`);
       if (width >= 1280) {
         assert.ok(Math.abs(boxes.bodyBar.left - boxes.sidebar.right) <= 1, "the body bar starts at the sidebar's right edge");
         assert.ok(boxes.bodyBar.right <= boxes.main.left + 1, "and ends at Main's left edge");
-        assert.ok(Math.abs(boxes.main.top) <= 1 && Math.abs(boxes.main.bottom - boxes.height) <= 1, "Main runs the full height too");
+        assert.ok(Math.abs(boxes.main.top) <= 1 && Math.abs(boxes.main.bottom - boxes.status.top) <= 1, "Main ends at the bar too");
       }
+      // One of each: the frame's connection, Health board and address sit in the status bar, not a second time in the
+      // sidebar footer that #404 put them in.
+      assert.equal(await page.locator(".side-foot .conn, .side-foot .health, .side-foot .tailnet").count(), 0, "the sidebar footer keeps its buttons, not a second copy");
+      assert.deepEqual(
+        { conn: await page.locator("footer.statusbar .conn").count(), health: await page.locator("footer.statusbar .health").count(), tailnet: await page.locator("footer.statusbar .tailnet").count() },
+        { conn: 1, health: 1, tailnet: 1 },
+        "the bar carries one of each",
+      );
     } finally {
       await context.close();
     }
@@ -343,7 +420,8 @@ test("the frame names its landmarks and has one h1", async () => {
       [...document.querySelectorAll("aside.sidebar, main, aside.inbox, aside.mainbar")].map((node) => `${node.tagName.toLowerCase()}:${node.getAttribute("aria-label")}`),
     );
     assert.deepEqual(landmarks, ["aside:Workspace", "main:본문", "aside:Inbox", "aside:Main"]);
-    assert.equal(await page.locator("header.titlebar, footer.statusbar").count(), 0, "the full-width bars are gone");
+    assert.equal(await page.locator("header.titlebar").count(), 0, "the full-width title bar is gone");
+    assert.equal(await page.locator("footer.statusbar").count(), 1, "the full-width status bar stays, as the owner asked after #404");
     assert.equal(await page.locator(".activitybar").count(), 0, "the activity bar is gone");
     // The Workspace sidebar stays on the left of Main; there is no swap control in the footer.
     const leftOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().left);

@@ -153,7 +153,7 @@ test("desktop: a host that does not check draws no chip, and the frame it had is
     assert.equal(await page.$(".update"), null, "no chip at all where the check is off");
     assert.equal(await page.textContent(".side-foot .identity-instance"), "console-test");
     assert.equal(await page.isVisible(".side-top .title-search"), true, "the rest of the frame is where it was");
-    assert.equal(await page.isVisible(".side-foot .conn-text"), true);
+    assert.equal(await page.isVisible(".statusbar .conn-text"), true);
     assert.equal(await page.isVisible(".body-bar .body-tabs"), true);
   } finally {
     await close();
