@@ -96,11 +96,12 @@ for (const { path, json } of packages) {
   for (const [name, pin] of Object.entries({ ...(json.dependencies ?? {}), ...(json.devDependencies ?? {}) })) {
     if (!name.startsWith("@pivot/")) continue;
     const actual = byName.get(name);
-    // `*` is what `pnpm run new` scaffolds: pnpm links the workspace for any version, so it can never go stale.
-    const wildcard = pin === "*";
-    const ok = wildcard || actual === pin;
+    // Only a `workspace:` spec that names no version is linked whatever version the workspace carries. A bare `*` or a
+    // bare version is a registry range: without `linkWorkspacePackages`, pnpm asks npm for a private package and stops.
+    const spec = pin.startsWith("workspace:") ? pin.slice("workspace:".length) : undefined;
+    const ok = spec === "*" || spec === "^" || spec === "~" || spec === actual;
     if (!ok) mismatched += 1;
-    console.log(`          ${ok ? (wildcard ? "ok  " : "ok  ") : "STALE"} ${path}  ${name}@${pin} (workspace is ${actual ?? "missing"})`);
+    console.log(`          ${ok ? "ok  " : "STALE"} ${path}  ${name}@${pin} (workspace is ${actual ?? "missing"})`);
   }
 }
 console.log(`internal pins: ${mismatched} stale`);

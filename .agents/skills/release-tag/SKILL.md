@@ -28,9 +28,9 @@ Each step that moves `main` or `dev` needs the owner's go, like the tag.
 | Script | Does | Writes |
 |---|---|---|
 | `scripts/release-preview.sh` | Last release tag, what came after it, the unreleased CHANGELOG section, the checkout's state (clean, ahead of or behind the tag), every version and every `@pivot/*` pin on disk, the root version against the tag, and the bump it suggests | nothing |
-| `scripts/release-bump.sh <version> [--dry-run] [--root-only]` | Regenerates `pnpm-lock.yaml` from the planned versions and pins in a scratch copy and proves it with `pnpm install --lockfile-only --frozen-lockfile`, before applying anything | root and workspace manifests and lockfile, or just the root manifest with `--root-only` |
+| `scripts/release-bump.sh <version> [--dry-run] [--root-only]` | Raises the versions in a scratch copy and proves the working tree's `pnpm-lock.yaml` against them with `pnpm install --lockfile-only --frozen-lockfile`, before writing anything | the root and workspace manifests, or just the root manifest with `--root-only` |
 | `scripts/release-notes.ts --tag <tag> [--body] [--out FILE]` | One release's section of `CHANGELOG.md`, whole or body only, from the tag (what the release published) or from the tree (`--version`) | nothing, or `--out`'s file |
-| `scripts/check-release.ts [--tag <tag>]` (`pnpm run check:release`) | A tag is a release: every `package.json` at the tag says its version, every `@pivot/*` pin names it, the CHANGELOG has that version's section in the one heading form, and the sections released before it are unchanged | nothing |
+| `scripts/check-release.ts [--tag <tag>]` (`pnpm run check:release`) | A tag is a release: every `package.json` at the tag says its version, every `@pivot/*` pin links this tree (`workspace:*`) or names the tag's version, the CHANGELOG has that version's section in the one heading form, and the sections released before it are unchanged | nothing |
 | `scripts/check-changelog.ts [--tag <tag>]` (`pnpm run check:changelog`) | The newest release tag's `CHANGELOG.md` against the working tree: every section that release published, character for character | nothing |
 | `scripts/release-verify.sh <tag> --checkout <dir>` | Verify a legacy source checkout's tag and running service; for an artifact installation use `pivot status` and `pivot status --install` | nothing |
 
@@ -45,28 +45,24 @@ The tag and the versions in the tree move together. A release commit raises all 
 without asking git. `v0.1.0` shipped with the versions left at `0.0.0` and a tag message explaining it; from now on the
 tag and the files agree.
 
-**Raise them with `scripts/release-bump.sh <version>`, never by hand.** There are three places one number has to land,
-and a hand edit that misses one is a release that fails late:
+**Raise them with `scripts/release-bump.sh <version>`, never by hand.** One number has to land, the `version` of the
+root `package.json` and of all nine workspaces (`packages/*`, `extensions/*`), and a hand edit that misses one is a
+release that fails late. Nothing else moves. Every `@pivot/*` dependency says `workspace:*`, which pnpm resolves to this
+tree's package at whatever version it carries (`CODING_STANDARD.md`), so a pin cannot be left behind and the bump has no
+pin to rewrite; `pnpm-lock.yaml` records no version either, so the bump writes no lock, it proves it. An exact pin
+written by hand is the failure this used to guard — a workspace raised and `@pivot/core@0.3.1` asked of the registry — and
+`pnpm run check:release` reports it by name before the tag goes out.
 
-1. the `version` of the root `package.json` and of all nine workspaces (`packages/*`, `extensions/*`);
-2. the `@pivot/*` dependency pins — 22 of them across 9 `package.json` files — which today read `"0.0.0"`. Raise a
-   workspace and leave its pin behind and pnpm stops linking that workspace locally, asks the registry for
-   `@pivot/core@0.0.0`, and stops with a 404 (`linkWorkspacePackages` links a workspace only when the pin matches its
-   version). Proven on a throwaway workspace: with the pin left at the old version, `pnpm install --lockfile-only` stops with
-   `ERR_PNPM_FETCH_404` for `@t/a@0.0.0`; raised with it, the lock regenerates and proves clean;
-3. `pnpm-lock.yaml`, which records the root version and the pins inside every workspace's entry. The bump never edits
-   it by hand: pnpm regenerates it from the manifests.
+The bump writes the planned manifests into a temporary copy and runs `pnpm install --lockfile-only --frozen-lockfile`
+there, which proves the working tree's lock matches the bumped manifests. If pnpm reports the lock is out of date, the
+checkout is unchanged and the message names the fix: `pnpm install`, commit the lock, run the bump again.
 
-The bump writes the planned manifests into a temporary copy, runs `pnpm install --lockfile-only` there to regenerate the
-lock and then `--frozen-lockfile` to prove the two agree, before writing to the checkout. If pnpm rejects the plan, the
-checkout is unchanged.
+`--root-only` changes only the root version in `package.json`; workspace manifests and `pnpm-lock.yaml` stay as they are,
+and pnpm is not run at all. Use it only if the person asks for it: it does not prepare a release tag.
 
-`--root-only` changes only the root version in `package.json`; dependency pins, workspace manifests, and
-`pnpm-lock.yaml` stay as they are, and pnpm is not run at all. Use it only if the person asks for it: it does not prepare a release tag.
-
-What the script will not do: touch an external dependency's range (`@earendil-works/*`, `agent-messenger`), or write a
-thing it has not first validated. It refuses a checkout with no `pnpm-lock.yaml` (`run pnpm install`) before
-writing anything.
+What the script will not do: touch an external dependency's range (`@earendil-works/*`, `agent-messenger`), rewrite a
+`@pivot/*` pin (it needs nothing, and `check:release` owns that answer), or write a thing it has not first validated. It
+refuses a checkout with no `pnpm-lock.yaml` (`run pnpm install`) before writing anything.
 
 ## Release commit and CHANGELOG heading
 
@@ -128,7 +124,7 @@ instance.
 
 | Where it failed | What happens | What to do |
 |---|---|---|
-| The bump | pnpm refuses the planned versions before they are written | Fix the error and rerun the bump. Never work around a 404 here. |
+| The bump | pnpm reports the working tree's lock does not match the bumped manifests, before anything is written | Run `pnpm install`, commit the lock, and rerun the bump. Never work around a 404 here. |
 | Candidate checks | Nothing is tagged | Fix the failure and recheck the candidate. |
 | Tag checks | The tag is still local | Fix the candidate before publishing. Never replace a tag or assets that have reached the remote. |
 | Activation | The launcher restores the previous release on a failed update | Check `pivot status` and follow [Release and deploy](../../../docs/environments.md#release-and-deploy). |
@@ -180,8 +176,8 @@ refuses the wording `main` changed afterwards (#108 took run ids out).
   thread sees the gap. Announce the deploy in the thread before starting it.
 - **The tag and `package.json` say the same number, and `scripts/check-release.ts` proves it.** They used to disagree on
   purpose (`v0.1.0` carried `0.0.0` and a tag message saying so). Now a release raises the tree, so a tag whose files name
-  another version is a mistake the check reports line by line — including a `@pivot/*` pin left behind, which is the
-  404 a deploy would stop on.
+  another version is a mistake the check reports line by line — including a `@pivot/*` pin written by hand as an exact
+  version instead of `workspace:*`, which is the 404 a deploy would stop on.
 - **The version audit reads the tag**, not the dev checkout: `pnpm run check:release` confirms the manifests and pins
   in the release tree, while `pivot version` identifies an artifact installation by tag and commit.
 - **A released CHANGELOG section is immutable, and `pnpm run check:changelog` holds it.** A change that touches only
@@ -189,7 +185,7 @@ refuses the wording `main` changed afterwards (#108 took run ids out).
   `.github/workflows/changelog.yml` runs it on any change to `CHANGELOG.md`. A merge that lands a line under a released
   heading is a red run, a red tag, or both: move the line to `## Unreleased` and put the released section back as the tag
   has it. `git show <tag>:CHANGELOG.md` is the reference.
-- **`pnpm run new` scaffolds `version: "0.0.0"` and a `"*"` pin**, so a package added between releases sits behind the rest
-  (`scripts/new.ts`). The bump raises it at the next release — `release-bump.sh` skips `"*"`, which resolves to the
-  workspace at any version — and `release-preview.sh` prints `versions: 1 package(s) not at the root's x.y.z` until it
-  does.
+- **`pnpm run new` scaffolds `version: "0.0.0"` and a `"workspace:*"` pin**, so a package added between releases sits
+  behind the rest (`scripts/new.ts`). The bump raises its version at the next release, and the pin needs nothing — it
+  links the workspace at any version — while `release-preview.sh` prints `versions: 1 package(s) not at the root's x.y.z`
+  until it does.

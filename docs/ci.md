@@ -73,9 +73,10 @@ the tag's tree and the tag before it, which a shallow clone does not have:
 
 - `verify` (seconds, no install): `node scripts/check-release.ts --tag "$GITHUB_REF_NAME"` then
   `node scripts/check-changelog.ts --tag "$GITHUB_REF_NAME"`. The first asserts the tag is `vX.Y.Z`, every
-  `package.json` at the tag says that version, every `@pivot/*` pin names it (or `*`), `CHANGELOG.md` at the tag carries
-  `## X.Y.Z — <date>` with a body, and the sections the previous release published are unchanged. The second is the same
-  comparison `changelog.yml` runs, pinned to the tag instead of the newest one.
+  `package.json` at the tag says that version, every `@pivot/*` pin links this tree (`workspace:*`) or names that
+  version, `CHANGELOG.md` at the tag carries `## X.Y.Z — <date>` with a body, and the sections the previous release
+  published are unchanged. The second is the same comparison `changelog.yml` runs, pinned to the tag instead of the
+  newest one.
 - `check`: `pnpm install --frozen-lockfile --ignore-scripts` then `pnpm run check` at `PIVOT_KILL_SET=all`, the release
 test set.
 
