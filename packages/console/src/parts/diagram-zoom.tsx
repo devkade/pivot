@@ -4,6 +4,7 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useConsole } from "../lib/console.tsx";
+import { Icon } from "./icons.tsx";
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 8;
@@ -53,14 +54,14 @@ export function DiagramZoom({ label, children }: { readonly label: string; reado
     <>
       <button ref={card} type="button" className="diagramwrap" aria-label={`${label} 크게 보기`} title="크게 보기" onClick={open}>
         {children}
-        <span className="diagram-hint">크게 보기</span>
+        <span className="diagram-open">
+          <Icon name="expand" size={14} />
+        </span>
       </button>
       {art === undefined ? null : <DiagramViewer art={art} label={label} returnTo={card} onClose={() => setArt(undefined)} />}
     </>
   );
 }
-
-const TOOL = "min-h-(--target) min-w-(--target) rounded-sm border border-soft bg-paper px-2 text-xs text-mute hover:text-ink";
 
 function DiagramViewer({ art, label, returnTo, onClose }: {
   readonly art: Art;
@@ -74,6 +75,9 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
   const host = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
   const viewRef = useRef(view);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ clientX: number; clientY: number; view: View } | undefined>(undefined);
@@ -91,6 +95,21 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+
+  useEffect(() => {
+    const change = (): void => setFullscreen(document.fullscreenElement === dialog.current);
+    setCanFullscreen(document.fullscreenEnabled);
+    document.addEventListener("fullscreenchange", change);
+    change();
+    return () => document.removeEventListener("fullscreenchange", change);
+  }, []);
+
+  useEffect(() => {
+    const node = dialog.current;
+    return () => {
+      if (node !== null && document.fullscreenElement === node) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     host.current?.replaceChildren(art.svg);
@@ -161,10 +180,21 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
     setView(centered(art, 1, rect?.width ?? art.width, rect?.height ?? art.height));
   }
 
+  function toggleFullscreen(): void {
+    const node = dialog.current;
+    if (node === null) return;
+    if (document.fullscreenElement === node) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    void node.requestFullscreen().catch(() => undefined);
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     // A press on the stage would otherwise leave focus on the page body, where Tab escapes the viewer.
     dialog.current?.focus({ preventScroll: true });
+    setDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size === 1) {
@@ -205,6 +235,7 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
   }
 
   function release(event: ReactPointerEvent<HTMLDivElement>): void {
+    setDragging(false);
     pointers.current.delete(event.pointerId);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     pinch.current = undefined;
@@ -254,25 +285,17 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
   return createPortal(
     <div
       ref={dialog}
-      className="diagram-zoom fixed inset-0 z-[60] flex flex-col bg-paper"
+      className="diagram-zoom fixed inset-0 z-[60] bg-page"
       role="dialog"
       aria-modal="true"
       aria-label={`${label} 크게 보기`}
       tabIndex={-1}
+      data-dragging={dragging ? "true" : undefined}
       onKeyDown={onKeyDown}
     >
-      <div className="diagram-zoom-bar flex flex-wrap items-center gap-2 border-b border-hair bg-chrome px-2 py-1">
-        <span className="diagram-zoom-scale w-11 flex-none text-right font-mono text-xs text-mute">{Math.round(view.scale * 100)}%</span>
-        <button type="button" className={`diagram-zoom-out ${TOOL}`} onClick={() => zoomCenter(1 / ZOOM_STEP)} aria-label="축소">축소</button>
-        <button type="button" className={`diagram-zoom-in ${TOOL}`} onClick={() => zoomCenter(ZOOM_STEP)} aria-label="확대">확대</button>
-        <button type="button" className={`diagram-zoom-fit ${TOOL}`} onClick={() => setView(fit())}>화면 맞춤</button>
-        <button type="button" className={`diagram-zoom-actual ${TOOL}`} onClick={showActual}>100%</button>
-        <span className="flex-1" />
-        <button ref={close} type="button" className={`diagram-zoom-close ${TOOL}`} onClick={onClose}>닫기</button>
-      </div>
       <div
         ref={stage}
-        className="diagram-zoom-stage relative flex-1 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing"
+        className="diagram-zoom-stage absolute inset-0 cursor-grab touch-none overflow-hidden active:cursor-grabbing"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={release}
@@ -283,6 +306,36 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
           className="diagram-zoom-art absolute top-0 left-0 origin-top-left"
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         />
+      </div>
+      <button ref={close} type="button" className="diagram-zoom-close" onClick={onClose} aria-label="닫기" title="닫기 (Esc)">
+        <Icon name="close" size={18} />
+      </button>
+      <div className="diagram-zoom-dock">
+        <button type="button" className="diagram-zoom-out" onClick={() => zoomCenter(1 / ZOOM_STEP)} aria-label="축소" title="축소 (−)">
+          <Icon name="minus" size={16} />
+        </button>
+        <span className="diagram-zoom-scale" title="배율 — 1을 누르면 100%">{Math.round(view.scale * 100)}%</span>
+        <button type="button" className="diagram-zoom-in" onClick={() => zoomCenter(ZOOM_STEP)} aria-label="확대" title="확대 (+)">
+          <Icon name="plus" size={16} />
+        </button>
+        <span className="diagram-zoom-sep" />
+        <button type="button" className="diagram-zoom-fit" onClick={() => setView(fit())} aria-label="화면 맞춤" title="화면 맞춤 (0)">
+          <Icon name="fit" size={16} />
+        </button>
+        {canFullscreen ? (
+          <>
+            <span className="diagram-zoom-sep" />
+            <button
+              type="button"
+              className="diagram-zoom-full"
+              onClick={toggleFullscreen}
+              aria-label={fullscreen ? "창 전체 닫기" : "창 전체"}
+              title={fullscreen ? "창 전체 닫기" : "창 전체"}
+            >
+              <Icon name={fullscreen ? "shrink" : "expand"} size={16} />
+            </button>
+          </>
+        ) : null}
       </div>
     </div>,
     document.body,

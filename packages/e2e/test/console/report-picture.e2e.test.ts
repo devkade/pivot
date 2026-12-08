@@ -165,12 +165,23 @@ for (const { viewport, name } of viewports) {
         }, TICKET);
         assert.ok(label !== undefined, "the fence has its language label and drawing");
         assert.ok(label.labelBottom <= label.drawingTop, `the language label keeps its own row above the drawing (${label.labelBottom} <= ${label.drawingTop})`);
+        assert.equal(await page.locator(".diagram-hint").count(), 0, "the text hint is gone");
+        const openIcon = page.locator(`${TICKET} .prose .diagramwrap .diagram-open`).first();
+        assert.equal(await openIcon.evaluate((element) => getComputedStyle(element).opacity), viewport.width <= 720 ? "1" : "0", "the open icon waits for hover on a wide screen and stays on a phone");
+        await page.locator(`${TICKET} .prose .diagramwrap`).first().hover();
+        await page.waitForFunction(() => {
+          const icon = document.querySelector(".prose .diagramwrap .diagram-open");
+          return icon !== null && getComputedStyle(icon).opacity === "1";
+        });
 
         const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
         await page.locator(`${TICKET} .prose .diagramwrap`).first().click();
         const viewer = page.locator(".diagram-zoom");
         await viewer.waitFor();
         assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+        assert.equal(await page.locator(".diagram-zoom-bar").count(), 0, "the text button row is gone");
+        assert.ok(await page.locator(".diagram-zoom-dock").isVisible(), "the bottom pill holds the viewer's chrome");
+        assert.ok(await page.locator(".diagram-zoom-close").isVisible(), "the close sits at the top right");
         await page.waitForSelector("#app[inert]");
         await page.keyboard.press("Control+KeyK");
         assert.equal(await page.isVisible(".command-palette"), false, "a global shortcut does not open the palette over the viewer");
@@ -205,7 +216,15 @@ for (const { viewport, name } of viewports) {
         const cy = stageBox.y + stageBox.height / 2;
         await page.mouse.down();
         await page.mouse.move(cx - 80, cy - 40, { steps: 4 });
+        await page.waitForFunction(() => {
+          const dock = document.querySelector(".diagram-zoom-dock");
+          return dock !== null && getComputedStyle(dock).opacity === "0";
+        });
         await page.mouse.up();
+        await page.waitForFunction(() => {
+          const dock = document.querySelector(".diagram-zoom-dock");
+          return dock !== null && getComputedStyle(dock).opacity === "1";
+        });
         const afterPan = await art.boundingBox();
         assert.ok(afterPan !== null, "the drawing keeps a box");
         assert.ok(Math.abs(afterPan.x - (beforePan.x - 80)) < 2, `a drag moves the drawing sideways (${beforePan.x} -> ${afterPan.x})`);
