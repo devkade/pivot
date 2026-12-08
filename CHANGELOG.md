@@ -7,10 +7,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- The console's desktop frame follows prototype v24p: the Workspace sidebar runs the full window height and carries
-  the brand, the Ticket search and a footer (connection, Health board, job list, settings, theme, instance);
+- The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
+  with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
+  keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
+  sidebar or Inbox overlay no longer reaches it (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
+- Enlarged Main again covers the body from the body's bar down to the status bar, and keeps the line being read: a
+  wider Main re-wraps every row, and the browser's own scroll anchoring cannot follow a scroller whose height changes,
+  so the shell puts the row at Main's top edge back where it was. Before this, Main landed in a second grid row below
+  the body, covering the window's bottom half and cutting the Workspace sidebar in half; the frame names each region's
+  cell again (`desktop.e2e.test.ts`; the row case is #334).
+- The console's desktop frame follows prototype v24p: the Workspace sidebar runs from the top down to the status bar
+  and carries the brand, the Ticket search and a footer (job list, settings, theme, instance);
   the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The
-  full-width title bar and status bar are gone, and an enlarged Main covers the body below that bar, so its toggles
+  full-width title bar is gone, and an enlarged Main covers the body below that bar, so its toggles
   stay reachable (`desktop.e2e.test.ts`, `look.e2e.test.ts`).
 - The console's sidebar footer no longer offers the swap-sides button: the Workspace sidebar stays on the left of the
   body and Main on the right, and no stored choice can move them (`desktop.e2e.test.ts`, `state.test.ts`).
