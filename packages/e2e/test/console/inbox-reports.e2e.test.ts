@@ -1,5 +1,7 @@
-// An Executor's Report reaches the Inbox as an arrival: the row, the unread mark, opening it on the Ticket's own report
-// card, and the marks that outlive a reload. The page, host routes and files are real; the core is the console fake.
+// An Executor's Report reaches the Inbox as an arrival, and opening it lands on the report card itself: the core admits
+// that card to Main, not to the Ticket's Executor transcript, so the row opens Main where the card is drawn. The row is
+// read only after the card is on screen, and the marks outlive a reload. The page, host routes and files are real; the
+// core is the console fake, with the report entries in Main as production puts them.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -36,7 +38,7 @@ const table = {
 
 const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT };
 
-test("a Report arrives in the Inbox, opens on the Ticket's card, and its read mark survives a reload", async () => {
+test("a Report arrives in the Inbox, opens on the card Main holds, and is read only once drawn", async () => {
   const fixture = await startConsole({
     tickets: [
       { ticketId: "T1", title: "벤치 B 실행", status: "working", updatedAt: AT, latestReport: PROGRESS },
@@ -50,7 +52,17 @@ test("a Report arrives in the Inbox, opens on the Ticket's card, and its read ma
       },
     ],
     entries: {
-      T1: [
+      // The Ticket transcripts hold the Executor's own work, and no Report: the core admits each Report to Main.
+      T1: [{ id: "e1", at: AT - 9000, kind: "assistant", text: "running bench B" }],
+      T2: [{ id: "e2", at: AT - 8000, kind: "assistant", text: "install failed" }],
+      main: [
+        {
+          id: "r2",
+          at: AT - 1000,
+          kind: "report",
+          text: "[report ticket T2] state: blocked; reply in thread fake\n호환이 없어 세 번 실패했습니다.",
+          report: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", ticketId: "T2" },
+        },
         {
           id: "r1",
           at: AT,
@@ -59,30 +71,30 @@ test("a Report arrives in the Inbox, opens on the Ticket's card, and its read ma
           report: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", picture: table },
         },
       ],
-      T2: [{ id: "r2", at: AT - 1000, kind: "report", text: "Report: blocked.", report: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", ticketId: "T2" } }],
-      main: [{ id: "m1", at: AT, kind: "user", text: "start" }],
     },
   });
-  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP);
   try {
     await page.waitForSelector(".inbox-rows");
-    const bands = page.locator(".inbox-band");
-    assert.deepEqual(await bands.allTextContents(), ["결정1", "새 보고2"], "the decision and both arrivals are listed, each under its own band");
-    assert.equal(await page.locator('.inbox-row:has-text("버전을 바꿀까요?")').count(), 1, "the blocking question keeps its decision row");
+    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["결정1", "새 보고2"], "the decision and both arrivals are listed");
     assert.equal(await page.locator('.inbox-report:has-text("벤치 B 62%")').count(), 1, "the progress Report is an arrival");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "both reports are unread");
     await shot(page, "after-inbox");
 
+    // The Ticket's Executor transcript has no Report card, so the row must not pretend one is there.
+    assert.equal(await page.locator('.conv[data-view="ticket:T2"] .row.report').count(), 0);
+
     await page.click('.inbox-report:has-text("벤치 B 62%")');
-    await page.waitForSelector('.conv[data-view="ticket:T1"] .row.report');
-    await page.waitForSelector('.conv[data-view="ticket:T1"] .row.report[data-report-focus]');
-    const card = page.locator('.conv[data-view="ticket:T1"] .row.report').last();
-    assert.match((await card.textContent()) ?? "", /벤치 B 62%/, "the card is the Report the Inbox named");
+    const card = page.locator('.conv[data-view="main"] .row.report[data-report-ticket="T1"]').last();
+    await card.waitFor();
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
+    assert.equal(await card.isVisible(), true, "the report card the core holds is on screen");
+    assert.match((await card.textContent()) ?? "", /벤치 B 62%/, "it is the Report the Inbox named");
     assert.equal(await card.locator('.report-picture[data-picture="table"] table').count(), 1, "the #384 card draws the Report's picture");
     await shot(page, "after-report");
 
     const seen = page.locator(".inbox-seen");
-    assert.match((await seen.textContent()) ?? "", /읽은 보고1/, "the opened report moved under 읽은 보고");
+    assert.match((await seen.textContent()) ?? "", /읽은 보고1/, "only after the card is drawn does the report move under 읽은 보고");
     assert.match((await seen.textContent()) ?? "", /벤치 B 62%/);
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "only the blocked Ticket's report stays unread");
 

@@ -63,8 +63,8 @@ function setPanelOpen(ctx: Context, open: boolean): void {
  */
 export function open(ctx: Context, view: View): void {
   const { state, store } = ctx;
-  // A focus names one Ticket's one Report; opening anything else ends it, so a later visit cannot be scrolled.
-  if (state.reportFocus !== undefined && (view.kind !== "ticket" || view.id !== state.reportFocus.ticketId)) state.reportFocus = undefined;
+  // A focus names one Ticket's one Report in Main; opening anything else ends it, so a later visit cannot be scrolled.
+  if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
   if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
   // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
   else setUnsaved(ctx, "mainWide", false);

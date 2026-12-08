@@ -232,7 +232,7 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
   const text = row.text ?? "";
   return (
-    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} title={(text.split("\n")[0] ?? "").trim()}>
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={row.reportTicketId} title={(text.split("\n")[0] ?? "").trim()}>
       <div className="report-meta flex items-center gap-2">
         <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
           {state === undefined ? "Report" : stateLabel(state)}
