@@ -14,6 +14,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The bar above the body runs on to the window's right edge while Main is enlarged, so the frame no longer leaves a
+  44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
+  (`desktop.e2e.test.ts`, #413).
+
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
