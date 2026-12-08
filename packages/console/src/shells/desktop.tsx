@@ -3,7 +3,7 @@ import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
-import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";
+import { Connection, Health, Identity, StopMain, Tailnet, Update } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
@@ -394,6 +394,7 @@ export function Desktop() {
           <div className="body-tabs min-w-0 flex-1">
             <TabStrip />
           </div>
+          <Update />
           {/* One control, one icon, in both states (v24p): the glyph never changes and `aria-pressed` plus its background
               say whether Main is open, the way the sidebar's button does. */}
           <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />

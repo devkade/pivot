@@ -17,6 +17,10 @@ const PATHS = {
   // Swaps which side the sidebar and Main sit on.
   swap: "M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4",
   close: "M6 6l12 12M18 6L6 18",
+  // A zoom step out of the diagram viewer's pill.
+  minus: "M5 12h14",
+  // The diagram viewer: fit the whole drawing.
+  fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   // Main spreads over the body, and back.
   expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   shrink: "M4 10h6V4M20 14h-6v6M10 10L4 4M14 14l6 6",
@@ -31,7 +35,7 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 
 // Written out whole, so Tailwind sees each class name.
-const SIZES = { 14: "size-[14px]", 18: "size-[18px]", 22: "size-[22px]" } as const;
+const SIZES = { 14: "size-[14px]", 16: "size-[16px]", 18: "size-[18px]", 22: "size-[22px]" } as const;
 
 /** An `<svg>` drawing the icon `name`, 18 px unless the control that carries it asks for another size. */
 export function Icon({ name, size = 18 }: { readonly name: IconName; readonly size?: keyof typeof SIZES }) {

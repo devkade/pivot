@@ -53,6 +53,8 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
+  // `update.check`: the console's update chip and the checkout-versus-origin check behind it (update-check.ts).
+  readonly update: { readonly check: boolean };
   // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
   readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
@@ -184,6 +186,18 @@ interface ServerConfig {
   readonly maxPending?: number;
 }
 
+// `update.check`: whether this checkout compares itself with its origin and shows the console's header chip. The check
+// is read-only (a fetch, a count and a comparison); nothing an update would apply lives there. Off: no git runs and the
+// header is what it was.
+const updateSchema = obj({
+  check: opt(
+    bool({
+      description:
+        "Compare this checkout with its origin and show the console's update chip: how many commits it is behind, what an update would need, and whether an install or a console build is owed. Read-only; nothing is applied. Default true.",
+    }),
+  ),
+});
+
 // Runtime tuning. Every key is optional and omitted means the common policy (restartLimit 5; compaction enabled, with its
 // thresholds by the window of the model that reads the conversation: reserveTokens 16384, keepRecentTokens 20000,
 // backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
@@ -232,6 +246,7 @@ export const rootSchema = obj({
   executors: opt(executorsSchema),
   main: opt(mainSchema),
   server: opt(serverSchema),
+  update: opt(updateSchema),
   home: opt(homeSchema),
   runtime: opt(runtimeSchema),
   logs: opt(logsSchema),
@@ -408,6 +423,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     main: mainConfigOf(root.main),
     models: promptSource.models,
     server: serverConfigOf(root.server),
+    update: { check: root.update?.check ?? true },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,

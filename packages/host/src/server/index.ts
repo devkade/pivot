@@ -13,6 +13,7 @@ import type { ModelsPanel } from "../models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
+import type { UpdateState } from "../update-check.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
 // slot. No node:http type crosses out of this file.
@@ -45,6 +46,9 @@ export interface HostServerOptions {
   readonly entries?: EntriesPanel;
   // The Models view over the same settings file (models-panel.ts). Absent: GET/POST /api/models answer `unavailable`.
   readonly roles?: ModelsPanel;
+  // What GET /api/update reports: this checkout's stand against its origin. Absent: the check is off, and the route
+  // answers `unavailable`.
+  readonly update?: () => Promise<UpdateState>;
   readonly log?: (line: string) => void;
 }
 
@@ -143,6 +147,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.emit === undefined ? {} : { emit: options.emit }),
     ...(options.entries === undefined ? {} : { entries: options.entries }),
     ...(options.roles === undefined ? {} : { roles: options.roles }),
+    ...(options.update === undefined ? {} : { update: options.update }),
   };
   let streams = 0;
 

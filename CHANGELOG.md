@@ -19,6 +19,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `look.e2e.test.ts`).
 - The console can hold its appearance: the sidebar footer's theme button cycles system → light → dark and the choice
   is kept for the next visit; with no choice the page follows the system as before (`desktop.e2e.test.ts`).
+- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
+  natural size. The card's label row carries an expand icon on hover or keyboard focus (always on a phone), and a click
+  over the drawing opens it over the page, where a bottom pill zooms, fits and goes full screen, a drag pans, and Escape
+  or the top-right close closes it (`report-picture.e2e.test.ts`).
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
@@ -247,6 +251,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   label says that sending reopens it; when the core resumes it, the status line says so and the view reads it as in
   flight again (`packages/console/test/outcome.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts` at 1280 and 390 wide).
+- The console's header says when the checkout it runs from is behind its `origin`: a chip beside the instance's name
+  reads **최신**, **새 커밋 3개**, **설치 필요**, **빌드 필요** or **확인 못 함** (a detached checkout, a branch with no
+  counterpart, git that failed, or a fetch that never reached origin: no guess that everything is current), and its
+  popover lists the newest commits, the `Unreleased` changelog lines they added, and what an update would need
+  afterwards (an `npm ci`, the console's build, a restart). It counts from the local refs and fetches `origin` at most
+  once an hour per checkout, never prompts for a password and applies nothing; it also names the two silent failures
+  behind a pull, a `package-lock.json` newer than what `node_modules` was installed from and a console page older than
+  the `packages/console` source it is built from, and says when origin was last reached as well as when it last
+  counted. `update.check: false` turns it off, leaving the header exactly as it was
+  (`packages/host/test/update-check.test.ts`, `packages/console/test/update.test.ts`,
+  `packages/e2e/test/console/update.e2e.test.ts`).
 
 ### Changed
 

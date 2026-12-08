@@ -19,6 +19,8 @@ export type Request =
   | { readonly kind: "entries" }
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
   | { readonly kind: "access" }
+  // This checkout's stand against its origin: read-only, and nothing an update would do.
+  | { readonly kind: "update" }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
@@ -75,6 +77,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   entries: false,
   entry: true,
   access: false,
+  update: false,
   health: false,
   tickets: false,
   inbox: false,
@@ -109,6 +112,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   entries: "person",
   entry: "person",
   access: "person",
+  update: "person",
   health: "person",
   tickets: "person",
   inbox: "person",
@@ -330,6 +334,7 @@ export function parseRequest(raw: RawRequest): Parsed {
     if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
+      if (path === "/api/update") return { kind: "update" };
       if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };

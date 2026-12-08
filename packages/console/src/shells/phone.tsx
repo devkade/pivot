@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
-import { Connection, Identity, StopMain, Tailnet, ViewTitle } from "../parts/header.tsx";
+import { Connection, Identity, StopMain, Tailnet, Update, ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
@@ -91,6 +91,7 @@ export function Phone() {
           <Icon name="tickets" size={22} />
         </button>
         <h1 className="phone-heading m-0 ml-1 flex min-w-0 flex-auto [font:inherit]"><ViewTitle /></h1>
+        <Update />
         <button
           className="act grid size-(--target) flex-none place-items-center rounded-md text-mute hover:text-ink aria-[current=page]:bg-block aria-[current=page]:text-ink"
           type="button"

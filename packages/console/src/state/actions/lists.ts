@@ -1,7 +1,7 @@
 // What the page reads from the host besides a conversation: the Ticket list, the Health board, the access, one Ticket.
 
 import { collectPages, joinReads, SECTION_STATUSES } from "../model.ts";
-import type { Access, HealthRow, InboxMarks, Page, Ticket, TicketRead, View } from "../types.ts";
+import type { Access, HealthRow, InboxMarks, Page, Ticket, TicketRead, UpdateInfo, View } from "../types.ts";
 import { message, type Context } from "./context.ts";
 
 // The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
@@ -83,6 +83,27 @@ export async function refreshAccess(ctx: Context): Promise<void> {
     return;
   }
   ctx.store.emit("access");
+}
+
+/**
+ * This checkout's stand against its origin (`/api/update`), re-read on a timer like the Health board. A host without the
+ * check answers `unavailable`, and then there is no chip: an older Pivot is left exactly as it was.
+ */
+export async function refreshUpdate(ctx: Context): Promise<void> {
+  try {
+    const info = await ctx.client.request<UpdateInfo>("/api/update");
+    // The shape is checked here, at the boundary: the chip maps these lists as it draws, and an answer from another
+    // version must leave no chip rather than throw inside a render.
+    if (typeof info?.kind !== "string" || typeof info.checkedAt !== "number" || !Array.isArray(info.commits) || !Array.isArray(info.notes) || !Array.isArray(info.needs)) {
+      throw new Error("no update state");
+    }
+    ctx.state.update = info;
+  } catch {
+    // The chip goes with the answer that would have drawn it: a host that cannot say draws nothing, never a stale count.
+    if (ctx.state.update === undefined) return;
+    ctx.state.update = undefined;
+  }
+  ctx.store.emit("update");
 }
 
 /**

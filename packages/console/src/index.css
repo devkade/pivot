@@ -227,8 +227,8 @@
 .prose .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
 .report-picture .tablewrap { margin: 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .report-picture .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
-/* A Report's picture: data the page draws, never HTML. A wide diagram or chart scrolls sideways instead of shrinking. */
-.report-picture { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
+/* A Report's picture: data the page draws, never HTML. */
+.report-picture { position: relative; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
 .picture-tools { display: flex; justify-content: flex-end; }
 .picture-toggle { margin-bottom: 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); cursor: pointer; }
@@ -242,10 +242,54 @@
 .picture-line.cmd { color: var(--ink); font-weight: 600; }
 .picture-line.ok { color: var(--ok); }
 .picture-line.bad { color: var(--error); }
-.diagramwrap { max-width: 100%; overflow-x: auto; }
-.diagramwrap svg { display: block; height: auto; min-width: 390px; }
-.picture-sequence-svg { min-width: 0; max-width: 100%; }
+/* A diagram fits the card's width, whole, and opens large in the viewer (#392): shrinking on a phone is what the viewer
+   answers, so the old 390 px floor that cropped every wide diagram (#226) is gone. The wrapper is a button, so the viewer
+   is one Tab stop per diagram. */
+.diagramwrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; overflow-x: auto; cursor: zoom-in; }
+/* The card says it opens with one icon (#392, A1): a Mermaid fence already has a label row, and a Report's picture gets
+   the same band in front of the drawing. It waits for hover or keyboard focus, and stays on a phone. */
+.prose .code-block[data-diagram="mermaid"] .diagramwrap,
+.report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: calc(var(--target) + 8px); }
+.prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
+.diagramwrap svg { display: block; height: auto; max-width: 100%; }
+/* A picture that already has a tools row puts the icon in it, one row and no extra height. */
+.report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
+.report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
+.report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 12px; }
+.diagram-open { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
+.diagram-open .icon { width: 14px; height: 14px; }
+.diagramwrap:hover .diagram-open,
+.diagramwrap:focus-visible .diagram-open { opacity: 1; }
+.diagramwrap:hover .diagram-open { color: var(--ink); background: var(--block); }
+@media (hover: none), (max-width: 720px) { .diagram-open { opacity: 1; } }
+@media (max-width: 720px) { .diagram-open .icon { width: 18px; height: 18px; } }
+@media (max-width: 720px) { .report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 8px; } }
+/* The card's own focus ring, not a ring inside it: the label row and the drawing are one card. */
+.prose .code-block[data-diagram="mermaid"]:has(.diagramwrap:focus-visible),
+.report-picture:has(.diagramwrap:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.prose .code-block[data-diagram="mermaid"] .diagramwrap:focus-visible,
+.report-picture .diagramwrap:focus-visible { outline: none; }
 .diagram-note { display: block; margin-top: 4px; font-size: var(--fs-1); color: var(--mute); }
+/* The viewer's one chrome (#392, B1): a bottom pill for zoom, fit and full screen, and a close at the top right. The pill
+   leaves while a drag moves the drawing, so the gesture sees nothing but the drawing. */
+.diagram-zoom-dock { position: absolute; bottom: 20px; left: 50%; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border: 1px solid var(--hair); border-radius: 999px; background: var(--paper); box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.1); transform: translateX(-50%); transition: opacity 120ms ease-out; }
+.diagram-zoom[data-dragging="true"] .diagram-zoom-dock { opacity: 0; pointer-events: none; }
+.diagram-zoom-dock button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; color: var(--mute); }
+.diagram-zoom-dock button:hover { background: var(--block); color: var(--ink); }
+.diagram-zoom-dock .icon { width: 16px; height: 16px; }
+.diagram-zoom-scale { display: grid; place-items: center; width: 50px; font: var(--fs-1) var(--mono); color: var(--mute); }
+.diagram-zoom-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--hair); }
+.diagram-zoom-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); color: var(--mute); }
+.diagram-zoom-close:hover { background: var(--block); color: var(--ink); }
+.diagram-zoom-close .icon { width: 18px; height: 18px; }
+@media (max-width: 720px) {
+  .diagram-zoom-dock { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: 16px; height: auto; padding: 6px; transform: none; }
+  .diagram-zoom-dock button { width: var(--target); height: var(--target); }
+  .diagram-zoom-dock .icon { width: 18px; height: 18px; }
+  .diagram-zoom-scale { flex: 1; width: auto; }
+  .diagram-zoom-close { width: var(--target); height: var(--target); }
+  .diagram-zoom-close .icon { width: 20px; height: 20px; }
+}
 .structure-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .structure-column { display: flex; flex-direction: column; gap: 8px; }
 .structure-box { padding: 6px 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--page); font-size: var(--fs-2); }

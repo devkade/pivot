@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Theme, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
@@ -80,6 +80,9 @@ export interface State {
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
   access: Access | undefined;
+  // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
+  // check, where the header draws no chip at all).
+  update: UpdateInfo | undefined;
   // The full-page settings (Models and Extensions), over the view that stays exactly as it was. Not kept.
   settingsOpen: boolean;
   finishedOpen: boolean;
@@ -131,6 +134,8 @@ export interface State {
   workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
+  // The diagram viewer (#392), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
+  diagramOpen: boolean;
   // What the last action did, said on the page's one status line.
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
@@ -162,6 +167,7 @@ export function initialState(saved: SavedChoices = {}): State {
     caret: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
+    update: undefined,
     settingsOpen: false,
     finishedOpen: saved.finishedOpen === true,
     finished: { total: 0, more: false },
@@ -187,6 +193,7 @@ export function initialState(saved: SavedChoices = {}): State {
     paletteOpen: false,
     workspaceOpen: false,
     sheetOpen: false,
+    diagramOpen: false,
     status: "",
     echoes: new Map(),
   };
@@ -194,13 +201,13 @@ export function initialState(saved: SavedChoices = {}): State {
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
- * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `status`, `echo` (viewKey).
+ * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
+ * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `diagram`, `status`, `echo` (viewKey).
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "status" | "echo";
+  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "diagram" | "status" | "echo";
 
 export interface Store {
   readonly state: State;
