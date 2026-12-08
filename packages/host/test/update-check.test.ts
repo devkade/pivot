@@ -21,7 +21,9 @@ const git = (cwd: string, ...args: string[]): string =>
 
 const HOUR_AGO = Date.now() - FETCH_EVERY_MS - 60_000;
 /** The lock pnpm installs from, and the copy it writes into node_modules: the two are the same bytes. */
-const LOCK = "lockfileVersion: '9.0'\n\nimporters:\n  .: {}\n";
+const LOCK = ["lockfileVersion: '9.0'", "", "importers:", "", "  .:", "", "    dependencies:", "", "      fast-check:", "        specifier: 4.11.0", "        version: 4.11.0", ""].join("\n");
+/** The same lock after a dependency was added: what a pull across a lock change leaves, and no install has read it. */
+const LOCK_WITH_ONE_MORE = `${LOCK}      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n`;
 
 /** A commit in `cwd` with `files` written, its own moment for a build or an install to be older than. */
 function commit(cwd: string, subject: string, files: Readonly<Record<string, string>>): void {
@@ -84,7 +86,7 @@ test("a remote that moved: the count, the newest subjects, the Unreleased bullet
   const { seed, clone } = world();
   commit(seed, "두 번째", {
     "packages/console/src/app.tsx": "export const app = 2;\n",
-    "pnpm-lock.yaml": `${LOCK}\n# a dependency the install does not have\n`,
+    "pnpm-lock.yaml": LOCK_WITH_ONE_MORE,
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- 새 항목\n- 기존 항목\n",
   });
   commit(seed, "세 번째", { "packages/core/src/api.ts": "export const api = 3;\n" });
@@ -138,10 +140,19 @@ test("a checkout whose node_modules holds no copy of the lock owes the install",
   assert.equal((await readUpdateState({ root: clone })).installOwed, true, "nothing was installed from the lock on disk");
 });
 
+test("a lock nothing can be read from is owed, rather than read as installed", async () => {
+  const { clone } = world();
+  rmSync(join(clone, "pnpm-lock.yaml"));
+  mkdirSync(join(clone, "pnpm-lock.yaml"));
+  // A lock that exists and cannot be read proves nothing about the tree, so the chip says an install is owed instead of
+  // claiming the checkout is current.
+  assert.equal((await readUpdateState({ root: clone })).installOwed, true);
+});
+
 test("a checkout that owes an install and a build says so, whatever origin says", async () => {
   const { clone, page } = world();
   // What a pull across a lock change leaves: a lock the bytes of which no install has been made from yet.
-  writeFileSync(join(clone, "pnpm-lock.yaml"), `${LOCK}\n# a dependency the install does not have\n`);
+  writeFileSync(join(clone, "pnpm-lock.yaml"), `${LOCK_WITH_ONE_MORE}      left-pad:\n        specifier: 1.3.0\n        version: 1.3.0\n`);
   utimesSync(page, new Date(HOUR_AGO), new Date(HOUR_AGO));
   const owed = await readUpdateState({ root: clone });
   assert.equal(owed.installOwed, true, "pnpm-lock.yaml is not the lock node_modules was installed from");
@@ -247,6 +258,8 @@ test("the parsers read git's own words, and the layers name what an update needs
     [["packages/host/src/main.ts"], ["restart"]],
     [["packages/extension-api/src/text.ts"], ["restart"]],
     [["extensions/messenger/src/index.ts"], ["restart"]],
+    [["docs/examples/pnpm-lock.yaml"], []],
+    [["scripts/fixture/pnpm-workspace.yaml"], []],
     [["docs/environments.md", "CHANGELOG.md", "README.md"], []],
     [["pnpm-lock.yaml", "packages/console/src/app.tsx", "packages/core/src/api.ts"], ["deps", "console", "restart"]],
   ];

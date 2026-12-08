@@ -49,7 +49,7 @@ test("an install owed outranks the build and the count, and the count stays on t
   assert.equal(install.state, "install");
   assert.equal(install.label, "설치 필요 · 3개 뒤");
   assert.deepEqual(install.owed, [
-    "설치가 필요합니다: pnpm-lock.yaml이 마지막 설치 때의 lock과 다릅니다",
+    "설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다",
     "콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다",
   ]);
 

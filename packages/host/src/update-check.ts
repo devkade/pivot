@@ -28,9 +28,10 @@ const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
 // A change here swaps the process (docs/environments.md, "Changes apply while it runs").
 const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
-// The files an install reads: the lock, the workspace it resolves, and every manifest. A change to one of them needs
-// `pnpm install` before the tree it produced matches.
-const DEPS_FILE = /(?:^|\/)(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json)$/;
+// The files a root install reads, and every manifest: the lock, the workspace it resolves, and a `package.json` at any
+// depth. A change to one of them needs `pnpm install` before the tree it produced matches. A lock nested inside the
+// tree is not the workspace's (pnpm reads one lockfile per workspace root), so it needs no install at the root.
+const DEPS_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
 const LOCK_FILE = "pnpm-lock.yaml";
 const INSTALLED_LOCK = "node_modules/.pnpm/lock.yaml";
 const UNRELEASED = /^##\s+unreleased\s*$/i;
@@ -272,11 +273,14 @@ async function fetchIfDue(fetchHead: string, lockDir: string, git: Git, now: num
 
 // pnpm writes a byte-identical copy of the lock it installed from to node_modules/.pnpm/lock.yaml, so the two copies
 // can be compared by content: identical means this tree was installed from this lock. Content and not mtime is what
-// makes a rebase that rewrites the lock with the same bytes read as settled, and an install that never finished as
-// owed whatever dates the two files carry. No copy at all is owed too, since nothing was installed from the lock.
+// makes a rebase that rewrites the lock with the same bytes read as settled, and an install cut short before it writes
+// that copy as owed. A copy that exists but cannot be read is owed too, since an install is what repairs it, and a tree
+// with no lock at all is one from before the switch, with nothing to install from. The comparison assumes both files
+// are the lock's one document, which holds unless the workspace names `configDependencies` (a different install engine,
+// whose document pnpm writes into the checkout's lock alone); this repository names none.
 async function installOwedNow(root: string): Promise<boolean> {
-  const lock = await readFile(join(root, LOCK_FILE)).catch(() => undefined);
-  if (lock === undefined) return false;
+  const lock = await readFile(join(root, LOCK_FILE)).catch((error: NodeJS.ErrnoException) => error);
+  if (!Buffer.isBuffer(lock)) return lock.code !== "ENOENT";
   const installed = await readFile(join(root, INSTALLED_LOCK)).catch(() => undefined);
   return installed === undefined || !lock.equals(installed);
 }

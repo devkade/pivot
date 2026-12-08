@@ -83,7 +83,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     commits: info.commits,
     needs: info.needs.map((need) => NEEDS[need] ?? need),
     owed: [
-      ...(info.installOwed ? ["설치가 필요합니다: pnpm-lock.yaml이 마지막 설치 때의 lock과 다릅니다"] : []),
+      ...(info.installOwed ? ["설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다"] : []),
       ...(info.buildOwed ? ["콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다"] : []),
     ],
     ...(info.fetchError === undefined ? {} : { warning: `origin을 가져오지 못했습니다: ${info.fetchError}` }),
