@@ -139,6 +139,7 @@ test("the same Report lowers to byte-identical messages", () => {
 test("a valid Report whose summary cannot fit the optional surface is accepted without one", () => {
   const base = { ticketId: "T1", seq: 1, state: "ready", evidence: null, parts: undefined, picture: undefined, at: 1 } as const;
   assert.equal(tryLowerReportSurface({ ...base, text: "x".repeat(70_000) }), undefined, "over the byte cap");
+  assert.equal(tryLowerReportSurface({ ...base, text: "done", parts: { how: "x".repeat(70_000) } }), undefined, "over the byte cap through the parts too");
   assert.ok(tryLowerReportSurface({ ...base, text: "done" }) !== undefined, "a normal Report still lowers");
   assert.throws(() => lowerReportSurface({ ...base, text: "x".repeat(70_000) }), invalid);
 });

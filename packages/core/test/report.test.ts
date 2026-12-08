@@ -193,3 +193,35 @@ test("a sizeable legacy Report is accepted and stored as plain text when no surf
     assert.equal(ended?.outcome?.evidence, evidence);
   });
 });
+
+test("a Report with explicit parts is refused when its surface cannot fit, then accepted after the fix", { timeout: 30_000 }, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const parts = { how: "Rebuilt the wrapper." } as const;
+    // The parts are the Executor's explicit input and the stored surface is their only drawing; an over-cap surface
+    // must come back as a size refusal, not as a completed Report whose parts silently disappeared.
+    await assert.rejects(
+      core.report({ ticketId, state: "progress", text: "done", question: "Which?", evidence: "x".repeat(70_000), parts }),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /do not fit a stored surface/.test(error.message),
+    );
+    const refused = await core.read({ kind: "ticket", ticketId });
+    assert.equal(refused?.latestReport, undefined, "the refused Report stored nothing");
+    assert.deepEqual(refused?.questions, [], "the refusal happened before any question opened");
+    assert.equal(main.calls.length, 0, "the refused Report was not relayed");
+
+    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it", parts }), { result: "accepted", stage: "completed" });
+    await withTimeout(main.whenCalls(1), "the corrected Report");
+    await telemetry.waitEnded("pivot.ticket");
+    const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report");
+    assert.equal(entry?.report?.surface?.messages.length, 3, "the corrected Report keeps its parts as a surface");
+    const data = entry?.report?.surface?.messages.find((message) => "updateDataModel" in message);
+    assert.ok(data !== undefined && "updateDataModel" in data);
+    const value = data.updateDataModel.value as Record<string, Record<string, unknown>>;
+    assert.equal(value.content?.how, "Rebuilt the wrapper.");
+  });
+});
