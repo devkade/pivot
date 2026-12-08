@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // Fresh extension code without a restart. Node keeps one module per URL forever, so once an extension package is marked, every
 // module URL under its root carries the current generation as a query; after `bump`, importing the package again loads
-// it and every file it imports from its own root anew, while what it imports from elsewhere (the extension API, npm packages)
+// it and every file it imports from its own root anew, while what it imports from elsewhere (the extension API, a package from the registry)
 // stays the one shared copy. Old generations stay in memory until the process ends: a swap clears them.
 interface ExtensionModules {
   // Marks the package `specifier` resolves to, unless it is an installed dependency (under node_modules): its code
