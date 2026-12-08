@@ -168,6 +168,15 @@ const frameBoxes = (page: Page) =>
     return { bodyBar: box(".body-bar"), main: box("aside.mainbar"), status: box("footer.statusbar"), sidebar: box("aside.sidebar"), width: innerWidth };
   });
 
+/** What the window's top-right corner is drawn by: the body's bar, Main's own header, or nothing of either. */
+const topRightCorner = (page: Page) =>
+  page.evaluate(() => {
+    const node = document.elementFromPoint(innerWidth - 2, 2);
+    if (node?.closest(".body-bar") != null) return "bar";
+    if (node?.closest("aside.mainbar") != null) return "main";
+    return `neither: ${node?.tagName.toLowerCase() ?? "nothing"}`;
+  });
+
 for (const width of [1440, 1280, 1100]) {
   test(`${width} wide: enlarged Main fills the body, from under its bar down to the status bar`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
@@ -179,9 +188,26 @@ for (const width of [1440, 1280, 1100]) {
         "the frame draws the body's bar above Main and the status bar below it",
       );
       const docked = await frameBoxes(page);
+      // Docked, the bar's right edge is Main's column's left edge, and Main's own header is over the window's top-right.
+      assert.equal(Math.round(docked.bodyBar.right), Math.round(docked.main.left), `the bar above the body ends where Main's column begins: ${JSON.stringify(docked)}`);
+      assert.equal(await topRightCorner(page), "main", "docked: Main's header draws the window's top-right corner");
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       const enlarged = await frameBoxes(page);
+      // #413: the bar keeps the body column's width, so an enlarged Main left a 44 px strip of the frame's bare
+      // background along the window's top-right. The bar runs on to Main's edge, which is the window's right edge now.
+      assert.deepEqual(
+        { barRight: Math.round(enlarged.bodyBar.right), mainRight: Math.round(enlarged.main.right) },
+        { barRight: enlarged.width, mainRight: enlarged.width },
+        `the bar above an enlarged Main reaches the window's right edge: ${JSON.stringify(enlarged)}`,
+      );
+      assert.equal(Math.round(enlarged.bodyBar.bottom), Math.round(enlarged.main.top), "and Main starts on its underside");
+      assert.equal(await topRightCorner(page), "bar", "enlarged: the bar draws the window's top-right corner, not bare frame");
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        0,
+        "the bar's extra width adds no sideways overflow",
+      );
       // #404 lost the frame's rows, so Main fell into an implicit second row: it covered the window's bottom half and
       // cut the sidebar in half. It belongs in the body's own row, its top under the body's bar and its bottom on the bar.
       assert.deepEqual(
@@ -201,6 +227,8 @@ for (const width of [1440, 1280, 1100]) {
         { top: Math.round(docked.main.top), bottom: Math.round(docked.main.bottom), left: Math.round(docked.main.left), right: Math.round(docked.main.right) },
         "shrinking puts Main back in its column",
       );
+      assert.equal(Math.round(shrunk.bodyBar.right), Math.round(docked.bodyBar.right), "and the bar back to its own width");
+      assert.equal(await topRightCorner(page), "main", "Main's header draws the corner again");
     } finally {
       await context.close();
     }
