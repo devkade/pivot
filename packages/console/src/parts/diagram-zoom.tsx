@@ -10,6 +10,9 @@ const MIN_SCALE = 0.05;
 const MAX_SCALE = 8;
 const ZOOM_STEP = 1.25;
 const KEY_PAN = 48;
+// Fit leaves the drawing off every edge: 48 px on a wide screen, half that where the stage itself is a phone.
+const FIT_PAD = 48;
+const FIT_PAD_PHONE = 24;
 
 /** The copied SVG and the size it was drawn at, so the viewer can fit it and show it at 100%. */
 interface Art {
@@ -89,7 +92,8 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
     const width = rect?.width ?? 0;
     const height = rect?.height ?? 0;
     if (width <= 0 || height <= 0) return { scale: 1, x: 0, y: 0 };
-    return centered(art, Math.min(width / art.width, height / art.height, 1), width, height);
+    const pad = width < 720 ? FIT_PAD_PHONE : FIT_PAD;
+    return centered(art, Math.min((width - pad * 2) / art.width, (height - pad * 2) / art.height, 1), width, height);
   }, [art]);
 
   useEffect(() => {

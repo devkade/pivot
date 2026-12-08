@@ -247,21 +247,21 @@
 /* The card says it opens with one icon (#392, A1): a Mermaid fence already has a label row, and a Report's picture gets
    the same band in front of the drawing. It waits for hover or keyboard focus, and stays on a phone. */
 .prose .code-block[data-diagram="mermaid"] .diagramwrap,
-.report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: var(--target); }
-.prose .code-block[data-diagram="mermaid"] .copy { right: calc(var(--target) + 4px); }
+.report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: calc(var(--target) + 8px); }
+.prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
 .diagramwrap svg { display: block; height: auto; max-width: 100%; }
 /* A picture that already has a tools row puts the icon in it, one row and no extra height. */
 .report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
 .report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
-.report-picture:has(.picture-tools) .diagram-open { top: 4px; right: 12px; }
-.diagram-open { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
+.report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 12px; }
+.diagram-open { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
 .diagram-open .icon { width: 14px; height: 14px; }
 .diagramwrap:hover .diagram-open,
 .diagramwrap:focus-visible .diagram-open { opacity: 1; }
 .diagramwrap:hover .diagram-open { color: var(--ink); background: var(--block); }
 @media (hover: none), (max-width: 720px) { .diagram-open { opacity: 1; } }
 @media (max-width: 720px) { .diagram-open .icon { width: 18px; height: 18px; } }
-@media (max-width: 720px) { .report-picture:has(.picture-tools) .diagram-open { top: 4px; right: 8px; } }
+@media (max-width: 720px) { .report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 8px; } }
 /* The card's own focus ring, not a ring inside it: the label row and the drawing are one card. */
 .prose .code-block[data-diagram="mermaid"]:has(.diagramwrap:focus-visible),
 .report-picture:has(.diagramwrap:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
