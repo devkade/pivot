@@ -1,0 +1,24 @@
+{
+ "name": "hb-060-research-claims-batch-evidence-audit",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/060-research-claims-batch-evidence-audit",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-060-research-claims-batch-evidence-audit__oracle",
+  "log": "bench/gate/logs/hb-060-research-claims-batch-evidence-audit__oracle.log",
+  "trial": "gate-jobs/hb-060-research-claims-batch-evidence-audit__oracle/hb-060-research-claims-batch-evi__Z4hgE94"
+ },
+ "nop": 0,
+ "nop_seconds": 67.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-060-research-claims-batch-evidence-audit__nop",
+  "log": "bench/gate/logs/hb-060-research-claims-batch-evidence-audit__nop.log",
+  "trial": "gate-jobs/hb-060-research-claims-batch-evidence-audit__nop/hb-060-research-claims-batch-evi__YYCCy3t"
+ }
+}

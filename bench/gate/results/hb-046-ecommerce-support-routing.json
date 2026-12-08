@@ -1,0 +1,24 @@
+{
+ "name": "hb-046-ecommerce-support-routing",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/046-ecommerce-support-routing",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-046-ecommerce-support-routing__oracle",
+  "log": "bench/gate/logs/hb-046-ecommerce-support-routing__oracle.log",
+  "trial": "gate-jobs/hb-046-ecommerce-support-routing__oracle/hb-046-ecommerce-support-routing__o32fUzS"
+ },
+ "nop": 0,
+ "nop_seconds": 67.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-046-ecommerce-support-routing__nop",
+  "log": "bench/gate/logs/hb-046-ecommerce-support-routing__nop.log",
+  "trial": "gate-jobs/hb-046-ecommerce-support-routing__nop/hb-046-ecommerce-support-routing__hd3TfxR"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-273-safe-skill-archive-packaging",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/273-safe-skill-archive-packaging",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 71.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-273-safe-skill-archive-packaging__oracle",
+  "log": "bench/gate/logs/hb-273-safe-skill-archive-packaging__oracle.log",
+  "trial": "gate-jobs/hb-273-safe-skill-archive-packaging__oracle/hb-273-safe-skill-archive-packag__pWDVR5o"
+ },
+ "nop": 0,
+ "nop_seconds": 63.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-273-safe-skill-archive-packaging__nop",
+  "log": "bench/gate/logs/hb-273-safe-skill-archive-packaging__nop.log",
+  "trial": "gate-jobs/hb-273-safe-skill-archive-packaging__nop/hb-273-safe-skill-archive-packag__6rstkkQ"
+ }
+}

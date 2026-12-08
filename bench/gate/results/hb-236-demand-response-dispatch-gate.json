@@ -1,0 +1,24 @@
+{
+ "name": "hb-236-demand-response-dispatch-gate",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/236-demand-response-dispatch-gate",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 64.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-236-demand-response-dispatch-gate__oracle",
+  "log": "bench/gate/logs/hb-236-demand-response-dispatch-gate__oracle.log",
+  "trial": "gate-jobs/hb-236-demand-response-dispatch-gate__oracle/hb-236-demand-response-dispatch__2BeZ7wu"
+ },
+ "nop": 0,
+ "nop_seconds": 59.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-236-demand-response-dispatch-gate__nop",
+  "log": "bench/gate/logs/hb-236-demand-response-dispatch-gate__nop.log",
+  "trial": "gate-jobs/hb-236-demand-response-dispatch-gate__nop/hb-236-demand-response-dispatch__Xdau958"
+ }
+}

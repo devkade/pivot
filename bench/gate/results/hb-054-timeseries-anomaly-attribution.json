@@ -1,0 +1,24 @@
+{
+ "name": "hb-054-timeseries-anomaly-attribution",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/054-timeseries-anomaly-attribution",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 71.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-054-timeseries-anomaly-attribution__oracle",
+  "log": "bench/gate/logs/hb-054-timeseries-anomaly-attribution__oracle.log",
+  "trial": "gate-jobs/hb-054-timeseries-anomaly-attribution__oracle/hb-054-timeseries-anomaly-attrib__Y5zAKzW"
+ },
+ "nop": 0,
+ "nop_seconds": 63.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-054-timeseries-anomaly-attribution__nop",
+  "log": "bench/gate/logs/hb-054-timeseries-anomaly-attribution__nop.log",
+  "trial": "gate-jobs/hb-054-timeseries-anomaly-attribution__nop/hb-054-timeseries-anomaly-attrib__yqHYBge"
+ }
+}

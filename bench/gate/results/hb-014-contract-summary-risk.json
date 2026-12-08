@@ -1,0 +1,24 @@
+{
+ "name": "hb-014-contract-summary-risk",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/014-contract-summary-risk",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-014-contract-summary-risk__oracle",
+  "log": "bench/gate/logs/hb-014-contract-summary-risk__oracle.log",
+  "trial": "gate-jobs/hb-014-contract-summary-risk__oracle/hb-014-contract-summary-risk__YGwTMDz"
+ },
+ "nop": 0,
+ "nop_seconds": 67.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-014-contract-summary-risk__nop",
+  "log": "bench/gate/logs/hb-014-contract-summary-risk__nop.log",
+  "trial": "gate-jobs/hb-014-contract-summary-risk__nop/hb-014-contract-summary-risk__VpBuC9s"
+ }
+}

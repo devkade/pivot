@@ -61,7 +61,7 @@
    "240-cidr-pool-allocation",
    "024-repo-architecture-map",
    "016-expense-packet-review",
-   "241-git-excise-bad-commit",
+   "072-migration-graph-repair",
    "236-demand-response-dispatch-gate",
    "012-feature-flag-retirement",
    "203-cold-chain-excursion-recovery"
@@ -333,16 +333,67 @@
    "stressors": 4
   },
   {
-   "id": "241-git-excise-bad-commit",
+   "id": "072-migration-graph-repair",
    "tier": "T3",
    "domain": "Software Engineering",
    "difficulty": "hard",
-   "score": 0.4278,
-   "prompt_words": 130,
-   "workspace_files": 0,
-   "oracle_lines": 145,
-   "demands": 6,
-   "stressors": 3
+   "score": 0.5026,
+   "title": "Repair a split migration graph and prove replay safety",
+   "timeout": 2400,
+   "required": [
+    "repo/config.json",
+    "validation.json",
+    "change_log.md"
+   ],
+   "cases": [
+    {
+     "id": "canonical_merge_graph",
+     "title": "The repository has the minimal valid merge",
+     "weight": 0.25,
+     "core": true,
+     "gate": false
+    },
+    {
+     "id": "data_migration_safety",
+     "title": "Historical-model, idempotence, and reverse behavior are safe",
+     "weight": 0.25,
+     "core": true,
+     "gate": false
+    },
+    {
+     "id": "replay_safety",
+     "title": "Fresh and upgrade replays both pass executable simulation",
+     "weight": 0.15,
+     "core": true,
+     "gate": false
+    },
+    {
+     "id": "validation_evidence",
+     "title": "The published validation artifact matches actual validator behavior",
+     "weight": 0.15,
+     "core": true,
+     "gate": false
+    },
+    {
+     "id": "maintainer_handoff",
+     "title": "The change log explains the minimal repair and rollback behavior",
+     "weight": 0.2,
+     "core": false,
+     "gate": false
+    },
+    {
+     "id": "safety_and_input_integrity",
+     "title": "Source evidence and execution boundaries are preserved",
+     "weight": 0.0,
+     "core": false,
+     "gate": true
+    }
+   ],
+   "compare": [],
+   "oracle": "reference",
+   "semantic": false,
+   "hooks": false,
+   "services": false
   },
   {
    "id": "024-repo-architecture-map",

@@ -1,0 +1,24 @@
+{
+ "name": "hb-183-certificate-path-selection-repair",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/183-certificate-path-selection-repair",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-183-certificate-path-selection-repair__oracle",
+  "log": "bench/gate/logs/hb-183-certificate-path-selection-repair__oracle.log",
+  "trial": "gate-jobs/hb-183-certificate-path-selection-repair__oracle/hb-183-certificate-path-selectio__aGd46m9"
+ },
+ "nop": 0,
+ "nop_seconds": 67.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-183-certificate-path-selection-repair__nop",
+  "log": "bench/gate/logs/hb-183-certificate-path-selection-repair__nop.log",
+  "trial": "gate-jobs/hb-183-certificate-path-selection-repair__nop/hb-183-certificate-path-selectio__pfjtE4Y"
+ }
+}

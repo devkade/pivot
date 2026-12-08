@@ -141,7 +141,7 @@ if [ -d /solution/reference ]; then
 fi
 rm -f /workspace/setup_reference.py
 if [ -f /solution/setup_reference.py ]; then
-  python3 -B /opt/bench/apply_reference.py /solution/setup_reference.py
+  python3 -B /solution/apply_reference.py /solution/setup_reference.py
 fi
 """
 

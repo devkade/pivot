@@ -1,0 +1,24 @@
+{
+ "name": "hb-240-cidr-pool-allocation",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/240-cidr-pool-allocation",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 60.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-240-cidr-pool-allocation__oracle",
+  "log": "bench/gate/logs/hb-240-cidr-pool-allocation__oracle.log",
+  "trial": "gate-jobs/hb-240-cidr-pool-allocation__oracle/hb-240-cidr-pool-allocation__vPNQu3T"
+ },
+ "nop": 0,
+ "nop_seconds": 63.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-240-cidr-pool-allocation__nop",
+  "log": "bench/gate/logs/hb-240-cidr-pool-allocation__nop.log",
+  "trial": "gate-jobs/hb-240-cidr-pool-allocation__nop/hb-240-cidr-pool-allocation__m74ymNm"
+ }
+}

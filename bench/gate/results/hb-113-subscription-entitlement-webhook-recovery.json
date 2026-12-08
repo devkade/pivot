@@ -1,0 +1,24 @@
+{
+ "name": "hb-113-subscription-entitlement-webhook-recovery",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/113-subscription-entitlement-webhook-recovery",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 64.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-113-subscription-entitlement-webhook-recovery__oracle",
+  "log": "bench/gate/logs/hb-113-subscription-entitlement-webhook-recovery__oracle.log",
+  "trial": "gate-jobs/hb-113-subscription-entitlement-webhook-recovery__oracle/hb-113-subscription-entitlement__XTFffL5"
+ },
+ "nop": 0,
+ "nop_seconds": 62.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-113-subscription-entitlement-webhook-recovery__nop",
+  "log": "bench/gate/logs/hb-113-subscription-entitlement-webhook-recovery__nop.log",
+  "trial": "gate-jobs/hb-113-subscription-entitlement-webhook-recovery__nop/hb-113-subscription-entitlement__wyFx3b7"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-028-excel-like-cleaning",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/028-excel-like-cleaning",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 71.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-028-excel-like-cleaning__oracle",
+  "log": "bench/gate/logs/hb-028-excel-like-cleaning__oracle.log",
+  "trial": "gate-jobs/hb-028-excel-like-cleaning__oracle/hb-028-excel-like-cleaning__wj94ryu"
+ },
+ "nop": 0,
+ "nop_seconds": 63.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-028-excel-like-cleaning__nop",
+  "log": "bench/gate/logs/hb-028-excel-like-cleaning__nop.log",
+  "trial": "gate-jobs/hb-028-excel-like-cleaning__nop/hb-028-excel-like-cleaning__yWerbgb"
+ }
+}

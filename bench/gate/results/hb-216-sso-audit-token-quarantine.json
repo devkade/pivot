@@ -1,0 +1,24 @@
+{
+ "name": "hb-216-sso-audit-token-quarantine",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/216-sso-audit-token-quarantine",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 64.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-216-sso-audit-token-quarantine__oracle",
+  "log": "bench/gate/logs/hb-216-sso-audit-token-quarantine__oracle.log",
+  "trial": "gate-jobs/hb-216-sso-audit-token-quarantine__oracle/hb-216-sso-audit-token-quarantin__8tvTAgb"
+ },
+ "nop": 0,
+ "nop_seconds": 63.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-216-sso-audit-token-quarantine__nop",
+  "log": "bench/gate/logs/hb-216-sso-audit-token-quarantine__nop.log",
+  "trial": "gate-jobs/hb-216-sso-audit-token-quarantine__nop/hb-216-sso-audit-token-quarantin__chkyVYg"
+ }
+}

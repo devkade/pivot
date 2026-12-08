@@ -1,0 +1,24 @@
+{
+ "name": "hb-045-hr-resume-screening",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/045-hr-resume-screening",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 61.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-045-hr-resume-screening__oracle",
+  "log": "bench/gate/logs/hb-045-hr-resume-screening__oracle.log",
+  "trial": "gate-jobs/hb-045-hr-resume-screening__oracle/hb-045-hr-resume-screening__5JerMov"
+ },
+ "nop": 0,
+ "nop_seconds": 63.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-045-hr-resume-screening__nop",
+  "log": "bench/gate/logs/hb-045-hr-resume-screening__nop.log",
+  "trial": "gate-jobs/hb-045-hr-resume-screening__nop/hb-045-hr-resume-screening__UHxMXHo"
+ }
+}

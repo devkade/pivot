@@ -1,0 +1,242 @@
+[
+ {
+  "name": "hb-029-multitable-join-analysis",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/029-multitable-join-analysis",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-054-timeseries-anomaly-attribution",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/054-timeseries-anomaly-attribution",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-028-excel-like-cleaning",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/028-excel-like-cleaning",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-273-safe-skill-archive-packaging",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/273-safe-skill-archive-packaging",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-027-release-note-changelog",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/027-release-note-changelog",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-002-monorepo-affected-build",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/002-monorepo-affected-build",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-257-equipment-inspection-word-form",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/257-equipment-inspection-word-form",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-260-batch-presentation-standardization",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/260-batch-presentation-standardization",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-041-capacity-planning",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/041-capacity-planning",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-045-hr-resume-screening",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/045-hr-resume-screening",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-240-cidr-pool-allocation",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/240-cidr-pool-allocation",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-246-interval-capacity-packing",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/246-interval-capacity-packing",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-180-oci-platform-manifest-selection",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/180-oci-platform-manifest-selection",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-120-http-cookie-jar-policy-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/120-http-cookie-jar-policy-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-153-github-actions-matrix-rerun",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/153-github-actions-matrix-rerun",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-119-selective-restore-manifest-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/119-selective-restore-manifest-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-183-certificate-path-selection-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/183-certificate-path-selection-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-014-contract-summary-risk",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/014-contract-summary-risk",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-060-research-claims-batch-evidence-audit",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/060-research-claims-batch-evidence-audit",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-046-ecommerce-support-routing",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/046-ecommerce-support-routing",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-012-feature-flag-retirement",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/012-feature-flag-retirement",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-072-migration-graph-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/072-migration-graph-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-024-repo-architecture-map",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/024-repo-architecture-map",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-096-pod-config-secret-diagnosis",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/096-pod-config-secret-diagnosis",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-101-pki-truststore-rotation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/101-pki-truststore-rotation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-210-attestation-evidence-chain",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/210-attestation-evidence-chain",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-065-policy-update-replan-diff",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/065-policy-update-replan-diff",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-016-expense-packet-review",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/016-expense-packet-review",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-037-multiday-project-state",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/037-multiday-project-state",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-100-prisma-screening-reconcile",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/100-prisma-screening-reconcile",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-118-warehouse-reservation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/118-warehouse-reservation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-006-digital-record-transfer-staging",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/006-digital-record-transfer-staging",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-244-aircraft-weight-balance-loadsheet",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/244-aircraft-weight-balance-loadsheet",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-216-sso-audit-token-quarantine",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/216-sso-audit-token-quarantine",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-203-cold-chain-excursion-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/203-cold-chain-excursion-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-113-subscription-entitlement-webhook-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/113-subscription-entitlement-webhook-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-129-royalty-usage-allocation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/129-royalty-usage-allocation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-235-section-waitlist-seat-gate",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/235-section-waitlist-seat-gate",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-236-demand-response-dispatch-gate",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/236-demand-response-dispatch-gate",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-121-three-way-invoice-match",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/121-three-way-invoice-match",
+  "workdir": "/workspace"
+ }
+]

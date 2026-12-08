@@ -1,0 +1,24 @@
+{
+ "name": "hb-180-oci-platform-manifest-selection",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/180-oci-platform-manifest-selection",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 69.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-180-oci-platform-manifest-selection__oracle",
+  "log": "bench/gate/logs/hb-180-oci-platform-manifest-selection__oracle.log",
+  "trial": "gate-jobs/hb-180-oci-platform-manifest-selection__oracle/hb-180-oci-platform-manifest-sel__NbTuM3z"
+ },
+ "nop": 0,
+ "nop_seconds": 66.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-180-oci-platform-manifest-selection__nop",
+  "log": "bench/gate/logs/hb-180-oci-platform-manifest-selection__nop.log",
+  "trial": "gate-jobs/hb-180-oci-platform-manifest-selection__nop/hb-180-oci-platform-manifest-sel__4rL6qHz"
+ }
+}

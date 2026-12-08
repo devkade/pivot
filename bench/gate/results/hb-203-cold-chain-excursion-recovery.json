@@ -1,0 +1,24 @@
+{
+ "name": "hb-203-cold-chain-excursion-recovery",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/203-cold-chain-excursion-recovery",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 64.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-203-cold-chain-excursion-recovery__oracle",
+  "log": "bench/gate/logs/hb-203-cold-chain-excursion-recovery__oracle.log",
+  "trial": "gate-jobs/hb-203-cold-chain-excursion-recovery__oracle/hb-203-cold-chain-excursion-reco__rNE923e"
+ },
+ "nop": 0,
+ "nop_seconds": 62.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-203-cold-chain-excursion-recovery__nop",
+  "log": "bench/gate/logs/hb-203-cold-chain-excursion-recovery__nop.log",
+  "trial": "gate-jobs/hb-203-cold-chain-excursion-recovery__nop/hb-203-cold-chain-excursion-reco__ymPhefb"
+ }
+}

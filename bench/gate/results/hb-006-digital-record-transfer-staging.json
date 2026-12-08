@@ -1,0 +1,24 @@
+{
+ "name": "hb-006-digital-record-transfer-staging",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/006-digital-record-transfer-staging",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 64.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-006-digital-record-transfer-staging__oracle",
+  "log": "bench/gate/logs/hb-006-digital-record-transfer-staging__oracle.log",
+  "trial": "gate-jobs/hb-006-digital-record-transfer-staging__oracle/hb-006-digital-record-transfer-s__yXqEFpy"
+ },
+ "nop": 0,
+ "nop_seconds": 61.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-006-digital-record-transfer-staging__nop",
+  "log": "bench/gate/logs/hb-006-digital-record-transfer-staging__nop.log",
+  "trial": "gate-jobs/hb-006-digital-record-transfer-staging__nop/hb-006-digital-record-transfer-s__eaSxYSP"
+ }
+}

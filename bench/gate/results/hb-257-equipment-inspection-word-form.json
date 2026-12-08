@@ -1,0 +1,24 @@
+{
+ "name": "hb-257-equipment-inspection-word-form",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/257-equipment-inspection-word-form",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 62.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-257-equipment-inspection-word-form__oracle",
+  "log": "bench/gate/logs/hb-257-equipment-inspection-word-form__oracle.log",
+  "trial": "gate-jobs/hb-257-equipment-inspection-word-form__oracle/hb-257-equipment-inspection-word__qBwmdK2"
+ },
+ "nop": 0,
+ "nop_seconds": 59.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-257-equipment-inspection-word-form__nop",
+  "log": "bench/gate/logs/hb-257-equipment-inspection-word-form__nop.log",
+  "trial": "gate-jobs/hb-257-equipment-inspection-word-form__nop/hb-257-equipment-inspection-word__e4CmdwV"
+ }
+}

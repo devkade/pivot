@@ -1,0 +1,24 @@
+{
+ "name": "hb-153-github-actions-matrix-rerun",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/153-github-actions-matrix-rerun",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 69.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-153-github-actions-matrix-rerun__oracle",
+  "log": "bench/gate/logs/hb-153-github-actions-matrix-rerun__oracle.log",
+  "trial": "gate-jobs/hb-153-github-actions-matrix-rerun__oracle/hb-153-github-actions-matrix-rer__AT6QRUY"
+ },
+ "nop": 0,
+ "nop_seconds": 66.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-153-github-actions-matrix-rerun__nop",
+  "log": "bench/gate/logs/hb-153-github-actions-matrix-rerun__nop.log",
+  "trial": "gate-jobs/hb-153-github-actions-matrix-rerun__nop/hb-153-github-actions-matrix-rer__uNfezVL"
+ }
+}

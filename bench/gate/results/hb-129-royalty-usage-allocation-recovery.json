@@ -1,0 +1,24 @@
+{
+ "name": "hb-129-royalty-usage-allocation-recovery",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/129-royalty-usage-allocation-recovery",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 62.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-129-royalty-usage-allocation-recovery__oracle",
+  "log": "bench/gate/logs/hb-129-royalty-usage-allocation-recovery__oracle.log",
+  "trial": "gate-jobs/hb-129-royalty-usage-allocation-recovery__oracle/hb-129-royalty-usage-allocation__62LtTLy"
+ },
+ "nop": 0,
+ "nop_seconds": 63.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-129-royalty-usage-allocation-recovery__nop",
+  "log": "bench/gate/logs/hb-129-royalty-usage-allocation-recovery__nop.log",
+  "trial": "gate-jobs/hb-129-royalty-usage-allocation-recovery__nop/hb-129-royalty-usage-allocation__S7RAMPG"
+ }
+}

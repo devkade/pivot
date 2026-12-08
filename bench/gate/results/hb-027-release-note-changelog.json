@@ -1,0 +1,24 @@
+{
+ "name": "hb-027-release-note-changelog",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/027-release-note-changelog",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 62.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-027-release-note-changelog__oracle",
+  "log": "bench/gate/logs/hb-027-release-note-changelog__oracle.log",
+  "trial": "gate-jobs/hb-027-release-note-changelog__oracle/hb-027-release-note-changelog__4RV5gDq"
+ },
+ "nop": 0,
+ "nop_seconds": 59.5,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-027-release-note-changelog__nop",
+  "log": "bench/gate/logs/hb-027-release-note-changelog__nop.log",
+  "trial": "gate-jobs/hb-027-release-note-changelog__nop/hb-027-release-note-changelog__L2cAdTV"
+ }
+}

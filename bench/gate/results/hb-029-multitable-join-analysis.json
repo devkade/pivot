@@ -1,0 +1,24 @@
+{
+ "name": "hb-029-multitable-join-analysis",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/029-multitable-join-analysis",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 71.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-029-multitable-join-analysis__oracle",
+  "log": "bench/gate/logs/hb-029-multitable-join-analysis__oracle.log",
+  "trial": "gate-jobs/hb-029-multitable-join-analysis__oracle/hb-029-multitable-join-analysis__FzqQo5r"
+ },
+ "nop": 0,
+ "nop_seconds": 64.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-029-multitable-join-analysis__nop",
+  "log": "bench/gate/logs/hb-029-multitable-join-analysis__nop.log",
+  "trial": "gate-jobs/hb-029-multitable-join-analysis__nop/hb-029-multitable-join-analysis__3Ekyw6X"
+ }
+}

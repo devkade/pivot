@@ -1,0 +1,24 @@
+{
+ "name": "hb-244-aircraft-weight-balance-loadsheet",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/244-aircraft-weight-balance-loadsheet",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 62.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-244-aircraft-weight-balance-loadsheet__oracle",
+  "log": "bench/gate/logs/hb-244-aircraft-weight-balance-loadsheet__oracle.log",
+  "trial": "gate-jobs/hb-244-aircraft-weight-balance-loadsheet__oracle/hb-244-aircraft-weight-balance-l__F7Qx5h4"
+ },
+ "nop": 0,
+ "nop_seconds": 64.8,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-244-aircraft-weight-balance-loadsheet__nop",
+  "log": "bench/gate/logs/hb-244-aircraft-weight-balance-loadsheet__nop.log",
+  "trial": "gate-jobs/hb-244-aircraft-weight-balance-loadsheet__nop/hb-244-aircraft-weight-balance-l__nFFSHHS"
+ }
+}

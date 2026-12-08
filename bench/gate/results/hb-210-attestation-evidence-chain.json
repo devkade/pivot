@@ -1,0 +1,24 @@
+{
+ "name": "hb-210-attestation-evidence-chain",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/210-attestation-evidence-chain",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 69.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-210-attestation-evidence-chain__oracle",
+  "log": "bench/gate/logs/hb-210-attestation-evidence-chain__oracle.log",
+  "trial": "gate-jobs/hb-210-attestation-evidence-chain__oracle/hb-210-attestation-evidence-chai__8F66V7e"
+ },
+ "nop": 0,
+ "nop_seconds": 64.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-210-attestation-evidence-chain__nop",
+  "log": "bench/gate/logs/hb-210-attestation-evidence-chain__nop.log",
+  "trial": "gate-jobs/hb-210-attestation-evidence-chain__nop/hb-210-attestation-evidence-chai__cmwanj9"
+ }
+}

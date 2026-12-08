@@ -1,0 +1,24 @@
+{
+ "name": "hb-260-batch-presentation-standardization",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/260-batch-presentation-standardization",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 62.1,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-260-batch-presentation-standardization__oracle",
+  "log": "bench/gate/logs/hb-260-batch-presentation-standardization__oracle.log",
+  "trial": "gate-jobs/hb-260-batch-presentation-standardization__oracle/hb-260-batch-presentation-standa__kyuWutk"
+ },
+ "nop": 0,
+ "nop_seconds": 59.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-260-batch-presentation-standardization__nop",
+  "log": "bench/gate/logs/hb-260-batch-presentation-standardization__nop.log",
+  "trial": "gate-jobs/hb-260-batch-presentation-standardization__nop/hb-260-batch-presentation-standa__YaC7B9x"
+ }
+}

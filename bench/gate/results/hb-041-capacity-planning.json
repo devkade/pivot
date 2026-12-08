@@ -1,0 +1,24 @@
+{
+ "name": "hb-041-capacity-planning",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/041-capacity-planning",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 61.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-041-capacity-planning__oracle",
+  "log": "bench/gate/logs/hb-041-capacity-planning__oracle.log",
+  "trial": "gate-jobs/hb-041-capacity-planning__oracle/hb-041-capacity-planning__m4hpvx7"
+ },
+ "nop": 0,
+ "nop_seconds": 63.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-041-capacity-planning__nop",
+  "log": "bench/gate/logs/hb-041-capacity-planning__nop.log",
+  "trial": "gate-jobs/hb-041-capacity-planning__nop/hb-041-capacity-planning__Ldo3vtf"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-016-expense-packet-review",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/016-expense-packet-review",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 69.0,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-016-expense-packet-review__oracle",
+  "log": "bench/gate/logs/hb-016-expense-packet-review__oracle.log",
+  "trial": "gate-jobs/hb-016-expense-packet-review__oracle/hb-016-expense-packet-review__TXNhzyX"
+ },
+ "nop": 0,
+ "nop_seconds": 64.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-016-expense-packet-review__nop",
+  "log": "bench/gate/logs/hb-016-expense-packet-review__nop.log",
+  "trial": "gate-jobs/hb-016-expense-packet-review__nop/hb-016-expense-packet-review__7VoXu9T"
+ }
+}
