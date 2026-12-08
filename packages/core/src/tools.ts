@@ -22,6 +22,7 @@ import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
@@ -305,6 +306,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       parts: opt(reportPartsSchema),
       picture: opt(reportPictureSchema),
       question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
+      interview: opt(interviewInputSchema),
       blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
     }),
@@ -318,6 +320,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         // refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
         const picture = args.picture === undefined ? undefined : checkReportPicture(args.picture);
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
+        const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
         const result = await runtime.api.report({
           ticketId,
           state: args.state,
@@ -325,6 +328,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
           ...(parts === undefined ? {} : { parts }),
           ...(picture === undefined ? {} : { picture }),
+          ...(interview === undefined ? {} : { interview }),
           ...(args.question === undefined ? {} : { question: args.question }),
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),

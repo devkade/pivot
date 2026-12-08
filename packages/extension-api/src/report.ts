@@ -94,6 +94,32 @@ export interface ReportParts {
   readonly differences?: string;
 }
 
+/**
+ * One question in an Interview: 2–5 display choices or free text, or free text alone. The core assigns each question
+ * its id and opens it as an item of the Ticket's attention; answering is a later phase.
+ */
+export interface InterviewQuestion {
+  readonly text: string;
+  /** `choice` needs options; `text` refuses them. Omitted: decided by whether options were sent. */
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly ReportOption[];
+  /** The hint a text answer carries: `short` is one line, `long` a paragraph, `number`/`date` narrow the browser input. */
+  readonly input?: "short" | "long" | "number" | "date";
+  readonly blocking?: boolean;
+  /** The form cannot be submitted while this question has no answer. */
+  readonly required?: boolean;
+}
+
+/**
+ * Questions for a person, lowered by the core into one Interview surface beside the Report. Send this instead of
+ * `question` when the Report asks more than one line or offers choices. `parts.next` is display-only and is not an
+ * Interview.
+ */
+export interface InterviewInput {
+  readonly title?: string;
+  readonly questions: readonly InterviewQuestion[];
+}
+
 export interface Report {
   readonly ticketId: string;
   readonly state: ReportState;
@@ -111,6 +137,8 @@ export interface Report {
   readonly picture?: ReportPicture;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".
   readonly question?: string;
+  // One or more questions with choices, lowered into an Interview surface. Never together with `question`.
+  readonly interview?: InterviewInput;
   // With `question`: nothing more can happen until it is answered. (With state "blocked" it is implied.)
   readonly blocking?: boolean;
   // Ids of this Ticket's open questions the Executor no longer needs answered (it found the answer, or the person's message made them moot).

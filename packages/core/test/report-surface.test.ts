@@ -98,3 +98,40 @@ test("a stored surface reads back only when it is the one Report surface", () =>
   assert.equal(readReportSurface({ messages: [] }), undefined);
   assert.equal(readReportSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }), undefined);
 });
+
+test("every picture kind lowers to the same one Picture part", () => {
+  const pictures = [
+    { type: "tree", lines: ["src/"] },
+    { type: "diff", lines: ["+ one"] },
+    { type: "code", lines: ["const x = 1;"] },
+    { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] },
+    { type: "structure", columns: [["api"], ["core", "console"]] },
+    { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] },
+    { type: "chart", variant: "bar", categories: ["before", "after"], series: [{ name: "pass", values: [178, 181] }] },
+    { type: "chart", variant: "scatter", series: [{ name: "points", points: [{ x: 1, y: 2 }] }] },
+    { type: "mermaid", source: "flowchart LR\n A --> B" },
+    { type: "file", path: "out/report.html", kind: "html" },
+  ] as const;
+  for (const picture of pictures) {
+    const surface = lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: null, parts: undefined, picture, at: 1 });
+    const update = surface.messages.find((message) => "updateComponents" in message);
+    assert.ok(update !== undefined && "updateComponents" in update);
+    assert.equal(update.updateComponents.components.filter((component) => component.component === "Picture").length, 1, picture.type);
+    const data = surface.messages.find((message) => "updateDataModel" in message);
+    assert.ok(data !== undefined && "updateDataModel" in data);
+    const value = data.updateDataModel.value as Record<string, Record<string, unknown>>;
+    assert.deepEqual(value.content?.picture, picture);
+  }
+});
+
+test("a text-only Report is a lead and an evidence fold, with no empty part", () => {
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: "ran it", parts: undefined, picture: undefined, at: 1 });
+  const update = surface.messages.find((message) => "updateComponents" in message);
+  assert.ok(update !== undefined && "updateComponents" in update);
+  assert.deepEqual(update.updateComponents.components.map((component) => component.component), ["Report", "Lead", "Evidence"]);
+});
+
+test("the same Report lowers to byte-identical messages", () => {
+  const input = { ticketId: "T1", seq: 4, state: "ready", text: "The build passes.", evidence: "2065 pass", parts, picture, at: 1_790_000_000_000 } as const;
+  assert.equal(JSON.stringify(lowerReportSurface(input)), JSON.stringify(lowerReportSurface(input)));
+});

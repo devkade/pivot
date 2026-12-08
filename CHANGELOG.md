@@ -43,6 +43,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   them, with the summary and evidence, into one stored A2UI surface. The console draws the parts in a fixed order; a
   surface outside its catalog falls back to the whole summary and evidence. An older `picture` is lowered on read, so
   existing Reports keep drawing (`report-surface.test.ts`, `surface.test.ts`, `report-surface.e2e.test.ts`).
+- A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
+  every question as a Ticket attention item and lowers the questions into their own stored Interview surface; the answer
+  route and the decision UI follow (`interview-surface.test.ts`).
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working

@@ -61,13 +61,30 @@ export type {
   SurfaceExtension,
   WatchdogExtension,
 } from "./extension.ts";
-export type { Assignment, AssignmentReason, Report, ReportChartLabels, ReportChartPoints, ReportChartValues, ReportNext, ReportOption, ReportParts, ReportPicture, ReportState } from "./report.ts";
+export type {
+  Assignment,
+  AssignmentReason,
+  InterviewInput,
+  InterviewQuestion,
+  Report,
+  ReportChartLabels,
+  ReportChartPoints,
+  ReportChartValues,
+  ReportNext,
+  ReportOption,
+  ReportParts,
+  ReportPicture,
+  ReportState,
+} from "./report.ts";
 export { SURFACE_CATALOGS } from "./surface.ts";
 export type {
+  A2uiMessage,
   CreateSurfaceMessage,
   ReportSurface,
   SurfaceCatalog,
+  SurfaceCatalogId,
   SurfaceComponent,
+  SurfaceLimits,
   SurfaceMessage,
   SurfacePath,
   SurfaceValue,

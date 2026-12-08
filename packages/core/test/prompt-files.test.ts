@@ -62,7 +62,8 @@ const TOOL_PINS: Record<string, string> = {
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
   // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
-  report: "2c6bfea8630373b32dd6845e0af12e9c5ebe7a9edecbf798729dc07b8feaea15",
+  // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
+  report: "ba263b18cbda40701879c0e8c8b0ee5072fe0fe18c0e27c029bb818885c9edd3",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",

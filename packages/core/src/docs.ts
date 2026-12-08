@@ -226,6 +226,10 @@ export type StoredReport = {
   // The Report's A2UI surface, stored after lowering. A reader that finds none lowers `text`/`evidence`/`picture` itself,
   // so a record written before surfaces existed still draws. Absent on those records.
   surface?: JsonObject;
+  // The interview as the Executor sent it, kept for the same repeat check as `parts`.
+  interview?: JsonObject;
+  // The Interview surface the core lowered from `interview`. Separate from `surface`: its own id, catalog and questions.
+  interviewSurface?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
@@ -235,8 +239,20 @@ export type StoredReport = {
   note?: boolean;
 };
 
-// An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
-export type QuestionState = { id: string; text: string; blocking: boolean; seq: number; askedAt: number };
+// An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's
+// periods); a later question of the same multi-question interview adds `.<n>`. `options`, `input` and `interviewId` are
+// absent on a plain text question and on records written before Interviews existed.
+export type QuestionState = {
+  id: string;
+  text: string;
+  blocking: boolean;
+  seq: number;
+  askedAt: number;
+  kind?: "choice" | "text";
+  options?: { key: string; label: string; result: string; recommended?: boolean }[];
+  input?: "short" | "long" | "number" | "date";
+  interviewId?: string;
+};
 
 type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
 

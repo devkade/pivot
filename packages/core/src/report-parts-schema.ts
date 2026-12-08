@@ -10,7 +10,8 @@ const optionKey = { minLength: 1, maxLength: 32 } as const;
 const optionLabel = { minLength: 1, maxLength: 80 } as const;
 const optionResult = { minLength: 1, maxLength: 160 } as const;
 
-const option = obj({
+// One choice a Report shows; the Interview's questions use the same shape. Preview is display-only data, never HTML.
+export const reportOptionSchema = obj({
   key: str(optionKey),
   label: str(optionLabel),
   result: str(optionResult),
@@ -40,7 +41,7 @@ export const reportPartsSchema = obj(
     next: opt(
       obj({
         question: str({ minLength: 1, maxLength: 2_000 }),
-        options: arr(option, { minItems: 2, maxItems: 5 }),
+        options: arr(reportOptionSchema, { minItems: 2, maxItems: 5 }),
       }),
     ),
     differences: opt(str(text)),
