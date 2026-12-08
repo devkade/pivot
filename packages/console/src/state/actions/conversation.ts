@@ -11,6 +11,7 @@ import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
+import { replyHandled } from "./inbox.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, targetOf } from "./selectors.ts";
 
@@ -83,6 +84,8 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     const resumed = await post(ctx, view, body, clientMessageId, toExecutor);
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
+    // A message to Main from a Report the Inbox just opened is the reply the Report was waiting for.
+    if (!toExecutor) replyHandled(ctx);
     // The conversation that was written to shows its newest entry, where the answer will land.
     store.emit("sent", key);
     announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");

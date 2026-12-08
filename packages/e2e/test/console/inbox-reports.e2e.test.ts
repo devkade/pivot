@@ -76,9 +76,10 @@ test("a Report arrives in the Inbox, opens on the card Main holds, and is read o
   const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP);
   try {
     await page.waitForSelector(".inbox-rows");
-    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["결정1", "새 보고2"], "the decision and both arrivals are listed");
+    // T2's blocking question keeps it in 멈춤, so its Report does not also take a row (one row per Ticket).
+    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["멈춤1Executor가 답을 기다림", "보고1처리하면 빠짐"], "the blocking question and the one arrival are listed");
     assert.equal(await page.locator('.inbox-report:has-text("벤치 B 62%")').count(), 1, "the progress Report is an arrival");
-    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "both reports are unread");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "the arrival is unread");
     await shot(page, "after-inbox");
 
     // The Ticket's Executor transcript has no Report card, so the row must not pretend one is there.
@@ -93,20 +94,19 @@ test("a Report arrives in the Inbox, opens on the card Main holds, and is read o
     assert.equal(await card.locator('.report-picture[data-picture="table"] table').count(), 1, "the #384 card draws the Report's picture");
     await shot(page, "after-report");
 
-    const seen = page.locator(".inbox-seen");
-    assert.match((await seen.textContent()) ?? "", /읽은 보고1/, "only after the card is drawn does the report move under 읽은 보고");
-    assert.match((await seen.textContent()) ?? "", /벤치 B 62%/);
-    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "only the blocked Ticket's report stays unread");
+    // Only after the card is drawn is the Report read, and a progress one is handled by that alone: it leaves the list.
+    await page.waitForFunction(() => document.querySelectorAll(".inbox-report").length === 0);
+    assert.match((await page.locator(".inbox-handled-toggle").textContent()) ?? "", /처리됨 1/, "the progress Report is handled, counted in 처리됨");
 
     await page.reload();
     await page.waitForSelector(".inbox-rows");
-    assert.match((await page.locator(".inbox-seen").textContent()) ?? "", /벤치 B 62%/, "the read mark survives the reload");
-    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "and does not come back unread");
+    assert.equal(await page.locator(".inbox-report").count(), 0, "the handled mark survives the reload");
+    assert.match((await page.locator(".inbox-handled-toggle").textContent()) ?? "", /처리됨 1/);
 
     fixture.update("T1", { latestReport: { state: "ready", text: "벤치 B 완료 · 9,840/10,000", receivedAt: AT + 5000, seq: 2 } });
     await page.reload();
     await page.waitForSelector('.inbox-report:has-text("벤치 B 완료")');
-    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "a newer Report than the mark is fresh again");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "a newer Report than the handled one is fresh again");
   } finally {
     await context.close();
     await fixture.close();
@@ -156,9 +156,9 @@ test("an arrival waits for its own card when an older report is already in Main"
       },
     ]);
     await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="2"][data-report-focus]');
-    await page.waitForSelector(".inbox-seen");
-    assert.match((await page.locator(".inbox-seen").textContent()) ?? "", /새 보고/, "the arrival is read only after its own card");
-    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 0);
+    await page.waitForFunction(() => document.querySelectorAll(".inbox-report[data-unread='1']").length === 0);
+    assert.equal(await page.locator(".inbox-report").count(), 1, "a result Report stays, read, until 처리");
+    assert.match((await page.locator(".inbox-report").textContent()) ?? "", /읽음/, "and says it was read");
   } finally {
     await context.close();
     await fixture.close();

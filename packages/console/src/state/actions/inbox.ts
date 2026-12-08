@@ -1,45 +1,95 @@
-// The Inbox's own state: which newest Report of a Ticket a person has read, and the Report an Inbox row asked a
-// conversation to show. A Report is admitted to Main (the core's root conversation), not to the Ticket's Executor
-// transcript, so that is where the row opens it. A read mark is kept between visits; the focus lasts until the card
-// is drawn, and only then is the report read.
+// The Inbox's writes: opening a Report, handling one, taking it back, making it fresh again, and setting a question
+// aside. The marks live in the core (GET/POST /api/inbox), so every browser reads one list; the actions only send the
+// action and take the answer. A Report row still opens Main on the card the core admitted, as it always has.
 
-import { MAIN } from "../store.ts";
-import type { View } from "../types.ts";
+import type { InboxMarks, InboxReportRef, View } from "../types.ts";
 import type { Context } from "./context.ts";
+import { message, setError } from "./context.ts";
+import { announce } from "./connection.ts";
 import { open } from "./frame.ts";
-import { INBOX_READ_KEY } from "./saved.ts";
+import { MAIN } from "../store.ts";
+import { refreshInbox } from "./lists.ts";
 
-function writeRead({ state, storage }: Context): void {
-  storage.setItem(INBOX_READ_KEY, JSON.stringify(Object.fromEntries(state.inboxRead)));
+function reportBody(report: { readonly receivedAt: number; readonly seq?: number }): InboxReportRef {
+  return { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
+}
+
+async function writeInbox(ctx: Context, ticketId: string, action: string, body: unknown): Promise<boolean> {
+  try {
+    ctx.state.inbox = await ctx.client.post<InboxMarks>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}`, body);
+    ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
+    ctx.store.emit("inbox");
+    return true;
+  } catch (error) {
+    // A write that failed leaves the marks as they were; the row stays where it is and the status line says why.
+    setError(ctx, { kind: "ticket", id: ticketId }, message(error));
+    return false;
+  }
+}
+
+/** The Report a person opened and may answer: the next message to Main about it handles it. */
+export function replyHandled(ctx: Context): void {
+  const target = ctx.state.replyTarget;
+  if (target === undefined) return;
+  ctx.state.replyTarget = undefined;
+  void writeInbox(ctx, target.ticketId, "handle", { how: "reply", report: target.report });
 }
 
 export function inboxActions(ctx: Context) {
   const { state, store } = ctx;
-  // A mark never moves back: an older report opened after a newer one leaves the newer one read.
-  const mark = (ticketId: string, receivedAt: number): boolean => {
-    if (!(receivedAt > 0) || (state.inboxRead.get(ticketId) ?? 0) >= receivedAt) return false;
-    state.inboxRead.set(ticketId, receivedAt);
-    writeRead(ctx);
-    return true;
-  };
   return {
+    /** The Inbox's two views: the open list, and the handled Reports kept newest first. */
+    setHandledOpen(handledOpen: boolean): void {
+      state.handledOpen = handledOpen;
+      store.emit("inbox");
+      // Opened now: read the marks again, so a Report handled on another device is already there.
+      if (handledOpen) void refreshInbox(ctx);
+    },
+
     /**
-     * An Inbox report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. The
-     * row is not read yet: `reportShown` marks it once that card is actually drawn.
+     * A Report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. The row is not
+     * read yet: `reportShown` marks it once that card is actually drawn. From then on a message to Main about it counts as
+     * the reply that handles it.
      */
     openReport(view: View & { kind: "ticket" }, report: { readonly receivedAt: number; readonly seq?: number }): void {
-      state.reportFocus = { ticketId: view.id, receivedAt: report.receivedAt, ...(report.seq === undefined ? {} : { seq: report.seq }) };
+      const ref = reportBody(report);
+      state.reportFocus = { ticketId: view.id, ...ref };
+      state.replyTarget = { ticketId: view.id, report: ref };
       // Open first: Main may be folded, and its transcript has to be on screen before the card can be shown and read.
       open(ctx, MAIN);
       store.emit("inbox");
     },
-    /** Main drew the focused Report card: now the report is read, and the row moves under 읽은 보고. */
+
+    /** Main drew the focused Report card: the Report is read now, and a progress one is handled by that alone. */
     reportShown(ticketId: string): void {
       const focus = state.reportFocus;
       if (focus === undefined || focus.ticketId !== ticketId) return;
-      mark(ticketId, focus.receivedAt);
       state.reportFocus = undefined;
+      const body = { report: reportBody(focus) };
+      void writeInbox(ctx, ticketId, "seen", body);
       store.emit("inbox");
+    },
+
+    /** The 처리 action on a result row, and the reply that handles one, both land here. */
+    handleReport(ticketId: string, report?: InboxReportRef, how: "explicit" | "reply" = "explicit"): void {
+      // Handling the Report the person opened ends its offer to answer it, whichever action handled it.
+      if (state.replyTarget?.ticketId === ticketId) state.replyTarget = undefined;
+      void writeInbox(ctx, ticketId, "handle", { how, ...(report === undefined ? {} : { report }) }).then((ok) => ok && announce(ctx, "보고를 처리했습니다"));
+    },
+
+    /** Undo from the 처리됨 view: the Report comes back to 보고, read. */
+    unhandleReport(ticketId: string): void {
+      void writeInbox(ctx, ticketId, "unhandle", {}).then((ok) => ok && announce(ctx, "처리를 되돌렸습니다"));
+    },
+
+    /** A Report read at a glance and not really read: bold again, and a progress one returns to the list. */
+    unreadReport(ticketId: string): void {
+      void writeInbox(ctx, ticketId, "unread", {});
+    },
+
+    /** Put an open question away for later, or bring it back to its section. The question stays open either way. */
+    setAside(ticketId: string, questionId: string, aside: boolean): void {
+      void writeInbox(ctx, ticketId, aside ? "aside" : "unaside", { questionId });
     },
   };
 }

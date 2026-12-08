@@ -1,72 +1,96 @@
-// The Inbox's lists, with no DOM: each blocking question a person must decide, and each Ticket's newest Report split
-// into fresh and read. What the pane draws is exactly what these return.
+// The Inbox's lists, with no DOM: one row per Ticket in the section its strongest reason names, the handled Reports
+// kept newest first, and the questions a person set aside. What the pane draws is exactly what these return.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionRows, inboxGroups, reportRows, reportTitle } from "../src/state/inbox.ts";
-import type { Ticket } from "../src/state/types.ts";
+import { inboxRows, inboxSections, isResult, reportTitle, sameReport } from "../src/state/inbox.ts";
+import type { InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
 
 const AT = 1_790_000_000_000;
 
 const ticket = (over: Partial<Ticket> & Pick<Ticket, "ticketId">): Ticket => ({ status: "working", updatedAt: AT, ...over });
-const report = (state: string, text: string, receivedAt: number) => ({ state, text, receivedAt });
-
-test("decisions: only blocking questions of blocked and attention Tickets, blocked first and the longest wait first", () => {
-  const tickets = [
-    ticket({ ticketId: "W", status: "working", questions: [{ id: "q", text: "ignored: working", blocking: true, askedAt: AT - 5000 }] }),
-    ticket({ ticketId: "A-young", status: "attention", questions: [{ id: "a2", text: "young", blocking: true, askedAt: AT - 1000 }] }),
-    ticket({ ticketId: "B", status: "blocked", questions: [{ id: "b1", text: "old", blocking: true, askedAt: AT - 4000 }] }),
-    ticket({ ticketId: "A-old", status: "attention", questions: [{ id: "a1", text: "older", blocking: true, askedAt: AT - 3000 }] }),
-    ticket({ ticketId: "C", status: "blocked", questions: [{ id: "c1", text: "not blocking", blocking: false, askedAt: AT - 9000 }] }),
-  ];
-  assert.deepEqual(
-    decisionRows(tickets).map((row) => `${row.ticket.ticketId}:${row.question.id}`),
-    ["B:b1", "A-old:a1", "A-young:a2"],
-    "a non-blocking question and a working Ticket are not decisions",
-  );
+const report = (state: string, text: string, receivedAt: number, seq?: number) => ({ state, text, receivedAt, ...(seq === undefined ? {} : { seq }) });
+const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMarks => ({
+  marks: Object.fromEntries(Object.entries(entries).map(([id, mark]) => [id, { seen: null, handled: null, aside: [], ...mark }])),
+  asOf: AT,
 });
 
-test("reports: one row per Ticket that reported, newest first; newer than its read mark is fresh", () => {
+test("sections: a blocking question wins over a plain one and over the Report, so a Ticket is one row", () => {
   const tickets = [
-    ticket({ ticketId: "T1", latestReport: { ...report("progress", "halfway", AT), seq: 4 } }),
-    ticket({ ticketId: "T2", latestReport: report("ready", "done", AT - 1000) }),
-    ticket({ ticketId: "T3", latestReport: report("blocked", "which?", AT + 1000) }),
-    ticket({ ticketId: "T4" }),
-  ];
-  const read = new Map([
-    ["T1", AT],
-    ["T2", AT - 1000],
-    ["T3", AT],
-  ]);
-  const rows = reportRows(tickets, read);
-  assert.deepEqual(
-    rows.map((row) => [row.ticket.ticketId, row.unread]),
-    [
-      ["T3", true],
-      ["T1", false],
-      ["T2", false],
-    ],
-    "a Ticket without a report is not a row; a report at or under its mark is read",
-  );
-
-  const untouched = reportRows(tickets, new Map());
-  assert.deepEqual(untouched.map((row) => row.unread), [true, true, true], "no mark at all leaves every report fresh");
-  assert.equal(reportRows([ticket({ ticketId: "T5", latestReport: report("ready", "", 0) })], new Map())[0]?.unread, false, "a report with no time is not claimed fresh");
-  assert.equal(rows.find((row) => row.ticket.ticketId === "T1")?.seq, 4, "the row carries the accepted Report's count");
-  assert.equal(rows.find((row) => row.ticket.ticketId === "T2")?.seq, undefined, "a record from before the count carries none");
-});
-
-test("groups: decisions beside fresh and read reports, each keeping its order", () => {
-  const tickets = [
-    ticket({ ticketId: "B", status: "blocked", latestReport: report("blocked", "stuck", AT), questions: [{ id: "q1", text: "which?", blocking: true, askedAt: AT - 2000 }] }),
-    ticket({ ticketId: "R1", latestReport: report("progress", "working", AT - 1000) }),
+    ticket({
+      ticketId: "B",
+      status: "blocked",
+      questions: [
+        { id: "b2", text: "younger blocker", blocking: true, askedAt: AT - 1000 },
+        { id: "b1", text: "older blocker", blocking: true, askedAt: AT - 3000 },
+        { id: "b3", text: "plain", blocking: false, askedAt: AT - 5000 },
+      ],
+      latestReport: report("blocked", "stuck", AT),
+    }),
+    ticket({ ticketId: "A", status: "attention", questions: [{ id: "a1", text: "rebase?", blocking: false, askedAt: AT - 9000 }] }),
+    ticket({ ticketId: "R1", latestReport: report("progress", "working", AT - 1000, 4) }),
     ticket({ ticketId: "R2", latestReport: report("ready", "done", AT - 2000) }),
+    ticket({ ticketId: "N" }),
   ];
-  const groups = inboxGroups(tickets, new Map([["R2", AT - 2000]]));
-  assert.deepEqual(groups.decisions.map((row) => row.ticket.ticketId), ["B"], "the decision and the report for one Ticket coexist");
-  assert.deepEqual(groups.fresh.map((row) => row.ticket.ticketId), ["B", "R1"], "newest first");
-  assert.deepEqual(groups.seen.map((row) => row.ticket.ticketId), ["R2"]);
-  assert.deepEqual(inboxGroups([], new Map()), { decisions: [], fresh: [], seen: [] });
+  const sections = inboxSections(tickets, marks({}));
+  assert.deepEqual(sections.stop.map((row) => `${row.ticket.ticketId}:${row.question.id}`), ["B:b1"], "the oldest blocking question, once");
+  assert.deepEqual(sections.decide.map((row) => `${row.ticket.ticketId}:${row.question.id}`), ["A:a1"]);
+  assert.deepEqual(sections.report.map((row) => row.ticket.ticketId), ["R1", "R2"], "newest Report first; the blocked Ticket shows its question instead");
+  assert.deepEqual(sections.aside, []);
+  assert.deepEqual(sections.handled, []);
+  assert.deepEqual(inboxRows(sections).map((row) => row.ticket.ticketId), ["B", "A"], "the rail counts what waits on a person");
+});
+
+test("reports: read marks, a handled Report leaving, and a newer one bringing the Ticket back", () => {
+  const tickets = [ticket({ ticketId: "T1", latestReport: report("ready", "done", AT, 2) })];
+  assert.equal(inboxSections(tickets, marks({})).report[0]?.read, false, "no mark is unread");
+  const seen = marks({ T1: { seen: { seq: 2, receivedAt: AT } } });
+  assert.equal(inboxSections(tickets, seen).report[0]?.read, true, "the same Report opened is read, and a result one stays listed");
+  const handled = marks({ T1: { handled: { seq: 2, receivedAt: AT, state: "ready", text: "done", at: AT + 1, how: "explicit" } } });
+  assert.deepEqual(inboxSections(tickets, handled).report, [], "a handled Report leaves the list");
+  assert.equal(inboxSections(tickets, handled).handled.length, 1);
+
+  const newer = [ticket({ ticketId: "T1", latestReport: report("progress", "again", AT + 5000, 3) })];
+  assert.deepEqual(inboxSections(newer, handled).report.map((row) => row.seq), [3], "a newer Report starts fresh");
+  assert.equal(inboxSections(newer, handled).handled[0]?.superseded, true, "and the handled one is history in the other view");
+  assert.equal(sameReport({ receivedAt: AT }, { receivedAt: AT }), true, "a record from before the count matches by its time");
+  assert.equal(sameReport({ seq: 2, receivedAt: AT }, { seq: 2, receivedAt: AT + 1 }), true, "the count names the Report");
+});
+
+test("set aside: the question leaves its section but stays open under 나중에", () => {
+  const tickets = [
+    ticket({ ticketId: "B", status: "blocked", questions: [{ id: "b1", text: "which?", blocking: true, askedAt: AT - 2000 }] }),
+    ticket({ ticketId: "A", status: "attention", questions: [{ id: "a1", text: "later", blocking: false, askedAt: AT - 1000 }] }),
+  ];
+  const sections = inboxSections(tickets, marks({ B: { aside: ["b1"] }, A: { aside: ["a1"] } }));
+  assert.deepEqual(sections.stop, []);
+  assert.deepEqual(sections.decide, []);
+  assert.deepEqual(sections.aside.map((row) => `${row.ticket.ticketId}:${row.question.id}`), ["B:b1", "A:a1"], "oldest wait first");
+  assert.deepEqual(sections.aside[0]?.question, { id: "b1", text: "which?", blocking: true, askedAt: AT - 2000 }, "the question itself is untouched");
+});
+
+test("handled: one row per handled Report, newest first, named after its Ticket has moved on", () => {
+  const tickets = [ticket({ ticketId: "T1", title: "bench", latestReport: report("progress", "again", AT + 5000, 3) })];
+  const sections = inboxSections(
+    tickets,
+    marks({
+      T1: { handled: { seq: 2, receivedAt: AT, state: "ready", text: "done", at: AT + 100, how: "reply" } },
+      GONE: { handled: { receivedAt: AT - 10, state: "failed", text: "lost", at: AT - 5, how: "bulk" } },
+    }),
+  );
+  assert.deepEqual(
+    sections.handled.map((row) => [row.ticketId, row.title, row.how, row.superseded]),
+    [
+      ["T1", "bench", "reply", true],
+      ["GONE", "GONE", "bulk", false],
+    ],
+    "newest handling first; a Ticket outside the list still names itself",
+  );
+});
+
+test("only ready, failed and dropped Reports wait for 처리", () => {
+  assert.deepEqual(["ready", "failed", "dropped"].map(isResult), [true, true, true]);
+  assert.deepEqual(["progress", "idle", "blocked", "faulted"].map(isResult), [false, false, false, false]);
 });
 
 test("a report title is the first line of prose, one row long", () => {

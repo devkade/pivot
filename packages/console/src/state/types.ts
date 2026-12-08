@@ -115,6 +115,28 @@ export interface Question {
   readonly askedAt: number;
 }
 
+/** How a Report was handled: by opening it, with 처리, by a reply to Main, or by the deploy-time sweep. */
+export type InboxHow = "read" | "explicit" | "reply" | "bulk";
+
+/** One Report as an Inbox mark names it. */
+export interface InboxReportRef {
+  readonly seq?: number;
+  readonly receivedAt: number;
+}
+
+/** What the Inbox remembers about one Ticket, as `GET /api/inbox` serves it. */
+export interface InboxMark {
+  readonly seen: InboxReportRef | null;
+  readonly handled: (InboxReportRef & { readonly state: string; readonly text: string; readonly at: number; readonly how: InboxHow }) | null;
+  readonly aside: readonly string[];
+}
+
+/** Every Inbox mark, keyed by Ticket id; `asOf` is the host's clock when they were read. */
+export interface InboxMarks {
+  readonly marks: Readonly<Record<string, InboxMark>>;
+  readonly asOf: number;
+}
+
 /** One Ticket as `/api/tickets` lists it. */
 export interface Ticket {
   readonly ticketId: string;

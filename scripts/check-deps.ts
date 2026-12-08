@@ -114,6 +114,10 @@ const CANONICAL_COPIES: readonly CanonicalCopy[] = [
   { file: "packages/console/src/state/types.ts", name: "SurfaceValue", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
   { file: "packages/console/src/state/types.ts", name: "SurfaceComponent", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
   { file: "packages/console/src/state/types.ts", name: "SurfaceMessage", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxHow", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxReportRef", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxMark", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxMarks", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
 ];
 const EXPORTED_DECLARATION_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const TOP_LEVEL_DECLARATION_RE = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;

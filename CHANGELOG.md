@@ -65,6 +65,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   survive a reload. A Ticket's list summary now carries its newest report's state, clipped text, accept time and place
   in the Ticket's report count, and the Main entry carries the same pair so a card is matched to the report it names
   (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
+- The Inbox handles and groups: one row per Ticket in **멈춤**, **결정** or **보고** (a waiting question wins over
+  the Report), a progress Report is handled by opening it, a result Report (Ready, Failed, Dropped) is read on opening
+  and leaves only on **처리** or a reply to Main, a **처리됨 N** header view lists handled Reports with undo, and
+  questions can be put away under **나중에** still unanswered. The marks live in the core (`pivot.inbox-marks`), not the
+  browser, so the phone and the desktop read one list; handling tells Main and, while its period is open, the Ticket's
+  Executor, and the deploy marks the Reports already waiting handled once as bulk (`inbox.test.ts`, `state.test.ts`,
+  `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The folded **읽은 보고** and `pivot.inbox.read` are gone.
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working

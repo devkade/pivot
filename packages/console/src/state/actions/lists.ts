@@ -1,7 +1,7 @@
 // What the page reads from the host besides a conversation: the Ticket list, the Health board, the access, one Ticket.
 
 import { collectPages, joinReads, SECTION_STATUSES } from "../model.ts";
-import type { Access, HealthRow, Page, Ticket, TicketRead, View } from "../types.ts";
+import type { Access, HealthRow, InboxMarks, Page, Ticket, TicketRead, View } from "../types.ts";
 import { message, type Context } from "./context.ts";
 
 // The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
@@ -40,6 +40,23 @@ export async function refreshTickets(ctx: Context): Promise<void> {
     state.ticketsRead = { ...state.ticketsRead, failed: true };
   }
   store.emit("tickets");
+  // The marks are durable in the core and may have moved on another device; every Ticket read brings them along.
+  void refreshInbox(ctx);
+}
+
+/** The Inbox's marks: what a person opened, handled and set aside, kept in the core. A failed read keeps the last marks. */
+export async function refreshInbox(ctx: Context): Promise<void> {
+  const { state, store } = ctx;
+  try {
+    const answer = await ctx.client.request<InboxMarks>("/api/inbox");
+    // An older host answers a route it does not know; only an answer carrying marks is one this page can draw.
+    if (typeof answer !== "object" || answer === null || typeof answer.marks !== "object" || answer.marks === null) throw new Error("no Inbox marks");
+    state.inbox = answer;
+    state.inboxRead = { failed: false, readAt: ctx.now() };
+  } catch {
+    state.inboxRead = { ...state.inboxRead, failed: true };
+  }
+  store.emit("inbox");
 }
 
 /** "더 보기" under the finished section: one more page of it, read with the rest of the list. */

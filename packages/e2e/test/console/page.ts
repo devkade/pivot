@@ -88,6 +88,21 @@ export interface ConsoleFixture {
 // The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
 const cursorOf = (ticket: { updatedAt: number; ticketId: string }) => `${ticket.updatedAt}:${ticket.ticketId}`;
 
+// The Inbox's marks, as the fake core keeps them: the core's own rules, without the notes or the store.
+type FakeReportRef = { seq?: number; receivedAt: number };
+type FakeMark = {
+  seen: FakeReportRef | null;
+  handled: (FakeReportRef & { state: string; text: string; at: number; how: string }) | null;
+  aside: string[];
+};
+type FakeInboxAction =
+  | { kind: "seen"; ticketId: string; report?: FakeReportRef }
+  | { kind: "handle"; ticketId: string; how: "explicit" | "reply"; report?: FakeReportRef }
+  | { kind: "unhandle" | "unread"; ticketId: string }
+  | { kind: "aside" | "unaside"; ticketId: string; questionId: string };
+const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
+const sameRef = (a: FakeReportRef, b: FakeReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
+
 export interface ConsoleServer {
   readonly url: string;
   /** The bodies of every POST /api/say and /api/deliver, in order. */
@@ -164,7 +179,16 @@ function fakeCompaction(compacted: unknown[]) {
   };
 }
 
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>, compaction: ReturnType<typeof fakeCompaction>, aborted: string[]): ConsoleCore {
+function fakeCore(
+  fixture: ConsoleFixture,
+  tickets: CoreTicket[],
+  sent: ConsoleServer["sent"],
+  stopped: string[],
+  listeners: Set<Listener>,
+  compaction: ReturnType<typeof fakeCompaction>,
+  aborted: string[],
+  marks: Record<string, FakeMark>,
+): ConsoleCore {
   return {
     abortMain: async () => void aborted.push("main"),
     compact: compaction.compact,
@@ -190,7 +214,30 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
       }
       if (query.kind === "agent") return undefined;
       if (query.kind === "compaction") return compaction.status();
+      if (query.kind === "inbox") return { marks, asOf: 0 };
       return undefined;
+    },
+    // The Inbox's rules: opening a progress Report handles it; a result one waits for 처리. No note is sent.
+    inbox: async (action: FakeInboxAction) => {
+      const ticket = tickets.find((each) => each.ticketId === action.ticketId);
+      if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
+      const report = ticket.latestReport;
+      const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
+      const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
+      const current = action.kind === "seen" || action.kind === "handle" ? report !== undefined && (action.report === undefined || sameRef(action.report, ref!)) : false;
+      if (current && report !== undefined && ref !== undefined) {
+        mark.seen = ref;
+        if (action.kind === "handle") mark.handled = { ...ref, state: report.state, text: report.text, at: 1, how: action.how };
+        else if (!RESULT_STATES[report.state]) mark.handled = { ...ref, state: report.state, text: report.text, at: 1, how: "read" };
+      }
+      if (action.kind === "unhandle") mark.handled = null;
+      if (action.kind === "unread") {
+        mark.seen = null;
+        if (mark.handled?.how === "read") mark.handled = null;
+      }
+      if (action.kind === "aside" && !mark.aside.includes(action.questionId)) mark.aside.push(action.questionId);
+      if (action.kind === "unaside") mark.aside = mark.aside.filter((id) => id !== action.questionId);
+      return { marks, asOf: 0 };
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
     stop: async (input: { ticketId: string }) => {
@@ -241,7 +288,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted);
+  const marks: Record<string, FakeMark> = {};
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,

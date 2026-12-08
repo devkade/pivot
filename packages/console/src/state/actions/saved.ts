@@ -12,7 +12,6 @@ export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
 export const INBOX_HIDDEN_KEY = "pivot.inbox.hidden";
-export const INBOX_READ_KEY = "pivot.inbox.read";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
 export const SIDEBAR_SIDE_KEY = "pivot.sidebar.side";
 export const SIDEBAR_WIDTH_KEY = "pivot.sidebar.width";
@@ -40,18 +39,6 @@ function readTabs(raw: string | null): readonly View[] {
   }
 }
 
-// The newest Report of each Ticket the person has read: ticketId → receivedAt. One record that a Report newer than
-// it is unread; malformed entries are dropped, not the whole record.
-function readInboxRead(raw: string | null): Readonly<Record<string, number>> {
-  try {
-    const parsed: unknown = JSON.parse(raw ?? "{}");
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, number] => entry[0] !== "" && typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] > 0));
-  } catch {
-    return {};
-  }
-}
-
 /** What an earlier visit chose, read from `storage` (a `localStorage`), for `initialState`. */
 export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
   return {
@@ -61,7 +48,6 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
     listHidden: storage.getItem(INBOX_HIDDEN_KEY) === "1",
-    inboxRead: readInboxRead(storage.getItem(INBOX_READ_KEY)),
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
     sidebarSide: storage.getItem(SIDEBAR_SIDE_KEY) ?? undefined,
     sidebarWidth: readWidth(storage, SIDEBAR_WIDTH_KEY),

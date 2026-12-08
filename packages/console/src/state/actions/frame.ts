@@ -65,6 +65,8 @@ export function open(ctx: Context, view: View): void {
   const { state, store } = ctx;
   // A focus names one Ticket's one Report in Main; opening anything else ends it, so a later visit cannot be scrolled.
   if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
+  // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
+  if (view.kind !== "main") state.replyTarget = undefined;
   if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
   // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
   else setUnsaved(ctx, "mainWide", false);
