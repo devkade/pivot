@@ -1,6 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { EntryId } from "@pivot/extension-api";
+import type { EntryId, ReportState } from "@pivot/extension-api";
+import type { InboxHow, InboxReportRef } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -305,6 +306,31 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   scope: "task",
   initial: () => ({ latestReport: null, result: null, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
   checkpointWhen: () => false,
+});
+
+// One Ticket's Inbox mark, as stored. Public `InboxMark` is its readonly form; a document value is written in place.
+export type InboxMarkState = {
+  // The newest Report the person opened. Absent on a Ticket never opened.
+  seen: InboxReportRef | null;
+  // The Report the person handled, with the summary kept so the 처리됨 view can name it after the Ticket moves on.
+  handled: (InboxReportRef & { state: ReportState; text: string; at: number; how: InboxHow }) | null;
+  // Ids of open questions the person set aside for later.
+  aside: string[];
+};
+
+/**
+ * What the Inbox remembers, across browsers: one mark per Ticket. Session scope, so the phone and the desktop read the
+ * same list and a restart keeps it. `migratedAt` is set by the one deploy-time sweep that marks the Reports already
+ * waiting handled (`migrate-inbox.ts`); absent or null means the sweep has not run.
+ */
+export type InboxMarksState = { marks: Record<string, InboxMarkState>; migratedAt: number | null };
+
+export const InboxMarksDoc = defineDoc<InboxMarksState>({
+  kind: "pivot.inbox-marks",
+  version: 1,
+  scope: "session",
+  initial: () => ({ marks: {}, migratedAt: null }),
+  checkpointWhen,
 });
 
 // One Ticket's life, in one record of its own (re0 step 4, option B). A Ticket's work still runs in one Durable task per
