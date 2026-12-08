@@ -190,11 +190,11 @@ export function uiActions(ctx: Context) {
       state.sheetOpen = shown;
       store.emit("sheet");
     },
-    /** The diagram viewer (#392): the page behind it is inert and its shortcuts stay off while it is open. */
-    setDiagramOpen(shown: boolean) {
-      if (state.diagramOpen === shown) return;
-      state.diagramOpen = shown;
-      store.emit("diagram");
+    /** The picture viewer (#392, #414): the page behind it is inert and its shortcuts stay off while it is open. */
+    setPictureOpen(shown: boolean) {
+      if (state.pictureOpen === shown) return;
+      state.pictureOpen = shown;
+      store.emit("picture");
     },
   };
 }

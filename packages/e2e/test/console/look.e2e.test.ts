@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { focusRing, measureLook, type LookReport, type LookRules } from "./look.ts";
+import { DESKTOP_RULES, focusRing, measureLook, PHONE_RULES, type LookReport, type LookRules } from "./look.ts";
 import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 const T0 = Date.now() - 3_600_000;
@@ -61,8 +61,6 @@ after(async () => {
   await server?.close();
 });
 
-const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
-const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 const SIZES: readonly [Viewport, LookRules][] = [
   [{ width: 1440, height: 900 }, DESKTOP_RULES],
   [{ width: 1280, height: 800 }, DESKTOP_RULES],

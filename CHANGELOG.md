@@ -18,6 +18,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
   (`desktop.e2e.test.ts`, #413).
 
+- A Report's screenshot can be read: an image in a file picture is now a button, and a click, Enter or Space opens it
+  large over the page, fitted to the window and back at 1:1, where a wheel or pinch zooms it and a drag pans it. A file
+  picture's HTML document opens full window from its label row, in the same frame that runs no script, and a click beside
+  the picture closes either one as Escape and the close button do, with focus back on the card that opened it. The
+  diagram viewer keeps its own behaviour and gains the 1:1 button and the click beside the picture
+  (`report-picture.e2e.test.ts`).
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
