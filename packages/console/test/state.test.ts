@@ -847,51 +847,66 @@ test("the Inbox workspace returns to the Ticket it had open and tells the shell 
   assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
 });
 
-test("an Inbox report row opens Main on the card and is read only once that card is drawn", () => {
-  const { actions, store, stored } = harness();
+test("an Inbox report row opens Main on the card and sends the read mark to the core once that card is drawn", async () => {
+  const inbox = { marks: { T1: { seen: { seq: 7, receivedAt: 500 }, handled: null, aside: [] } }, asOf: 1 };
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen" ? { status: 200, body: inbox } : undefined);
+  const { actions, store, calls } = harness(route);
   actions.open(ticket("T2"));
   actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
   assert.deepEqual(store.state.view, MAIN, "Main opens, where the core admitted the report");
-  assert.equal(store.state.inboxRead.get("T1"), undefined, "opening alone leaves it unread");
   assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "Main is asked to show that exact card");
-  assert.equal(stored.get("pivot.inbox.read"), undefined, "nothing is stored before the card is drawn");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "the opened Report is the one a Main message answers");
+  assert.equal(calls.some((call) => call.method === "POST" && call.path.startsWith("/api/inbox/")), false, "nothing is sent before the card is drawn");
 
   actions.reportShown("T2");
-  assert.equal(store.state.inboxRead.get("T1"), undefined, "another Ticket's card does not read this one");
+  await settle();
+  assert.equal(calls.some((call) => call.path.startsWith("/api/inbox/")), false, "another Ticket's card does not read this one");
   assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "and the focus stays");
 
   actions.reportShown("T1");
-  assert.equal(store.state.inboxRead.get("T1"), 500, "the drawn card reads the report");
+  await settle();
+  const seen = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/seen");
+  assert.deepEqual(seen?.body, { report: { seq: 7, receivedAt: 500 } }, "the core hears which Report was drawn");
   assert.equal(store.state.reportFocus, undefined, "the focus is spent");
-  assert.deepEqual(JSON.parse(stored.get("pivot.inbox.read") ?? "{}"), { T1: 500 }, "the mark is kept between visits");
-  assert.deepEqual(savedChoices({ getItem: (key: string) => stored.get(key) ?? null }).inboxRead, { T1: 500 }, "a reload reads the marks back");
+  assert.equal(store.state.inbox.marks.T1?.seen?.seq, 7, "and the marks it answers with are the ones the page reads");
 });
 
-test("a read mark never moves back, and opening another view ends a report focus", () => {
-  const { actions, store } = harness();
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 1 });
-  actions.reportShown("T1");
-  actions.openReport(ticket("T1"), { receivedAt: 400, seq: 2 });
-  actions.reportShown("T1");
-  assert.equal(store.state.inboxRead.get("T1"), 500, "an older report leaves the newer one read");
-  actions.openReport(ticket("T1"), { receivedAt: 600, seq: 3 });
-  actions.reportShown("T1");
-  assert.equal(store.state.inboxRead.get("T1"), 600, "a newer one is read next");
+test("a message to Main after opening a Report is the reply that handles it; another view ends the offer", async () => {
+  let handled: unknown;
+  const route: Route = (call) => {
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+      handled = call.body;
+      return { status: 200, body: { marks: { T1: { seen: null, handled: { seq: 7, receivedAt: 500, state: "ready", text: "done", at: 900, how: "reply" }, aside: [] } }, asOf: 900 } };
+    }
+    return undefined;
+  };
+  const { actions, store } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  await actions.send(MAIN, "보고 잘 봤습니다");
+  await settle();
+  assert.deepEqual(handled, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "Main's reply handled the Report it answered");
+  assert.equal(store.state.replyTarget, undefined, "the offer is spent");
+  assert.equal(store.state.inbox.marks.T1?.handled?.how, "reply");
 
-  actions.openReport(ticket("T1"), { receivedAt: 700, seq: 4 });
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 700, seq: 4 });
+  handled = undefined;
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
   actions.open(ticket("T2"));
-  assert.equal(store.state.reportFocus, undefined, "a Ticket opens without a report to point at");
-  actions.openReport(ticket("T2"), { receivedAt: 700, seq: 5 });
-  actions.open(MAIN);
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T2", receivedAt: 700, seq: 5 }, "Main keeps the focus its row set");
+  assert.equal(store.state.replyTarget, undefined, "opening another view ends the offer");
 });
 
-test("saved read marks drop what is not a Ticket id and a positive time", () => {
-  const saved = savedChoices({ getItem: (key: string) => (key === "pivot.inbox.read" ? JSON.stringify({ T1: 500, "": 10, T2: "soon", T3: -1 }) : null) });
-  assert.deepEqual(saved.inboxRead, { T1: 500 });
-  assert.deepEqual(initialState(saved).inboxRead, new Map([["T1", 500]]));
-  assert.deepEqual(savedChoices({ getItem: () => "not json" }).inboxRead, {}, "a broken record is no marks, not a broken page");
+test("a message to a Ticket's Executor is not a reply to Main, and the handle action sends the explicit 처리", async () => {
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : undefined);
+  const { actions, store, calls } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  await actions.send(ticket("T1"), "이 Ticket에 보냅니다");
+  await settle();
+  assert.equal(calls.some((call) => call.path === "/api/inbox/T1/handle"), false, "the Executor's answer is not Main's reply");
+
+  actions.handleReport("T1", { receivedAt: 500, seq: 7 });
+  await settle();
+  const explicit = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
+  assert.deepEqual(explicit?.body, { how: "explicit", report: { seq: 7, receivedAt: 500 } }, "the 처리 action is explicit and names the Report");
+  assert.equal(store.state.replyTarget, undefined);
 });
 
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
@@ -1115,7 +1130,13 @@ test("the list reads every in-flight page to its end, the finished ones a page a
   await actions.showMoreFinished();
   assert.equal(ids().filter((id: string) => id.startsWith("C")).length, 45);
   assert.deepEqual(store.state.finished, { total: 45, more: false });
-  assert.ok(calls.slice(reads).every((call) => /[?&]limit=(20|25)\b/.test(call.path)), "every read names its page size");
+  assert.ok(
+    calls
+      .slice(reads)
+      .filter((call) => call.path.startsWith("/api/tickets?"))
+      .every((call) => /[?&]limit=(20|25)\b/.test(call.path)),
+    "every list read names its page size",
+  );
 });
 
 test("a list read answered after a newer one started is dropped, so a late answer never puts back an older list", async () => {

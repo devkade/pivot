@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, Echo, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
@@ -31,8 +31,6 @@ export interface SavedChoices {
   readonly finishedOpen?: boolean;
   readonly mainHidden?: boolean;
   readonly listHidden?: boolean;
-  /** The newest Report of each Ticket a person has read, ticketId → its receivedAt. */
-  readonly inboxRead?: Readonly<Record<string, number>>;
   readonly sidebarHidden?: boolean;
   readonly sidebarSide?: string;
   readonly sidebarWidth?: number;
@@ -92,9 +90,16 @@ export interface State {
   mainWide: boolean;
   // The Inbox list folded to its 40 px rail. Kept between visits, like the sidebar's own choice.
   listHidden: boolean;
-  // The newest Report of each Ticket a person has read, kept between visits: ticketId → that report's receivedAt.
-  // A Report newer than the mark is the row the Inbox shows as unread.
-  inboxRead: Map<string, number>;
+  // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
+  // durable there, not here, so the phone and the desktop read one list.
+  inbox: InboxMarks;
+  // Whether the latest read of the marks failed, and when the marks shown were read: a failed read keeps them.
+  inboxRead: { failed: boolean; readAt: number | undefined };
+  // The Inbox's second view: the handled Reports, newest first, kept till the person presses 처리됨 again.
+  handledOpen: boolean;
+  // The Report a person opened from the Inbox and has not answered yet: a message to Main from here about it counts as
+  // the reply that handles it. Cleared by the send, by another Inbox row, and by opening another view.
+  replyTarget: { readonly ticketId: string; readonly report: InboxReportRef } | undefined;
   // The accepted Report the Inbox opened: the conversation scrolls that exact card into view, marks it read once
   // drawn, and clears this. `seq` names the report; an older record matches by `receivedAt`.
   reportFocus: { readonly ticketId: string; readonly receivedAt: number; readonly seq?: number } | undefined;
@@ -125,13 +130,6 @@ export interface State {
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
-}
-
-/** Marks a saved read record takes only when it names a Ticket and a positive time; anything else is dropped. */
-function readReports(saved: SavedChoices["inboxRead"]): Map<string, number> {
-  const read = new Map<string, number>();
-  for (const [ticketId, at] of Object.entries(saved ?? {})) if (ticketId !== "" && Number.isFinite(at) && at > 0) read.set(ticketId, at);
-  return read;
 }
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
@@ -166,7 +164,10 @@ export function initialState(saved: SavedChoices = {}): State {
     mainHidden: saved.mainHidden === true,
     mainWide: false,
     listHidden: saved.listHidden === true,
-    inboxRead: readReports(saved.inboxRead),
+    inbox: { marks: {}, asOf: 0 },
+    inboxRead: { failed: false, readAt: undefined },
+    handledOpen: false,
+    replyTarget: undefined,
     reportFocus: undefined,
     inboxView: undefined,
     phoneList: false,

@@ -14,7 +14,7 @@ import { conversationActions, memoryActions } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
 import { frameActions, panelActions } from "./frame.ts";
 import { inboxActions } from "./inbox.ts";
-import { loadTicket, refreshAccess, refreshHealth, refreshTickets, showMoreFinished } from "./lists.ts";
+import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
 export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
@@ -53,6 +53,7 @@ function serverActions(ctx: Context) {
       void refreshHealth(ctx);
     },
     refreshTickets: () => refreshTickets(ctx),
+    refreshInbox: () => refreshInbox(ctx),
     showMoreFinished: () => showMoreFinished(ctx),
     refreshHealth: () => refreshHealth(ctx),
     /** Record the bundle this page loaded, before the first check (`build.ts`). */

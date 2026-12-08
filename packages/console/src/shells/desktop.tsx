@@ -7,7 +7,8 @@ import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header
 import { Icon, type IconName } from "../parts/icons.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { Panels } from "../parts/panels.tsx";
-import { InboxList, inboxRows } from "../parts/inbox.tsx";
+import { InboxList } from "../parts/inbox.tsx";
+import { inboxRows, inboxSections } from "../state/inbox.ts";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
@@ -97,7 +98,7 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
 }
 
 export function Desktop() {
-  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets");
+  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets", "inbox");
   const narrow = useMedia(NARROW_QUERY);
   // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
   // wide-window sidebar preference.
@@ -105,8 +106,9 @@ export function Desktop() {
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
   const folded = !narrow && state.listHidden;
-  // The rail summarizes the minimal Inbox: each blocking question, one dot per decision.
-  const decisions = inboxRows(state.tickets);
+  // The rail counts only what waits on a person (멈춤 and 결정), one dot each; unread Reports are not a number.
+  const sections = inboxSections(state.tickets, state.inbox);
+  const decisions = inboxRows(sections);
   const waiting = decisions.length;
   const dots = decisions.map(({ ticket, question }) => ({
     id: `${ticket.ticketId}:${question.id ?? question.askedAt}`,
@@ -383,6 +385,15 @@ export function Desktop() {
           >
             <div className="inbox-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
               <h2 className={cx("inbox-title flex-1", REGION_TITLE)}>Inbox</h2>
+              <button
+                type="button"
+                className={cx("inbox-handled-toggle font-mono text-xs leading-auto", state.handledOpen ? "text-ink" : "text-mute hover:text-ink")}
+                aria-pressed={state.handledOpen}
+                title={state.handledOpen ? "처리할 목록으로 돌아가기" : "처리한 보고 보기"}
+                onClick={() => actions.setHandledOpen(!state.handledOpen)}
+              >
+                처리됨 {sections.handled.length}
+              </button>
               <button type="button" className={cx(TB, "inbox-fold")} title="레일로 접기 (])" aria-label="Inbox 목록을 레일로 접기" onClick={foldInbox}>
                 <Icon name="panel" />
               </button>

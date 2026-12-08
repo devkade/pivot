@@ -1,34 +1,65 @@
-// What the Inbox lists, as plain values: each blocking question a person must decide, and each Ticket's newest Report
-// as an arrival. A Report newer than the one that Ticket's read mark names is fresh; the rest are kept under a folded
-// "읽은 보고". No DOM, no React: the pane only draws what these say.
+// What the Inbox lists, as plain values: one row per Ticket, in the section its most urgent reason names, plus the
+// handled Reports the 처리됨 view keeps and the questions a person set aside. No DOM, no React: the pane only draws what
+// these say. One Ticket appears once in the open list: a waiting question wins over its Report, a blocking one over a
+// plain one.
 
-import { sortInFlight } from "./model.ts";
-import type { Question, Ticket } from "./types.ts";
+import type { InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
 
-/** One blocking question of a blocked or attention Ticket. */
-export interface InboxDecision {
+/** The states that end a period: only these wait for the explicit 처리. Every other Report is handled by being opened. */
+const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
+export const isResult = (state: string): boolean => RESULT_STATES[state] === true;
+
+/** A question row, in a Ticket's open section or under 나중에. */
+export interface InboxQuestionRow {
+  readonly id: string;
+  readonly kind: "question";
   readonly ticket: Ticket;
   readonly question: Question;
+  /** When the question was asked; the oldest waits longest. */
+  readonly at: number;
 }
 
-/** One Ticket's newest Report as the Inbox lists it. */
-export interface InboxReport {
+/** A Ticket's newest Report, as the 보고 section shows it. */
+export interface InboxReportRow {
+  readonly id: string;
+  readonly kind: "report";
   readonly ticket: Ticket;
   readonly state: string;
   readonly text: string;
   readonly receivedAt: number;
   /** The accepted Report's place in the Ticket's count; absent on a record from before it. */
   readonly seq?: number;
-  readonly unread: boolean;
+  /** Opened, not yet handled. A result Report stays here, not bold, until 처리. */
+  readonly read: boolean;
 }
 
-export interface InboxGroups {
-  /** Blocked then attention, each longest-waiting question first, as the Ticket list orders them. */
-  readonly decisions: readonly InboxDecision[];
-  /** Newest report first, not yet read. */
-  readonly fresh: readonly InboxReport[];
-  /** Newest report first, already read; kept, folded, so the arrival can be opened again. */
-  readonly seen: readonly InboxReport[];
+export type InboxRow = InboxQuestionRow | InboxReportRow;
+
+/** One Report the person handled, as the 처리됨 view names it after its Ticket has moved on. */
+export interface InboxHandledRow {
+  readonly id: string;
+  readonly ticketId: string;
+  readonly title: string;
+  readonly state: string;
+  readonly text: string;
+  readonly receivedAt: number;
+  readonly handledAt: number;
+  readonly how: InboxHow;
+  /** The Ticket has reported again since; this handled Report is history. */
+  readonly superseded: boolean;
+}
+
+export interface InboxSections {
+  /** Blocking questions: an Executor waits. Longest wait first. */
+  readonly stop: readonly InboxQuestionRow[];
+  /** Open questions that do not block. Longest wait first. */
+  readonly decide: readonly InboxQuestionRow[];
+  /** Newest Report first. */
+  readonly report: readonly InboxReportRow[];
+  /** Open questions put away for later; still unanswered. Longest wait first. */
+  readonly aside: readonly InboxQuestionRow[];
+  /** Newest handled first. */
+  readonly handled: readonly InboxHandledRow[];
 }
 
 const REPORT_TITLE_MAX = 100;
@@ -40,33 +71,95 @@ export function reportTitle(text: string): string {
   return line.length > REPORT_TITLE_MAX ? `${line.slice(0, REPORT_TITLE_MAX - 1)}\u2026` : line;
 }
 
-/** Each blocking question of a blocked or attention Ticket, in the list's own order. */
-export function decisionRows(tickets: readonly Ticket[]): InboxDecision[] {
-  const rows: InboxDecision[] = [];
-  for (const ticket of sortInFlight(tickets)) {
-    if (ticket.status !== "blocked" && ticket.status !== "attention") continue;
-    for (const question of ticket.questions ?? []) if (question.blocking) rows.push({ ticket, question });
-  }
-  return rows;
-}
+/** Two marks name one Report: the sequence when both have it (a Ticket's count never repeats it), else the accept time. */
+export const sameReport = (a: InboxReportRef, b: InboxReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
 
-/** One row per Ticket that reported, its newest Report; `read` maps a Ticket id to the receivedAt it was read at. */
-export function reportRows(tickets: readonly Ticket[], read: ReadonlyMap<string, number>): InboxReport[] {
-  const rows: InboxReport[] = [];
-  for (const ticket of tickets) {
-    const report = ticket.latestReport;
-    if (report === undefined) continue;
-    rows.push({ ticket, state: report.state, text: report.text, receivedAt: report.receivedAt, ...(report.seq === undefined ? {} : { seq: report.seq }), unread: report.receivedAt > (read.get(ticket.ticketId) ?? 0) });
-  }
-  return rows.sort((a, b) => b.receivedAt - a.receivedAt || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0));
-}
+const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
+  id: `question:${ticket.ticketId}:${question.id ?? question.askedAt}`,
+  kind: "question",
+  ticket,
+  question,
+  at: question.askedAt,
+});
 
-/** The Inbox's three lists: decisions and a Ticket's newest Report, split by whether the person has read it. */
-export function inboxGroups(tickets: readonly Ticket[], read: ReadonlyMap<string, number>): InboxGroups {
-  const reports = reportRows(tickets, read);
+function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
+  const report = ticket.latestReport;
+  if (report === undefined || report.receivedAt <= 0) return undefined;
+  // A handled Report left the list; a newer one returns the Ticket to it, fresh.
+  if (mark?.handled !== null && mark?.handled !== undefined && sameReport(mark.handled, report)) return undefined;
+  const ref: InboxReportRef = { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
   return {
-    decisions: decisionRows(tickets),
-    fresh: reports.filter((row) => row.unread),
-    seen: reports.filter((row) => !row.unread),
+    id: `report:${ticket.ticketId}`,
+    kind: "report",
+    ticket,
+    state: report.state,
+    text: report.text,
+    receivedAt: report.receivedAt,
+    ...(report.seq === undefined ? {} : { seq: report.seq }),
+    read: mark?.seen !== null && mark?.seen !== undefined && sameReport(mark.seen, ref),
   };
+}
+
+/**
+ * The Inbox's lists from the Ticket list and the marks. A Ticket in 멈춤 or 결정 shows that question instead of its
+ * Report; a set-aside question leaves its section but stays under 나중에. The handled list keeps a Report after its
+ * Ticket moves on, and marks it superseded when a newer Report has arrived.
+ */
+export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): InboxSections {
+  const stop: InboxQuestionRow[] = [];
+  const decide: InboxQuestionRow[] = [];
+  const report: InboxReportRow[] = [];
+  const aside: InboxQuestionRow[] = [];
+  for (const ticket of tickets) {
+    const mark = marks.marks[ticket.ticketId];
+    const away = new Set(mark?.aside ?? []);
+    const waiting: Question[] = [];
+    for (const question of ticket.questions ?? []) {
+      if (question.id !== undefined && away.has(question.id)) aside.push(questionRow(ticket, question));
+      else waiting.push(question);
+    }
+    waiting.sort((a, b) => a.askedAt - b.askedAt);
+    // The strongest reason decides the section: a blocking question, else any open question, else the Report.
+    const blocker = waiting.find((question) => question.blocking === true);
+    if (blocker !== undefined) stop.push(questionRow(ticket, blocker));
+    else if (waiting[0] !== undefined) decide.push(questionRow(ticket, waiting[0]));
+    else {
+      const row = reportRow(ticket, mark);
+      if (row !== undefined) report.push(row);
+    }
+  }
+
+  const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
+  const handled: InboxHandledRow[] = [];
+  for (const [ticketId, mark] of Object.entries(marks.marks)) {
+    if (mark.handled === null) continue;
+    const ticket = byId.get(ticketId);
+    const latest = ticket?.latestReport;
+    handled.push({
+      id: `handled:${ticketId}`,
+      ticketId,
+      title: ticket?.title ?? ticketId,
+      state: mark.handled.state,
+      text: mark.handled.text,
+      receivedAt: mark.handled.receivedAt,
+      handledAt: mark.handled.at,
+      how: mark.handled.how,
+      superseded: latest !== undefined && !sameReport(mark.handled, latest),
+    });
+  }
+
+  const oldest = (a: InboxQuestionRow, b: InboxQuestionRow): number => a.at - b.at || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
+  const newest = (a: InboxReportRow, b: InboxReportRow): number => b.receivedAt - a.receivedAt || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
+  return {
+    stop: stop.sort(oldest),
+    decide: decide.sort(oldest),
+    report: report.sort(newest),
+    aside: aside.sort(oldest),
+    handled: handled.sort((a, b) => b.handledAt - a.handledAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
+  };
+}
+
+/** The rail's rows: only the ones a person must act on (멈춤 and 결정), as the design counts them. */
+export function inboxRows(sections: InboxSections): readonly InboxQuestionRow[] {
+  return [...sections.stop, ...sections.decide];
 }
