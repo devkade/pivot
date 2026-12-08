@@ -13,7 +13,7 @@ import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { lookOf } from "../state/model.ts";
 import { MAIN } from "../state/store.ts";
-import { BODY_MIN, fitWidths, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
+import { BODY_MIN, fitWidths, INBOX_RAIL, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
 // At 1230 px, the default 232 px Workspace sidebar, 288 px Inbox list and 380 px Main leave the body 330 px to read and
@@ -60,7 +60,8 @@ function InboxRail({ waiting, dots, onOpen }: RailProps) {
   return (
     <button
       type="button"
-      className="inbox-rail flex w-10 flex-none flex-col items-center gap-2 overflow-hidden border-r border-hair bg-chrome py-2 text-mute hover:bg-block hover:text-ink"
+      className="inbox-rail flex flex-none flex-col items-center gap-2 overflow-hidden border-r border-hair bg-chrome py-2 text-mute hover:bg-block hover:text-ink"
+      style={{ width: INBOX_RAIL }}
       aria-label={waiting > 0 ? `Inbox 목록 펴기 · 결정 ${waiting}건` : "Inbox 목록 펴기"}
       title="Inbox 목록 펴기 (])"
       onClick={onOpen}
@@ -135,7 +136,9 @@ export function Desktop() {
   const widths = { sidebar: state.sidebarWidth, inbox: state.inboxWidth, main: state.mainWidth } as const;
   // A narrow window overlays the Workspace sidebar and the Inbox list; only a wide one spends width on them.
   const shown = { sidebar: sideShown && !narrow, inbox: inboxListShown && !narrow, main: !hidden && !narrow };
-  const room = (frameWidth ?? Number.POSITIVE_INFINITY) - BODY_MIN;
+  // The folded Inbox is a fixed rail, not a resizable pane, but it still spends width: count it against the room the
+  // body keeps, so folding the list cannot squeeze the Ticket column below it.
+  const room = (frameWidth ?? Number.POSITIVE_INFINITY) - BODY_MIN - (folded ? INBOX_RAIL : 0);
   const fitted = frameWidth === undefined ? widths : fitWidths(widths, shown, room);
   const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
     "--side-w": narrow || !sideShown ? "0px" : `${fitted.sidebar}px`,

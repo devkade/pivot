@@ -23,6 +23,9 @@ export const PANE_MAX: PaneWidths = Object.freeze({ sidebar: 360, inbox: 560, ma
 /** The room the body keeps to read and write in, whatever the panes ask for. */
 export const BODY_MIN = 330;
 
+/** The Inbox's folded rail: it is not a resizable pane, but it still takes this much of the body's width. */
+export const INBOX_RAIL = 40;
+
 /** `width`, rounded and kept between the pane's minimum and maximum; a value that is not a number becomes the default. */
 export function clampWidth(pane: ResizablePane, width: number): number {
   const finite = Number.isFinite(width) ? width : PANE_DEFAULT[pane];
