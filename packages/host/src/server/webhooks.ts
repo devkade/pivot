@@ -17,7 +17,7 @@ type WebhookLookup = { readonly kind: "route"; readonly matched: WebhookMatch } 
 
 export interface MountedWebhooks {
   match(pathname: string): WebhookLookup | undefined;
-  /** Every mounted path, for `npm run status` and the tests. */
+  /** Every mounted path, for `pnpm --filter @pivot/host run status` and the tests. */
   readonly paths: readonly string[];
 }
 

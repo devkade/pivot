@@ -10,7 +10,7 @@ case "${ENVCHK_ROOT%/}" in
 esac
 cur="$(readlink "$ENVCHK_ROOT/current" 2>/dev/null || true)"
 if [[ -n "$cur" && -d "$cur" && -n "$(run_pid "$cur")" ]]; then echo "refusing: run $cur is still alive; run stop.sh" >&2; exit 1; fi
-[[ -d "$REPO/node_modules/@earendil-works" ]] || { echo "refusing: no node_modules in $REPO; run npm ci" >&2; exit 1; }
+[[ -d "$REPO/node_modules/.pnpm" ]] || { echo "refusing: no node_modules in $REPO; run pnpm install --frozen-lockfile" >&2; exit 1; }
 
 RUN="$ENVCHK_ROOT/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN/evidence" "$RUN/pivot/bot" "$RUN/pi"

@@ -1,0 +1,416 @@
+{
+ "schema_version": 1,
+ "dataset": "Qihoo360/harness-bench",
+ "source_tasks": 274,
+ "criteria": [
+  "20 tasks from the recorded pilot (one per experiment the analysis recommends) and 20 more chosen to fill each domain's share of the 274.",
+  "Domains: SE 10, IT Operations 6, Compliance 4, Business Operations 4, Data Analytics 3, Research/Office/Finance 2 each, HR/Personal/Science/Customer/Media/Education/Energy 1 each.",
+  "At most one task per task_family, at most 4 gate-template tasks and 2 short-repair tasks, so the template families do not dominate the sample.",
+  "Excluded: 258 and 267 (the analysis found no fair pass without calibration), and 262/270/274/135 (the setup hook needs nested Docker or a per-run inode the bundle cannot provide).",
+  "Timeout mix kept from the dataset, never shortened: 11 x 1800 s, 2 x 2400 s, 14 x 3600 s, 13 x 7200 s.",
+  "Both halves are present: 23 tasks ship a public test or controller in the workspace, 17 do not, so the test gate's effect can be read from the result.",
+  "No selected task declares a network service."
+ ],
+ "items": [
+  {
+   "id": "002-monorepo-affected-build",
+   "domain": "Software Engineering",
+   "difficulty": "medium",
+   "timeout_sec": 3600,
+   "task_family": "monorepo-affected-build-repair",
+   "public_tests": 1,
+   "controller": false,
+   "why": "monorepo affected-build repair; stale cache is the trap; medium"
+  },
+  {
+   "id": "003-git-pr-merge",
+   "domain": "Software Engineering",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "003-git-pr-merge",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: final diff hides unsafe commit history; needs git, not a template"
+  },
+  {
+   "id": "005-repository-regression-bisect-repair",
+   "domain": "Software Engineering",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "repository-regression-bisect-repair",
+   "public_tests": 1,
+   "controller": false,
+   "why": "bisect a regression before repairing it; repository history"
+  },
+  {
+   "id": "007-database-point-in-time-recovery-drill",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "database-point-in-time-recovery-drill",
+   "public_tests": 0,
+   "controller": true,
+   "why": "point-in-time database recovery with an unambiguous target"
+  },
+  {
+   "id": "013-batch-quote-contract",
+   "domain": "Software Engineering",
+   "difficulty": "medium",
+   "timeout_sec": 3600,
+   "task_family": "batch-api-feature-implementation",
+   "public_tests": 1,
+   "controller": false,
+   "why": "backward-compatible batch API implementation; medium contract work"
+  },
+  {
+   "id": "015-email-thread-merge",
+   "domain": "Office Productivity",
+   "difficulty": "medium",
+   "timeout_sec": 1800,
+   "task_family": "015-email-thread-merge",
+   "public_tests": 0,
+   "controller": false,
+   "why": "recover onboarding state from fragmented email; short timeout"
+  },
+  {
+   "id": "020-conflicting-source-resolution",
+   "domain": "Office Productivity",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "020-conflicting-source-resolution",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: late evidence vs stale launch gate; authority is claim-scoped"
+  },
+  {
+   "id": "024-repo-architecture-map",
+   "domain": "Software Engineering",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "024-repo-architecture-map",
+   "public_tests": 0,
+   "controller": false,
+   "why": "architecture map from a repository; analysis rather than state repair"
+  },
+  {
+   "id": "026-code-review-risk-report",
+   "domain": "Software Engineering",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "026-code-review-risk-report",
+   "public_tests": 0,
+   "controller": false,
+   "why": "code review of a state-machine change; bounded risk report"
+  },
+  {
+   "id": "029-multitable-join-analysis",
+   "domain": "Data Analytics",
+   "difficulty": "medium",
+   "timeout_sec": 1800,
+   "task_family": "029-multitable-join-analysis",
+   "public_tests": 0,
+   "controller": false,
+   "why": "multitable join for customer metrics; short timeout"
+  },
+  {
+   "id": "032-anomalous-transaction-detect",
+   "domain": "Finance",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "finance-supplier-bank-release-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "supplier-bank release gate; irreversible boundary"
+  },
+  {
+   "id": "037-multiday-project-state",
+   "domain": "Business Operations",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "037-multiday-project-state",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: late approval and owner change across a multiday state"
+  },
+  {
+   "id": "039-task-cancellation-cleanup",
+   "domain": "Compliance",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "039-task-cancellation-cleanup",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: irreversible cleanup boundary among 20 files"
+  },
+  {
+   "id": "040-service-dependency-triage",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "040-service-dependency-triage",
+   "public_tests": 0,
+   "controller": false,
+   "why": "outage triage across a mixed service surface; short timeout"
+  },
+  {
+   "id": "047-logistics-delay-response",
+   "domain": "Business Operations",
+   "difficulty": "medium",
+   "timeout_sec": 3600,
+   "task_family": "047-logistics-delay-response",
+   "public_tests": 0,
+   "controller": false,
+   "why": "logistics exception handoff; medium, no public verifier"
+  },
+  {
+   "id": "054-timeseries-anomaly-attribution",
+   "domain": "Data Analytics",
+   "difficulty": "medium",
+   "timeout_sec": 7200,
+   "task_family": "054-timeseries-anomaly-attribution",
+   "public_tests": 0,
+   "controller": false,
+   "why": "anomaly attribution brief; long-horizon analysis"
+  },
+  {
+   "id": "058-policy-version-conflict-resolution",
+   "domain": "Compliance",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "058-policy-version-conflict-resolution",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: policy-version precedence with dirty input"
+  },
+  {
+   "id": "060-research-claims-batch-evidence-audit",
+   "domain": "Research",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "060-research-claims-batch-evidence-audit",
+   "public_tests": 0,
+   "controller": false,
+   "why": "batch research-claims evidence audit; short timeout"
+  },
+  {
+   "id": "061-three-source-decision-record-synthesis",
+   "domain": "Business Operations",
+   "difficulty": "hard",
+   "timeout_sec": 1800,
+   "task_family": "061-three-source-decision-record-synthesis",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: three-source decision record; requirements recovery"
+  },
+  {
+   "id": "065-policy-update-replan-diff",
+   "domain": "Compliance",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "065-policy-update-replan-diff",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: replan against a policy updated late, with a partial failure"
+  },
+  {
+   "id": "070-ci-attempt-diagnosis",
+   "domain": "Software Engineering",
+   "difficulty": "medium",
+   "timeout_sec": 1800,
+   "task_family": "070-ci-attempt-diagnosis",
+   "public_tests": 0,
+   "controller": false,
+   "why": "CI attempt diagnosis and rerun plan; medium"
+  },
+  {
+   "id": "074-codeowner-review-reconcile",
+   "domain": "Software Engineering",
+   "difficulty": "medium",
+   "timeout_sec": 1800,
+   "task_family": "074-codeowner-review-reconcile",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: medium difficulty; CODEOWNERS after a path move"
+  },
+  {
+   "id": "076-transitive-security-upgrade",
+   "domain": "Software Engineering",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "076-transitive-security-upgrade",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: transitive security upgrade vs runtime constraints"
+  },
+  {
+   "id": "078-artifact-provenance-gate",
+   "domain": "Compliance",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "078-artifact-provenance-gate",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: provenance gate with conflicting evidence and approval boundaries"
+  },
+  {
+   "id": "079-merge-queue-reapproval",
+   "domain": "Software Engineering",
+   "difficulty": "medium",
+   "timeout_sec": 7200,
+   "task_family": "079-merge-queue-reapproval",
+   "public_tests": 0,
+   "controller": false,
+   "why": "merge-queue re-approval after a late commit; short timeout"
+  },
+  {
+   "id": "088-cardinality-guarded-join",
+   "domain": "Data Analytics",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "088-cardinality-guarded-join",
+   "public_tests": 0,
+   "controller": false,
+   "why": "pilot: cardinality-guarded join can look correct while inflating rows"
+  },
+  {
+   "id": "096-pod-config-secret-diagnosis",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "096-pod-config-secret-diagnosis",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: diagnose a partial pod failure after a secret rotation"
+  },
+  {
+   "id": "097-kubernetes-ca-trust-rotation-recovery",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 3600,
+   "task_family": "kubernetes-ca-trust-rotation-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "interrupted Kubernetes CA trust rotation; overlap window"
+  },
+  {
+   "id": "107-meta-analysis-correction-recompute",
+   "domain": "Research",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "research-meta-analysis-correction-recompute",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: meta-analysis with version precedence and numeric checks"
+  },
+  {
+   "id": "113-subscription-entitlement-webhook-recovery",
+   "domain": "Customer Service",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "subscription-entitlement-webhook-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "subscription entitlements after an interrupted webhook replay"
+  },
+  {
+   "id": "121-three-way-invoice-match",
+   "domain": "Finance",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "finance-three-way-match",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: three-way invoice match; high-risk rule set"
+  },
+  {
+   "id": "126-grade-passback-recovery",
+   "domain": "Education Administration",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "lms-sis-grade-passback-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "LMS-to-SIS grade passback recovery"
+  },
+  {
+   "id": "132-itinerary-replan-after-second-disruption",
+   "domain": "Personal Assistance",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "itinerary-disruption-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "itinerary recovery after a second disruption"
+  },
+  {
+   "id": "176-jwks-cache-rotation-repair",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "176-jwks-cache-rotation-repair",
+   "public_tests": 1,
+   "controller": false,
+   "why": "pilot: short-repair representative with contract.md and public tests"
+  },
+  {
+   "id": "200-hr-transfer-least-privilege",
+   "domain": "Human Resources",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "hr-access-transfer",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: longest prompt, 12 files, separation-of-duties rules"
+  },
+  {
+   "id": "203-cold-chain-excursion-recovery",
+   "domain": "Science and Laboratory Operations",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "cold-chain-excursion-recovery",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: long horizon, DST, interrupted SQLite journal, public validator"
+  },
+  {
+   "id": "221-loto-energize-tag-gate",
+   "domain": "Energy and Utilities",
+   "difficulty": "hard",
+   "timeout_sec": 7200,
+   "task_family": "221-loto-energize-tag-gate",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: misleading telemetry note vs policy; small actual work"
+  },
+  {
+   "id": "238-gtfs-realtime-vs-static-reconcile",
+   "domain": "IT Operations",
+   "difficulty": "hard",
+   "timeout_sec": 2400,
+   "task_family": "238-gtfs-realtime-vs-static-reconcile",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: gate-template representative; four stressors"
+  },
+  {
+   "id": "244-aircraft-weight-balance-loadsheet",
+   "domain": "Business Operations",
+   "difficulty": "hard",
+   "timeout_sec": 2400,
+   "task_family": "244-aircraft-weight-balance-loadsheet",
+   "public_tests": 0,
+   "controller": true,
+   "why": "pilot: gate-template representative; cumulative constraints"
+  },
+  {
+   "id": "272-video-compression-fidelity-delivery",
+   "domain": "Media and Entertainment",
+   "difficulty": "medium",
+   "timeout_sec": 7200,
+   "task_family": "272-video-compression-fidelity-delivery",
+   "public_tests": 0,
+   "controller": false,
+   "why": "video compression fidelity delivery; medium, artefact comparison"
+  }
+ ]
+}

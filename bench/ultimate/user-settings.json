@@ -1,12 +1,12 @@
 {
  "modelFamilies": {
   "families": {
-   "default": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
-   "fast": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
-   "tiny": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
-   "review": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" },
-   "design": { "model": "opencodex/combo/deepseek-v4.1-flash", "thinking": "medium" }
+   "default": { "model": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017", "thinking": "medium" },
+   "fast": { "model": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017", "thinking": "medium" },
+   "tiny": { "model": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017", "thinking": "medium" },
+   "review": { "model": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017", "thinking": "medium" },
+   "design": { "model": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017", "thinking": "medium" }
   }
  },
- "summaryModel": "opencodex/combo/deepseek-v4.1-flash"
+ "summaryModel": "magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017"
 }

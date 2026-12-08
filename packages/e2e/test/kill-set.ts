@@ -1,4 +1,4 @@
-// Which SIGKILL tests `npm run check` runs (once on dev after a batch of merges). Most kill points crash at a
+// Which SIGKILL tests `pnpm run check` runs (once on dev after a batch of merges). Most kill points crash at a
 // failpoint that packages/core/test already crashes in-process over the same story (its kit rejects every commit after the point, which is a crash as storage sees it), so
 // running them through a real process again on every merge batch buys little. The merge set keeps what only a real
 // process shows (the real messenger's in-doubt send, an external Executor killed inside its own call, a kill inside a

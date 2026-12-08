@@ -19,7 +19,7 @@ Closes #
 
 ## Test plan
 
-<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. Paste the result of `npm run check:changed -- --base origin/dev`. -->
+<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. Paste the result of `pnpm run check:changed --base origin/dev`. -->
 
 ## Screenshots
 
@@ -31,8 +31,8 @@ Closes #
 
 ## Checklist
 
-- [ ] `npm run check:changed -- --base origin/dev` passes: the whole branch's tests (the pre-push hook tests only what each push adds).
+- [ ] `pnpm run check:changed --base origin/dev` passes: the whole branch's tests (the pre-push hook tests only what each push adds).
 - [ ] A change a person can see has a `CHANGELOG.md` line under Unreleased.
 - [ ] Wording a model reads (`prompts/*.md`) is edited together with its hash pin, and the PR says what was measured.
-- [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`npm run check:internal-config`).
+- [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`pnpm run check:internal-config`).
 - [ ] Docs are in English and use the terms of `GLOSSARY.md`.

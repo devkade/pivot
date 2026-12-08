@@ -10,7 +10,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## No decision records
 
-This repo keeps no ADRs. A decision that must keep holding is enforced instead: a boundary rule in `npm run check:deps`, a gate in `npm run check:stale-paths`, a pinned hash, or a test that fails when the decision is undone. What no check can hold is a short line under "Rules no check enforces" in `AGENTS.md`. The reason goes in the commit message.
+This repo keeps no ADRs. A decision that must keep holding is enforced instead: a boundary rule in `pnpm run check:deps`, a gate in `pnpm run check:stale-paths`, a pinned hash, or a test that fails when the decision is undone. What no check can hold is a short line under "Rules no check enforces" in `AGENTS.md`. The reason goes in the commit message.
 
 When a skill (such as `/domain-modeling`) offers to write an ADR, write the check or the test instead and put the reasoning in the commit. `check:stale-paths` (rule S4) fails on a file in the old records directory and on a numbered ADR citation, so a record cannot come back unnoticed. The records kept until 2026-11-10 are at the `adr-archive` tag.
 

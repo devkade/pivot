@@ -69,7 +69,7 @@ function versionProblems(root: string, tag: string, version: string, problems: s
     }
     for (const section of DEP_SECTIONS) {
       for (const [name, pin] of Object.entries(manifest[section] ?? {})) {
-        // `*` is what `npm run new` scaffolds: npm resolves it to the workspace at any version, so it cannot go stale.
+        // `*` is what `pnpm run new` scaffolds: pnpm links the workspace at any version, so it cannot go stale.
         if (!workspaceNames.has(name) || pin === "*" || pin === version) continue;
         problems.push(`${manifest.path} at ${tag} pins ${name}@${pin}; the tag's version is ${version}`);
       }

@@ -25,7 +25,7 @@ before(async () => {
     ],
     entries: {
       T1: [{ id: "1", at: 1_000, kind: "user", text: "write the answer" }],
-      T2: [{ id: "1", at: 1_000, kind: "assistant", text: `${table}\n\nRun:\n\`\`\`sh\nnpm test\n\`\`\`` }],
+      T2: [{ id: "1", at: 1_000, kind: "assistant", text: `${table}\n\nRun:\n\`\`\`sh\npnpm test\n\`\`\`` }],
     },
   });
   browser = await launchBrowser();
@@ -87,7 +87,7 @@ test("a wide table keeps its rows and scrolls sideways at phone width; its code 
     assert.equal(measured.overflow, "auto");
     assert.ok(measured.scroll > measured.client, `the table scrolls sideways (${measured.scroll} > ${measured.client})`);
     await page.click(`${TABLE} .code-block .copy`);
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "npm test");
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "pnpm test");
   } finally {
     await context.close();
   }

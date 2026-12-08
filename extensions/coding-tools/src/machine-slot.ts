@@ -12,7 +12,7 @@
 // is told who holds it.
 //
 // PIVOT_CHECK_LOCK=off runs the command without the slot (CI, where each job has its own machine). The slot sets
-// PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `npm test`) does not
+// PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `pnpm test`) does not
 // wait on itself. PIVOT_CHECK_LOCK_PORT moves the slot (tests); the default is 47317. A run that holds the slot longer
 // than PIVOT_CHECK_LOCK_MAX_SECONDS (default an hour) is stopped, with everything it started, and ends with 124.
 import { spawn, spawnSync } from "node:child_process";
@@ -33,7 +33,7 @@ const ASK_MS = 2000;
 // would never end.
 const FOREIGN_LISTENER_POLLS = 4;
 // The longest one run may hold the slot before its command is stopped. On 2026-12-04 a test that never ended held the
-// check lock for about 27 minutes while every other session's check waited. A full `npm run check` takes a fraction of
+// check lock for about 27 minutes while every other session's check waited. A full `pnpm run check` takes a fraction of
 // this; a release's run of every kill test may need PIVOT_CHECK_LOCK_MAX_SECONDS raised.
 export const DEFAULT_MAX_HOLD_SECONDS = 3600;
 const TERM_GRACE_MS = 2000;
@@ -342,11 +342,14 @@ export function isHeavy(command: string): boolean {
 }
 
 async function main(): Promise<number> {
-  // The first argument is the command; anything after it is what a caller appended (npm appends `npm run x -- <flags>`
-  // to the script's own command line). Those are re-quoted one by one instead of joined with spaces: a value with a space
-  // in it, `--test-name-pattern "a test name"`, otherwise splits into words the inner script then refuses, and the suite
-  // never starts (a review finding on this branch's third head).
-  const [first, ...rest] = process.argv.slice(2);
+  // The first argument is the command; anything after it is what a caller appended (`pnpm run x -- <flags>` reaches the
+  // script's own command line with the flags). Those are re-quoted one by one instead of joined with spaces: a value with
+  // a space in it, `--test-name-pattern "a test name"`, otherwise splits into words the inner script then refuses, and
+  // the suite never starts (a review finding on this branch's third head). The runner hands over the `--` separator
+  // itself, where npm dropped it, so it is taken off here: with it, `pnpm run check:changed -- --base origin/dev` would
+  // append a `--` to the command line and the inner script would read every flag after it as a test runner's.
+  const [first, ...appended] = process.argv.slice(2);
+  const rest = appended[0] === "--" ? appended.slice(1) : appended;
   const command = first === undefined ? "" : [first, ...rest.map(quote)].join(" ");
   if (command.trim() === "") {
     console.error(`usage: node ${MACHINE_SLOT} "<shell command>" [<argument>…]`);

@@ -13,7 +13,7 @@ COPY ubench/ /opt/ubench/
 # Ultimate's bash tool runs /bin/bash -c; the wrapper sends a command whose cwd is an item's to that item's container.
 RUN mv /usr/bin/bash /usr/bin/bash.real \
  && install -m 0755 /opt/ubench/bash-route /usr/bin/bash
-# Pi reads its providers from here; only the opencodex provider, whose key is the proxy's loopback placeholder, as in
+# Pi reads its providers from here; only the provider the configs name, as in
 # Pivot's image. The user config is empty but for the model families (every agent on the measured model).
 ENV PI_CODING_AGENT_DIR=/pi ULTIMATE_HOME=/uhome ULTIMATE_USER_HOME=/opt/ubench/user
 RUN mkdir -p /pi /opt/ubench/user/.ultimate \

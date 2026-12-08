@@ -319,7 +319,7 @@ async function readRoot(path: string): Promise<unknown> {
     text = await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new ConfigError("missing", `Settings file ${path} does not exist; run setup: npm run setup -w @pivot/host -- <entryId>`);
+      throw new ConfigError("missing", `Settings file ${path} does not exist; run setup: pnpm --filter @pivot/host run setup <entryId>`);
     }
     throw new ConfigError("unreadable", `Settings file ${path} cannot be read`);
   }
@@ -336,14 +336,14 @@ async function readRoot(path: string): Promise<unknown> {
   }
   // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`pnpm --filter @pivot/host run migrate\` to rewrite it`);
   }
   // `prompts.projects` (once `instructions.projects`) quoted the same checkouts' AGENTS.md into every Executor; a Ticket
   // names its repository as a workspace now and gets that repository's files, so the migration deletes the key.
   if (typeof root === "object" && root !== null && !Array.isArray(root) && ("prompts" in root || "instructions" in root)) {
     throw new ConfigError(
       "invalid",
-      `Settings file ${path} is invalid:\n${"prompts" in root ? "prompts" : "instructions"}: removed; a ticket names its repository as a workspace and gets that repository's AGENTS.md; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+      `Settings file ${path} is invalid:\n${"prompts" in root ? "prompts" : "instructions"}: removed; a ticket names its repository as a workspace and gets that repository's AGENTS.md; run \`${MIGRATE_COMMAND} --settings-only\` to delete the key`,
     );
   }
   return root;
@@ -397,13 +397,13 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     throw new ConfigError(
       "invalid",
       `Settings file ${path} is invalid:
-main.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+main.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} --settings-only\` to delete the key`,
     );
   }
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
       "invalid",
-      `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`npm run migrate -w @pivot/host\` to rewrite it`,
+      `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`pnpm --filter @pivot/host run migrate\` to rewrite it`,
     );
   }
   // `defaultExecutor` naming no executor entry is caught at compose time now (compose.ts knows the attach points

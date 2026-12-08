@@ -3,12 +3,12 @@
   "instance": "bench",
   "models": {
     "main": {
-      "provider": "opencodex",
-      "model": "combo/deepseek-v4.1-flash"
+      "provider": "magpie",
+      "model": "thehive/deepseek-ai/deepseek-v4.1-flash-1017"
     },
     "executor": {
-      "provider": "opencodex",
-      "model": "combo/deepseek-v4.1-flash"
+      "provider": "magpie",
+      "model": "thehive/deepseek-ai/deepseek-v4.1-flash-1017"
     },
     "thinkingLevel": "medium"
   },
@@ -26,8 +26,8 @@
       "package": "@pivot/agent-subagent",
       "settings": {
         "reviewerModel": {
-          "provider": "opencodex",
-          "modelId": "openai-apikey/gpt-6.1-terra"
+          "provider": "magpie",
+          "modelId": "auto/gpt-6.1-terra"
         }
       }
     }

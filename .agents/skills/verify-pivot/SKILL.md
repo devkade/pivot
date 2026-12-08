@@ -7,7 +7,7 @@ description: "Verify a Pivot release candidate end to end through real Discord a
 
 Pivot's user surface is a Discord channel: a person @mentions the bot, Pivot opens a thread from that message, Main says in its own words that the work started, runs the work in an Executor Session and posts the result in the thread. This skill runs a second, isolated Pivot host and drives that surface for real: real Discord, real model provider, real Durable SQLite state.
 
-`npm run check` and `packages/e2e` (fake Discord, faux models) prove the code paths; this proves the deployed shape works. For the Ticket period state machine use `verify-ticket-periods` instead.
+`pnpm run check` and `packages/e2e` (fake Discord, faux models) prove the code paths; this proves the deployed shape works. For the Ticket period state machine use `verify-ticket-periods` instead.
 
 All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywhere):
 
@@ -112,7 +112,7 @@ Proof standards:
 - Drive the person's path, through Discord. Do not call `core.*` or core tools directly. The `packages/e2e` harnesses do that already.
 - Capture the action and the resulting state: the person's message (`actions.jsonl`), what Pivot posted (`transcript`), what Pivot recorded (`spans.txt`), and what the work changed (`work/`). A screenshot-style "the last message looks right" is not a proof.
 - Check side effects separately from what Pivot says. A result post that claims `hello.txt` was written is a claim; `evidence/work/<ticket>/hello.txt` is the proof.
-- Check for an `open:<ticket>` send or a `pivot: ticket unanswered` line (Main left the new thread silent), a second thread, a `pivot.receive` with `result: duplicate` that still produced a post, and an answer nobody received. `pivot.outbox.send` carries `result` `sent`, `gone` or `failed` per attempt. Report a Receipt that ends `failed`, not an individual failed attempt that was retried. Check `npm run status` (`failedReceipts`) or Main's `read_health` (`core/answer-not-delivered:<messageId>`).
+- Check for an `open:<ticket>` send or a `pivot: ticket unanswered` line (Main left the new thread silent), a second thread, a `pivot.receive` with `result: duplicate` that still produced a post, and an answer nobody received. `pivot.outbox.send` carries `result` `sent`, `gone` or `failed` per attempt. Report a Receipt that ends `failed`, not an individual failed attempt that was retried. Check `pnpm --filter @pivot/host run status` (`failedReceipts`) or Main's `read_health` (`core/answer-not-delivered:<messageId>`).
 - The workflow uses real Discord and the model provider selected in the template. Keep evidence private: it can include local settings, identities, and message text.
 
 ## Cleanup

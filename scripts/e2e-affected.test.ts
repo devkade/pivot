@@ -31,7 +31,7 @@ test("every suite on disk is named by some rule, so nothing runs only by acciden
 
 test("a path no rule names runs every suite", () => {
   assert.equal(testsOf("packages/core/src/ticket-task.ts"), ALL);
-  assert.equal(testsOf("package-lock.json"), ALL);
+  assert.equal(testsOf("pnpm-lock.yaml"), ALL);
   assert.equal(testsOf("packages/core/prompts/main.md"), ALL, "a prompt is not caught by the root *.md rule");
 });
 

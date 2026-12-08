@@ -2,8 +2,8 @@
   "version": 1,
   "instance": "bench",
   "models": {
-    "main": { "provider": "opencodex", "model": "combo/deepseek-v4.1-flash" },
-    "executor": { "provider": "opencodex", "model": "combo/deepseek-v4.1-flash" },
+    "main": { "provider": "magpie", "model": "thehive/deepseek-ai/deepseek-v4.1-flash-1017" },
+    "executor": { "provider": "magpie", "model": "thehive/deepseek-ai/deepseek-v4.1-flash-1017" },
     "thinkingLevel": "medium"
   },
   "extensions": {

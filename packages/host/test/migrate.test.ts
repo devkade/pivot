@@ -96,7 +96,7 @@ test("migrate: prints the undo lines in exact, newest-first order for a full mov
     `  mv ${join(stateDir, "telemetry.sqlite")} ${join(botDir, "telemetry.sqlite")}`,
     `  mv ${join(stateDir, "pivot.sqlite")} ${join(botDir, "pivot.sqlite")}`,
     `  rm -rf ${backupDir}`,
-    "this migration is idempotent: run `npm run migrate -w @pivot/host` again and it reports that there is nothing to change",
+    "this migration is idempotent: run `pnpm --filter @pivot/host run migrate` again and it reports that there is nothing to change",
   ]);
 });
 
@@ -436,5 +436,5 @@ test("migrate: on the default home it tells the person to reinstall the LaunchAg
   const lines: string[] = [];
   const code = await runMigrate({ env: {}, home, isHostRunning: async () => false, log: (line) => lines.push(line), error: (line) => lines.push(line) });
   assert.equal(code, 0);
-  assert.ok(lines.some((line) => line.includes("npm run launchd -w @pivot/host -- install --yes")), "the log paths change, so the LaunchAgent is reinstalled");
+  assert.ok(lines.some((line) => line.includes("pnpm --filter @pivot/host run launchd install --yes")), "the log paths change, so the LaunchAgent is reinstalled");
 });

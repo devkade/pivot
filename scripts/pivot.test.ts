@@ -112,12 +112,15 @@ function seedRuntime(f: Sandbox) {
   for (const path of ["src/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
-  writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module","workspaces":["packages/*","extensions/*"]}');
+  writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module"}');
+  writeFileSync(join(f.repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - extensions/*\nlinkWorkspacePackages: true\n");
   writeFileSync(join(host, "package.json"), '{"name":"@pivot/host","version":"1.0.0","type":"module"}');
-  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module"}');
+  // It depends on the host so the release's install makes a workspace link, which is what proves the install ran here
+  // rather than reaching into a checkout.
+  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module","dependencies":{"@pivot/host":"1.0.0"}}');
   writeFileSync(join(host, "test/local.test.ts"), "not for distribution\n");
   writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
-  const dependencies = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  const dependencies = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
   assert.equal(dependencies.status, 0, dependencies.stderr);
   writeFileSync(join(entries, "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] !== '--settings-only') process.exit(2);
@@ -221,7 +224,7 @@ test("version aliases need neither config nor an installed runtime to report min
   const f = sandbox(t);
   const result = f.pivot(["version"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^installed: none\nruntime minimums: Node\.js >=24; pi >=1\.5\.0\n$/);
+  assert.match(result.stdout, /^installed: none\nruntime minimums: Node\.js >=24; pi >=1\.5\.0; pnpm 11\n$/);
   assert.equal(f.pivot(["--version"]).stdout, result.stdout);
   assert.equal(existsSync(f.install), false);
 });
@@ -249,7 +252,7 @@ function releaseWithConsole(t: TestContext, build: string) {
   const dir = join(f.repo, "packages/console");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@pivot/console", version: "1.0.0", type: "module", scripts: { build } }));
-  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  const locked = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
   assert.equal(locked.status, 0, locked.stderr);
   writeFileSync(join(f.repo, "packages/host/src/behavior"), "open");
   f.git("add", ".");
@@ -269,16 +272,17 @@ test("a release archive carries the three page files built from its tag, beside 
 });
 
 // The page's build tools are devDependencies; a production or omit-dev environment (a shell with NODE_ENV=production,
-// or npm's own omit setting) must not drop them from the release build's install.
+// or npm's own omit setting) must not drop them from the release build's install, which pnpm does not read them for.
 test("a release build installs the console's dev dependencies even when the environment omits them", (t) => {
-  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('../../node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  // The dev dependency is linked beside the package that declares it, which is where pnpm puts it.
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
   const tool = join(f.repo, "vendor/fixture-tool");
   mkdirSync(tool, { recursive: true });
   writeFileSync(join(tool, "package.json"), '{"name":"fixture-tool","version":"1.0.0"}');
   const manifest = join(f.repo, "packages/console/package.json");
   const parsed = JSON.parse(readFileSync(manifest, "utf8"));
   writeFileSync(manifest, JSON.stringify({ ...parsed, devDependencies: { "fixture-tool": "file:../../vendor/fixture-tool" } }));
-  const locked = f.run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--offline"]);
+  const locked = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
   assert.equal(locked.status, 0, locked.stderr);
   f.git("add", ".");
   f.git("commit", "--quiet", "-m", "dev dependency");
@@ -311,7 +315,8 @@ test("install pins a published artifact and resumes at its tag after model or co
   assert.equal(existsSync(join(staged, ".git")), false);
   assert.equal(existsSync(join(staged, "internal.txt")), false);
   assert.equal(existsSync(join(staged, "packages/host/test/local.test.ts")), false);
-  assert.equal(realpathSync(join(staged, "node_modules/@pivot/host")), join(staged, "packages/host"));
+  assert.ok(existsSync(join(staged, "node_modules/.modules.yaml")), "the staged release installed its own dependencies, from the lock it carries");
+  assert.equal(realpathSync(join(staged, "extensions/sample/node_modules/@pivot/host")), realpathSync(join(staged, "packages/host")), "a workspace link resolves inside the release, not to a checkout");
   f.publish("v0.11.0");
   f.configure();
   const invalid = f.pivot(["install"], { BAD_CONFIG: "1" });
@@ -354,7 +359,7 @@ test("preview is read-only and update keeps the previous release; an explicit li
   rmSync(f.config);
   const version = f.pivot(["--version"]);
   assert.equal(version.status, 0, version.stderr);
-  assert.deepEqual(version.stdout.trim().split("\n"), [`installed: v0.9.0 (${f.first.commit})`, "runtime minimums: Node.js >=24; pi >=1.5.0"]);
+  assert.deepEqual(version.stdout.trim().split("\n"), [`installed: v0.9.0 (${f.first.commit})`, "runtime minimums: Node.js >=24; pi >=1.5.0; pnpm 11"]);
   assert.equal(f.pivot(["version"]).stdout, version.stdout);
 });
 
@@ -517,7 +522,7 @@ test("uninstall requires consent and an owned stopped service, and preserves con
   assert.equal(f.serviceCalls(), `${calls}bootout\n`);
 });
 
-test("a tag moved during download is rejected before npm, settings migration or service changes", (t) => {
+test("a tag moved during download is rejected before the install, settings migration or service changes", (t) => {
   const f = fixture(t);
   installFirst(f);
   const tag = "v0.11.0";

@@ -53,11 +53,11 @@ const exec = scripted((last) => {
   }
   if (turn === 3) {
     clock.t += 5 * MIN; // six minutes in: the relay window has passed and the step is new
-    return call("progress", { step: "running the job twice", detail: "npm test --workspace @pivot/jobs" });
+    return call("progress", { step: "running the job twice", detail: "pnpm test --filter @pivot/jobs" });
   }
   if (turn === 4) {
     clock.t += MIN; // the same words: nothing to relay
-    return call("progress", { step: "running the job twice", detail: "npm test --workspace @pivot/jobs" });
+    return call("progress", { step: "running the job twice", detail: "pnpm test --filter @pivot/jobs" });
   }
   clock.t += 4 * MIN; // eleven minutes in: new words and the window has passed, so this one is relayed
   return call("progress", { step: "comparing the two manifests", detail: "diff out/a.json out/b.json" });
@@ -90,7 +90,7 @@ await withPivot({ main, exec, executor: profileExecutor(), now: () => clock.t },
 
   console.log("\n== the Ticket ends: only a report ends it ==");
   clock.t += MIN;
-  const ended = await core.report({ ticketId, state: "ready", text: "the job runs twice without a second index", evidence: "npm test passed twice" });
+  const ended = await core.report({ ticketId, state: "ready", text: "the job runs twice without a second index", evidence: "pnpm test passed twice" });
   await waitFor("the result to reach the thread", () => messenger.posts(thread).length >= 5);
   console.log(`  report ${ended.result}; stage ${ended.stage}`);
   for (const post of messenger.posts(thread)) console.log(`  ${post.text}`);

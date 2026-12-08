@@ -55,10 +55,14 @@ mv "$keep/bench" "$stage/bench"
 rm -rf "$keep"
 mkdir -p "$stage/bench/harbor/.stage"
 python3 - "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/models.json" "$stage/bench/harbor/.stage/pi-models.json" <<'PY'
-import json, sys
+import json, os, sys
 src = json.load(open(sys.argv[1]))
 providers = src.get("providers", src)
-keep = {"opencodex": providers["opencodex"]}
+names = [name.strip() for name in os.environ.get("PIVOT_BENCH_PROVIDERS", "magpie").split(",") if name.strip()]
+missing = [name for name in names if name not in providers]
+if missing:
+    raise SystemExit(f"models.json has no provider {missing}; set PIVOT_BENCH_PROVIDERS")
+keep = {name: providers[name] for name in names}
 json.dump({"providers": keep} if "providers" in src else keep, open(sys.argv[2], "w"), indent=1)
 PY
 docker build -q -f bench/harbor/main.Dockerfile "${tags[@]}" "$stage" >&2

@@ -5,7 +5,7 @@ usage: check_outcomes.py <job dir> [<job dir> ...]
 
 The runner decides an item's outcome from the Ticket it reads at the end of a session (bench/runner/session.ts). This
 reads the same facts without the runner's code: each Ticket's stage as Pivot's own status reader sees it in the trial's
-`pivot.sqlite` (packages/host/src/status.ts, the code behind `npm run status`), its last Report, and the runner's
+`pivot.sqlite` (packages/host/src/status.ts, the code behind `pnpm run status`), its last Report, and the runner's
 budget-stop notes in `events.jsonl`. `events.jsonl` alone is not enough: a session can end before a Ticket's
 `ticket-finished` event is written.
 It prints every item whose recomputed outcome differs from `result.json`, and every `ready` with no ready Report behind

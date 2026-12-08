@@ -47,7 +47,7 @@ Not done:
 
 - **S1b (Slack):** skipped at the owner's decision; no Slack token is configured. The `SourceContext` seam S2 added already serves it.
 - **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
-- **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
+- **Live deployment:** `packages/host/launchd` is written but never installed, and `pnpm start` has not been run against Discord.
 
 ## State, 2026-11-05: the core needs no extension
 

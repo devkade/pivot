@@ -2,7 +2,7 @@ import { readStatusSettings, systemTimeZone } from "./config.ts";
 import { STORAGE_PATH, TELEMETRY_PATH } from "./paths.ts";
 import { formatUsage, readUsageOf } from "./usage.ts";
 
-// `npm run usage -w @pivot/host [-- --days N]`: read-only. Default: the last 7 days; `--days 0` reads everything kept.
+// `pnpm --filter @pivot/host run usage [--days N]`: read-only. Default: the last 7 days; `--days 0` reads everything kept.
 const DEFAULT_DAYS = 7;
 const at = process.argv.indexOf("--days");
 const days = at >= 0 ? Number(process.argv[at + 1]) : DEFAULT_DAYS;

@@ -23,7 +23,7 @@ test("every kind a Report may draw round-trips", () => {
   assert.deepEqual(accepts({ type: "structure", columns: [["api"], ["db", "cache"]] }), { type: "structure", columns: [["api"], ["db", "cache"]] });
   assert.deepEqual(accepts({ type: "mermaid", source: "flowchart LR\nA-->B" }), { type: "mermaid", source: "flowchart LR\nA-->B" });
   assert.deepEqual(accepts({ type: "tree", lines: ["+ a.ts"] }), { type: "tree", lines: ["+ a.ts"] });
-  assert.deepEqual(accepts({ type: "code", lines: ["$ npm test", "", "pass 821"] }), { type: "code", lines: ["$ npm test", "", "pass 821"] }, "a blank output line is kept");
+  assert.deepEqual(accepts({ type: "code", lines: ["$ pnpm test", "", "pass 821"] }), { type: "code", lines: ["$ pnpm test", "", "pass 821"] }, "a blank output line is kept");
   assert.deepEqual(accepts({ type: "file", path: "out/report.html", kind: "html" }), { type: "file", path: "out/report.html", kind: "html" });
   assert.deepEqual(
     accepts({ type: "chart", variant: "bar", categories: ["a", "b"], series: [{ name: "runs", values: [1, 2] }] }),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Manual evaluation: does the Main model answer "what's the status?" from an unfiltered read_tickets and find old work with read_tickets
-// and read_tickets with a ticket id, also after a compaction (S8 contract, section 6). Never part of npm test.
+// and read_tickets with a ticket id, also after a compaction (S8 contract, section 6). Never part of `pnpm test`.
 //
 //   node packages/e2e/eval/status/run.ts --yes [--n 5] [--scene S03] [--out <dir>] [--min-pass <rate>]
 //   node packages/e2e/eval/status/run.ts --dry --n 2

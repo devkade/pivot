@@ -1,7 +1,7 @@
 import { readUsage, type UsageCall, type UsageFacts, type UsageTicket } from "@pivot/core";
 import { openSqliteStorage, querySnapshot, withSnapshot } from "./storage.ts";
 
-// `npm run usage -w @pivot/host`: how fast, how many turns, how much, read from what Pivot keeps. Durable state gives
+// `pnpm --filter @pivot/host run usage`: how fast, how many turns, how much, read from what Pivot keeps. Durable state gives
 // the history back to the first day (core usage.ts); the request spans in telemetry.sqlite add the time to the first
 // chunk, for as long as they are kept. Read only, from snapshots. Times are durations; days are in the instance's zone.
 

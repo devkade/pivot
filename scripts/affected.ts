@@ -11,12 +11,12 @@
 //
 // A path it cannot place selects everything and says so: over-selecting costs time, under-selecting loses a failure.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectFiles, type FileSelection } from "./import-graph.ts";
 import { splitTestArgs } from "./split-test-args.ts";
-import { runUnitTests, unitAreas } from "./test-unit.ts";
+import { runUnitTests, unitAreas, workspaceDirs } from "./test-unit.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const ALL = "all" as const;
 
@@ -27,15 +27,7 @@ export interface Workspace {
 }
 
 export function workspaces(root = ROOT): readonly Workspace[] {
-  const rootPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { workspaces: readonly string[] };
-  const dirs = rootPackage.workspaces.flatMap((pattern) => {
-    const base = pattern.replace(/\/\*$/, "");
-    if (!pattern.endsWith("/*")) return existsSync(join(root, pattern)) ? [pattern] : [];
-    return readdirSync(join(root, base), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => `${base}/${entry.name}`);
-  });
-  return dirs.sort().map((dir) => {
+  return workspaceDirs(root).map((dir) => {
     const file = join(root, dir, "package.json");
     const pkg = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { name?: string; dependencies?: Record<string, string> }) : {};
     const deps = Object.keys(pkg.dependencies ?? {}).filter((dep) => dep.startsWith("@pivot/"));

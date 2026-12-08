@@ -31,7 +31,7 @@ import { createUpdateWatch } from "./update-check.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
 
-// The console page: what `npm run build -w @pivot/console` writes (a checkout builds it; a release carries it).
+// The console page: what `pnpm --filter @pivot/console run build` writes (a checkout builds it; a release carries it).
 const STATIC_DIR = fileURLToPath(new URL("../../console/dist/", import.meta.url));
 // The tree this process runs from: a checkout the update chip compares with its origin, or an installed release.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -118,7 +118,7 @@ const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
 // before; without one, loopback alone. Running main.ts directly there is no supervisor and so no tailnet.
 const authority = authorityFromEnv();
 if (authority === undefined && config.server.tailscale?.enabled === true)
-  log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `npm start` serves it, start:direct does not");
+  log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `pnpm start` serves it, start:direct does not");
 // The console's update chip: read-only, one fetch an hour for the whole clone, and nothing at all when `update.check` is
 // off (no route, so the header is exactly what it was).
 const updateWatch = config.update.check ? createUpdateWatch({ root: REPO }) : undefined;
@@ -217,7 +217,7 @@ const prepared = await preparePivotHost({
 
 const listenPort = prepared.serverPort ?? null;
 log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.1:${listenPort}`})`);
-if (listenPort !== null && !existsSync(join(STATIC_DIR, "index.html"))) logError("pivot: the console page is not built (packages/console/dist/index.html is missing); run `npm run build:console`");
+if (listenPort !== null && !existsSync(join(STATIC_DIR, "index.html"))) logError("pivot: the console page is not built (packages/console/dist/index.html is missing); run `pnpm run build:console`");
 send({ type: "prepared", listenPort });
 
 let host: PivotHost | undefined;

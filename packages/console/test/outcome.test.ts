@@ -29,11 +29,11 @@ test("each ended status has its word, and only Completed and Dropped resume; a T
 });
 
 test("the outcome's end time gives the elapsed time, its text and evidence come along, and Assignments are counted", () => {
-  const summary = endedSummary(view("completed", { outcome: { state: "ready", text: "The build passes.", evidence: "npm test: 128 pass", endedAt: STARTED + 192 * MINUTE } }), [], true);
+  const summary = endedSummary(view("completed", { outcome: { state: "ready", text: "The build passes.", evidence: "pnpm test: 128 pass", endedAt: STARTED + 192 * MINUTE } }), [], true);
   assert.equal(summary?.endedAt, STARTED + 192 * MINUTE);
   assert.equal(summary?.ranFor, "3시간 12분");
   assert.equal(summary?.text, "The build passes.");
-  assert.equal(summary?.evidence, "npm test: 128 pass");
+  assert.equal(summary?.evidence, "pnpm test: 128 pass");
   assert.equal(summary?.assignments, 2);
 });
 

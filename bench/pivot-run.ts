@@ -127,7 +127,7 @@ const bundles = agentEntries.agentBundles(composed.agents);
 const prompts = await promptLayers.loadPromptsFromConfig(config, { botDir: paths.BOT_DIR, agentDir: paths.AGENT_DIR });
 const telemetry = await telemetryModule.openTelemetry();
 
-// The prompt layers, before anything opens a model: same text `npm run prompts -w @pivot/host` prints.
+// The prompt layers, before anything opens a model: same text `pnpm run prompts -w @pivot/host` prints.
 {
   const lines = ["== files ==", ...(prompts.files.length === 0 ? ["(none)"] : prompts.files.map((file) => `${file.path}: ${file.chars} chars`)), "\n== main ==\n", prompts.main, "\n== executor ==\n", prompts.executor];
   const skillsEntry = config.entries.find((entry) => entry.entryId === "skills");

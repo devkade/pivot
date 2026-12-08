@@ -18,7 +18,7 @@ python3 - "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/models.json" "$stage/ubench/p
 import json, sys
 src = json.load(open(sys.argv[1]))
 providers = src.get("providers", src)
-keep = {"opencodex": providers["opencodex"]}
+keep = {"magpie": providers["magpie"]}
 json.dump({"providers": keep} if "providers" in src else keep, open(sys.argv[2], "w"), indent=1)
 PY
 bench=$(cat "$here"/Dockerfile "$stage"/ubench/* | shasum | cut -c1-8)

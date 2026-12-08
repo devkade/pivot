@@ -177,7 +177,7 @@ test("pre-commit runs no tests, so the failing-test commit is made without --no-
   // The fixture stubs check:static; the real one must stay free of test runs for the above to hold.
   const scripts = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> }).scripts;
   assert.ok(scripts["check:static"], "package.json defines check:static");
-  assert.doesNotMatch(scripts["check:static"], /affected|test-unit|npm test|node --test/);
+  assert.doesNotMatch(scripts["check:static"], /affected|test-unit|(?:npm|pnpm) test|node --test/);
 });
 
 test("pre-push tests a tip the destination already has under another branch, as a fast-forward does", (t) => {

@@ -4,7 +4,7 @@
 const BASE_ENV_KEYS: readonly string[] = ["PATH", "HOME", "LANG", "TMPDIR"];
 
 // How this host runs tests and checks: which port its one slot listens on, and how the test scripts bound a run. They
-// pass, so an Executor's `npm run check` and the host's own checks queue on the same slot instead of two. Not
+// pass, so an Executor's `pnpm run check` and the host's own checks queue on the same slot instead of two. Not
 // PIVOT_CHECK_LOCK itself: a command must not be able to skip the slot.
 const TEST_ENV_KEYS: readonly string[] = ["PIVOT_CHECK_LOCK_PORT", "PIVOT_CHECK_LOCK_MAX_SECONDS", "PIVOT_TEST_CONCURRENCY", "PIVOT_TEST_TIMEOUT_MS"];
 

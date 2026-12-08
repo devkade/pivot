@@ -7,7 +7,7 @@ socat TCP-LISTEN:10100,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:10
 out=/logs/agent/ultimate
 mkdir -p "$out"
 # Every agent, subagent and background call on the measured model, the way Ultimate's own previews pin one model.
-export ULTIMATE_MODEL=opencodex/combo/deepseek-v4.1-flash
+export ULTIMATE_MODEL=magpie/thehive/deepseek-ai/deepseek-v4.1-flash-1017
 # The files that describe the run are opened and unlinked before Ultimate starts, as in bench/harbor/run-in-main.sh.
 exec 3< /bench/session.json 4< /bench/collect.sh
 rm -f /bench/session.json /bench/collect.sh

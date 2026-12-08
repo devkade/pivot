@@ -2,7 +2,7 @@
 
 Runs public benchmark items through Pivot and scores each item with its own dataset's verifier, to measure false completions and routing. What is measured, and why, is in [`.scratch/false-completion-bench/spec.md`](../.scratch/false-completion-bench/spec.md). The conversion design (Korean) is in [`.re0/iteration/v4-measurement/benchmark-conversion.md`](../.re0/iteration/v4-measurement/benchmark-conversion.md), and results are in the same folder ([first run](../.re0/iteration/v4-measurement/first-run-30.md)).
 
-This folder is not an npm workspace, and no Pivot package depends on it. Python, the container images and the datasets belong to [Harbor](https://github.com/harbor-framework/harbor).
+This folder is not a pnpm workspace, and no Pivot package depends on it. Python, the container images and the datasets belong to [Harbor](https://github.com/harbor-framework/harbor).
 
 To prove a change to this folder end to end (build, gate, run, audit each trial, clean up), use the `verify-bench` skill in [`.agents/skills/verify-bench/`](../.agents/skills/verify-bench/SKILL.md).
 
@@ -82,8 +82,8 @@ Benchmark data never goes into the repo: the datasets carry a "never in training
 
 - Docker. The development machine runs OrbStack with 10 CPUs and about 5 GB of memory. SWE images are amd64 only and run emulated there.
 - Harbor 0.25.0: `uv tool install harbor`.
-- The opencodex proxy listening on the host at `127.0.0.1:10100`. Containers reach it through `host.docker.internal`, and `harbor/run-in-main.sh` forwards a loopback port to it with socat, because the proxy refuses a request whose Host is not loopback.
-- The models are set in `harbor/pivot-config.json` and baked into the image: Main and the Executor both run `opencodex/opencode-go/deepseek-v4.1-flash` at thinking level `low`, and only the `opencodex` provider from `~/.pi/agent/models.json` goes into the image. Production's `medium` becomes `high` for this model, so these runs think less than production does. `harbor/pivot-config.production.json` holds production's models and level (`combo/deepseek-v4.1-flash`, `medium`) without production's Watchdog; `run_batch.py --config <file>` puts such a file into each bundle in place of the image's, with no rebuild. Each batch records the models and level in `runs.jsonl`.
+- The model proxy the provider in `~/.pi/agent/models.json` names, reachable from a container. `harbor/run-in-main.sh` still forwards a container's loopback `10100` to the host through `host.docker.internal` for a proxy that binds loopback only; a proxy bound to the host's address needs no forward.
+- The models are set in `harbor/pivot-config.json` and baked into the image: Main and the Executor both run `thehive/deepseek-ai/deepseek-v4.1-flash-1017` through provider `magpie` at thinking level `low`, and only the providers the configs name are read from `~/.pi/agent/models.json` (`PIVOT_BENCH_PROVIDERS`, default `magpie`). These runs think less than production's `medium`. `harbor/pivot-config.production.json` holds production's level (`medium`) without production's Watchdog; `run_batch.py --config <file>` puts such a file into each bundle in place of the image's, with no rebuild. Each batch records the models and level in `runs.jsonl`.
 
 ## Steps
 
