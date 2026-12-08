@@ -22,9 +22,11 @@ export type Request =
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   | { readonly kind: "ticket"; readonly ticketId: string }
+  // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
+  | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
-  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string }
+  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
   | { readonly kind: "agents"; readonly conversation?: ConversationRef }
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
   | { readonly kind: "models" }
@@ -73,6 +75,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   health: false,
   tickets: false,
   ticket: false,
+  file: false,
   tasks: false,
   history: false,
   follow: false,
@@ -104,6 +107,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   health: "person",
   tickets: "person",
   ticket: "person",
+  file: "person",
   tasks: "person",
   history: "person",
   follow: "person",
@@ -279,6 +283,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
+    const file = /^\/api\/tickets\/([^/]+)\/file$/.exec(path);
+    if (method === "GET" && file) {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) {
+        throw new RequestError("invalid_input", `path must be a non-empty string of at most ${BOUNDS.path} characters`);
+      }
+      return { kind: "file", ticketId: pathId(file[1]!, "Ticket"), path: filePath };
+    }
     const routed = idRoute(method, path) ?? compactionRoute(method, path, query, body);
     if (routed !== undefined) return routed;
     if (method === "GET") {
@@ -309,7 +321,8 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/follow") {
         const after = optional("after");
-        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }) };
+        const blocks = query.get("blocks") === "1";
+        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }), ...(blocks ? { blocks: true } : {}) };
       }
       if (path === "/api/agents") return { kind: "agents", conversation: conversationOfString(query.get("conversation")) };
       if (path === "/api/agent") return { kind: "agent", conversation: conversationOfString(query.get("conversation")) };

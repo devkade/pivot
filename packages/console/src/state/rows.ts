@@ -6,9 +6,10 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { toolSummary } from "./tools.ts";
-import type { Entry, Usage } from "./types.ts";
+import type { Entry, Picture, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
+
 const ERROR_LINE_MAX = 120;
 
 interface ToolResult {
@@ -68,6 +69,10 @@ export interface Row {
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
   readonly reportEvidence?: string | undefined;
+  /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
+  readonly reportPicture?: Picture | undefined;
+  /** The Ticket the Report belongs to, for a file the picture names. */
+  readonly reportTicketId?: string | undefined;
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
@@ -186,7 +191,7 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  return { ...base, reportState: entry.report.state, reportBody: entry.report.text, reportEvidence: entry.report.evidence };
+  return { ...base, reportState: entry.report.state, reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportTicketId: entry.report.ticketId };
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({

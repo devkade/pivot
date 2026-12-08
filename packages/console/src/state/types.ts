@@ -4,6 +4,38 @@
 /** The views a person can open: Main, All, or one Ticket. */
 export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
 
+/** The labels and units a chart's axes carry. */
+export interface ChartLabels {
+  readonly title?: string;
+  readonly xLabel?: string;
+  readonly yLabel?: string;
+  readonly xUnit?: string;
+  readonly yUnit?: string;
+}
+
+/**
+ * A picture a Report carries, as data (the core's ReportPicture): the page draws it and never parses HTML from it.
+ * Unknown types and malformed values are refused by the core; the page draws only the kinds it knows.
+ */
+export type Picture =
+  | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
+  | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
+  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
+  | { readonly type: "mermaid"; readonly source: string }
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
+export interface TicketFile {
+  readonly path: string;
+  readonly kind: "html" | "markdown" | "image" | "text";
+  readonly mime: string;
+  readonly text?: string;
+  readonly data?: string;
+}
+
 export interface Usage {
   readonly input: number;
   readonly output: number;
@@ -27,7 +59,7 @@ export interface Entry {
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
+  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture };
   readonly tag?: string;
   readonly role?: string;
 }
@@ -110,12 +142,40 @@ export interface OpenPicker {
   readonly which: "model" | "thinking";
 }
 
+/** What a part of the in-flight answer is: Markdown prose, thinking, a tool call or its result, or a Report (BlockKind). */
+export type StreamingKind = "text" | "thinking" | "tool_call" | "tool_result" | "report";
+
+/** One block of the answer being written. `id` names it across its deltas; an older host's snapshot has none. */
+export interface StreamingBlock {
+  readonly id?: string;
+  readonly index: number;
+  readonly kind: StreamingKind;
+  readonly text: string;
+  readonly closed: boolean;
+}
+
+/** The answer a conversation is writing now; `gen` and `since` key the provisional row. */
+export interface StreamingAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly StreamingBlock[];
+}
+
+/** One event of the core's block stream, as the follow stream carries it (the extension API's BlockEvent). */
+export type StreamingEvent =
+  | { readonly type: "block.open"; readonly conversation: string; readonly gen: string; readonly id: string; readonly index: number; readonly kind: StreamingKind; readonly at: number }
+  | { readonly type: "block.delta"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text: string }
+  | { readonly type: "block.close"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text?: string }
+  | { readonly type: "generation.end"; readonly conversation: string; readonly gen: string; readonly entryIds: readonly string[] };
+
 export interface ConversationState {
   readonly entries: Map<string, Entry>;
   oldest: string | undefined;
   exhausted: boolean;
   loaded: boolean;
   error: string | undefined;
+  /** The answer being written now, when a follow has reported one. */
+  partial?: StreamingAnswer;
 }
 
 /** One compaction a person asked for, as `GET /api/compaction` reports it (the core's `CompactionRequestView`). */

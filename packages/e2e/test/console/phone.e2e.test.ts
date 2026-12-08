@@ -270,6 +270,20 @@ test("the palette's Inbox opens the phone list, its list row toggles it, and Mai
     await context.close();
   }
 });
+test("the list shortcut leaves the phone drawer alone while the palette owns focus", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");
+    await page.keyboard.press("]");
+    assert.equal(await page.isVisible(".phone-list"), false, "the drawer stays closed behind the palette");
+    assert.equal(await page.isVisible(".command-palette"), true);
+  } finally {
+    await context.close();
+  }
+});
 
 test("folding the phone list from the palette gives focus back to a visible control", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });

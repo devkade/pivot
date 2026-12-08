@@ -5,12 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
-import { createActions, entriesOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { createActions, entriesOfView, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
@@ -49,9 +50,15 @@ class FakeEventSource {
   push(entries: unknown[]): void {
     this.onmessage?.({ data: JSON.stringify({ type: "entries", entries }) });
   }
+  pushPartial(partial: StreamingAnswer | null): void {
+    this.onmessage?.({ data: JSON.stringify({ type: "partial", partial }) });
+  }
+  pushBlock(event: StreamingEvent): void {
+    this.onmessage?.({ data: JSON.stringify({ type: "block", block: event }) });
+  }
 }
 
-type Answer = { status: number; body: unknown } | undefined;
+type Answer = { status: number; body: unknown; etag?: string } | undefined;
 // A route may answer later (a promise), as a slow server would.
 type Route = (call: Call) => Answer | Promise<Answer>;
 
@@ -64,7 +71,8 @@ function listed(tickets: readonly { ticketId: string; status?: string }[], call:
   return { status: 200, body: { items: tickets.filter((ticket) => statuses.includes(ticket.status ?? "working")), counts: {} } };
 }
 
-function harness(route: Route = () => undefined, randomId = () => "m-1", stored = new Map<string, string>()) {
+function harness(route: Route = () => undefined, randomId = () => "m-1", stored = new Map<string, string>(), runningBuild?: () => string | undefined) {
+  const reloads = { count: 0 };
   FakeEventSource.streams = new Streams();
   const calls: Call[] = [];
   const timers: (() => void)[] = [];
@@ -77,14 +85,27 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
     const call: Call = { method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) };
     calls.push(call);
     const answer = (await route(call)) ?? listed([], call) ?? { status: 200, body: call.path.startsWith("/api/history") ? { items: [], next: undefined } : { result: "accepted" } };
-    return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+    return {
+      ok: answer.status < 400,
+      status: answer.status,
+      json: async () => answer.body,
+      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : null) },
+    };
   };
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
   const store = createStore(initialState());
   const topics: string[] = [];
   for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
-  const actions = createActions({ store, client, storage, setTimeout: (fn: () => void) => void timers.push(fn), randomId });
-  return { store, actions, calls, timers, stored, topics, client, streams: FakeEventSource.streams };
+  const actions = createActions({
+    store,
+    client,
+    storage,
+    setTimeout: (fn: () => void) => void timers.push(fn),
+    randomId,
+    reload: () => void (reloads.count += 1),
+    ...(runningBuild === undefined ? {} : { runningBuild }),
+  });
+  return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
 
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
@@ -286,12 +307,104 @@ test("a followed conversation merges its history, then streams after its newest 
   await settle();
   assert.equal(streams.open.length, 1);
   assert.equal(streams.open[0]!.url.searchParams.get("after"), "1", "the stream starts after what the history page gave");
+  assert.equal(streams.open[0]!.url.searchParams.get("blocks"), "1", "the page asks for block events");
   streams.open[0]!.push([{ id: "2", at: 2, kind: "assistant", text: "hello" }]);
   await settle();
   assert.deepEqual([...store.state.conversations.get("main")!.entries.keys()], ["1", "2"]);
   assert.deepEqual(store.state.tickets, [{ ticketId: "T1" }]);
   assert.ok(calls.some((call) => call.path.startsWith("/api/tickets?")));
   release();
+});
+
+test("a followed conversation shows the answer being written, then drops it when the entry arrives", async () => {
+  const { actions, store, streams } = harness();
+  const release = actions.watch(MAIN);
+  await settle();
+  const partial: StreamingAnswer = { gen: "task-1:0:1", since: 1_000, blocks: [{ index: 0, kind: "text", text: "half", closed: false }] };
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial);
+  streams.open[0]!.push([{ id: "2", at: 2, kind: "assistant", text: "half an answer" }]);
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "the committed entry replaces the row even if the clear frame is lost");
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial, "a new generation after a tool round shows its own row");
+  streams.open[0]!.pushPartial(null);
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "a frame with no partial clears it");
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  streams.open[0]!.onerror?.();
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "a lost stream drops the row instead of freezing it");
+  release();
+});
+
+test("a block stream builds the provisional row block by block, and its end drops it", async () => {
+  const { actions, store, streams } = harness();
+  const release = actions.watch(MAIN);
+  await settle();
+  const source = streams.open[0]!;
+  const gen = "task-1:0:1";
+  const open = (id: string, index: number, kind: "text" | "thinking") => source.pushBlock({ type: "block.open", conversation: "main", gen, id, index, kind, at: 1_000 });
+  open(`${gen}#0.0`, 0, "text");
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.0`, text: "half" });
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, {
+    gen,
+    since: 1_000,
+    blocks: [{ id: `${gen}#0.0`, index: 0, kind: "text", text: "half", closed: false }],
+  });
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.0`, text: " an answer" });
+  source.pushBlock({ type: "block.close", conversation: "main", gen, id: `${gen}#0.0` });
+  open(`${gen}#0.1`, 0, "text");
+  source.pushBlock({ type: "block.delta", conversation: "main", gen, id: `${gen}#0.1`, text: "rest" });
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial?.blocks, [
+    { id: `${gen}#0.0`, index: 0, kind: "text", text: "half an answer", closed: true },
+    { id: `${gen}#0.1`, index: 0, kind: "text", text: "rest", closed: false },
+  ]);
+  source.pushBlock({ type: "generation.end", conversation: "main", gen, entryIds: ["2.0"] });
+  await settle();
+  assert.equal(store.state.conversations.get("main")?.partial, undefined, "the generation's end drops the row");
+  release();
+});
+
+test("loading older assistant history keeps the answer that is still being written", async () => {
+  const { actions, store, streams } = harness((call) => {
+    if (!call.path.startsWith("/api/history")) return undefined;
+    return call.path.includes("before=")
+      ? { status: 200, body: { items: [{ id: "1", at: 1_000, kind: "assistant", text: "an older answer" }], next: undefined } }
+      : { status: 200, body: { items: [{ id: "2", at: 2_000, kind: "assistant", text: "the previous answer" }], next: "1" } };
+  });
+  const release = actions.watch(MAIN);
+  await settle();
+  const partial: StreamingAnswer = { gen: "task-1:0:1", since: 3_000, blocks: [{ index: 0, kind: "text", text: "half", closed: false }] };
+  streams.open[0]!.pushPartial(partial);
+  await settle();
+  await actions.loadOlder(MAIN);
+  await settle();
+  assert.deepEqual(store.state.conversations.get("main")?.partial, partial, "a person reading earlier messages does not lose the answer being written");
+  assert.equal(store.state.conversations.get("main")?.entries.has("1"), true, "the older page did merge");
+  release();
+});
+
+test("a partial answer draws only prose, and All tags each Ticket's answer with its Ticket", async () => {
+  const { actions, store } = harness((call) => listed([{ ticketId: "T1", status: "working" }], call));
+  await actions.refreshTickets();
+  const partial: StreamingAnswer = {
+    gen: "task-1:0:1",
+    since: 1_000,
+    blocks: [
+      { index: 0, kind: "text", text: "half", closed: true },
+      { index: 1, kind: "thinking", text: "not drawn", closed: true },
+      { index: 2, kind: "text", text: "rest", closed: false },
+    ],
+  };
+  store.state.conversations.set("ticket:T1", { entries: new Map(), oldest: undefined, exhausted: false, loaded: true, error: undefined, partial });
+  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-T1" }]);
+  assert.deepEqual(partialsOfView(store.state, MAIN), [], "Main's answer is not part of All");
 });
 
 test("a watch released while its history is being announced opens no stream behind it", async () => {
@@ -438,6 +551,71 @@ test("a failed Health board read keeps the entries of the last read that worked"
   fail = true;
   await actions.refreshHealth();
   assert.deepEqual(store.state.health, { entries, failed: true, readAt });
+});
+
+test("the build a module belongs to comes from the page's own script URL", () => {
+  assert.equal(buildOfModuleUrl("http://host:4781/app.js?v=abc123"), "abc123");
+  assert.equal(buildOfModuleUrl("http://host:4781/app.js"), undefined, "a page no host named has no id");
+  assert.equal(buildOfModuleUrl("file:///repo/packages/console/src/state/actions/build.ts"), undefined, "a source module belongs to no bundle");
+});
+
+test("a page reloads itself when the host serves a new build, and not for the build it is running", async () => {
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: '"bundle-b"' } : undefined), undefined, undefined, () => "bundle-a");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a changed id waits for a second read: a build being written is not a finished one");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "a rebuilt bundle that held reloads the page");
+});
+
+test("the baseline is the bundle the page is running, so a rebuild before the first check is still a change", async () => {
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: '"bundle-b"' } : undefined), undefined, undefined, () => "bundle-a");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "the served bundle is the page's candidate, not its own code");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "a rebuild that landed before the first check is still a change");
+});
+
+test("a page its host did not name falls back to the first served read", async () => {
+  const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: '"served"' } : undefined));
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "no bundle id means no reload on the first served read");
+});
+
+test("a build check that cannot read the page keeps the page, and a send holds the reload to the next check", async () => {
+  let tag: string | undefined = "bundle-a";
+  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? (tag === undefined ? { status: 503, body: null } : { status: 200, body: null, etag: `"${tag}"` }) : undefined), undefined, undefined, () => "bundle-a");
+  await actions.baselineBuild();
+  tag = undefined;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a host that serves no page is not a new build");
+  tag = "bundle-b";
+  await actions.refreshBuild();
+  store.state.sending.add("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "a message being written is not reloaded away");
+  store.state.sending.delete("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "the next check reloads once the send is over");
+});
+
+test("a send that starts while the check is in flight keeps the page, and the confirmed build waits for it", async () => {
+  let tag = "bundle-a";
+  const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: `"${tag}"` } : undefined), undefined, undefined, () => "bundle-a");
+  await actions.baselineBuild();
+  tag = "bundle-b";
+  await actions.refreshBuild();
+  const reading = actions.refreshBuild();
+  store.state.sending.add("main");
+  await reading;
+  assert.equal(reloads.count, 0, "the page a send just left is not replaced under it");
+  store.state.sending.delete("main");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1, "the confirmed build reloads at the next check");
 });
 
 test("a conversation released and taken again in one turn keeps its stream, as a shell swap does; released for good, it closes", async () => {

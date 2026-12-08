@@ -3,9 +3,10 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { titleOf } from "./messages.ts";
+import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -27,6 +28,7 @@ function latestToldOf(deliveries: readonly { readonly context?: string; readonly
 // count a later one moved.
 export async function ticketView(rt: ReadRuntime, record: TicketRecord, generations: number): Promise<TicketView> {
   const input = inputOf(record);
+  const recordDoc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
@@ -46,6 +48,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     brief: input.brief,
     title: titleOf(input.brief),
     startedAt,
+    ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };
 
   if (isEnded(record)) {
@@ -68,6 +71,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
 
   const doc = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
   const latest = doc?.latestReport;
+  const picture = readReportPicture(latest?.picture);
   const result = doc?.result;
   const activity = [
     ...known,
@@ -92,6 +96,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
             state: latest.state as TicketView["latestReport"] extends infer R ? (R extends { state: infer S } ? S : never) : never,
             text: latest.text,
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
+            ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,
           },
         }

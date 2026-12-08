@@ -4,6 +4,7 @@ import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
+import { readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -13,7 +14,7 @@ export type Reply =
   | { readonly kind: "json"; readonly status: number; readonly body: unknown }
   | { readonly kind: "asset"; readonly name: string }
   // The shell opens the stream; `handle` decides nothing about SSE framing.
-  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string };
+  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean };
 
 export interface ServerIdentity {
   readonly instance: string;
@@ -221,6 +222,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       return json(view);
     }
 
+    case "file":
+      return json(await readTicketFile(need(), request.ticketId, request.path));
+
     case "tasks": {
       const { items, total, counts, asOf } = await need().read({ kind: "tickets", where: { status: [...OPEN_STATUSES] }, limit: BOUNDS.tickets });
       return json({ items, total, counts, asOf });
@@ -254,7 +258,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     }
 
     case "follow":
-      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }) };
+      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }), ...(request.blocks === true ? { blocks: true } : {}) };
 
     case "agents":
       return handleAgents(request, deps, need);

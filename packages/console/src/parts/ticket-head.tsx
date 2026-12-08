@@ -7,7 +7,7 @@ import { sameView, viewKey } from "../state/store.ts";
 import { ago } from "../state/time.ts";
 import { stateLabel } from "../state/tools.ts";
 import type { View } from "../state/types.ts";
-import { copyCode, renderMarkdown } from "./markdown.ts";
+import { Markdown } from "./markdown.tsx";
 
 const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const stopButton = "min-h-(--target) shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink disabled:opacity-60";
@@ -72,10 +72,9 @@ export function TicketSummary({ finished, error, shown }: { readonly finished: b
   }, [contents]);
   return (
     <div className="ticket-summary flex flex-[1_0_100%] flex-col gap-1 pb-1" hidden={!finished || (shown === undefined && error === undefined)}>
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the delegated click handles native buttons, which already activate from the keyboard. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: only the code-block buttons act on the delegated click; the result is not a control. */}
-      <div className="ticket-outcome prose m-0 max-h-30 overflow-y-auto leading-[1.6] [word-break:break-word] text-ink" hidden={contents.outcomeHidden} onClick={copyCode} dangerouslySetInnerHTML={{ __html: renderMarkdown(contents.outcome) }} />
+      <div className="ticket-outcome prose m-0 max-h-30 overflow-y-auto leading-[1.6] [word-break:break-word] text-ink" hidden={contents.outcomeHidden}>
+        <Markdown text={contents.outcome} cacheKey={`ticket-outcome:${shown?.endedAt ?? 0}:${contents.outcome.length}`} />
+      </div>
       <details className="ticket-evidence" hidden={contents.evidenceHidden}>
         <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
         <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{contents.evidence}</pre>

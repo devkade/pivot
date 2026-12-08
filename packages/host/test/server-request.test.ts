@@ -13,8 +13,12 @@ const post = (path: string, body: unknown): ReturnType<typeof parseRequest> => p
 test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(get("/api/health"), { ok: true, request: { kind: "health" } });
   assert.deepEqual(get("/api/tickets/t-1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } });
+  assert.deepEqual(get("/api/tickets/t-1/file", "path=out/report.html"), { ok: true, request: { kind: "file", ticketId: "t-1", path: "out/report.html" } });
+  assert.equal(get("/api/tickets/t-1/file").ok, false, "a file read names its path");
+  assert.equal(get(`/api/tickets/t-1/file?path=${"x".repeat(BOUNDS.path + 1)}`).ok, false, "a path past its bound");
   assert.deepEqual(get("/api/history", "conversation=main&limit=3"), { ok: true, request: { kind: "history", conversation: "main", limit: 3 } });
   assert.deepEqual(get("/api/follow", "conversation=t-1"), { ok: true, request: { kind: "follow", conversation: { ticketId: "t-1" } } });
+  assert.deepEqual(get("/api/follow", "conversation=t-1&blocks=1"), { ok: true, request: { kind: "follow", conversation: { ticketId: "t-1" }, blocks: true } });
 
   const tooBig = get("/api/history", `conversation=main&limit=${BOUNDS.history + 1}`);
   assert.equal(tooBig.ok, false);

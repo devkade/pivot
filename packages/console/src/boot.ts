@@ -6,14 +6,23 @@ const HEALTH_EVERY_MS = 30_000;
 
 export async function boot({ store, actions }: Console): Promise<void> {
   const { state } = store;
-  window.addEventListener("focus", () => void actions.refreshTickets());
+  // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
+  await actions.baselineBuild();
+  // A page left open keeps its bundle until it reloads; ask on focus too, since a deploy is most likely to have
+  // happened while the person was elsewhere (`build.ts`).
+  window.addEventListener("focus", () => {
+    void actions.refreshTickets();
+    void actions.refreshBuild();
+  });
   setInterval(() => void actions.refreshHealth(), HEALTH_EVERY_MS);
+  setInterval(() => void actions.refreshBuild(), HEALTH_EVERY_MS);
 
   await actions.refreshTickets();
   // Main's entries are how the page hears that the Tickets changed.
   actions.followTicketChanges();
   void actions.refreshHealth();
   void actions.refreshAccess();
+  void actions.refreshBuild();
 
   // The URL names the open view; opening a view writes the URL.
   function writeRoute(push: boolean) {

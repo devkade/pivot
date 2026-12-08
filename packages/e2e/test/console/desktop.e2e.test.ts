@@ -723,13 +723,14 @@ test("at a narrow width the palette's list row also reveals the overlay over enl
   }
 });
 
-test("the sidebar + opens the new-Workspace dialog: name, five layouts, a preview, a disabled 만들기, and focus that stays in", async () => {
+test("the palette's row opens the new-Workspace dialog: name, five layouts, a preview, a disabled 만들기, and focus that stays in", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
   const dialog = ".workspace-dialog";
   const preview = '.workspace-dialog .ws-lab:has-text("미리보기")';
   try {
-    await page.focus(".sidebar .ws-add");
-    await page.click(".sidebar .ws-add");
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
     await page.waitForSelector(dialog, { state: "visible" });
     assert.notEqual(await page.getAttribute("#app", "inert"), null, "the page behind the dialog is inert");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-in")), true, "the name field has focus");
@@ -750,19 +751,18 @@ test("the sidebar + opens the new-Workspace dialog: name, five layouts, a previe
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible(dialog), false);
     assert.equal(await page.getAttribute("#app", "inert"), null, "the page is usable again");
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ws-add")), true, "focus goes back to the + that opened it");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "focus goes to the visible composer");
   } finally {
     await context.close();
   }
 });
 
-test("the sidebar hint and the palette's 새 Workspace row open the same dialog", async () => {
+test("the palette's 새 Workspace row is the only entry, and the sidebar carries no hint, no + and no compose entry", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, LAPTOP);
   try {
-    await page.click(".ws-add-hint");
-    await page.waitForSelector(".workspace-dialog", { state: "visible" });
-    await page.keyboard.press("Escape");
-    await page.waitForSelector(".workspace-dialog", { state: "hidden" });
+    assert.equal(await page.locator(".sidebar .ws-hint").count(), 0, "the owner's direction: the sidebar carries no hint");
+    assert.equal(await page.locator(".sidebar .ws-add-hint").count(), 0, "the owner's direction: the sidebar does not offer composing a Workspace");
+    assert.equal(await page.locator(".sidebar .ws-add").count(), 0, "the owner's direction: no + in the Workspace sidebar");
     await page.keyboard.press("Control+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["새 Workspace…"]);
@@ -771,6 +771,47 @@ test("the sidebar hint and the palette's 새 Workspace row open the same dialog"
     assert.equal(await page.isVisible(".command-palette"), false, "and closes the palette");
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible(".workspace-dialog"), false);
+  } finally {
+    await context.close();
+  }
+});
+test("hiding Main from the palette leaves focus on the visible Main toggle", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
+  try {
+    await page.waitForSelector(MAIN_INPUT);
+    await page.focus(MAIN_INPUT);
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.fill(".palette-query", "Main 숨");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".command-palette", { state: "hidden" });
+    assert.equal(await page.isVisible(".mainbar"), false, "the Main column is hidden");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".toggle-main") !== null), true, "focus is on the visible Main toggle, not the hidden composer");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the list shortcut leaves the background unchanged while a modal owns focus", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
+  try {
+    await page.keyboard.press("Control+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a dialog button");
+    await page.keyboard.press("]");
+    assert.equal(await page.locator(".inbox-rail").count(), 0, "the dialog's key does not fold the Inbox list behind it");
+    assert.equal(await page.isVisible(".workspace-dialog"), true);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".workspace-dialog", { state: "hidden" });
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");
+    await page.keyboard.press("]");
+    assert.equal(await page.locator(".inbox-rail").count(), 0, "and the palette's key does not fold it either");
   } finally {
     await context.close();
   }

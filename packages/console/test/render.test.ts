@@ -8,16 +8,14 @@ import { after, test } from "node:test";
 import { createElement } from "react";
 import { cardsFor, createActions } from "../src/state/actions/index.ts";
 import type { Row } from "../src/state/rows.ts";
-import type * as MarkdownModule from "../src/parts/markdown.ts";
 import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
-import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
+import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
 const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
-const markdown = await load<typeof MarkdownModule>("parts/markdown.ts");
 after(closeLoader);
 
 interface DrawOptions {
@@ -284,8 +282,13 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   const { root } = draw([report]);
   const row = only(root, "report");
   assert.equal(only(row, "chip").textContent, "Ready");
-  const body = only(row, "report-text").textContent;
-  assert.equal(body, "<p><strong>Done</strong></p><ul><li>one</li><li>two</li></ul>");
+  const body = only(row, "report-text");
+  assert.deepEqual(
+    body.children.map((child) => child.tagName.toLowerCase()),
+    ["p", "ul"],
+    "the Report's Markdown draws as elements, not as an HTML string",
+  );
+  assert.equal(body.textContent, "Doneonetwo");
   assert.equal(only(row, "report-evidence").textContent, "근거npm test: 3 pass");
   for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
 });
@@ -298,11 +301,47 @@ test("a report with empty text shows nothing of Main's relay lines either", () =
   assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
 });
 
-test("a finished Ticket's result sends a click on a code block's copy button to the same handler as the conversation", () => {
+test("the answer being written is an assistant row with its tag and a writing line, not a committed row", () => {
+  const partial = { gen: "task-1:0:1", since: 1_000, blocks: [{ index: 0, kind: "text" as const, text: "half a **word", closed: false }] };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial, tag: "T-9" }));
+  const row = only(root, "streaming");
+  assert.equal(row.getAttribute("data-row-key"), "partial:task-1:0:1");
+  assert.equal(only(root, "tag").textContent, "T-9");
+  const prose = only(root, "prose");
+  assert.equal(prose.textContent, "half a word", "an open bold draws as bold, not as its markers, until it closes");
+  assert.deepEqual(walk(prose).filter((node) => node.tagName === "strong").map((node) => node.textContent), ["word"]);
+  assert.match(root.textContent, /작성 중…/);
+});
+
+test("the answer being written draws each text block once, in order, and no thinking or tool block", () => {
+  const partial = {
+    gen: "task-1:0:1",
+    since: 1_000,
+    blocks: [
+      { id: "task-1:0:1#0.0", index: 0, kind: "text" as const, text: "first paragraph", closed: true },
+      { id: "task-1:0:1#0.1", index: 0, kind: "text" as const, text: "| name | value |\n| --- | --- |\n| alpha | 1 |", closed: true },
+      { id: "task-1:0:1#0.2", index: 0, kind: "text" as const, text: "```mermaid\ngraph TD; A-->B\n```", closed: false },
+      { id: "task-1:0:1#0.3", index: 0, kind: "text" as const, text: "a closed **marker", closed: true },
+      { id: "task-1:0:1#1", index: 1, kind: "thinking" as const, text: "not drawn", closed: true },
+    ],
+  };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial }));
+  const prose = only(root, "prose");
+  assert.equal(prose.children.length, 4, "one element per text block");
+  assert.equal(prose.children[0]?.textContent, "first paragraph");
+  assert.match(prose.children[1]?.textContent ?? "", /alpha/);
+  assert.equal(tagged(prose.children[2] as Fake, "code-block").length, 1, "the fence is drawn as one code block of its own");
+  assert.equal(prose.children[3]?.textContent, "a closed **marker", "a closed block keeps a marker the answer never closed as text");
+  assert.equal(root.textContent.includes("not drawn"), false, "thinking is not prose");
+});
+
+test("a finished Ticket's result draws a code block with its own copy button", () => {
   const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
   const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
-  assert.match(outcome.textContent, /<button class="copy" type="button" data-copy>/, "the result draws a copy button");
-  assert.equal(outcome.props.onClick, markdown.copyCode, "the result area handles the button's click");
+  const copy = only(outcome, "copy");
+  assert.equal(copy.tagName.toLowerCase(), "button");
+  assert.equal(copy.textContent, "복사");
+  assert.equal(outcome.props.onClick, undefined, "the button carries its own handler");
 });
 
 test("an answer's time and model line are one footer line, not two", () => {
@@ -339,7 +378,7 @@ test("d93e70e3: a manual card choice survives new entries and a run redraw", () 
     const unexpected = () => { throw new Error("card toggles require no I/O"); };
     const actions = createActions({
       store,
-      client: { request: unexpected, post: unexpected, follow: unexpected },
+      client: { request: unexpected, post: unexpected, follow: unexpected, buildTag: unexpected },
       storage: { getItem: unexpected, setItem: unexpected, removeItem: unexpected },
       setTimeout: unexpected,
       randomId: unexpected,
@@ -381,4 +420,17 @@ test("two Tickets with overlapping entry ids share one run without sharing a key
   const opened = draw(entries, { role: "executor", level: "lines", cards: new Map([["T2:1.1", true]]) });
   assert.deepEqual(tagged(opened.root, "tool").map((card) => card.open), [false, true]);
   assert.equal(tagged(root, "tool").length, 2);
+});
+
+test("a Report's picture is drawn under its summary, without hiding the summary when the picture is one this page cannot draw", () => {
+  const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
+  const withPicture = draw([entry({ id: "r1", kind: "report", text: "summary line", report: { state: "ready", text: "summary line", ticketId: "T1", picture } })]).root;
+  assert.match(withPicture.textContent, /summary line/);
+  assert.equal(tagged(withPicture, "picture-table").length, 1);
+  assert.match(withPicture.textContent, /build/);
+
+  // An older core, or a picture the page does not know, falls back to the summary alone.
+  const unknown = draw([entry({ id: "r2", kind: "report", text: "summary line", report: { state: "ready", text: "summary line" } })]).root;
+  assert.match(unknown.textContent, /summary line/);
+  assert.equal(tagged(unknown, "report-picture").length, 0);
 });

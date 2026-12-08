@@ -1,6 +1,6 @@
 // The new-Workspace dialog: a picture of what making a Workspace will look like. It is UI only — there is no create
-// path, so 만들기 stays disabled — and its open state is the store's (`workspaceOpen`), so the sidebar's +, its hint and
-// the palette's row all open the same dialog. Escape or an outside click closes it and focus goes back where it was.
+// path, so 만들기 stays disabled — and its open state is the store's (`workspaceOpen`), so the palette's row opens it.
+// Escape or an outside click closes it and focus goes back where it was.
 
 import { type KeyboardEvent as ReactKeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

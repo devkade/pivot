@@ -4,7 +4,7 @@
 
 import { conversationParam, viewKey, viewOfKey } from "../store.ts";
 import { answerWords } from "../status.ts";
-import type { Entry, Page, View } from "../types.ts";
+import type { Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
@@ -12,11 +12,61 @@ import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } 
 
 const RETRY_MS = 2000;
 
-export function addEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
+export function addEntries(ctx: Context, view: View, entries: readonly Entry[], live = false): void {
   const conversation = conversationIn(ctx.state, view);
   conversation.loaded = true;
   conversation.error = undefined;
   for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
+  // A live answer replaces the provisional row even if the clear frame is lost with the connection. A history page may
+  // sit before the answer being written, so loading older messages must not take it away.
+  if (live && entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+function onPartial(ctx: Context, view: View, partial: StreamingAnswer | undefined): void {
+  conversationIn(ctx.state, view).partial = partial;
+  ctx.state.lastEventAt = ctx.now();
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+/** Applies one block event; a block's open creates or replaces its place in the provisional row. */
+function onBlock(ctx: Context, view: View, event: StreamingEvent): void {
+  const conversation = conversationIn(ctx.state, view);
+  if (event.type === "generation.end") {
+    if (conversation.partial?.gen !== event.gen) return;
+    conversation.partial = undefined;
+    ctx.state.lastEventAt = ctx.now();
+    ctx.store.emit("conversation", viewKey(view));
+    return;
+  }
+  const current = conversation.partial?.gen === event.gen ? conversation.partial : undefined;
+  if (event.type === "block.open") {
+    const row: StreamingAnswer = current ?? { gen: event.gen, since: event.at, blocks: [] };
+    const block = { id: event.id, index: event.index, kind: event.kind, text: "", closed: false };
+    const at = row.blocks.findIndex((each) => each.id === event.id);
+    conversation.partial = { ...row, blocks: at < 0 ? [...row.blocks, block] : row.blocks.map((each, index) => (index === at ? block : each)) };
+  } else {
+    if (current === undefined) return;
+    const found = current.blocks.some((block) => block.id === event.id);
+    if (!found) return;
+    conversation.partial = {
+      ...current,
+      blocks: current.blocks.map((block) => {
+        if (block.id !== event.id) return block;
+        if (event.type === "block.delta") return { ...block, text: block.text + event.text };
+        return { ...block, closed: true, ...(event.text === undefined ? {} : { text: event.text }) };
+      }),
+    };
+  }
+  ctx.state.lastEventAt = ctx.now();
+  ctx.store.emit("conversation", viewKey(view));
+}
+
+/** Drops a provisional row whose stream is gone, so it does not stay on screen until the next event. */
+function clearPartial(ctx: Context, view: View): void {
+  const conversation = conversationIn(ctx.state, view);
+  if (conversation.partial === undefined) return;
+  conversation.partial = undefined;
   ctx.store.emit("conversation", viewKey(view));
 }
 
@@ -43,7 +93,7 @@ async function mergeHistory(ctx: Context, view: View, holder: Holder, retry: () 
 
 function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
   ctx.state.lastEventAt = ctx.now();
-  addEntries(ctx, view, entries);
+  addEntries(ctx, view, entries, true);
   // The finished answers are said once, as the stream brings them, in one line for the batch (a later one would
   // overwrite an earlier); a history page read on (re)open is never said.
   const name = view.kind === "main" ? "Main" : ticketOf(ctx.state, view)?.title || (view.kind === "ticket" ? view.id : "");
@@ -55,6 +105,7 @@ function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
 async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void> {
   if (holder.closed) return;
   const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
+  clearPartial(ctx, view);
   if (!(await mergeHistory(ctx, view, holder, retry))) return;
   // Telling the parts about the merged entries can release the last watcher, and its queued close runs before this
   // continuation: a stream opened now would have no owner left to close it.
@@ -63,9 +114,12 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
     onOpen: () => setConnected(ctx, true),
     onEntries: (entries) => onEntries(ctx, view, entries),
+    onPartial: (partial) => onPartial(ctx, view, partial),
+    onBlock: (event) => onBlock(ctx, view, event),
     // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
     onError: () => {
       if (holder.closed) return;
+      clearPartial(ctx, view);
       setConnected(ctx, false);
       retry();
     },

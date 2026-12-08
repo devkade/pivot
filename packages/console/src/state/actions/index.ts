@@ -6,6 +6,7 @@
 import { MAIN } from "../store.ts";
 import type { View } from "../types.ts";
 import { agentActions } from "./agent.ts";
+import { baselineBuild, refreshBuild } from "./build.ts";
 import { compactionActions } from "./compaction.ts";
 import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
@@ -15,7 +16,7 @@ import { frameActions, panelActions } from "./frame.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshTickets, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
-export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
+export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
 export type { ActionDeps } from "./context.ts";
 
 /** `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket opens Main. */
@@ -53,6 +54,10 @@ function serverActions(ctx: Context) {
     refreshTickets: () => refreshTickets(ctx),
     showMoreFinished: () => showMoreFinished(ctx),
     refreshHealth: () => refreshHealth(ctx),
+    /** Record the bundle this page loaded, before the first check (`build.ts`). */
+    baselineBuild: () => baselineBuild(ctx),
+    /** Reload the page when the host serves a new build of it (`build.ts`). */
+    refreshBuild: () => refreshBuild(ctx),
     refreshAccess: () => refreshAccess(ctx),
     loadTicket: (view: View & { kind: "ticket" }) => loadTicket(ctx, view),
     resolve: (view: View) => resolve(ctx, view),

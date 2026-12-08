@@ -20,6 +20,9 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       output: {
+        // Mermaid splits itself into chunks; the page is one script, so every dynamic import is inlined into it. The
+        // host's allowlist stays three fixed names and the page loads nothing else over the network (#226).
+        inlineDynamicImports: true,
         entryFileNames: "app.js",
         assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "app.css" : "[name][extname]"),
       },

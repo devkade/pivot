@@ -1,0 +1,58 @@
+import { arr, lit, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+
+// The JSON schema a model writes a Report picture against, and the one the core validates it with. One schema for both,
+// so a value the tool accepts is a value the boundary accepts. Semantic rules a JSON schema cannot say (an actor named in
+// messages, a value per category, a relative path) are checked in report-picture.ts.
+const name = { minLength: 1, maxLength: 80 } as const;
+const label = { minLength: 1, maxLength: 200 } as const;
+const cell = { minLength: 1, maxLength: 160 } as const;
+const unit = { minLength: 1, maxLength: 16 } as const;
+
+// A picture's text lines may be blank: a diff or a command's output often is.
+const lines = arr(str({ maxLength: 400 }), { minItems: 1, maxItems: 400 });
+
+// A chart series carries `values` (bar, line) or `points` (scatter); which one its variant needs is checked after parse.
+const chartSeries = obj({
+  name: str(name),
+  values: opt(arr(num(), { minItems: 1, maxItems: 64 })),
+  points: opt(arr(obj({ x: num(), y: num() }), { minItems: 1, maxItems: 200 })),
+});
+
+const chart = obj({
+  type: lit("chart"),
+  variant: oneOf(["bar", "line", "scatter"]),
+  title: opt(str(label)),
+  xLabel: opt(str(name)),
+  yLabel: opt(str(name)),
+  xUnit: opt(str(unit)),
+  yUnit: opt(str(unit)),
+  categories: opt(arr(str(name), { minItems: 1, maxItems: 64 })),
+  series: arr(chartSeries, { minItems: 1, maxItems: 8 }),
+});
+
+/** The Report picture as a model writes it: `tree`, `diff`, `code`, `sequence`, `structure`, `table`, `chart`, `mermaid` or `file`. */
+export const reportPictureSchema = union(
+  [
+    obj({ type: lit("tree"), lines }),
+    obj({ type: lit("diff"), lines }),
+    obj({ type: lit("code"), lines }),
+    obj({
+      type: lit("sequence"),
+      actors: arr(str(name), { minItems: 1, maxItems: 16 }),
+      messages: arr(obj({ from: str(name), to: str(name), label: str(label) }), { minItems: 1, maxItems: 64 }),
+    }),
+    obj({ type: lit("structure"), columns: arr(arr(str(cell), { minItems: 1, maxItems: 32 }), { minItems: 1, maxItems: 8 }) }),
+    obj({
+      type: lit("table"),
+      columns: arr(str(cell), { minItems: 1, maxItems: 12 }),
+      rows: arr(arr(str({ maxLength: 200 }), { minItems: 1, maxItems: 12 }), { minItems: 1, maxItems: 200 }),
+    }),
+    chart,
+    obj({ type: lit("mermaid"), source: str({ minLength: 1, maxLength: 20_000 }) }),
+    obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown"]) }),
+  ],
+  {
+    description:
+      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages}, {type:\"structure\", columns}, {type:\"table\", columns, rows}, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script.",
+  },
+);

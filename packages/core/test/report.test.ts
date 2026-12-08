@@ -24,17 +24,26 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     );
 
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "accepted", stage: "open" });
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "ignored", stage: "open" });
+    const picture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] } as const;
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open" }, "a repeat with the same picture changes nothing");
     assert.deepEqual(await core.report({ ticketId, state: "blocked", text: "need a key" }), { result: "accepted", stage: "open" });
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "open");
     assert.equal(open?.latestReport?.state, "blocked");
     assert.equal(open?.outcome, undefined);
-    await withTimeout(main.whenCalls(2), "the two relayed Reports");
+    await assert.rejects(
+      core.report({ ticketId, state: "progress", text: "bad picture", picture: { type: "sequence", actors: ["a"], messages: [{ from: "a", to: "b", label: "x" }] } as never }),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
+    );
+    await withTimeout(main.whenCalls(3), "the three relayed Reports");
     assert.deepEqual(
       main.calls.map((last) => parseReport(last.text)?.body),
-      ["halfway", "need a key"],
+      ["halfway", "with a picture", "need a key"],
     );
+    const relayed = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with a picture");
+    assert.deepEqual(relayed?.report?.picture, picture, "the stored entry carries the picture the Console draws");
+    assert.equal(relayed?.report?.ticketId, ticketId);
 
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it" }), {
       result: "accepted",

@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
+  Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
+  or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
+- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**, nor the hint under the Workspace list, nor
+  the **새 Workspace** `+`: the list is Inbox and Main, nothing stands between it and the Ticket list, and the palette's
+  **새 Workspace…** row is the only entry to the stub dialog (`desktop.e2e.test.ts`).
 - The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
   (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
   each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
@@ -28,10 +34,37 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- The console's Workspace sidebar has a **새 Workspace** `+` (and a footer hint) and the command palette a
-  **새 Workspace…** row; both open a new-Workspace dialog with a name, five layout compositions, a live preview and a
-  disabled **만들기** that says making one is not implemented. It is a stub: no Workspace is stored or compiled
-  (`desktop.e2e.test.ts`).
+- A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
+  table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
+  are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working
+  folder), and a picture with no drawing keeps its text form. A `file` picture previews an HTML report in a frame with
+  no script permission, an image, or Markdown read through a new read-only route confined to the Ticket's working folder
+  (`#226`, `#180`'s file half). Report pictures (`report-picture.test.ts`, `picture.test.ts`, `render.test.ts`,
+  `server-file.test.ts`, `report-picture.e2e.test.ts`).
+- A wide Markdown table now says it scrolls: when the rows are wider than the box, a hint under the table appears, and it
+  appears while an answer streams too (`#378`; `report-picture.e2e.test.ts`).
+- The console's command palette has a **새 Workspace…** row; it opens a new-Workspace dialog with a name, five layout
+  compositions, a live preview and a disabled **만들기** that says making one is not implemented. It is a stub: no
+  Workspace is stored or compiled (`desktop.e2e.test.ts`).
+- The answer being written travels as block events (`block.open`, `block.delta`, `block.close`, `generation.end`)
+  instead of repeated snapshots when the page asks for them (`blocks=1`): a reconnecting page receives the blocks still
+  open, once, and never a closed block twice. pi, Claude Code and Codex output map onto the same sequence. The page
+  draws each text block on its own, so a settled block keeps its element tree and only the open one is drawn again;
+  the open block also draws the markers it has not closed yet as what they will become (`block-stream.test.ts`,
+  `block-adapters.test.ts`, `stream-blocks.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
+- An answer appears in the console while Main or an Executor writes it: the follow stream carries the in-flight text as
+  blocks, a provisional assistant row grows under the transcript, and the committed entry replaces it without a
+  duplicate. The console's Markdown is now drawn from marked's tokens as React elements (GFM tables, nested lists,
+  task lists and CJK bold; raw HTML stays text and no image is fetched), with closed code blocks highlighted and a wide
+  table scrolling sideways at phone width. `#284`, `#285` (`stream.e2e.test.ts`, `markdown.test.ts`,
+  `partial-answer.test.ts`, `entries.test.ts`).
+- An answer still being written draws the markers it has not closed yet as what they will become: `**bold` is bold,
+  `*italic*` is italic, `~~gone` struck, a backtick code span is code, and a fence is the code block it is becoming, so
+  no marker flashes on screen and then turns into formatting. A fence inside a quote or a list is recognized as a fence,
+  so its markers never enter the code a person copies, code text shaped like a list item and a fence stays code, a
+  literal marker inside an inline code span adds no closer, and a closing run that ends a nesting
+  (`**outer *inner***`) closes all of it. A committed answer, and a block that has already closed while a later one
+  grows, keeps a marker that never closed as text (`markdown.test.ts`, `render.test.ts`, `stream.e2e.test.ts`).
 - The Main Session decides how a request splits before it hands anything over. Four lines after Main's existing
   "several separate pieces" sentence say what it left out: a deliverable is one mergeable change and one pull request,
   two deliverables are independent only when neither needs the other's result and they share no file, a chain or a
@@ -436,6 +469,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A console left open across a deploy or a dev rebuild reloads itself within a minute, and when its window is focused
+  again, instead of keeping the bundle it loaded. After #378's renderer shipped, a page opened before the rebuild drew
+  answers only when they committed, which reads as the answer arriving all at once. Its baseline is the bundle the
+  document is running, named in the page the host served (`/app.js?v=<digest>`, read from the module's own URL), so
+  neither a request nor an HTTP-cache answer can make a newer deployment look like the page's own code; the page then
+  revalidates `app.js` on the Health cadence, takes a new id only once it held for a second read (a build being written
+  is readable while its file is partial), and holds the reload while a message is being sent, including one that starts
+  while a check is in flight. Drafts live in storage and the URL names the view, so the reload gives back the same page
+  (`state.test.ts`, `server-http.test.ts`).
 - A retry of a Ticket whose last run the provider refused for the request's size compacts the Executor's conversation
   before it sends the new Assignment, and runs that Assignment in the compacted conversation. Before, the retry reused
   the same lane and the same oversized request went out again, to the same refusal. Whether the failure was that refusal

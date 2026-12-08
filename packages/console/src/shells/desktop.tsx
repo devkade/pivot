@@ -1,4 +1,4 @@
-import { type CSSProperties, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
@@ -203,18 +203,6 @@ export function Desktop() {
     if (wide && region === "body") frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus();
   });
 
-  // `]` folds the list on a wide window; on a narrow one it opens and closes the overlay. A field keeps its own `]`.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "]" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
-      event.preventDefault();
-      actions.toggleInboxList();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [actions]);
-
   function setSidebarShown(next: boolean) {
     if (narrow) {
       rememberFocus();
@@ -320,9 +308,6 @@ export function Desktop() {
       >
         <div className="side-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
           <h2 className={cx("side-title flex-1", REGION_TITLE)}>Workspace</h2>
-          <button type="button" className={cx(TB, "ws-add")} title="새 Workspace (구현 전)" aria-label="새 Workspace 만들기 (구현 전)" onClick={() => actions.setWorkspaceOpen(true)}>
-            <Icon name="plus" />
-          </button>
         </div>
         <nav className="ws-items flex flex-col gap-1 px-2 py-2" aria-label="Workspace">
           <button
@@ -344,13 +329,6 @@ export function Desktop() {
             <span className="truncate">Main</span>
           </button>
         </nav>
-        <div className="ws-hint mx-2 mt-1 border-t border-hair px-2 py-2 text-xs">
-          <b className="block text-ink">Workspace는 지금 Inbox와 Main이에요.</b>
-          <span className="mt-1 block text-mute">{"Ticket과 Main을 원하는 배치로 모아 직접 만들 수 있게 될 예정입니다."}</span>
-          <button type="button" className="ws-add-hint mt-2 flex items-center gap-1 rounded-sm px-2 text-xs text-mute hover:bg-block hover:text-ink" onClick={() => actions.setWorkspaceOpen(true)}>
-            <Icon name="plus" size={14} /> 새 Workspace 구성해 보기
-          </button>
-        </div>
         {/* The owner's v24p decision: a Ticket's session entry lives here, under the Workspace list, not in the Inbox pane. */}
         <div className="side-tickets flex min-h-0 flex-1 flex-col border-t border-hair pt-1">
           <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>

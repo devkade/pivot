@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -367,6 +367,12 @@ export interface TicketView {
   readonly updatedAt: number;
   /** How many Assignments have started on this Ticket. */
   readonly assignments: number;
+  /**
+   * The directory the newest period's Executor works in: its own worktree of the Ticket's repository when it has one, else
+   * the Ticket's work folder. Absent before a period starts and on records written before it was recorded. A file a
+   * Report names is read relative to this directory, and never outside it.
+   */
+  readonly workingDir?: string;
   /** The newest Report the Ticket took. */
   readonly latestReport?: Report & { readonly receivedAt: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
@@ -548,7 +554,13 @@ export interface ConversationEntry {
   /** `assistant` only: the thinking level the request asked for. */
   readonly thinkingLevel?: ModelThinkingLevel;
   /** `report` only: what the Executor reported, without the relay lines `text` carries for Main. */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string };
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: ReportPicture;
+  };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
     readonly input: number;
@@ -590,6 +602,29 @@ export interface EntryWatch {
   readonly closed: Promise<void>;
   /** Idempotent. */
   stop(): Promise<void>;
+}
+
+/** What a part of the in-flight answer is: prose, the model's thinking, or a tool call. */
+export type PartialKind = "text" | "thinking" | "tool_call";
+
+/** One content part of the answer being written, by its index in the model message. */
+export interface PartialBlock {
+  readonly index: number;
+  readonly kind: PartialKind;
+  /** A text or thinking part's text; a tool call's name, never its arguments. */
+  readonly text: string;
+  /** False for the last part while the model is still writing it. */
+  readonly closed: boolean;
+}
+
+/**
+ * The answer a conversation is writing now, before it is an entry. `gen` names the generation attempt and `since` its
+ * start; the console keys its provisional row on both. A value of `undefined` means no answer is being written.
+ */
+export interface PartialAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly PartialBlock[];
 }
 
 export interface Core {
@@ -731,12 +766,22 @@ export interface Core {
 
   /**
    * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
-   * time. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a Ticket whose
-   * Executor conversation does not exist yet.
+   * time. When `partialListener` is given, it also receives the answer being written (and `undefined` once that answer
+   * commits or the run ends), from the same watch value and without a second subscription. When `blockListener` is
+   * given, it receives that answer as block events instead: each open, delta and close, then the generation's end with
+   * the committed entries that replace it. A watch that opens while an answer is in flight first receives the blocks
+   * still open, once; closed blocks are never replayed. Without those listeners the watch reads no partial answer and
+   * behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a
+   * Ticket whose Executor conversation does not exist yet.
    *
    * @slice S9
    */
-  watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
+  watchEntries(
+    input: WatchEntriesInput,
+    listener: (entries: readonly ConversationEntry[]) => void,
+    partialListener?: (partial: PartialAnswer | undefined) => void,
+    blockListener?: (events: readonly BlockEvent[]) => void,
+  ): Promise<EntryWatch>;
 
   /**
    * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
