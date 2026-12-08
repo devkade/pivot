@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import type { PartialAnswer } from "@pivot/core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+import { DESKTOP_RULES, measureLook, PHONE_RULES } from "./look.ts";
 
 const AT = 1_790_000_000_000;
 const TICKET = ".conv[data-view='ticket:T1']";
@@ -348,6 +349,115 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// A screenshot is unreadable at the card's width: the image is a button that opens the same viewer as a diagram, at its
+// own size, fitted and back to 100%, and Escape gives the card focus back. A file picture's HTML document opens full
+// window from its label row, in the frame that runs no script.
+for (const { viewport, name } of viewports) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${viewport.width} wide, ${colorScheme}: a screenshot opens the viewer at its own size, and Escape gives the card focus back`, async () => {
+      const rules = viewport.width <= 720 ? PHONE_RULES : DESKTOP_RULES;
+      const root = await mkdtemp(join(tmpdir(), "pivot-report-image-"));
+      const workingDir = join(root, "ticket");
+      await mkdir(workingDir);
+      // A drawing at a screenshot's size: the browser still gives the frame an image its natural pixels, as it does a PNG.
+      const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#334155"/><text x="40" y="90" fill="#e2e8f0" font-size="48">screenshot</text></svg>';
+      await writeFile(join(workingDir, "shot.svg"), picture);
+      await writeFile(join(workingDir, "report.html"), '<!doctype html><html><body><h1>report body</h1><script>window.__ran = 1</script></body></html>');
+      const server = await startConsole({
+        tickets: [{ ticketId: "T1", title: "Show the screenshot", status: "working", updatedAt: AT, workingDir }],
+        entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "show the screenshot" }] },
+      });
+      try {
+        const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+        try {
+          server.push("T1", [
+            { id: "i1", at: AT, kind: "report", text: "Report: image.", report: { state: "ready", text: "The screenshot:", ticketId: "T1", picture: { type: "file", path: "shot.svg", kind: "image" } } },
+            { id: "i2", at: AT + 1, kind: "report", text: "Report: document.", report: { state: "ready", text: "The document:", ticketId: "T1", picture: { type: "file", path: "report.html", kind: "html" } } },
+          ]);
+          const card = `${TICKET} .row.report[data-row-key="i1"]`;
+          const opener = await page.waitForSelector(`${card} .imagewrap`);
+          assert.equal(await opener.evaluate((element) => element.tagName), "BUTTON", "the image is a button, so Enter and Space open it");
+          assert.match((await opener.getAttribute("aria-label")) ?? "", /크게 보기/, "and says what it does");
+          const inCard = await opener.evaluate((element) => {
+            const image = element.querySelector("img");
+            return { natural: image?.naturalWidth ?? 0, drawn: image?.getBoundingClientRect().width ?? 0 };
+          });
+          assert.equal(inCard.natural, 1200, "the file loads at its own size");
+          assert.ok(inCard.drawn < inCard.natural, `the card shrinks it: ${inCard.drawn} < ${inCard.natural}`);
+          const target = await opener.boundingBox();
+          assert.ok(target !== null && target.width >= rules.target && target.height >= rules.target, `the image is a target of ${rules.target} px (${target?.width}x${target?.height})`);
+          await page.locator(card).scrollIntoViewIfNeeded();
+          await shot(page, `image-card-${name}-${colorScheme}`);
+
+          const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
+          const viewer = page.locator(".diagram-zoom");
+          await opener.focus();
+          await page.keyboard.press("Enter");
+          await viewer.waitFor();
+          assert.equal(await viewer.getAttribute("role"), "dialog");
+          assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+          await page.waitForSelector("#app[inert]");
+          const fitted = await percent();
+          assert.ok(fitted <= 100, `fit shows the whole picture, never larger than it (${fitted}%)`);
+          // The look rules a viewer must hold: the page's heading and its one status line are the page's own, behind the
+          // overlay and inert, so they are not measured over it.
+          const look = await page.evaluate(measureLook, { ...rules, root: ".diagram-zoom" });
+          assert.ok(look.checked.targets >= 5, `the viewer drew its controls: ${JSON.stringify(look.checked)}`);
+          assert.deepEqual(
+            { contrast: look.contrast, type: look.type, spacing: look.spacing, targets: look.targets, overflow: look.overflow, uppercase: look.uppercase, backgrounds: look.backgrounds, unnamed: look.unnamed },
+            { contrast: [], type: [], spacing: [], targets: [], overflow: [], uppercase: [], backgrounds: [], unnamed: [] },
+            `${viewport.width} ${colorScheme}: the viewer follows the look rules`,
+          );
+          await shot(page, `image-viewer-fit-${name}-${colorScheme}`);
+
+          await page.click(".diagram-zoom-actual");
+          await page.waitForFunction(() => document.querySelector(".diagram-zoom-scale")?.textContent === "100%");
+          const actual = await page.locator(".diagram-zoom-art img").evaluate((element) => element.getBoundingClientRect().width);
+          assert.ok(Math.abs(actual - 1200) < 1, `1:1 draws the picture at its own pixels (${actual})`);
+          await shot(page, `image-viewer-actual-${name}-${colorScheme}`);
+          await page.click(".diagram-zoom-fit");
+          await page.waitForFunction(() => Number.parseInt(document.querySelector(".diagram-zoom-scale")?.textContent ?? "100", 10) < 100);
+
+          await page.keyboard.press("Escape");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("imagewrap") ?? false);
+          await page.waitForSelector("#app:not([inert])");
+
+          // Space opens it too, and a click beside the picture is the backdrop that closes it.
+          await page.keyboard.press("Space");
+          await viewer.waitFor();
+          await page.mouse.click(6, 6);
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("imagewrap") ?? false);
+
+          const documentCard = `${TICKET} .row.report[data-row-key="i2"]`;
+          await page.waitForSelector(`${documentCard} iframe`);
+          await page.locator(`${documentCard} .file-open`).click();
+          await viewer.waitFor();
+          const frameElement = await page.waitForSelector(".diagram-zoom-frame");
+          const frame = await frameElement.contentFrame();
+          assert.ok(frame !== null, "the document is in a frame");
+          await frame.waitForSelector("h1");
+          assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body");
+          assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "the document's script does not run in the full window either");
+          assert.equal(await frameElement.getAttribute("sandbox"), "", "the frame keeps its empty sandbox");
+          const full = await page.locator(".diagram-zoom-frame").boundingBox();
+          assert.ok(full !== null && full.width >= viewport.width - 1 && full.height >= viewport.height - 1, `the document fills the window (${full?.width}x${full?.height})`);
+          await shot(page, `file-frame-${name}-${colorScheme}`);
+          await page.keyboard.press("Escape");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
+        } finally {
+          await context.close();
+        }
+      } finally {
+        await server.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  }
+}
 
 test("a wide table that is still being written says it scrolls", async () => {
   const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"];

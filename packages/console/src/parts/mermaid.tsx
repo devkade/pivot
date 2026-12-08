@@ -5,7 +5,7 @@
 // which it then leaves behind outside the card.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import mermaid from "mermaid";
-import { DiagramZoom } from "./diagram-zoom.tsx";
+import { DiagramZoom } from "./picture-zoom.tsx";
 
 // Mermaid draws at the diagram's own size; `.diagramwrap svg` fits it to the card, and the viewer opens it large (#392).
 // Both Mermaid's SVG and the page's own diagrams go through the same wrapper, so they fit and zoom alike.

@@ -140,8 +140,8 @@ export interface State {
   workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
-  // The diagram viewer (#392), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
-  diagramOpen: boolean;
+  // The picture viewer (#392, #414), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
+  pictureOpen: boolean;
   // What the last action did, said on the page's one status line.
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
@@ -198,7 +198,7 @@ export function initialState(saved: SavedChoices = {}): State {
     paletteOpen: false,
     workspaceOpen: false,
     sheetOpen: false,
-    diagramOpen: false,
+    pictureOpen: false,
     status: "",
     echoes: new Map(),
   };
@@ -212,7 +212,7 @@ export function initialState(saved: SavedChoices = {}): State {
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "diagram" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "picture" | "status" | "echo";
 
 export interface Store {
   readonly state: State;
