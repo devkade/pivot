@@ -37,7 +37,9 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
     "@pivot/extension-api": "0.3.1",
+    "@pivot/host": "0.3.1",
     "@types/node": "24.19.2",
+    "agent-messenger": "2.34.0",
     "fast-check": "^4.11.0",
     "typescript": "7.0.2"
   }

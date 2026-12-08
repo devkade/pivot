@@ -39,7 +39,7 @@ export interface E2EArgs {
   readonly error?: string;
 }
 
-/** The `node --test` flags a run names, with or without the `--` separator npm keeps. */
+/** The `node --test` flags a run names, with or without a `--` separator in front of them. */
 export function e2eArgs(argv: readonly string[]): E2EArgs {
   const { args, passthrough } = splitTestArgs(argv);
   // After an explicit `--`, everything there is the runner's. Without one, each argument must be a node --test flag, or

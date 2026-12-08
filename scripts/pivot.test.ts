@@ -113,9 +113,11 @@ function seedRuntime(f: Sandbox) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
   writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module"}');
-  writeFileSync(join(f.repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - extensions/*\n");
+  writeFileSync(join(f.repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - extensions/*\nlinkWorkspacePackages: true\n");
   writeFileSync(join(host, "package.json"), '{"name":"@pivot/host","version":"1.0.0","type":"module"}');
-  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module"}');
+  // It depends on the host so the release's install makes a workspace link, which is what proves the install ran here
+  // rather than reaching into a checkout.
+  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module","dependencies":{"@pivot/host":"1.0.0"}}');
   writeFileSync(join(host, "test/local.test.ts"), "not for distribution\n");
   writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
   const dependencies = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
@@ -314,6 +316,7 @@ test("install pins a published artifact and resumes at its tag after model or co
   assert.equal(existsSync(join(staged, "internal.txt")), false);
   assert.equal(existsSync(join(staged, "packages/host/test/local.test.ts")), false);
   assert.ok(existsSync(join(staged, "node_modules/.modules.yaml")), "the staged release installed its own dependencies, from the lock it carries");
+  assert.equal(realpathSync(join(staged, "extensions/sample/node_modules/@pivot/host")), realpathSync(join(staged, "packages/host")), "a workspace link resolves inside the release, not to a checkout");
   f.publish("v0.11.0");
   f.configure();
   const invalid = f.pivot(["install"], { BAD_CONFIG: "1" });
