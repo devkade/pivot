@@ -63,7 +63,7 @@ function InboxRail({ waiting, dots, onOpen }: RailProps) {
       type="button"
       className="inbox-rail flex flex-none flex-col items-center gap-2 overflow-hidden border-r border-hair bg-chrome py-2 text-mute hover:bg-block hover:text-ink"
       style={{ width: INBOX_RAIL }}
-      aria-label={waiting > 0 ? `Inbox 목록 펴기 · 결정 ${waiting}건` : "Inbox 목록 펴기"}
+      aria-label={waiting > 0 ? `Inbox 목록 펴기 · 기다리는 항목 ${waiting}건` : "Inbox 목록 펴기"}
       title="Inbox 목록 펴기 (])"
       onClick={onOpen}
     >
@@ -98,7 +98,7 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
 }
 
 export function Desktop() {
-  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets", "inbox");
+  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets", "inbox-marks");
   const narrow = useMedia(NARROW_QUERY);
   // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
   // wide-window sidebar preference.

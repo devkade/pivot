@@ -41,7 +41,7 @@ function Band({ label, count, hint }: { readonly label: string; readonly count: 
 }
 
 export function InboxList() {
-  const { state, actions } = useStore("tickets", "inbox");
+  const { state, actions } = useStore("tickets", "inbox-marks");
   useTick(AGE_REDRAW_MS);
   const now = Date.now();
   const sections = inboxSections(state.tickets, state.inbox);

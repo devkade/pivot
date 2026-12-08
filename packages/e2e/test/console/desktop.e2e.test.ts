@@ -515,7 +515,7 @@ test("] folds and unfolds the Inbox unless a field has the key, and a double-cli
   }
 });
 
-test("the rail counts the Inbox decisions and draws one dot per decision", async () => {
+test("the rail counts the rows that wait on a person, and draws one dot per row", async () => {
   const rail = await startConsole({
     tickets: [
       { ticketId: "W1", title: "Working", status: "working", updatedAt: Date.now() },
@@ -529,11 +529,11 @@ test("the rail counts the Inbox decisions and draws one dot per decision", async
   try {
     await page.waitForSelector('.sidebar .nav-item:has-text("Blocked")');
     await page.click(".inbox-fold");
-    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 결정 1건", "one blocking question waits");
-    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "1");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["which?"], "one dot per decision");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error"], "the dot takes the blocked Ticket's tone");
-    assert.equal(await page.locator(railDots).count(), 1, "the non-blocking question and the finished Ticket have no dot");
+    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 기다리는 항목 2건", "the blocking and the open question both wait");
+    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "2");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["which?", "how?"], "one dot per waiting row");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error", "bg-warn"], "each dot takes its Ticket's tone");
+    assert.equal(await page.locator(railDots).count(), 2, "the working and finished Tickets have no dot");
   } finally {
     await context.close();
     await rail.close();

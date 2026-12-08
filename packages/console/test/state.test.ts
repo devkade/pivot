@@ -894,6 +894,39 @@ test("a message to Main after opening a Report is the reply that handles it; ano
   assert.equal(store.state.replyTarget, undefined, "opening another view ends the offer");
 });
 
+test("a reply handles the Report it was sent for, even if another is opened while it is in flight", async () => {
+  let releaseSay: (() => void) | undefined;
+  const handled: unknown[] = [];
+  const marks = { marks: {}, asOf: 1 };
+  const route: Route = (call) => {
+    if (call.method === "POST" && call.path === "/api/say") {
+      return new Promise<Answer>((resolve) => {
+        releaseSay = () => resolve({ status: 200, body: { result: "accepted" } });
+      });
+    }
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+      handled.push(call.body);
+      return { status: 200, body: marks };
+    }
+    if (call.method === "POST" && call.path === "/api/inbox/T2/handle") {
+      handled.push(call.body);
+      return { status: 200, body: marks };
+    }
+    return undefined;
+  };
+  const { actions, store } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  const sending = actions.send(MAIN, "보고 잘 봤습니다");
+  await settle();
+  // While Main is busy, the person opens another Report: T2 becomes the offer for the next message.
+  actions.openReport(ticket("T2"), { receivedAt: 600, seq: 8 });
+  releaseSay?.();
+  await sending;
+  await settle();
+  assert.deepEqual(handled, [{ how: "reply", report: { seq: 7, receivedAt: 500 } }], "the Report the reply was sent for is the one handled");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T2", report: { seq: 8, receivedAt: 600 } }, "the Report opened since keeps its offer");
+});
+
 test("a message to a Ticket's Executor is not a reply to Main, and the handle action sends the explicit 처리", async () => {
   const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : undefined);
   const { actions, store, calls } = harness(route);

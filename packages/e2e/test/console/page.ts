@@ -125,6 +125,8 @@ export interface ConsoleServer {
   update(ticketId: string, change: Partial<FakeTicket>): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
   dropFollows(): void;
+  /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
+  readonly say: { hold(): void; release(): void };
   close(): Promise<void>;
 }
 
@@ -146,6 +148,27 @@ type Listener = {
 };
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
+
+// A gate one test holds closed across a person's send to Main: the HTTP request stays in flight while the page is used.
+type SayGate = { hold(): void; release(): void; wait(): Promise<void> };
+function sayGate(): SayGate {
+  let held: { promise: Promise<void>; resolve: () => void } | undefined;
+  return {
+    hold() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = { promise, resolve };
+    },
+    release() {
+      const current = held;
+      held = undefined;
+      current?.resolve();
+    },
+    async wait() {
+      const current = held;
+      if (current !== undefined) await current.promise;
+    },
+  };
+}
 
 // A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
 // The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once,
@@ -188,6 +211,7 @@ function fakeCore(
   compaction: ReturnType<typeof fakeCompaction>,
   aborted: string[],
   marks: Record<string, FakeMark>,
+  gate: SayGate,
 ): ConsoleCore {
   return {
     abortMain: async () => void aborted.push("main"),
@@ -266,6 +290,7 @@ function fakeCore(
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
     // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
     receive: async (input: unknown, options?: { deliverTo?: string }) => {
+      if (options?.deliverTo === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
       sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
@@ -289,7 +314,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = {};
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks);
+  const gate = sayGate();
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -349,6 +375,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     },
     update,
     dropFollows,
+    say: { hold: gate.hold, release: gate.release },
     close: () => server.close(),
   };
 }

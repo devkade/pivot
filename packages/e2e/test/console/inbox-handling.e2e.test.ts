@@ -111,6 +111,38 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
   }
 });
 
+test("a reply handles the Report it was sent for while another is opened", async () => {
+  const fixtureServer = await startConsole(fixture);
+  const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
+  try {
+    await page.waitForSelector(".inbox-rows");
+    // The person opens the Ready Report: that is the Report a Main message would answer.
+    await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T2"][data-report-focus]');
+
+    // Main is busy with the message; while it waits, the person opens another Report.
+    fixtureServer.say.hold();
+    const sayRequest = page.waitForRequest((request) => request.url().endsWith("/api/say") && request.method() === "POST");
+    const field = page.locator('.composer[data-view="main"] .composer-input');
+    await field.fill("보고 잘 봤습니다");
+    await field.press("Enter");
+    await sayRequest;
+    await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
+    fixtureServer.say.release();
+
+    // Both leave: T2 because the reply handled it, T1 because opening a progress Report does.
+    await page.waitForFunction(() => (document.querySelector(".inbox-handled-toggle")?.textContent ?? "").includes("처리됨 2"));
+    await page.click(".inbox-handled-toggle");
+    await page.waitForSelector('.inbox-handled[data-inbox-handled="handled:T2"]');
+    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /Main에 답장/, "the Report the reply was sent for is the one the reply handled");
+    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').textContent()) ?? "", /읽음 = 처리/, "the Report opened while Main was busy was handled by its own opening");
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
 test("the Inbox's screenshots at 1440 light and dark and 390", async () => {
   if (process.env.PIVOT_REPORT_SCREENSHOT_DIR === undefined) return;
   const fixtureServer = await startConsole(fixture);
