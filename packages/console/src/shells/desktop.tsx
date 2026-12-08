@@ -409,8 +409,10 @@ export function Desktop() {
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
       <main aria-label="본문" className="body flex min-h-0 min-w-0 flex-col [grid-area:body]">
         {/* v24p's bar above the body only: the sidebar toggle, the open place, the tabs and the Main toggle. It runs from
-            the sidebar's edge to Main's edge, so nothing spans the window above or below the frame. */}
-        <div className="body-bar relative z-3 flex h-11 flex-none items-center gap-2 border-b border-hair bg-chrome px-2">
+            the sidebar's edge to Main's edge, so nothing spans the window above or below the frame. An enlarged Main's
+            edge is the window's right edge, so the bar runs on over the column Main left empty: Main starts at the bar's
+            underside, and without the extension the frame left a bare strip at the window's top-right (#413). */}
+        <div className={cx("body-bar relative z-3 flex h-11 flex-none items-center gap-2 border-b border-hair bg-chrome px-2", wide && "-mr-[var(--main-w)]")}>
           <Toggle name="toggle-sidebar" label="Workspace 사이드바" icon="sidebar" pressed={sideShown} onClick={() => setSidebarShown(!sideShown)} />
           <span className="ws-name min-w-0 max-w-40 truncate text-sm font-semibold text-ink">Inbox</span>
           <span className="crumb text-sm text-faint" aria-hidden="true">›</span>
