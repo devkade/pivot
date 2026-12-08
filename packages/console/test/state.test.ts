@@ -758,18 +758,16 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
   actions.open({ kind: "all" });
   actions.setMainHidden(true);
   actions.setSidebarHidden(true);
-  actions.setSidebarSide("right");
   actions.setListHidden(true);
   const storage = { getItem: (key: string) => stored.get(key) ?? null };
   const saved = savedChoices(storage);
   assert.deepEqual(saved.tabs, [ticket("T1"), { kind: "all" }]);
   const state = initialState(saved);
-  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.listHidden, state.sidebarSide], [true, true, true, "right"]);
+  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.listHidden], [true, true, true]);
   stored.set("pivot.tabs", JSON.stringify(["#/main", "#/ticket/T1", "#/ticket/T1", "#/nope", 7]));
   assert.deepEqual(savedChoices(storage).tabs, [ticket("T1")], "Main, a repeat and what is not a route are dropped");
   stored.set("pivot.tabs", "{not json");
   assert.deepEqual(savedChoices(storage).tabs, []);
-  assert.equal(initialState({ sidebarSide: "up" }).sidebarSide, "left");
 });
 
 test("the columns' widths are kept for the next visit between their bounds; junk falls back to the default", () => {
@@ -816,14 +814,12 @@ test("the search entry and the frame's toggles tell their listeners once per cha
   for (const topic of ["frame", "query"] as const) store.on(topic, () => heard.push(topic));
   actions.setQuery("build");
   actions.setQuery("build");
-  actions.setSidebarSide("left");
-  actions.setSidebarSide("right");
   actions.setSidebarHidden(false);
   actions.setSidebarHidden(true);
   actions.setListHidden(true);
   actions.setListHidden(true);
   assert.equal(store.state.query, "build");
-  assert.deepEqual(heard, ["query", "frame", "frame", "frame"], "the Inbox fold tells its listeners once per change");
+  assert.deepEqual(heard, ["query", "frame", "frame"], "the Inbox fold tells its listeners once per change");
 });
 
 // ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------

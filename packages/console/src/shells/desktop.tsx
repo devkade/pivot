@@ -118,10 +118,8 @@ export function Desktop() {
   // An enlarged Main covers the body and the Inbox inside it, and the body is inert, so neither is in reach; the body's
   // bar stays above Main so its toggles remain reachable.
   const inboxListShown = !wide && (narrow ? inboxShown : !state.listHidden);
-  const right = state.sidebarSide === "right";
   const tab = state.view.kind !== "main";
   const jobs = state.view.kind === "jobs";
-  const sideLabel = right ? "사이드바는 왼쪽으로, Main은 오른쪽으로 이동" : "사이드바는 오른쪽으로, Main은 왼쪽으로 이동";
   const themeLabel = state.theme === "system" ? `테마: 시스템 (${dark ? "다크" : "라이트"}) · 누르면 라이트` : state.theme === "light" ? "테마: 라이트 · 누르면 다크" : "테마: 다크 · 누르면 시스템";
   // The frame's measured width: what the columns may take without squeezing the body below its reading width. The first
   // paint has no measurement yet and shows the saved widths; the layout effect fills it in before the next paint.
@@ -281,13 +279,7 @@ export function Desktop() {
   return (
     <div
       ref={frame}
-      className={cx(
-        "frame desk relative grid h-full",
-        right
-          ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)] [grid-template-areas:'aux_body_side']`
-          : `grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'side_body_aux']`,
-      )}
-      data-side={state.sidebarSide}
+      className="frame desk relative grid h-full grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'side_body_aux']"
       data-narrow={narrow}
       data-main-wide={wide}
       style={columns}
@@ -296,10 +288,9 @@ export function Desktop() {
       <aside
         aria-label="Workspace"
         className={cx(
-          "sidebar flex min-w-0 flex-col overflow-hidden border-hair bg-chrome",
-          right ? "border-l" : "border-r",
+          "sidebar flex min-w-0 flex-col overflow-hidden border-r border-hair bg-chrome",
           narrow ? "z-5 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.18)] [grid-area:body]" : "[grid-area:side]",
-          narrow && (right ? "justify-self-end" : "justify-self-start"),
+          narrow && "justify-self-start",
         )}
         hidden={!sideShown}
         onClick={onSidebarClick}
@@ -369,9 +360,6 @@ export function Desktop() {
             </button>
             <button type="button" className={cx(TB, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
               <Icon name="settings" />
-            </button>
-            <button type="button" className={cx(TB, "toggle-side")} title={sideLabel} aria-label={sideLabel} onClick={() => actions.setSidebarSide(right ? "left" : "right")}>
-              <Icon name="swap" />
             </button>
             <button type="button" className={cx(TB, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
               <Icon name={dark ? "sun" : "moon"} />
@@ -471,9 +459,8 @@ export function Desktop() {
       <aside
         aria-label="Main"
         className={cx(
-          "mainbar flex min-h-0 min-w-0 flex-col border-hair bg-paper",
-          right ? "border-r" : "border-l",
-          wide ? cx("z-10 mt-11", right ? "[grid-column:1/3]" : "[grid-column:2/4]") : "[grid-area:aux]",
+          "mainbar flex min-h-0 min-w-0 flex-col border-l border-hair bg-paper",
+          wide ? "z-10 mt-11 [grid-column:2/4]" : "[grid-area:aux]",
         )}
         hidden={hidden}
       >
@@ -499,10 +486,10 @@ export function Desktop() {
         <PaneGutter
           pane="sidebar"
           label="Workspace 사이드바"
-          edge={right ? "left" : "right"}
+          edge="right"
           width={fitted.sidebar}
           max={maxOf("sidebar")}
-          anchor={right ? { right: fitted.sidebar - 12 } : { left: fitted.sidebar - 12 }}
+          anchor={{ left: fitted.sidebar - 12 }}
           onWidth={resizeTo("sidebar")}
           onReset={reset("sidebar")}
           onFold={() => setSidebarShown(false)}
@@ -513,10 +500,10 @@ export function Desktop() {
         <PaneGutter
           pane="main"
           label="Main"
-          edge={right ? "right" : "left"}
+          edge="left"
           width={fitted.main}
           max={maxOf("main")}
-          anchor={right ? { left: fitted.main - 12 } : { right: fitted.main - 12 }}
+          anchor={{ right: fitted.main - 12 }}
           onWidth={resizeTo("main")}
           onReset={reset("main")}
           onFold={() => actions.setMainHidden(true)}

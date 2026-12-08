@@ -33,7 +33,6 @@ export interface SavedChoices {
   readonly mainHidden?: boolean;
   readonly listHidden?: boolean;
   readonly sidebarHidden?: boolean;
-  readonly sidebarSide?: string;
   readonly sidebarWidth?: number;
   readonly inboxWidth?: number;
   readonly mainWidth?: number;
@@ -120,7 +119,6 @@ export interface State {
   // Reported by the shell, read by the palette's list label.
   inboxListShown: boolean;
   sidebarHidden: boolean;
-  sidebarSide: "left" | "right";
   // How wide each adjustable desktop column is, in px: the Workspace sidebar, the Inbox list and Main. Kept between
   // visits; the shell fits them to the window (widths.ts), so a saved width never squeezes the body away.
   sidebarWidth: number;
@@ -185,7 +183,6 @@ export function initialState(saved: SavedChoices = {}): State {
     phoneList: false,
     inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
-    sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
     sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
     inboxWidth: clampWidth("inbox", saved.inboxWidth ?? PANE_DEFAULT.inbox),
     mainWidth: clampWidth("main", saved.mainWidth ?? PANE_DEFAULT.main),

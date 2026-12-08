@@ -14,8 +14,6 @@ const PATHS = {
   panel: "M4 4h16v16H4zM4 15h16",
   // Main's toggle: a frame with its right column marked.
   main: "M4 4h16v16H4zM15 4v16",
-  // Swaps which side the sidebar and Main sit on.
-  swap: "M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4",
   close: "M6 6l12 12M18 6L6 18",
   // A zoom step out of the diagram viewer's pill.
   minus: "M5 12h14",
