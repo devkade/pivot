@@ -83,13 +83,18 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const now = rt.now();
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
-    const effect = applyReport(state, checked, seq, now);
-    await setReportSeq(tx, input.ticketId, seq);
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
     // the Executor wrote the parts, the core owns the layout and the Ticket facts. Text and evidence are not capped by
-    // the Report contract, so a surface that cannot fit them is left off and the Report draws as it did before surfaces.
+    // the Report contract, so a legacy Report whose surface cannot fit them is stored without one and draws as text.
+    // Explicit parts are the new write contract: if they cannot be stored as a surface, the call is refused before the
+    // Ticket state changes so the Executor can shorten the content in the same call (design #4.5).
     const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+    if (lowered === undefined && parts !== undefined) {
+      throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
+    }
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
+    const effect = applyReport(state, checked, seq, now);
+    await setReportSeq(tx, input.ticketId, seq);
     // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
     const interviewSurface =
