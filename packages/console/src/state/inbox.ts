@@ -155,7 +155,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
     decide: decide.sort(oldest),
     report: report.sort(newest),
     aside: aside.sort(oldest),
-    handled: handled.sort((a, b) => b.handledAt - a.handledAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
+    handled: handled.sort((a, b) => b.handledAt - a.handledAt || b.receivedAt - a.receivedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
   };
 }
 

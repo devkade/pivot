@@ -88,6 +88,24 @@ test("handled: one row per handled Report, newest first, named after its Ticket 
   );
 });
 
+test("handled: one sweep time orders by the Report's arrival, newest first (#401)", () => {
+  // The deploy sweep handles the backlog in one batch, so every row carries the same `at`; its Report's received time is
+  // the only order left.
+  const tickets = ["old", "newest", "middle"].map((ticketId) =>
+    ticket({ ticketId, latestReport: report("ready", `${ticketId} done`, ticketId === "old" ? AT - 3000 : ticketId === "newest" ? AT - 1000 : AT - 2000) }),
+  );
+  const sweep = AT + 500;
+  const sections = inboxSections(
+    tickets,
+    marks({
+      old: { handled: { receivedAt: AT - 3000, state: "ready", text: "old done", at: sweep, how: "bulk" } },
+      newest: { handled: { receivedAt: AT - 1000, state: "ready", text: "newest done", at: sweep, how: "bulk" } },
+      middle: { handled: { receivedAt: AT - 2000, state: "ready", text: "middle done", at: sweep, how: "bulk" } },
+    }),
+  );
+  assert.deepEqual(sections.handled.map((row) => row.ticketId), ["newest", "middle", "old"], "the newest Report first, not the id's order");
+});
+
 test("only ready, failed and dropped Reports wait for 처리", () => {
   assert.deepEqual(["ready", "failed", "dropped"].map(isResult), [true, true, true]);
   assert.deepEqual(["progress", "idle", "blocked", "faulted"].map(isResult), [false, false, false, false]);
