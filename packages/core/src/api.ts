@@ -371,8 +371,8 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
-  /** The newest Report the Ticket took. */
-  readonly latestReport?: Report & { readonly receivedAt: number };
+  /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
+  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -405,12 +405,13 @@ export interface TicketSummary {
   readonly latest?: string;
   /**
    * The newest Report (the outcome for an ended Ticket) as its own fields, without evidence or picture: what a list
-   * of arrivals reads, text clipped and `receivedAt` naming the one report a person has or has not seen.
+   * of arrivals reads, text clipped, `receivedAt` and `seq` naming the one report a person has or has not seen.
    */
   readonly latestReport?: {
     readonly state: ReportState;
     readonly text: string;
     readonly receivedAt: number;
+    readonly seq?: number;
   };
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
@@ -577,6 +578,12 @@ export interface ConversationEntry {
     readonly surfaceUnreadable?: boolean;
     /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
     readonly interview?: ReportSurface;
+    /**
+     * The Report's place in the Ticket's report count, and when the core accepted it. Both name the same accepted Report
+     * the Ticket summary names, so a reader can show that one card and not a newer or older one.
+     */
+    readonly seq?: number;
+    readonly receivedAt?: number;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {

@@ -117,7 +117,15 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   function focusReport(rows: HTMLElement) {
     const focus = state.reportFocus;
     if (focus === undefined || view.kind !== "main") return;
-    const card = [...rows.querySelectorAll<HTMLElement>(".row.report")].filter((row) => row.dataset.reportTicket === focus.ticketId).at(-1);
+    // The exact accepted Report, not simply the Ticket's newest card: an earlier card stays until the report the row
+    // names is drawn. `seq` names it; a record from before the count matches by the time the core accepted it.
+    const card = [...rows.querySelectorAll<HTMLElement>(".row.report")]
+      .filter((row) => {
+        if (row.dataset.reportTicket !== focus.ticketId) return false;
+        if (focus.seq !== undefined && row.dataset.reportSeq !== undefined) return Number(row.dataset.reportSeq) === focus.seq;
+        return focus.receivedAt > 0 && Number(row.dataset.reportAt) === focus.receivedAt;
+      })
+      .at(-1);
     // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
     if (card === undefined || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });

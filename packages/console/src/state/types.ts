@@ -100,6 +100,9 @@ export interface Entry {
     readonly surfaceUnreadable?: boolean;
     /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
     readonly interview?: { readonly messages: SurfaceMessages };
+    /** The accepted Report's place in the Ticket's count, and when the core accepted it (core ConversationEntry.report). */
+    readonly seq?: number;
+    readonly receivedAt?: number;
   };
   readonly tag?: string;
   readonly role?: string;
@@ -119,7 +122,7 @@ export interface Ticket {
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
   readonly questions?: readonly Question[];
 }
 

@@ -88,12 +88,15 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       assert.ok(report.args?.includes(LONG), "args hold a 9000-character report whole");
       const mainReport = all.items.find((entry) => entry.kind === "report");
       assert.ok(mainReport?.text.includes(LONG), "Main's report entry holds the 9000-character text whole, not cut at 8000");
+      const ticketView = await core.read({ kind: "ticket", ticketId });
       assert.deepEqual(
         { state: mainReport?.report?.state, text: mainReport?.report?.text, evidence: mainReport?.report?.evidence, ticketId: mainReport?.report?.ticketId },
         { state: "ready", text: LONG, evidence: "cat hello.txt printed hi", ticketId },
         "the Report's own fields, apart from Main's relay lines",
       );
       assert.equal(mainReport?.report?.surface?.messages.length, 3, "the Report carries its A2UI surface");
+      assert.equal(mainReport?.report?.seq, ticketView?.latestReport?.seq, "the entry names the same accepted Report the Ticket view does");
+      assert.equal(typeof mainReport?.report?.receivedAt, "number", "the entry carries the time the core accepted the Report, not the time Main placed it");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
       assert.ok(executor.items.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.callId === report.callId));
     });

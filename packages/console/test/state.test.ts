@@ -850,15 +850,15 @@ test("the Inbox workspace returns to the Ticket it had open and tells the shell 
 test("an Inbox report row opens Main on the card and is read only once that card is drawn", () => {
   const { actions, store, stored } = harness();
   actions.open(ticket("T2"));
-  actions.openReport(ticket("T1"), 500);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
   assert.deepEqual(store.state.view, MAIN, "Main opens, where the core admitted the report");
   assert.equal(store.state.inboxRead.get("T1"), undefined, "opening alone leaves it unread");
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500 }, "Main is asked to show that card");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "Main is asked to show that exact card");
   assert.equal(stored.get("pivot.inbox.read"), undefined, "nothing is stored before the card is drawn");
 
   actions.reportShown("T2");
   assert.equal(store.state.inboxRead.get("T1"), undefined, "another Ticket's card does not read this one");
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500 }, "and the focus stays");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "and the focus stays");
 
   actions.reportShown("T1");
   assert.equal(store.state.inboxRead.get("T1"), 500, "the drawn card reads the report");
@@ -869,22 +869,22 @@ test("an Inbox report row opens Main on the card and is read only once that card
 
 test("a read mark never moves back, and opening another view ends a report focus", () => {
   const { actions, store } = harness();
-  actions.openReport(ticket("T1"), 500);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 1 });
   actions.reportShown("T1");
-  actions.openReport(ticket("T1"), 400);
+  actions.openReport(ticket("T1"), { receivedAt: 400, seq: 2 });
   actions.reportShown("T1");
   assert.equal(store.state.inboxRead.get("T1"), 500, "an older report leaves the newer one read");
-  actions.openReport(ticket("T1"), 600);
+  actions.openReport(ticket("T1"), { receivedAt: 600, seq: 3 });
   actions.reportShown("T1");
   assert.equal(store.state.inboxRead.get("T1"), 600, "a newer one is read next");
 
-  actions.openReport(ticket("T1"), 700);
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 700 });
+  actions.openReport(ticket("T1"), { receivedAt: 700, seq: 4 });
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 700, seq: 4 });
   actions.open(ticket("T2"));
   assert.equal(store.state.reportFocus, undefined, "a Ticket opens without a report to point at");
-  actions.openReport(ticket("T2"), 700);
+  actions.openReport(ticket("T2"), { receivedAt: 700, seq: 5 });
   actions.open(MAIN);
-  assert.deepEqual(store.state.reportFocus, { ticketId: "T2", receivedAt: 700 }, "Main keeps the focus its row set");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T2", receivedAt: 700, seq: 5 }, "Main keeps the focus its row set");
 });
 
 test("saved read marks drop what is not a Ticket id and a positive time", () => {

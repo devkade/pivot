@@ -46,7 +46,16 @@ export interface FakeEntry {
   readonly thinkingLevel?: string;
   readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
   /** `report` only: the Executor's own fields, as the core serves them (widen by kind in a test fixture). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: unknown; readonly surface?: unknown };
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: unknown;
+    readonly surface?: unknown;
+    readonly seq?: number;
+    readonly receivedAt?: number;
+  };
 }
 
 export interface FakeTicket {
@@ -65,7 +74,7 @@ export interface FakeTicket {
   /** Its open questions, oldest first, as the core lists them. */
   readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
   /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
 }
 
 export interface ConsoleFixture {

@@ -224,7 +224,7 @@ test("RT8: title, startedAt and updatedAt follow every kind of activity, with ex
     view = await viewOf(world, ticketId);
     assert.equal(view.latestReport?.receivedAt, T0 + 500);
     assert.equal(view.updatedAt, T0 + 500, "a Report");
-    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "progress", text: "halfway", receivedAt: T0 + 500 }, "the summary carries the newest Report itself");
+    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "progress", text: "halfway", receivedAt: T0 + 500, seq: 1 }, "the summary carries the newest Report itself");
 
     clock.set(T0 + 1000);
     await world.deliver(ticketId, startThread, "a follow-up");
@@ -243,7 +243,7 @@ test("RT8: title, startedAt and updatedAt follow every kind of activity, with ex
     assert.equal(view.outcome?.endedAt, T0 + 3000);
     assert.equal(view.updatedAt, T0 + 3000, "the outcome");
     assert.equal(view.startedAt, T0);
-    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "ready", text: "all done", receivedAt: T0 + 3000 }, "an ended Ticket's outcome is its newest Report");
+    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "ready", text: "all done", receivedAt: T0 + 3000, seq: 2 }, "an ended Ticket's outcome is its newest Report");
   });
 });
 

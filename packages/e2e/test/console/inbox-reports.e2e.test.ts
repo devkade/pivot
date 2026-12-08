@@ -36,7 +36,7 @@ const table = {
   ],
 };
 
-const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT };
+const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT, seq: 1 };
 
 test("a Report arrives in the Inbox, opens on the card Main holds, and is read only once drawn", async () => {
   const fixture = await startConsole({
@@ -48,7 +48,7 @@ test("a Report arrives in the Inbox, opens on the card Main holds, and is read o
         status: "blocked",
         updatedAt: AT - 1000,
         questions: [{ id: "q1", text: "호환되는 설치 패키지가 없습니다. 버전을 바꿀까요?", blocking: true, askedAt: AT - 2000 }],
-        latestReport: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", receivedAt: AT - 1000 },
+        latestReport: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", receivedAt: AT - 1000, seq: 1 },
       },
     ],
     entries: {
@@ -61,14 +61,14 @@ test("a Report arrives in the Inbox, opens on the card Main holds, and is read o
           at: AT - 1000,
           kind: "report",
           text: "[report ticket T2] state: blocked; reply in thread fake\n호환이 없어 세 번 실패했습니다.",
-          report: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", ticketId: "T2" },
+          report: { state: "blocked", text: "호환이 없어 세 번 실패했습니다.", ticketId: "T2", seq: 1, receivedAt: AT - 1000 },
         },
         {
           id: "r1",
           at: AT,
           kind: "report",
           text: "[report ticket T1] state: progress; reply in thread fake\n벤치 B 62% · 08:45 종료 예상",
-          report: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", picture: table },
+          report: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", picture: table, seq: 1, receivedAt: AT },
         },
       ],
     },
@@ -103,10 +103,62 @@ test("a Report arrives in the Inbox, opens on the card Main holds, and is read o
     assert.match((await page.locator(".inbox-seen").textContent()) ?? "", /벤치 B 62%/, "the read mark survives the reload");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "and does not come back unread");
 
-    fixture.update("T1", { latestReport: { state: "ready", text: "벤치 B 완료 · 9,840/10,000", receivedAt: AT + 5000 } });
+    fixture.update("T1", { latestReport: { state: "ready", text: "벤치 B 완료 · 9,840/10,000", receivedAt: AT + 5000, seq: 2 } });
     await page.reload();
     await page.waitForSelector('.inbox-report:has-text("벤치 B 완료")');
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "a newer Report than the mark is fresh again");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
+
+test("an arrival waits for its own card when an older report is already in Main", async () => {
+  // The Ticket summary moves before Main's queue places the entry: the older card is on screen, the newer arrival is
+  // already listed. Opening it must not take the older card and mark the newer report read.
+  const fixture = await startConsole({
+    tickets: [{ ticketId: "T1", title: "벤치 B 실행", status: "working", updatedAt: AT, latestReport: { state: "progress", text: "이전 보고", receivedAt: AT, seq: 1 } }],
+    entries: {
+      T1: [{ id: "e1", at: AT - 9000, kind: "assistant", text: "running bench B" }],
+      main: [
+        {
+          id: "r1",
+          at: AT,
+          kind: "report",
+          text: "[report ticket T1] state: progress; reply in thread fake\n이전 보고",
+          report: { state: "progress", text: "이전 보고", ticketId: "T1", seq: 1, receivedAt: AT },
+        },
+      ],
+    },
+  });
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
+  try {
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="1"]');
+    // A newer Report is accepted: the Ticket list sees it first, while Main is busy and has not placed its entry.
+    fixture.update("T1", { latestReport: { state: "ready", text: "새 보고", receivedAt: AT + 1000, seq: 2 } });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForSelector('.inbox-report:has-text("새 보고")');
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1);
+
+    await page.click('.inbox-report:has-text("새 보고")');
+    // Two frames: the focus pass has run against the cards Main holds.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
+    assert.equal(await page.locator('.conv[data-view="main"] .row.report[data-report-seq="1"][data-report-focus]').count(), 0, "the older card is not the arrival");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "the arrival stays unread until its own card is drawn");
+
+    fixture.push("main", [
+      {
+        id: "r2",
+        at: AT + 1200,
+        kind: "report",
+        text: "[report ticket T1] state: ready; reply in thread fake\n새 보고",
+        report: { state: "ready", text: "새 보고", ticketId: "T1", seq: 2, receivedAt: AT + 1000 },
+      },
+    ]);
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="2"][data-report-focus]');
+    await page.waitForSelector(".inbox-seen");
+    assert.match((await page.locator(".inbox-seen").textContent()) ?? "", /새 보고/, "the arrival is read only after its own card");
+    assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 0);
   } finally {
     await context.close();
     await fixture.close();

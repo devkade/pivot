@@ -29,6 +29,9 @@ function latestToldOf(deliveries: readonly { readonly context?: string; readonly
 export async function ticketView(rt: ReadRuntime, record: TicketRecord, generations: number): Promise<TicketView> {
   const input = inputOf(record);
   const recordDoc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
+  // The Report count the Ticket has reached: the accepted Report's own place, so a reader can tell one card from the next.
+  // Absent on a record written before the count existed, and an older Report then matches by its accept time alone.
+  const reportSeq = recordDoc !== undefined && recordDoc.reportSeq > 0 ? recordDoc.reportSeq : undefined;
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
@@ -64,7 +67,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
       status,
       questions: [],
       assignments: generations,
-      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
+      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt, ...(reportSeq === undefined ? {} : { seq: reportSeq }) },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
   }
@@ -98,6 +101,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
             ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,
+            ...(reportSeq === undefined ? {} : { seq: reportSeq }),
           },
         }
       : {}),
