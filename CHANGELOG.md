@@ -534,6 +534,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Opening a Report that is not a result (progress, idle, blocked) in the Inbox no longer sends a note to Main or to the
+  Ticket's Executor. The Inbox still marks the Report read and handled, but a reading is quiet, so an Executor that
+  reported and stopped is not woken to answer a note that says no reply is needed, which had it report again and
+  refresh the Inbox in a loop (`packages/core/test/inbox.test.ts`).
 - A Mermaid fence that does not parse no longer leaves Mermaid's "Syntax error" diagram at the bottom of the page,
   outside the card: the renderer suppresses its own error drawing, so the fence keeps its source and the note inside the
   card and nothing is appended to the page body (`report-picture.e2e.test.ts`).

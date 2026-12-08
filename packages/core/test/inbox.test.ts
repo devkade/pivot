@@ -1,6 +1,7 @@
 // The Inbox's handled state: what opening a Report does to it, what the 처리 action and a reply to Main do, what undo and
 // set-aside keep, and the one deploy sweep that closes the backlog. The rules are the person-visible ones from
-// research/pivot-inbox-design/decisions.md; the durable part is InboxMarksDoc, which a phone and a desktop share.
+// research/pivot-inbox-design/decisions.md; the durable part is InboxMarksDoc, which a phone and a desktop share. A
+// reading is quiet: it records the handling and sends nothing, because a note would wake the run that just reported.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
@@ -71,6 +72,12 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
     const [question] = (await viewOf(pivot, ticketId)).questions;
     assert.ok(question?.id !== undefined);
 
+    // Reading the Report that carries the question answers nothing: the question stays open and the Ticket keeps waiting.
+    const read = await pivot.core.inbox({ kind: "seen", ticketId });
+    assert.equal(read.marks[ticketId]?.handled?.how, "read", "the Report was read");
+    assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question is still open");
+    assert.equal((await viewOf(pivot, ticketId)).status, "attention", "and the Ticket still waits on it");
+
     const aside = await pivot.core.inbox({ kind: "aside", ticketId, questionId: question.id });
     assert.deepEqual(aside.marks[ticketId]?.aside, [question.id]);
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question stays open, unanswered");
@@ -81,14 +88,52 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
   });
 });
 
-test("IN4: handling tells Main, and the Ticket's Executor while its period is open", TEST_OPTIONS, async () => {
+test("IN4: reading a Report that is not a result handles it and sends nothing to Main or the Executor", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));
+  await withAttention({ exec }, async (world) => {
+    const { pivot, executor, telemetry, main } = world;
+    const { ticketId } = await world.ticket();
+    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the progress Report to be accepted");
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    const mainCalls = main.calls.length;
+    const execCalls = exec.calls.length;
+
+    const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+    assert.equal(seen.marks[ticketId]?.handled?.how, "read", "the mark still says the reading handled it");
+    assert.equal(seen.marks[ticketId]?.seen?.seq, 1, "and that the Report was opened");
+
+    // The reading is the whole of the handling, so nothing is sent: Main's context is spared a note it must read, and the
+    // run that reported is not woken to answer it (which is what starts the read-and-report loop).
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
+    assert.equal(main.calls.length, mainCalls, "Main made no turn for a note");
+    const messages = await pivot.probe.mainMessages();
+    assert.deepEqual(
+      messages.filter((message) => message.role === "user" && message.text.includes("[inbox]")),
+      [],
+      "Main was told nothing",
+    );
+    assert.equal(executor.deliveries.length, 0, "the Executor was handed nothing");
+    assert.equal(exec.calls.length, execCalls, "and its model made no request");
+
+    // A repeat, and a second read after the settle, still send nothing, and no reading started another Report.
+    assert.deepEqual((await pivot.core.inbox({ kind: "seen", ticketId })).marks[ticketId], seen.marks[ticketId]);
+    assert.equal(executor.deliveries.length, 0);
+    assert.equal((await latestOf(pivot, ticketId))?.seq, 1, "the Report the reading handled is still the newest one");
+  });
+});
+
+test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while its period is open", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry } = world;
     const { ticketId } = await world.ticket();
     await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the progress Report to be accepted");
-
+    // Put the reading aside so the decision to handle it is the person's own, on a Report whose period is still open.
     await pivot.core.inbox({ kind: "seen", ticketId });
+    await pivot.core.inbox({ kind: "unhandle", ticketId });
+
+    const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "explicit" });
+    assert.equal(handled.marks[ticketId]?.handled?.how, "explicit");
     await withTimeout(executor.whenDelivered(1), "the Executor's note");
     assert.match(executor.deliveries[0]!.input, /handled your report \(progress\)/);
     await withTimeout(pivot.probe.mainIdle(), "Main to read the note");
@@ -97,13 +142,10 @@ test("IN4: handling tells Main, and the Ticket's Executor while its period is op
       messages.some((message) => message.role === "user" && message.text.includes("[inbox]")),
       "Main was told which Report was handled",
     );
-    // A repeat sends no second note.
-    await pivot.core.inbox({ kind: "seen", ticketId });
-    assert.equal(executor.deliveries.length, 1);
   });
 });
 
-test("IN5: opening the upgraded store marks the backlog handled once, and later Reports start unhandled", TEST_OPTIONS, async () => {
+test("IN6: opening the upgraded store marks the backlog handled once, and later Reports start unhandled", TEST_OPTIONS, async () => {
   const base = new MemoryStorage();
   const storage = shield(base);
   const main = scripted(() => say("ok"));

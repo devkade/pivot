@@ -429,9 +429,9 @@ export interface TicketsWhere {
 }
 
 /**
- * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report), with the 처리
- * action (`explicit`), by answering Main about it (`reply`), or by the one deploy-time sweep that closed the backlog
- * (`bulk`).
+ * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report, and the one way of
+ * handling that tells nobody), with the 처리 action (`explicit`), by answering Main about it (`reply`), or by the one
+ * deploy-time sweep that closed the backlog (`bulk`).
  */
 export type InboxHow = "read" | "explicit" | "reply" | "bulk";
 
@@ -907,7 +907,8 @@ export interface Core {
 
   /**
    * One Inbox write, answered with every mark as it now stands. A `seen` Report that is not a result (`progress`, `idle`,
-   * `blocked`) is handled by that alone; a `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
+   * `blocked`) is handled by that alone and sends nothing: a reading is quiet, where an explicit 처리가 would tell Main
+   * and wake an Executor for no decision. A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
    * note to Main and, for a Report whose Ticket's period is still open, a delivery to its Executor; a `bulk` sweep at
    * open sends none. `handle` and `seen` name the Report the page showed, so a page holding a Report newer than this
    * Ticket's changes nothing. Every action is idempotent; a repeat returns the same marks and sends nothing again.

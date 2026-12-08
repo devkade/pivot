@@ -5,8 +5,9 @@
 //
 // Two rules come from the owner's decisions (research/pivot-inbox-design/decisions.md): a progress Report (any state that
 // is not an ending one) is handled by being opened, and a result Report (ready, failed, dropped) waits for the 처리 action
-// or an answer to Main. Handling tells Main, and the Ticket's Executor while its period is still open; the one bulk sweep
-// at deploy stays quiet.
+// or an answer to Main. An explicit 처리 tells Main, and the Ticket's Executor while its period is still open; a reading
+// tells nobody, since the run that reported need not be woken for news it can do nothing with. The one bulk sweep at
+// deploy stays quiet too.
 
 import type { InboxAction, InboxHow, InboxMarks, InboxReportRef, TicketId } from "./api.ts";
 import type { ReportState } from "@pivot/extension-api";
@@ -160,7 +161,8 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
 
 /**
  * One Inbox write. The mark and Main's note commit together; the Executor's delivery follows the commit and is
- * best-effort, because a sealed period has nobody to tell and a closing core may fail the hand-over.
+ * best-effort, because a sealed period has nobody to tell and a closing core may fail the hand-over. A mark handled by a
+ * reading has neither: it commits alone.
  */
 export async function inboxAction(rt: Runtime, input: InboxAction): Promise<InboxMarks> {
   const action = checked(input);
@@ -186,7 +188,10 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         const applied = applyReportMark(mark, latest, action, now);
         if (!applied.changed) return undefined;
         marks.marks[action.ticketId] = mark;
-        if (applied.handled === undefined) return undefined;
+        // A reading is the whole of the handling and says nothing. A note to Main is another turn and another cache read
+        // for news it took no part in, and a note to the Executor wakes a run that had reported and stopped, which reports
+        // again and refreshes the Inbox for the next reading to wake it once more.
+        if (applied.handled === undefined || applied.handled === "read") return undefined;
         const note = handledOf(action.ticketId, record, latest, applied.handled);
         await rt.root.admit(tx, {
           type: "input",
