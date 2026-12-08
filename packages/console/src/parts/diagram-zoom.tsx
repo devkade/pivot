@@ -3,6 +3,7 @@
 // by Escape or the close button (#392). Mermaid's diagrams and the page's own share this.
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useConsole } from "../lib/console.tsx";
 
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 8;
@@ -67,6 +68,7 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
   readonly returnTo: RefObject<HTMLButtonElement | null>;
   readonly onClose: () => void;
 }) {
+  const { actions } = useConsole();
   const dialog = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -123,13 +125,19 @@ function DiagramViewer({ art, label, returnTo, onClose }: {
     return () => element.removeEventListener("wheel", onWheel);
   }, []);
 
+  // The viewer is a modal in the app's own guard (#392): the page behind it is inert and its shortcuts hear nothing
+  // while this is open. Focus goes back only after that change has rendered, or an inert opener cannot take it.
   useLayoutEffect(() => {
+    actions.setDiagramOpen(true);
     close.current?.focus();
     const back = returnTo.current;
     return () => {
-      if (back?.isConnected) back.focus();
+      actions.setDiagramOpen(false);
+      requestAnimationFrame(() => {
+        if (back?.isConnected) back.focus();
+      });
     };
-  }, [returnTo]);
+  }, [actions, returnTo]);
 
   // On the document, not the dialog: a click on the stage leaves focus on the page body, and Escape must still close.
   useEffect(() => {

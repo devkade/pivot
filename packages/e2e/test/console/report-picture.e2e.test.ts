@@ -171,12 +171,23 @@ for (const { viewport, name } of viewports) {
         const viewer = page.locator(".diagram-zoom");
         await viewer.waitFor();
         assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+        await page.waitForSelector("#app[inert]");
+        await page.keyboard.press("Control+KeyK");
+        assert.equal(await page.isVisible(".command-palette"), false, "a global shortcut does not open the palette over the viewer");
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await page.evaluate(() => document.activeElement?.closest(".diagram-zoom") !== null), "Shift+Tab stays in the viewer");
         assert.deepEqual(await page.evaluate(() => {
           const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
           return ids.filter((id, index) => ids.indexOf(id) !== index);
         }), [], "the viewer's copy renames every id instead of duplicating the card's");
         await shot(page, `mermaid-viewer-${name}`);
         const fittedPercent = await percent();
+        await page.keyboard.press("Equal");
+        assert.ok((await percent()) > fittedPercent, "+ zooms the viewer");
+        const beforeArrow = await page.locator(".diagram-zoom-art").boundingBox();
+        await page.keyboard.press("ArrowRight");
+        const afterArrow = await page.locator(".diagram-zoom-art").boundingBox();
+        assert.ok(Math.abs((afterArrow?.x ?? 0) - (beforeArrow?.x ?? 0) - 48) < 1, "an arrow key pans the drawing in the viewer");
         await page.click(".diagram-zoom-in");
         const zoomedPercent = await percent();
         assert.ok(zoomedPercent > fittedPercent, `확대 raises the scale (${fittedPercent}% -> ${zoomedPercent}%)`);
@@ -203,7 +214,9 @@ for (const { viewport, name } of viewports) {
 
         await page.keyboard.press("Escape");
         await viewer.waitFor({ state: "detached" });
-        assert.match((await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "")), /크게 보기/, "closing gives focus back to the diagram");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("크게 보기") ?? false);
+        await page.waitForSelector("#app:not([inert])");
+        assert.equal(await page.getAttribute("#app", "inert"), null, "the page is no longer inert after the viewer closes");
         await page.keyboard.press("Enter");
         await viewer.waitFor();
         await page.click(".diagram-zoom-close");

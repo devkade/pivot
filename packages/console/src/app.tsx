@@ -35,6 +35,9 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
 function handleKey(event: KeyboardEvent, console: Console) {
   const { store, actions } = console;
   const { state } = store;
+  // The diagram viewer owns the keyboard while it is open: its controls zoom, pan and close, and nothing behind hears a
+  // shortcut or changes (#392). Its Escape is captured by the viewer before this handler, which closes it.
+  if (state.diagramOpen) return;
   if (isSheetKey(event)) {
     event.preventDefault();
     actions.setSheetOpen(!state.sheetOpen);
@@ -161,7 +164,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status", "palette", "workspace");
+  const { store, actions, state } = useStore("status", "palette", "workspace", "diagram");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -171,7 +174,7 @@ export function App() {
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
         href="#body"
-        inert={state.paletteOpen || state.workspaceOpen}
+        inert={state.paletteOpen || state.workspaceOpen || state.diagramOpen}
         onClick={(event) => {
           event.preventDefault();
           const content = contentOf(kind, store.state);
@@ -182,7 +185,7 @@ export function App() {
       >
         본문으로 건너뛰기
       </a>
-      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen}>
+      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen || state.diagramOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       <div
