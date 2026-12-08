@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
@@ -76,6 +76,9 @@ export interface State {
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
   access: Access | undefined;
+  // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
+  // check, where the header draws no chip at all).
+  update: UpdateInfo | undefined;
   // The panel of Jobs, Models and Extensions.
   panelOpen: boolean;
   panelTab: string | undefined;
@@ -156,6 +159,7 @@ export function initialState(saved: SavedChoices = {}): State {
     caret: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
+    update: undefined,
     panelOpen: saved.panelOpen === true,
     panelTab: saved.panelTab,
     finishedOpen: saved.finishedOpen === true,
@@ -188,12 +192,12 @@ export function initialState(saved: SavedChoices = {}): State {
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
- * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
+ * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
  * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `status`, `echo` (viewKey).
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
+  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
   | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "status" | "echo";
 
 export interface Store {

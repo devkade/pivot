@@ -12,6 +12,8 @@ const post = (path: string, body: unknown): ReturnType<typeof parseRequest> => p
 
 test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(get("/api/health"), { ok: true, request: { kind: "health" } });
+  assert.deepEqual(get("/api/update"), { ok: true, request: { kind: "update" } }, "the checkout's stand against its origin is a read");
+  assert.equal(post("/api/update", {}).ok, false, "and nothing is written to it");
   assert.deepEqual(get("/api/tickets/t-1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } });
   assert.deepEqual(get("/api/tickets/t-1/file", "path=out/report.html"), { ok: true, request: { kind: "file", ticketId: "t-1", path: "out/report.html" } });
   assert.equal(get("/api/tickets/t-1/file").ok, false, "a file read names its path");

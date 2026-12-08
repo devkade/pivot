@@ -3,6 +3,7 @@ import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
+import { updateOff, type UpdateState } from "../update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 import { readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
@@ -36,6 +37,9 @@ export interface HandleDeps {
   readonly entries?: EntriesPanel;
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
+  // This checkout's stand against its origin (update-check.ts). Absent: the update check is off, and `/api/update`
+  // answers `unavailable` so the console draws no chip at all.
+  readonly update?: () => Promise<UpdateState>;
 }
 
 // What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
@@ -200,6 +204,10 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     case "access":
       return json({ ...(deps.access() as object), identity: deps.identity });
+
+    // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
+    case "update":
+      return json(deps.update === undefined ? updateOff() : await deps.update());
 
     case "health":
       return json({ entries: await need().read({ kind: "health" }) });

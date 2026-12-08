@@ -3,7 +3,7 @@ import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
-import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";
+import { Connection, Health, Identity, StopMain, Tailnet, Update } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { Panels } from "../parts/panels.tsx";
@@ -292,6 +292,7 @@ export function Desktop() {
       >
         <h1 className="brand m-0 text-sm font-semibold">Pivot</h1>
         <Identity />
+        <Update />
         <input
           className="title-search mx-auto h-7 min-w-32 flex-[0_1_416px] rounded-sm border border-soft bg-paper px-2 py-0 text-sm"
           type="search"

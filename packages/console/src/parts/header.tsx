@@ -5,6 +5,7 @@ import { entriesOfView, titleOf } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
 import { connectionWords, healthSummary } from "../state/status.ts";
 import { MAIN, sameView, viewKey } from "../state/store.ts";
+import { updateChip } from "../state/update.ts";
 
 /** The instance and its home, so a dev page is never mistaken for prod. */
 export function Identity() {
@@ -16,6 +17,99 @@ export function Identity() {
       <span className={cx("identity-instance text-sm font-semibold", nonDefault && "text-warn")}>{identity?.instance ?? ""}</span>
       <span className="identity-home truncate font-mono text-xs leading-auto text-mute">{identity?.home ?? ""}</span>
     </div>
+  );
+}
+
+/**
+ * The update chip: how far this checkout is behind its origin, and what an update would need afterwards. Read-only, so
+ * nothing here pulls, installs or restarts, and absent where the check is off or a host is too old to answer, leaving
+ * the header exactly as it was.
+ */
+export function Update() {
+  const { state } = useStore("update");
+  // Where the popover is drawn: under the chip, inside the window. React holds it, so a re-render keeps it.
+  const [place, setPlace] = useState<{ readonly top: number; readonly left: number; readonly width: number } | undefined>(undefined);
+  const info = state.update;
+  if (info === undefined || info.kind === "none" || info.kind === "off") return null;
+  const chip = updateChip(info, Date.now());
+  return (
+    <details
+      className="update min-w-0 flex-none font-sans text-xs leading-auto"
+      onToggle={({ currentTarget }) => {
+        // The bars that hold the chip clip their overflow, so the popover is drawn over the page, under the chip. The
+        // page's spacing is a 4 px grid, and a fixed box's insets are measured with it: snap the placement to it.
+        const summary = currentTarget.querySelector("summary");
+        if (!currentTarget.open || summary === null) return;
+        const snap = (value: number): number => Math.round(value / 4) * 4;
+        const box = summary.getBoundingClientRect();
+        const width = Math.min(360, window.innerWidth - 16);
+        setPlace({ top: snap(box.bottom + 4), left: Math.max(8, Math.min(snap(box.left), snap(window.innerWidth - width - 8))), width });
+      }}
+    >
+      <summary
+        className={cx(
+          "update-summary inline-flex min-h-(--target) cursor-pointer list-none items-center gap-1 rounded-sm px-1 whitespace-nowrap [&::-webkit-details-marker]:hidden",
+          chip.attention ? "text-warn" : "text-mute",
+        )}
+      >
+        {chip.label}
+      </summary>
+      <div
+        className="update-popover fixed z-20 m-0 flex min-w-64 flex-col gap-2 overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 font-sans text-xs leading-auto whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)] max-h-[60vh]"
+        style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px`, width: `${place.width}px` }}
+      >
+        <span className="update-heading text-ink">{chip.heading}</span>
+        {chip.warning === undefined ? null : <span className="update-warning text-warn">{chip.warning}</span>}
+        {chip.notes.length === 0 ? null : (
+          <section className="update-section update-notes flex flex-col gap-1">
+            <span className="font-semibold text-mute">Unreleased</span>
+            <ul className="m-0 list-disc pl-4">
+              {chip.notes.map((note) => (
+                <li key={note} className="py-0.5">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {chip.commits.length === 0 ? null : (
+          // One commit a line, the sha beside its subject: a list with no marker keeps the page's default indent off it.
+          <ul className="update-commits m-0 grid list-none gap-1 pl-0">
+            {chip.commits.map((commit) => (
+              <li key={commit.sha} className="flex min-w-0 gap-2">
+                <span className="flex-none font-mono text-mute">{commit.sha}</span>
+                <span className="min-w-0 truncate">{commit.subject}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {chip.needs.length === 0 ? null : (
+          <section className="update-section update-needs flex flex-col gap-1">
+            <span className="font-semibold text-mute">업데이트에 필요한 것</span>
+            <ul className="m-0 list-disc pl-4">
+              {chip.needs.map((need) => (
+                <li key={need} className="py-0.5">
+                  {need}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {chip.owed.length === 0 ? null : (
+          <section className="update-section update-owed flex flex-col gap-1">
+            <span className="font-semibold text-mute">지금 필요한 것</span>
+            <ul className="m-0 list-disc pl-4 text-warn">
+              {chip.owed.map((need) => (
+                <li key={need} className="py-0.5">
+                  {need}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <span className="update-checked text-mute">{chip.checked}</span>
+      </div>
+    </details>
   );
 }
 
