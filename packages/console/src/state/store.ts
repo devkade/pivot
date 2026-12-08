@@ -44,6 +44,9 @@ export interface State {
   view: View;
   // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
   tabs: readonly View[];
+  // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
+  // a fresh open has no job tab.
+  jobsReturnTo: View | undefined;
   tickets: readonly Ticket[];
   // Whether the latest read of the list failed, and when the list shown was read: a failed read keeps the list.
   ticketsRead: { failed: boolean; readAt: number | undefined };
@@ -139,6 +142,7 @@ export function initialState(saved: SavedChoices = {}): State {
   return {
     view: MAIN,
     tabs: saved.tabs ?? [],
+    jobsReturnTo: undefined,
     tickets: [],
     ticketsRead: { failed: false, readAt: undefined },
     conversations: new Map(),

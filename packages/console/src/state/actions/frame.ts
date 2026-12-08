@@ -62,6 +62,8 @@ export function open(ctx: Context, view: View): void {
   else setUnsaved(ctx, "mainWide", false);
   // Opening anything on the phone closes the list over it, so what was opened is what shows.
   setUnsaved(ctx, "phoneList", false);
+  // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
+  if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
   if (sameView(view, state.view)) return;
   state.view = view;
   // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
@@ -82,10 +84,16 @@ export function frameActions(ctx: Context) {
   const { state, storage, store } = ctx;
   return {
     open: (view: View) => open(ctx, view),
-    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
+    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
+     * tab returns to the view it covered when that view is still open. */
     closeTab: (view: View): void => {
-      const next = closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
+      const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
+      const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
+      const next = back === undefined
+        ? closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view)
+        : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
       if (next.tabs === state.tabs) return;
+      if (view.kind === "jobs") state.jobsReturnTo = undefined;
       // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
       setTabs(ctx, next.tabs, false);
       if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);

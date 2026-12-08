@@ -697,6 +697,29 @@ test("the job list opens as a body tab, and closing it returns to the tab it cov
   assert.equal(stored.get("pivot.tabs"), JSON.stringify(["#/ticket/T1"]));
 });
 
+test("closing the job tab returns to the tab it covered, not the neighbour a close would pick", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "A covered the job tab, even though B is its neighbour");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
+});
+
+test("reopening a job tab that is already open remembers the tab it now covers", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open({ kind: "jobs" });
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "the tab focused when the job tab was reopened");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
+});
+
 // ---- the desktop frame: body tabs, Main's sidebar, the primary sidebar --------------------------------------------
 
 test("opening a Ticket or All gives it a tab; opening Main gives none and shows Main's sidebar again", () => {
