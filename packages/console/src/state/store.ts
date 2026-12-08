@@ -129,6 +129,8 @@ export interface State {
   workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
+  // The diagram viewer (#392), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
+  diagramOpen: boolean;
   // What the last action did, said on the page's one status line.
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
@@ -185,6 +187,7 @@ export function initialState(saved: SavedChoices = {}): State {
     paletteOpen: false,
     workspaceOpen: false,
     sheetOpen: false,
+    diagramOpen: false,
     status: "",
     echoes: new Map(),
   };
@@ -194,11 +197,11 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `status`, `echo` (viewKey).
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `diagram`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "diagram" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

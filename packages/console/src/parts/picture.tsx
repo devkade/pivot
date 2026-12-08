@@ -4,6 +4,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Picture, TicketFile } from "../state/types.ts";
 import { Markdown, TableWrap } from "./markdown.tsx";
+import { DiagramZoom } from "./diagram-zoom.tsx";
 import { MermaidDiagram } from "./mermaid.tsx";
 
 export type ReadFile = (ticketId: string, path: string) => Promise<TicketFile>;
@@ -86,8 +87,8 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
       {shown === "text" ? (
         <pre className="picture-lines">{picture.messages.map((message) => `${message.from} → ${message.to}: ${message.label}`).join("\n")}</pre>
       ) : (
-        <div className="diagramwrap">
-          <svg role="img" aria-label="순서 그림" className="picture-svg picture-sequence-svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        <DiagramZoom label="순서 그림">
+          <svg role="img" aria-label="순서 그림" className="picture-svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
             <defs>
               <marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0,0 L8,4 L0,8 Z" fill="var(--soft)" />
@@ -122,7 +123,7 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
               );
             })}
           </svg>
-        </div>
+        </DiagramZoom>
       )}
     </Figure>
   );
@@ -238,7 +239,7 @@ function ChartPicture({ picture }: { readonly picture: Extract<Picture, { readon
               </span>
             ))}
           </div>
-          <div className="diagramwrap">
+          <DiagramZoom label={picture.yLabel === undefined ? "차트" : `${picture.yLabel} 차트`}>
             <svg role="img" aria-label={picture.yLabel === undefined ? "차트" : `${picture.yLabel} 차트`} className="picture-svg" width={chartWidth} height={CHART_HEIGHT} viewBox={`0 0 ${chartWidth} ${CHART_HEIGHT}`}>
               {niceTicks(yMin, yTop).map((tick) => (
                 <g key={tick}>
@@ -311,7 +312,7 @@ function ChartPicture({ picture }: { readonly picture: Extract<Picture, { readon
                 </text>
               )}
             </svg>
-          </div>
+          </DiagramZoom>
         </>
       )}
     </Figure>

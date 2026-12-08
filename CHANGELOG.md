@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
+  natural size. The card's label row carries an expand icon on hover or keyboard focus (always on a phone), and a click
+  over the drawing opens it over the page, where a bottom pill zooms, fits and goes full screen, a drag pans, and Escape
+  or the top-right close closes it (`report-picture.e2e.test.ts`).
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
