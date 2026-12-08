@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { lowerReportSurface } from "../src/report-surface.ts";
-import { checkSurface } from "../src/surface-schema.ts";
+import { checkSurface, inspectSurface } from "../src/surface-schema.ts";
 
 // The tampering tests edit a stored surface as an unknown JSON value would arrive; the types stay loose on purpose.
 interface StoredMessage {
@@ -113,4 +113,18 @@ test("the component, depth, data-node and byte limits drop the surface", () => {
   assert.ok(largeData?.updateDataModel !== undefined);
   large.messages[2] = { ...largeData, updateDataModel: { ...largeData.updateDataModel, value: { content: { lead: "x".repeat(70_000) }, records: {} } } };
   assert.equal(check(large), undefined, "over 64 KiB");
+});
+
+test("the write boundary can tell an over-limit surface from a malformed one", () => {
+  const unknown = copy();
+  const first = updateOf(unknown).components[1];
+  assert.ok(first !== undefined);
+  updateOf(unknown).components[1] = { ...first, component: "Mystery" };
+  assert.deepEqual(inspectSurface(unknown, "report"), { reason: "invalid" });
+
+  const large = copy();
+  const data = large.messages[2];
+  assert.ok(data?.updateDataModel !== undefined);
+  large.messages[2] = { ...data, updateDataModel: { ...data.updateDataModel, value: { content: { lead: "x".repeat(70_000) }, records: {} } } };
+  assert.deepEqual(inspectSurface(large, "report"), { reason: "limits" });
 });

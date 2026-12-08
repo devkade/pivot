@@ -169,3 +169,27 @@ test("the first terminal Report is final even before the period settles", { time
     assert.deepEqual(main.calls.map((last) => parseReport(last.text)?.body), [first.text]);
   });
 });
+
+test("a sizeable legacy Report is accepted and stored as plain text when no surface fits", { timeout: 30_000 }, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    // The Report contract never capped text and evidence; a surface that cannot fit them is left off, not a refusal.
+    const evidence = "x".repeat(70_000);
+    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence }), { result: "accepted", stage: "completed" });
+    await withTimeout(main.whenCalls(1), "the relayed Report");
+    await telemetry.waitEnded("pivot.ticket");
+    const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report");
+    assert.equal(entry?.report?.text, "done");
+    assert.equal(entry?.report?.evidence, evidence);
+    assert.equal(entry?.report?.surface, undefined, "no surface was stored");
+    assert.equal(entry?.report?.surfaceUnreadable, undefined, "an optional surface over a cap is not an error");
+    const ended = await core.read({ kind: "ticket", ticketId });
+    assert.equal(ended?.stage, "completed");
+    assert.equal(ended?.outcome?.evidence, evidence);
+  });
+});

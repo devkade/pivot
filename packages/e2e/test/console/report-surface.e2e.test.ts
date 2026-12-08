@@ -60,23 +60,9 @@ const full = {
   ],
 };
 
-const broken = {
-  messages: [
-    { version: "1.0", createSurface: { surfaceId: "report:T1:2", catalogId: CATALOG } },
-    {
-      version: "1.0",
-      updateComponents: {
-        surfaceId: "report:T1:2",
-        components: [
-          { id: "root", component: "Report", children: ["lead", "mystery"] },
-          { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
-          { id: "mystery", component: "Mystery", text: "not in this catalog" },
-        ],
-      },
-    },
-    { version: "1.0", updateDataModel: { surfaceId: "report:T1:2", path: "/", value: { content: { lead: "Invisible." }, records: { ticketId: "T1", state: "ready", at: AT } } } },
-  ],
-};
+// A stored surface that no longer reads is dropped by the core, which sends this flag instead. The page must draw the
+// whole-surface fallback, never a regenerated surface.
+const unreadable = { surfaceUnreadable: true } as const;
 
 async function shot(page: Page, name: string, row: string): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
@@ -93,13 +79,13 @@ const viewports: readonly { viewport: Viewport; name: string }[] = [
 ];
 
 for (const { viewport, name } of viewports) {
-  test(`${viewport.width} wide: a Report's surface draws every part and falls back whole`, async () => {
+  test(`${viewport.width} wide: a Report's surface draws every part and falls back when the core marks it unreadable`, async () => {
     const server = await startConsole({
       tickets: [{ ticketId: "T1", title: "Draw the surface", status: "working", updatedAt: AT }],
       entries: {
         T1: [
           { id: "r1", at: AT, kind: "report", text: "Report: surface.", report: { state: "ready", text: "The build passes.", evidence: "the whole test log", ticketId: "T1", surface: full } },
-          { id: "r2", at: AT + 1, kind: "report", text: "Report: broken.", report: { state: "ready", text: "An unknown component keeps this summary.", ticketId: "T1", surface: broken } },
+          { id: "r2", at: AT + 1, kind: "report", text: "Report: unreadable.", report: { state: "ready", text: "An unreadable surface keeps this summary.", ticketId: "T1", ...unreadable } },
         ],
       },
     });
@@ -121,9 +107,9 @@ for (const { viewport, name } of viewports) {
         const fallback = `${TICKET} .row.report[data-row-key="r2"]`;
         await page.waitForSelector(fallback);
         const fallbackText = (await page.textContent(fallback)) ?? "";
-        assert.match(fallbackText, /An unknown component keeps this summary\./);
+        assert.match(fallbackText, /An unreadable surface keeps this summary\./);
         assert.match(fallbackText, /구조화된 부분을 표시할 수 없습니다/);
-        assert.equal(await page.locator(`${fallback} .report-surface`).count(), 0, "a broken surface is not half-drawn");
+        assert.equal(await page.locator(`${fallback} .report-surface`).count(), 0, "an unreadable surface is not half-drawn");
         await shot(page, `report-surface-${name}`, row);
       } finally {
         await context.close();

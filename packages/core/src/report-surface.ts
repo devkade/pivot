@@ -4,7 +4,7 @@ import { SURFACE_CATALOGS, type ReportParts, type ReportPicture, type ReportSurf
 import { CoreError } from "./errors.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
-import { checkSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
+import { checkSurface, inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
 
 const validator = compile(reportPartsSchema);
 
@@ -44,8 +44,7 @@ export function checkReportParts(value: unknown, picture: ReportPicture | undefi
   };
 }
 
-/** One Report's surface: the lead and evidence are always bound; a part that the Report did not carry is not a component. */
-export function lowerReportSurface(input: {
+type ReportLoweringInput = {
   readonly ticketId: string;
   readonly seq: number;
   readonly state: string;
@@ -54,7 +53,10 @@ export function lowerReportSurface(input: {
   readonly parts: ReportParts | undefined;
   readonly picture: ReportPicture | undefined;
   readonly at: number;
-}): ReportSurface {
+};
+
+/** One Report's surface: the lead and evidence are always bound; a part that the Report did not carry is not a component. */
+function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMessage[] } {
   const surfaceId = `report:${input.ticketId}:${input.seq}`;
   if (!SURFACE_ID.test(surfaceId)) throw invalid("cannot name a surface for this ticket");
 
@@ -111,10 +113,25 @@ export function lowerReportSurface(input: {
       },
     },
   ];
-  // The core writes the catalog, so this cannot fail on a well-formed input; a stored surface that fails the same check
-  // is dropped whole by the reader instead of being drawn in part.
-  const surface = checkSurface({ messages }, "report");
-  if (surface === undefined) throw invalid("cannot be stored in the report catalog");
+  return { messages };
+}
+
+/**
+ * The surface, or `undefined` when the Report's own text or evidence pushes it over a storage cap. A Report that was
+ * valid before surfaces existed must still be accepted, so the caller stores it without a surface and draws it as text.
+ * A shape failure cannot come from the model (the core builds the catalog itself), so it is still a refusal.
+ */
+export function tryLowerReportSurface(input: ReportLoweringInput): ReportSurface | undefined {
+  const checked = inspectSurface(buildReportSurface(input), "report");
+  if ("surface" in checked) return checked.surface;
+  if (checked.reason === "limits") return undefined;
+  throw invalid("cannot be stored in the report catalog");
+}
+
+/** The surface, or a thrown `invalid_input` when it is over a storage cap: for a caller that requires one. */
+export function lowerReportSurface(input: ReportLoweringInput): ReportSurface {
+  const surface = tryLowerReportSurface(input);
+  if (surface === undefined) throw invalid("does not fit the stored surface limits");
   return surface;
 }
 

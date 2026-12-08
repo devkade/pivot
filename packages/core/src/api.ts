@@ -558,8 +558,14 @@ export interface ConversationEntry {
     readonly evidence?: string;
     readonly ticketId?: string;
     readonly picture?: ReportPicture;
-    /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent only when it cannot be read. */
+    /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent when the entry carried none. */
     readonly surface?: ReportSurface;
+    /**
+     * The entry carried a stored surface that no longer reads (tampered, or written by a broken version). The page drops
+     * the structured parts whole and keeps the summary and evidence. An absent surface without this flag is a Report
+     * from before surfaces, or one whose optional surface was too large to store, and draws as plain text.
+     */
+    readonly surfaceUnreadable?: boolean;
     /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
     readonly interview?: ReportSurface;
   };

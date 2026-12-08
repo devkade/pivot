@@ -96,6 +96,8 @@ export interface Entry {
     readonly ticketId?: string;
     readonly picture?: Picture;
     readonly surface?: { readonly messages: SurfaceMessages };
+    /** The core stored a surface that no longer reads; draw the whole-surface fallback, never a regenerated one. */
+    readonly surfaceUnreadable?: boolean;
     /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
     readonly interview?: { readonly messages: SurfaceMessages };
   };

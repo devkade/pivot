@@ -130,50 +130,65 @@ function countNodes(value: unknown): number {
   return 1;
 }
 
+/** Why a surface cannot be served: it is over a cap, or it is not the catalog's shape at all. */
+export type SurfaceRefusal = "limits" | "invalid";
+export type SurfaceInspection = { readonly surface: ReportSurface } | { readonly reason: SurfaceRefusal };
+
+const LIMITS = { reason: "limits" } as const;
+const INVALID = { reason: "invalid" } as const;
+
 /**
- * The stored surface if it still satisfies Pivot's catalog and limits, else `undefined`. The message order, the two
- * ids, every component name and prop, every binding, the component graph and the size are all checked; one failure
- * drops the surface whole.
+ * The stored surface, or why it cannot be served. The message order, the ids, every component name and prop, every
+ * binding, the component graph and the limits are all checked; one failure refuses the surface whole. The distinction
+ * matters at the write boundary: a valid Report whose optional surface is merely over a cap is stored without it,
+ * while a surface that does not match the catalog can only come from broken data.
  */
-export function checkSurface(value: unknown, name: SurfaceCatalogName): ReportSurface | undefined {
+export function inspectSurface(value: unknown, name: SurfaceCatalogName): SurfaceInspection {
   const catalog = CATALOGS[name];
-  if (!isRecord(value) || !onlyKeys(value, ["messages"])) return undefined;
-  if (Buffer.byteLength(JSON.stringify(value), "utf8") > SURFACE_LIMITS.bytes) return undefined;
+  if (!isRecord(value) || !onlyKeys(value, ["messages"])) return INVALID;
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > SURFACE_LIMITS.bytes) return LIMITS;
   const messages = value.messages;
-  if (!Array.isArray(messages) || messages.length !== 3) return undefined;
+  if (!Array.isArray(messages) || messages.length !== 3) return INVALID;
   const [create, update, data] = messages;
-  if (!isRecord(create) || !onlyKeys(create, ["version", "createSurface"]) || create.version !== "1.0") return undefined;
-  if (!isRecord(update) || !onlyKeys(update, ["version", "updateComponents"]) || update.version !== "1.0") return undefined;
-  if (!isRecord(data) || !onlyKeys(data, ["version", "updateDataModel"]) || data.version !== "1.0") return undefined;
+  if (!isRecord(create) || !onlyKeys(create, ["version", "createSurface"]) || create.version !== "1.0") return INVALID;
+  if (!isRecord(update) || !onlyKeys(update, ["version", "updateComponents"]) || update.version !== "1.0") return INVALID;
+  if (!isRecord(data) || !onlyKeys(data, ["version", "updateDataModel"]) || data.version !== "1.0") return INVALID;
 
   const created = create.createSurface;
-  if (!isRecord(created) || !onlyKeys(created, ["surfaceId", "catalogId"])) return undefined;
-  if (typeof created.surfaceId !== "string" || !SURFACE_ID.test(created.surfaceId) || created.catalogId !== catalog.id) return undefined;
+  if (!isRecord(created) || !onlyKeys(created, ["surfaceId", "catalogId"])) return INVALID;
+  if (typeof created.surfaceId !== "string" || !SURFACE_ID.test(created.surfaceId) || created.catalogId !== catalog.id) return INVALID;
   const surfaceId = created.surfaceId;
 
   const changed = update.updateComponents;
-  if (!isRecord(changed) || !onlyKeys(changed, ["surfaceId", "components"]) || changed.surfaceId !== surfaceId) return undefined;
-  if (!Array.isArray(changed.components) || changed.components.length === 0 || changed.components.length > SURFACE_LIMITS.components) return undefined;
+  if (!isRecord(changed) || !onlyKeys(changed, ["surfaceId", "components"]) || changed.surfaceId !== surfaceId) return INVALID;
+  if (!Array.isArray(changed.components) || changed.components.length === 0) return INVALID;
+  if (changed.components.length > SURFACE_LIMITS.components) return LIMITS;
 
   const model = data.updateDataModel;
-  if (!isRecord(model) || !onlyKeys(model, ["surfaceId", "path", "value"]) || model.surfaceId !== surfaceId) return undefined;
-  if (model.path !== "/" || !isRecord(model.value)) return undefined;
+  if (!isRecord(model) || !onlyKeys(model, ["surfaceId", "path", "value"]) || model.surfaceId !== surfaceId) return INVALID;
+  if (model.path !== "/" || !isRecord(model.value)) return INVALID;
   const dataValue = model.value;
-  if (countNodes(dataValue) > SURFACE_LIMITS.dataNodes) return undefined;
+  if (countNodes(dataValue) > SURFACE_LIMITS.dataNodes) return LIMITS;
 
   const components = new Map<string, Record<string, unknown>>();
   for (const item of changed.components) {
-    if (!isRecord(item) || typeof item.id !== "string" || !COMPONENT_ID.test(item.id) || typeof item.component !== "string") return undefined;
+    if (!isRecord(item) || typeof item.id !== "string" || !COMPONENT_ID.test(item.id) || typeof item.component !== "string") return INVALID;
     const allowed = catalog.props[item.component];
-    if (allowed === undefined || components.has(item.id)) return undefined;
+    if (allowed === undefined || components.has(item.id)) return INVALID;
     for (const key of Object.keys(item)) {
-      if (key !== "id" && key !== "component" && !allowed.includes(key)) return undefined;
+      if (key !== "id" && key !== "component" && !allowed.includes(key)) return INVALID;
     }
-    if (!bindingsResolve(item, dataValue)) return undefined;
+    if (!bindingsResolve(item, dataValue)) return INVALID;
     components.set(item.id, item);
   }
   const root = components.get("root");
-  if (root === undefined || root.component !== catalog.root) return undefined;
-  if (!childrenOf(root, dataValue) || !graphOk("root", components, dataValue)) return undefined;
-  return { messages: [create, update, data] as unknown as ReportSurface["messages"] };
+  if (root === undefined || root.component !== catalog.root) return INVALID;
+  if (!childrenOf(root, dataValue) || !graphOk("root", components, dataValue)) return INVALID;
+  return { surface: { messages: [create, update, data] as unknown as ReportSurface["messages"] } };
+}
+
+/** The stored surface if it still satisfies Pivot's catalog and limits, else `undefined`. */
+export function checkSurface(value: unknown, name: SurfaceCatalogName): ReportSurface | undefined {
+  const checked = inspectSurface(value, name);
+  return "surface" in checked ? checked.surface : undefined;
 }

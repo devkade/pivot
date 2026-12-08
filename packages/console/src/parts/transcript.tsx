@@ -240,7 +240,7 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      {row.reportSurface === undefined ? (
+      {row.reportSurface === undefined && row.reportSurfaceUnreadable !== true ? (
         <>
           <div className="report-text prose [word-break:break-word] leading-[1.6]">
             <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />

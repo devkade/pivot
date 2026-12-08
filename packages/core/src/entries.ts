@@ -8,9 +8,7 @@ import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
-import { readInterviewSurface } from "./interview-surface.ts";
-import { readReportPicture } from "./report-picture.ts";
-import { lowerReportSurface, readReportSurface, surfaceJson } from "./report-surface.ts";
+import { reportOf } from "./report-entry.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const ENTRIES_LIMIT_DEFAULT = 50;
@@ -29,57 +27,6 @@ function userKind(text: string): EntryKind {
   if (text.startsWith("[report ticket ")) return "report";
   if (text.startsWith("[ticket ")) return "system";
   return "trigger";
-}
-
-// What the Executor reported, from the entry's own fields: Main's input text adds relay lines (status, title, threads)
-// that are meant for Main, not for the person reading the Report.
-function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
-  const { state, text, evidence, ticketId, picture, surface, interview, seq, at } = (data ?? {}) as {
-    state?: unknown;
-    text?: unknown;
-    evidence?: unknown;
-    ticketId?: unknown;
-    picture?: unknown;
-    surface?: unknown;
-    interview?: unknown;
-    seq?: unknown;
-    at?: unknown;
-  };
-  if (typeof state !== "string" || typeof text !== "string") return {};
-  const drawn = readReportPicture(picture);
-  const stored = readReportSurface(surface);
-  const asked = readInterviewSurface(interview);
-  // A Report written before surfaces existed has only text, evidence and picture. Lower it here, at the read, so the page
-  // has one way to draw a Report. A lowering failure keeps the summary and drops the structured parts, as before.
-  const lowered = stored === undefined && typeof ticketId === "string" && ticketId !== ""
-    ? (() => {
-        try {
-          return surfaceJson(lowerReportSurface({
-            ticketId,
-            seq: typeof seq === "number" ? seq : 0,
-            state,
-            text,
-            evidence: typeof evidence === "string" && evidence !== "" ? evidence : null,
-            parts: undefined,
-            picture: drawn,
-            at: typeof at === "number" ? at : 0,
-          }));
-        } catch {
-          return undefined;
-        }
-      })()
-    : undefined;
-  return {
-    report: {
-      state,
-      text,
-      ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
-      ...(typeof ticketId === "string" && ticketId !== "" ? { ticketId } : {}),
-      ...(drawn === undefined ? {} : { picture: drawn }),
-      ...(stored === undefined && lowered === undefined ? {} : { surface: stored ?? readReportSurface(lowered) }),
-      ...(asked === undefined ? {} : { interview: asked }),
-    },
-  };
 }
 
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
