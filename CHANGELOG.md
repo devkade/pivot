@@ -8,10 +8,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Changed
 
 - The console's desktop frame follows prototype v24p: the Workspace sidebar runs the full window height and carries
-  the brand, the Ticket search and a footer (connection, Health board, job list, settings, swap, theme, instance);
+  the brand, the Ticket search and a footer (connection, Health board, job list, settings, theme, instance);
   the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The
   full-width title bar and status bar are gone, and an enlarged Main covers the body below that bar, so its toggles
   stay reachable (`desktop.e2e.test.ts`, `look.e2e.test.ts`).
+- The console's sidebar footer no longer offers the swap-sides button: the Workspace sidebar stays on the left of the
+  body and Main on the right, and no stored choice can move them (`desktop.e2e.test.ts`, `state.test.ts`).
 - The console's bottom panel is removed, closing the Inbox squeeze in #393: Models and Extensions are a full-page
   **설정** window opened by the sidebar footer's settings button or `Cmd/Ctrl+,` and left by `← 돌아가기` or Esc, which
   returns to the exact view it covered; the job list is a body tab opened from the sidebar footer; the phone reaches

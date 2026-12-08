@@ -12,7 +12,6 @@ export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
 export const INBOX_HIDDEN_KEY = "pivot.inbox.hidden";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
-export const SIDEBAR_SIDE_KEY = "pivot.sidebar.side";
 export const SIDEBAR_WIDTH_KEY = "pivot.sidebar.width";
 export const INBOX_WIDTH_KEY = "pivot.inbox.width";
 export const MAIN_WIDTH_KEY = "pivot.main.width";
@@ -48,7 +47,6 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
     listHidden: storage.getItem(INBOX_HIDDEN_KEY) === "1",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
-    sidebarSide: storage.getItem(SIDEBAR_SIDE_KEY) ?? undefined,
     sidebarWidth: readWidth(storage, SIDEBAR_WIDTH_KEY),
     inboxWidth: readWidth(storage, INBOX_WIDTH_KEY),
     mainWidth: readWidth(storage, MAIN_WIDTH_KEY),

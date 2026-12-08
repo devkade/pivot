@@ -8,7 +8,7 @@ import type { Theme, View } from "../types.ts";
 import { clampWidth, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -81,7 +81,7 @@ export function open(ctx: Context, view: View): void {
 }
 
 export function frameActions(ctx: Context) {
-  const { state, storage, store } = ctx;
+  const { state, store } = ctx;
   return {
     open: (view: View) => open(ctx, view),
     /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
@@ -145,13 +145,6 @@ export function frameActions(ctx: Context) {
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
     /** Sets a column's width from its boundary: a drag, the arrow keys, or the default a double-click restores. */
     setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),
-    /** Puts the Workspace sidebar on `side` ("left" or "right"); Main moves to the other side. */
-    setSidebarSide(side: "left" | "right") {
-      if (state.sidebarSide === side) return;
-      state.sidebarSide = side;
-      storage.setItem(SIDEBAR_SIDE_KEY, side);
-      store.emit("frame");
-    },
   };
 }
 

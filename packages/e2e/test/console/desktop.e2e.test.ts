@@ -1,6 +1,8 @@
 // The desktop shell (#159): the Workspace sidebar runs the full height and carries brand, search and footer; the body
 // has one bar above it with its tabs; Main docks beside it. Checked at 1440 and 1280 wide in Chrome.
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
@@ -343,14 +345,10 @@ test("the frame names its landmarks and has one h1", async () => {
     assert.deepEqual(landmarks, ["aside:Workspace", "main:본문", "aside:Inbox", "aside:Main"]);
     assert.equal(await page.locator("header.titlebar, footer.statusbar").count(), 0, "the full-width bars are gone");
     assert.equal(await page.locator(".activitybar").count(), 0, "the activity bar is gone");
-    // The sidebar and Main swap sides together, and the choice survives a reload.
+    // The Workspace sidebar stays on the left of Main; there is no swap control in the footer.
     const leftOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().left);
     assert.ok((await leftOf("aside.sidebar")) < (await leftOf("aside.mainbar")));
-    await page.click(".toggle-side");
-    assert.ok((await leftOf("aside.sidebar")) > (await leftOf("aside.mainbar")));
-    await page.reload();
-    await page.waitForSelector("aside.mainbar");
-    assert.ok((await leftOf("aside.sidebar")) > (await leftOf("aside.mainbar")));
+    assert.equal(await page.locator(".toggle-side").count(), 0, "the sidebar footer offers no swap");
   } finally {
     await context.close();
   }
@@ -862,5 +860,30 @@ test("the list shortcut leaves the background unchanged while a modal owns focus
     assert.equal(await page.locator(".inbox-rail").count(), 0, "and the palette's key does not fold it either");
   } finally {
     await context.close();
+  }
+});
+
+test("the sidebar footer's screenshots at 1440 light and dark and 1280 light", async () => {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  await mkdir(dir, { recursive: true });
+  for (const [name, viewport, media] of [
+    ["footer-light-1440", WIDE, { colorScheme: "light" as const }],
+    ["footer-dark-1440", WIDE, { colorScheme: "dark" as const }],
+    ["footer-light-1280", LAPTOP, { colorScheme: "light" as const }],
+  ] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, media);
+    try {
+      await page.waitForSelector("aside[aria-label='Workspace'] .side-actions");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.evaluate(() => {
+        const drawn = Promise.withResolvers<undefined>();
+        requestAnimationFrame(() => requestAnimationFrame(() => drawn.resolve(undefined)));
+        return drawn.promise;
+      });
+      await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+    } finally {
+      await context.close();
+    }
   }
 });
