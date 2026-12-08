@@ -27,11 +27,14 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
+import { createUpdateWatch } from "./update-check.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
 
 // The console page: what `npm run build -w @pivot/console` writes (a checkout builds it; a release carries it).
 const STATIC_DIR = fileURLToPath(new URL("../../console/dist/", import.meta.url));
+// The tree this process runs from: a checkout the update chip compares with its origin, or an installed release.
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const log = (line: string): void => console.log(`${logStamp()} ${line}`);
 const logError = (line: string): void => console.error(`${logStamp()} ${line}`);
 
@@ -116,6 +119,9 @@ const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
 const authority = authorityFromEnv();
 if (authority === undefined && config.server.tailscale?.enabled === true)
   log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `npm start` serves it, start:direct does not");
+// The console's update chip: read-only, one fetch an hour for the whole clone, and nothing at all when `update.check` is
+// off (no route, so the header is exactly what it was).
+const updateWatch = config.update.check ? createUpdateWatch({ root: REPO }) : undefined;
 
 // What the running Pivot resolved from the settings file (the models, the thinking level, the turn limit), for the
 // page's Models view: undefined until the first open, then kept equal to what a SIGHUP reload and the page itself apply.
@@ -150,6 +156,7 @@ const prepared = await preparePivotHost({
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
+          ...(updateWatch === undefined ? {} : { update: () => updateWatch.read() }),
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
           // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the

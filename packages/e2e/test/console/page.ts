@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
 import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type PartialAnswer } from "@pivot/core";
-import { startHostServer, type HostServer } from "@pivot/host";
+import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +83,8 @@ export interface ConsoleFixture {
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
   /** The Health board's entries; unset, it has none. */
   readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
+  /** GET /api/update: the host's update state; unset, the route answers `unavailable` and the header draws no chip. */
+  readonly update?: UpdateState;
 }
 
 // The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
@@ -123,6 +125,8 @@ export interface ConsoleServer {
   readonly follows: readonly { readonly conversation: string; readonly blocks: boolean }[];
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
   update(ticketId: string, change: Partial<FakeTicket>): void;
+  /** Whatever the host's next GET /api/update answers; `undefined` turns the check off, as `update.check: false` does. */
+  setUpdate(state: UpdateState | undefined): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
   dropFollows(): void;
   /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
@@ -315,6 +319,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = {};
   const gate = sayGate();
+  // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
+  let updateState = fixture.update;
   const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate);
   const server: HostServer = await startHostServer({
     core: () => core,
@@ -322,6 +328,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
+    // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
+    update: async () => updateState ?? updateOff(),
   });
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
@@ -374,6 +382,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       return [...listeners].map((each) => ({ conversation: each.key, blocks: each.blocks !== undefined }));
     },
     update,
+    setUpdate: (state) => {
+      updateState = state;
+    },
     dropFollows,
     say: { hold: gate.hold, release: gate.release },
     close: () => server.close(),

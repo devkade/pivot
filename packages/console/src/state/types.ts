@@ -194,6 +194,24 @@ export interface Access {
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
 }
 
+/** `GET /api/update`: this checkout's stand against its origin, as the host counts it (update-check.ts there). */
+export interface UpdateInfo {
+  readonly kind: "checkout" | "release" | "none" | "off";
+  readonly branch?: string;
+  readonly behind: number;
+  readonly ahead: number;
+  readonly commits: readonly { readonly sha: string; readonly subject: string }[];
+  readonly notes: readonly string[];
+  readonly needs: readonly string[];
+  readonly installOwed: boolean;
+  readonly buildOwed: boolean;
+  readonly fetchedAt?: number;
+  readonly checkedAt: number;
+  readonly problem?: "detached" | "no-upstream" | "git-failed";
+  readonly fetchError?: string;
+  readonly detail?: string;
+}
+
 /** A caret kept while a composer is away: where it was, and whether it had focus. */
 export interface Caret {
   readonly start: number;

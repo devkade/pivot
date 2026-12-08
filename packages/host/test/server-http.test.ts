@@ -12,6 +12,7 @@ import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/entries-panel.ts";
 import { ModelChangeError } from "../src/models-panel.ts";
+import { updateOff, type UpdateState } from "../src/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";
@@ -536,5 +537,34 @@ test("the compaction routes: a read of the size, a request and an abort reach th
     const aborted = await send(server.port, "/api/compaction/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ conversation: "T1" }) });
     assert.deepEqual(aborted.json(), { aborted: 1, blocking: 0 });
     assert.deepEqual(jobCalls, ['compact {"conversation":"main","requestId":"c1","instructions":"keep the ids"}', 'abortCompaction {"conversation":{"ticketId":"T1"}}']);
+  });
+});
+
+// The console's update chip reads one route. With the check off the route still answers - a page asking it logs no
+// failed request - and says `off`, which draws no chip, so the header is the one it drew before this existed.
+test("GET /api/update carries the host's own update state, and says off where the check is switched off", async () => {
+  const state: UpdateState = {
+    kind: "checkout",
+    branch: "dev",
+    behind: 2,
+    ahead: 1,
+    commits: [{ sha: "abc1234", subject: "fix(core): tell an Executor the handled report needs no reply" }],
+    notes: ["새 항목"],
+    needs: ["deps", "restart"],
+    installOwed: true,
+    buildOwed: false,
+    fetchedAt: 1_000,
+    checkedAt: 2_000,
+  };
+  await withServer({ update: async () => state }, async (server) => {
+    const read = await send(server.port, "/api/update", { headers: loopback(server) });
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.json(), state, "the page draws exactly what the host counted");
+  });
+  await withServer({}, async (server) => {
+    const off = await send(server.port, "/api/update", { headers: loopback(server) });
+    assert.equal(off.status, 200, "switched off is an answer, so a page asking for it logs no failed request");
+    assert.deepEqual(off.json(), updateOff());
+    assert.equal((off.json() as UpdateState).kind, "off");
   });
 });
