@@ -8,7 +8,7 @@ import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
-import { checkReportParts, lowerReportSurface, surfaceJson } from "./report-surface.ts";
+import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -86,8 +86,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const effect = applyReport(state, checked, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
-    // the Executor wrote the parts, the core owns the layout and the Ticket facts.
-    const surface = surfaceJson(lowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now }));
+    // the Executor wrote the parts, the core owns the layout and the Ticket facts. Text and evidence are not capped by
+    // the Report contract, so a surface that cannot fit them is left off and the Report draws as it did before surfaces.
+    const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+    const surface = lowered === undefined ? undefined : surfaceJson(lowered);
     // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
     const interviewSurface =
@@ -118,7 +120,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
       ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
-      surface,
+      ...(surface === undefined ? {} : { surface }),
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
       ...(interviewSurface === undefined ? {} : { interviewSurface }),
       ...(picture === undefined ? {} : { picture }),
@@ -190,7 +192,7 @@ function reportEntryData(
   fields: {
     readonly evidence: string | null;
     readonly picture: JsonObject | undefined;
-    readonly surface: JsonObject;
+    readonly surface: JsonObject | undefined;
     readonly interviewSurface: JsonObject | undefined;
     readonly seq: number;
     readonly startThread: string;
@@ -209,7 +211,7 @@ function reportEntryData(
     startThread: fields.startThread,
     replyThreads: fields.replyThreads,
     at: fields.at,
-    surface: fields.surface,
+    ...(fields.surface === undefined ? {} : { surface: fields.surface }),
     ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),
     question: input.question?.trim() ?? null,

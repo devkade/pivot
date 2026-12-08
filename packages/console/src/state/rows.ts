@@ -73,6 +73,8 @@ export interface Row {
   readonly reportPicture?: Picture | undefined;
   /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
   readonly reportSurface?: SurfaceMessages | undefined;
+  /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note. */
+  readonly reportSurfaceUnreadable?: boolean | undefined;
   /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
   readonly reportInterview?: SurfaceMessages | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
@@ -202,6 +204,7 @@ function plainRow(entry: Entry, role: string): Row {
     reportEvidence: entry.report.evidence,
     reportPicture: entry.report.picture,
     reportSurface: entry.report.surface?.messages,
+    reportSurfaceUnreadable: entry.report.surfaceUnreadable,
     reportInterview: entry.report.interview?.messages,
     reportTicketId: entry.report.ticketId,
   };

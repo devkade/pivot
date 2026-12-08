@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
-import { checkReportParts, lowerReportSurface, readReportSurface } from "../src/report-surface.ts";
+import { checkReportParts, lowerReportSurface, readReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
 
 const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
 
@@ -134,4 +134,11 @@ test("a text-only Report is a lead and an evidence fold, with no empty part", ()
 test("the same Report lowers to byte-identical messages", () => {
   const input = { ticketId: "T1", seq: 4, state: "ready", text: "The build passes.", evidence: "2065 pass", parts, picture, at: 1_790_000_000_000 } as const;
   assert.equal(JSON.stringify(lowerReportSurface(input)), JSON.stringify(lowerReportSurface(input)));
+});
+
+test("a valid Report whose summary cannot fit the optional surface is accepted without one", () => {
+  const base = { ticketId: "T1", seq: 1, state: "ready", evidence: null, parts: undefined, picture: undefined, at: 1 } as const;
+  assert.equal(tryLowerReportSurface({ ...base, text: "x".repeat(70_000) }), undefined, "over the byte cap");
+  assert.ok(tryLowerReportSurface({ ...base, text: "done" }) !== undefined, "a normal Report still lowers");
+  assert.throws(() => lowerReportSurface({ ...base, text: "x".repeat(70_000) }), invalid);
 });
