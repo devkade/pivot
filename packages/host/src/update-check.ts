@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import type { Dirent } from "node:fs";
-import { open, readdir, rename, rm, stat } from "node:fs/promises";
+import { open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
 /** One `git fetch origin` per checkout per hour, however many Pivots run from it. */
@@ -28,7 +28,11 @@ const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
 // A change here swaps the process (docs/environments.md, "Changes apply while it runs").
 const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
-const DEPS_FILE = /(?:^|\/)(?:package-lock\.json|package\.json)$/;
+// The files an install reads: the lock, the workspace it resolves, and every manifest. A change to one of them needs
+// `pnpm install` before the tree it produced matches.
+const DEPS_FILE = /(?:^|\/)(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json)$/;
+const LOCK_FILE = "pnpm-lock.yaml";
+const INSTALLED_LOCK = "node_modules/.pnpm/lock.yaml";
 const UNRELEASED = /^##\s+unreleased\s*$/i;
 const HEADING = /^##\s/;
 const BULLET = /^[-*]\s+(.*)$/;
@@ -61,7 +65,7 @@ export interface UpdateState {
   /** The `## Unreleased` bullets `CHANGELOG.md` gained in the range: what a person gets, in its own words. */
   readonly notes: readonly string[];
   readonly needs: readonly UpdateNeed[];
-  /** `package-lock.json` is newer than the tree `node_modules` was installed from: `npm ci` is owed. */
+  /** `pnpm-lock.yaml` is not the lock `node_modules` was installed from: `pnpm install` is owed. */
   readonly installOwed: boolean;
   /** The console page is older than the `packages/console` it is built from: a build is owed. */
   readonly buildOwed: boolean;
@@ -266,14 +270,15 @@ async function fetchIfDue(fetchHead: string, lockDir: string, git: Git, now: num
   }
 }
 
-// npm writes node_modules/.package-lock.json when it installs, so a lock file newer than that one was never installed.
-// mtime alone: npm's copy is the installed tree, not the lock, so the two cannot be compared by content, and a rebase
-// that rewrites the lock with the same bytes reads as owed. A wasted `npm ci` is the cheaper mistake.
+// pnpm writes a byte-identical copy of the lock it installed from to node_modules/.pnpm/lock.yaml, so the two copies
+// can be compared by content: identical means this tree was installed from this lock. Content and not mtime is what
+// makes a rebase that rewrites the lock with the same bytes read as settled, and an install that never finished as
+// owed whatever dates the two files carry. No copy at all is owed too, since nothing was installed from the lock.
 async function installOwedNow(root: string): Promise<boolean> {
-  const lock = await mtimeOf(join(root, "package-lock.json"));
+  const lock = await readFile(join(root, LOCK_FILE)).catch(() => undefined);
   if (lock === undefined) return false;
-  const installed = await mtimeOf(join(root, "node_modules", ".package-lock.json"));
-  return installed === undefined || lock > installed;
+  const installed = await readFile(join(root, INSTALLED_LOCK)).catch(() => undefined);
+  return installed === undefined || !lock.equals(installed);
 }
 
 // The page a checkout serves is built from packages/console. Either the source on disk is newer than the page (a pull

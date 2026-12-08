@@ -49,7 +49,7 @@ test("an install owed outranks the build and the count, and the count stays on t
   assert.equal(install.state, "install");
   assert.equal(install.label, "설치 필요 · 3개 뒤");
   assert.deepEqual(install.owed, [
-    "설치가 필요합니다: package-lock.json이 설치된 것보다 새롭습니다",
+    "설치가 필요합니다: pnpm-lock.yaml이 마지막 설치 때의 lock과 다릅니다",
     "콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다",
   ]);
 
@@ -65,7 +65,7 @@ test("an install owed outranks the build and the count, and the count stays on t
 test("what an update would need is one line each, in the order it is done", () => {
   const chip = updateChip(info({ behind: 2, needs: ["deps", "console", "restart"] }), NOW);
   assert.deepEqual(chip.needs, [
-    "npm ci: package-lock.json 또는 package.json이 바뀌었습니다",
+    "pnpm install --frozen-lockfile: pnpm-lock.yaml, pnpm-workspace.yaml 또는 package.json이 바뀌었습니다",
     "콘솔 빌드: packages/console이 바뀌었습니다",
     "프로세스 재시작: core, host, extension이 바뀌었습니다",
   ]);

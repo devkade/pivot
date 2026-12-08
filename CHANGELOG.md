@@ -296,11 +296,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   reads **최신**, **새 커밋 3개**, **설치 필요**, **빌드 필요** or **확인 못 함** (a detached checkout, a branch with no
   counterpart, git that failed, or a fetch that never reached origin: no guess that everything is current), and its
   popover lists the newest commits, the `Unreleased` changelog lines they added, and what an update would need
-  afterwards (an `npm ci`, the console's build, a restart). It counts from the local refs and fetches `origin` at most
-  once an hour per checkout, never prompts for a password and applies nothing; it also names the two silent failures
-  behind a pull, a `package-lock.json` newer than what `node_modules` was installed from and a console page older than
-  the `packages/console` source it is built from, and says when origin was last reached as well as when it last
-  counted. `update.check: false` turns it off, leaving the header exactly as it was
+  afterwards (a `pnpm install --frozen-lockfile`, the console's build, a restart). It counts from the local refs and
+  fetches `origin` at most once an hour per checkout, never prompts for a password and applies nothing; it also names
+  the two silent failures behind a pull, a `pnpm-lock.yaml` that is not the lock `node_modules` was installed from (the
+  copy pnpm writes at `node_modules/.pnpm/lock.yaml`, compared by content, so identical bytes are settled) and a console
+  page older than the `packages/console` source it is built from, and says when origin was last reached as well as when
+  it last counted. `update.check: false` turns it off, leaving the header exactly as it was
   (`packages/host/test/update-check.test.ts`, `packages/console/test/update.test.ts`,
   `packages/e2e/test/console/update.e2e.test.ts`).
 
