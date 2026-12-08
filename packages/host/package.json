@@ -31,5 +31,8 @@
     "@pivot/extension-api": "0.3.1",
     "@pivot/extension-messenger": "0.3.1",
     "@pivot/extension-watchdog": "0.3.1"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0"
   }
 }
