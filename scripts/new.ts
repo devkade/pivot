@@ -174,7 +174,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
   const [kind, ...rest] = process.argv.slice(2);
   try {
     for (const path of scaffold(kind ?? "", rest, { root: process.cwd() })) console.log(`wrote ${path}`);
-    console.log("\nnext: `pnpm install`, add the settings entry, then `pnpm run check-config`");
+    console.log("\nnext: `pnpm install`, add the settings entry, then `pnpm --filter @pivot/host run check-config`");
   } catch (error) {
     console.error(error instanceof ScaffoldError ? error.message : error);
     process.exit(2);

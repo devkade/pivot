@@ -3,15 +3,12 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { ticketIdFrom } from "@pivot/core";
-import { waitUntil, within } from "@pivot/extension-api/testing";
+import { within } from "@pivot/extension-api/testing";
 
 export type Msg = { readonly role: string; readonly text: string };
 
 // The shared waits (`@pivot/extension-api/testing`), under the names the e2e tests already use.
 export { within as withTimeout };
-// Polls a synchronous predicate (a fake's in-memory state, no change event to await) until it holds.
-export const pollUntil = (predicate: () => boolean, what: string): Promise<void> => waitUntil(predicate, what);
-
 function textOf(message: Message): string {
   const content = message.content as string | { type: string; text?: string }[];
   return typeof content === "string" ? content : content.flatMap((p) => (p.type === "text" ? [p.text ?? ""] : [])).join("");

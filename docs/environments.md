@@ -59,7 +59,7 @@ pnpm install --frozen-lockfile  # 31 s cold, and it fills the store every instal
 ```
 
 pnpm keeps one content-addressed store per user (`~/Library/pnpm/store` on macOS) and links every package out of it, so a
-second checkout, or a worktree from `pnpm run worktree`, installs in about ten seconds and adds around 18 MB of its own.
+second checkout, or a worktree made with `git worktree add <path> -b <branch> origin/dev` and `pnpm install --frozen-lockfile`, installs in about ten seconds and adds around 18 MB of its own.
 An Executor runs with its own `HOME`, so it warms its own store: one cold install per instance rather than per worktree.
 A dependency that ships an install script fails the whole install until it is named in `pnpm-workspace.yaml`'s
 `allowBuilds`, which is the decision table for those scripts and says `false` for all four today

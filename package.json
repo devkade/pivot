@@ -26,12 +26,8 @@
     "check:tests": "node scripts/check-tests.ts",
     "check:changelog": "node scripts/check-changelog.ts",
     "check:release": "node scripts/check-release.ts",
-    "release:notes": "node scripts/release-notes.ts",
     "issues": "node scripts/issues.ts",
-    "worktree": "node scripts/worktree.ts",
     "dev-flow": "node scripts/dev-flow.ts",
-    "issues:frontier": "node scripts/issues.ts --frontier",
-    "issues:blockers": "node scripts/issues.ts --blockers",
     "check:changed": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/checked-tree.ts 'pnpm run check:static && node scripts/affected.ts'\""
   },
   "devDependencies": {

@@ -34,8 +34,6 @@ export interface InboxReportRow {
   readonly read: boolean;
 }
 
-export type InboxRow = InboxQuestionRow | InboxReportRow;
-
 /** One Report the person handled, as the 처리됨 view names it after its Ticket has moved on. */
 export interface InboxHandledRow {
   readonly id: string;
