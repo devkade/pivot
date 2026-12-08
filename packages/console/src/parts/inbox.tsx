@@ -11,11 +11,11 @@ import type { InboxHow } from "../state/types.ts";
 
 const AGE_REDRAW_MS = 30_000;
 
-const BAND = "inbox-band mx-4 mt-3 mb-1 flex items-baseline gap-2 font-mono text-xs leading-auto text-mute";
-const ROW = "inbox-row group mx-2 flex min-h-8 min-w-0 items-start gap-2 rounded-sm px-2 py-1 hover:bg-block phone:min-h-(--target)";
+const BAND = "inbox-band mx-4 mt-3 mb-1 flex flex-none items-baseline gap-2 font-mono text-xs leading-auto text-mute";
+const ROW = "inbox-row group mx-2 flex min-h-8 min-w-0 flex-none items-start gap-2 rounded-sm px-2 py-1 hover:bg-block phone:min-h-(--target)";
 const OPEN = "inbox-open flex min-w-0 flex-1 flex-col gap-1 text-left";
 const KIND = "flex-none font-mono text-xs leading-auto";
-const META = "inbox-meta flex min-w-0 gap-2 font-mono text-xs leading-auto text-faint";
+const META = "inbox-meta flex min-w-0 flex-nowrap gap-2 overflow-hidden font-mono text-xs leading-auto whitespace-nowrap text-faint";
 const ACTION = "inbox-action flex-none rounded-sm border border-line px-1.5 font-mono text-xs leading-5 text-mute hover:border-ink hover:text-ink";
 
 // A Report's state in the list's tone: a failure is never quieter than a progress note.
@@ -61,11 +61,11 @@ export function InboxList() {
             <span className="inbox-question truncate text-sm text-mute">{reportTitle(row.text)}</span>
           </span>
           <span className={META}>
-            <span className="truncate">{row.ticketId}</span>
-            <span>
+            <span className="min-w-0 truncate">{row.ticketId}</span>
+            <span className="flex-none">
               {HOW[row.how]} · {clock(row.handledAt, now)}
             </span>
-            {row.superseded && <span className="inbox-superseded text-faint">새 보고로 대체</span>}
+            {row.superseded && <span className="inbox-superseded truncate text-faint">새 보고로 대체</span>}
           </span>
         </button>
         <button
@@ -95,7 +95,7 @@ export function InboxList() {
           <span className="inbox-question truncate text-sm text-ink">{row.question.text ?? "답을 기다리는 질문"}</span>
         </span>
         <span className={META}>
-          <span className="truncate">{row.ticket.ticketId}</span>
+          <span className="min-w-0 truncate">{row.ticket.ticketId}</span>
           <span className="tabular-nums">{ago(row.at, now)}</span>
         </span>
       </button>
@@ -129,7 +129,7 @@ export function InboxList() {
             <span className={cx("inbox-question truncate text-sm", row.read ? "text-mute" : "text-ink")}>{reportTitle(row.text)}</span>
           </span>
           <span className={META}>
-            <span className="truncate">{row.ticket.ticketId}</span>
+            <span className="min-w-0 truncate">{row.ticket.ticketId}</span>
             <span className={tone}>{stateLabel(row.state)}</span>
             {row.read ? <span>읽음</span> : null}
             <span className="tabular-nums">{ago(row.receivedAt, now)}</span>
@@ -146,7 +146,7 @@ export function InboxList() {
 
   return (
     <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
-      {state.inboxRead.failed && <p className="inbox-stale px-4 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
+      {state.inboxRead.failed && <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       {sections.stop.length > 0 && (
         <>
           <Band label="멈춤" count={sections.stop.length} hint="Executor가 답을 기다림" />
@@ -166,7 +166,7 @@ export function InboxList() {
         </>
       )}
       {sections.aside.length > 0 && (
-        <details className="inbox-aside group">
+        <details className="inbox-aside group flex-none">
           <summary className={cx(BAND, "cursor-pointer select-none list-none")}>
             <span className="inbox-chevron inline-block transition-transform duration-120 group-open:rotate-90" aria-hidden="true">›</span>
             <span>나중에</span>

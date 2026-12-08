@@ -47,6 +47,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
   is the only counter, and a relay key stays unique across generations because the record carries the count
   (`report.ts`, `period.ts`).
+- The Inbox's 처리됨 list no longer draws one row's second line over the next row: a row keeps the height its lines need,
+  the meta line truncates a 16-character Ticket id before it wraps under 되돌리기, and the rows a deploy sweep handled at
+  one time order by their Report's arrival, newest first (#401; `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
 
 ### Added
 

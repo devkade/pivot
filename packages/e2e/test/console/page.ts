@@ -85,6 +85,8 @@ export interface ConsoleFixture {
   readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
   /** GET /api/update: the host's update state; unset, the route answers `unavailable` and the header draws no chip. */
   readonly update?: UpdateState;
+  /** The Inbox marks the page starts with, keyed by Ticket; unset, nothing was opened or handled. */
+  readonly inbox?: Readonly<Record<string, Partial<FakeMark>>>;
 }
 
 // The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
@@ -317,7 +319,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
-  const marks: Record<string, FakeMark> = {};
+  const marks: Record<string, FakeMark> = Object.fromEntries(
+    Object.entries(fixture.inbox ?? {}).map(([ticketId, mark]) => [ticketId, { seen: null, handled: null, aside: [], ...mark }]),
+  );
   const gate = sayGate();
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;

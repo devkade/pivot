@@ -6,7 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole } from "./page.ts";
+import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleFixture } from "./page.ts";
 
 const AT = 1_790_000_000_000;
 
@@ -139,6 +139,119 @@ test("a reply handles the Report it was sent for while another is opened", async
     assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').textContent()) ?? "", /읽음 = 처리/, "the Report opened while Main was busy was handled by its own opening");
   } finally {
     await context.close();
+    await fixtureServer.close();
+  }
+});
+
+// #401's data: the deploy sweep handled a backlog in one batch, so every row carries one `at`; the Ticket ids are the
+// real 16 characters and the titles are long. Enough rows to overflow the Inbox column, which is what made the flex
+// children shrink below their content and draw over the next row.
+const SWEEP_AT = AT + 60_000;
+const SWEEP_ROWS = Array.from({ length: 40 }, (_, index) => {
+  const ticketId = `005a${(40 - index).toString(16).padStart(12, "0")}`;
+  const receivedAt = AT - index * 1000;
+  const text = `Research done, ${index + 1}: report.md in the Ticket worktree names every manifest and its trial run`;
+  return { ticketId, receivedAt, seq: index + 1, text };
+});
+const sweepFixture = {
+  tickets: SWEEP_ROWS.map(({ ticketId, receivedAt, seq, text }) => ({
+    ticketId,
+    title: `벤치 ${ticketId} 결과 정리와 다음 단계`,
+    status: "completed",
+    updatedAt: receivedAt,
+    latestReport: { state: "ready", text, receivedAt, seq },
+  })),
+  entries: {},
+  inbox: Object.fromEntries(
+    SWEEP_ROWS.map(({ ticketId, receivedAt, seq, text }) => [
+      ticketId,
+      { seen: { seq, receivedAt }, handled: { seq, receivedAt, state: "ready", text, at: SWEEP_AT, how: "bulk" } },
+    ]),
+  ),
+} satisfies ConsoleFixture;
+
+test("a swept backlog's handled rows keep their height, truncate the id and order by Report at 1440 and 1280 (#401)", async () => {
+  const fixtureServer = await startConsole(sweepFixture);
+  try {
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+    ] as const) {
+      const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport);
+      try {
+        await page.click(".inbox-handled-toggle");
+        await page.waitForSelector(".inbox-handled");
+        assert.equal(await page.locator(".inbox-handled").count(), 40, "one row per handled Report");
+
+        const boxes = await page.locator(".inbox-handled").evaluateAll((rows) =>
+          rows.map((row) => {
+            const rect = row.getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+          }),
+        );
+        for (let index = 1; index < boxes.length; index += 1) {
+          assert.ok(boxes[index]!.top >= boxes[index - 1]!.bottom - 0.5, `row ${index} is drawn below row ${index - 1}, not over it`);
+        }
+        const fits = await page.locator(".inbox-handled").evaluateAll((rows) =>
+          rows.map((row) => {
+            const content = row.querySelector(".inbox-open");
+            return { row: row.getBoundingClientRect().height, content: content?.getBoundingClientRect().height ?? 0 };
+          }),
+        );
+        for (const [index, fit] of fits.entries()) assert.ok(fit.row + 0.5 >= fit.content, `row ${index} is tall enough for its lines`);
+
+        const metas = await page.locator(".inbox-handled .inbox-meta").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const id = node.querySelector("span");
+            return {
+              height: node.getBoundingClientRect().height,
+              idWidth: id?.getBoundingClientRect().width ?? 0,
+              idScroll: id?.scrollWidth ?? 0,
+            };
+          }),
+        );
+        for (const meta of metas) assert.ok(meta.height < 20, "the meta line stays one line");
+        assert.ok(metas.every((meta) => meta.idScroll > meta.idWidth), "a 16-character id ellipsizes instead of wrapping under the button");
+        assert.deepEqual(
+          await page.locator(".inbox-handled").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-handled"))),
+          SWEEP_ROWS.map((row) => `handled:${row.ticketId}`),
+          "one handled time orders by the Report's arrival, newest first",
+        );
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await fixtureServer.close();
+  }
+});
+
+test("the handled backlog's screenshots at 1440 light and dark and 1280 light (#401)", async () => {
+  if (process.env.PIVOT_REPORT_SCREENSHOT_DIR === undefined) return;
+  const fixtureServer = await startConsole(sweepFixture);
+  try {
+    for (const [name, viewport, media] of [
+      ["handled-light-1440", { width: 1440, height: 900 }, { colorScheme: "light" as const }],
+      ["handled-dark-1440", { width: 1440, height: 900 }, { colorScheme: "dark" as const }],
+      ["handled-light-1280", { width: 1280, height: 800 }, { colorScheme: "light" as const }],
+    ] as const) {
+      const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport, media);
+      try {
+        await page.waitForSelector(".inbox-handled-toggle");
+        await page.click(".inbox-handled-toggle");
+        await page.waitForSelector(".inbox-handled");
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.evaluate(() => {
+          const drawn = Promise.withResolvers<undefined>();
+          requestAnimationFrame(() => requestAnimationFrame(() => drawn.resolve(undefined)));
+          return drawn.promise;
+        });
+        await shot(page, name);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
     await fixtureServer.close();
   }
 });
