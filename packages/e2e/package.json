@@ -21,12 +21,12 @@
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0",
-    "@pivot/coding-tools": "0.3.1",
-    "@pivot/core": "0.3.1",
-    "@pivot/extension-api": "0.3.1",
-    "@pivot/extension-messenger": "0.3.1",
-    "@pivot/extension-watchdog": "0.3.1",
-    "@pivot/host": "0.3.1"
+    "@pivot/coding-tools": "workspace:*",
+    "@pivot/core": "workspace:*",
+    "@pivot/extension-api": "workspace:*",
+    "@pivot/extension-messenger": "workspace:*",
+    "@pivot/extension-watchdog": "workspace:*",
+    "@pivot/host": "workspace:*"
   },
   "devDependencies": {
     "playwright-core": "1.65.1"

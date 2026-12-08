@@ -12,10 +12,10 @@ importers:
         specifier: 2.6.6
         version: 2.6.6
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:packages/extension-api
       '@pivot/host':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:packages/host
       '@types/node':
         specifier: 24.19.2
@@ -24,7 +24,7 @@ importers:
         specifier: 2.34.0
         version: 2.34.0(sharp@0.35.5(@types/node@24.19.2))
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
       typescript:
         specifier: 7.0.2
@@ -39,11 +39,11 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../packages/extension-api
     devDependencies:
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
   extensions/coding-tools:
@@ -64,7 +64,7 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../packages/extension-api
 
   extensions/messenger:
@@ -85,14 +85,14 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../packages/extension-api
       agent-messenger:
         specifier: 2.34.0
         version: 2.34.0(sharp@0.35.5(@types/node@24.19.2))
     devDependencies:
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
   extensions/watchdog:
@@ -113,17 +113,17 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../packages/extension-api
     devDependencies:
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
   packages/console:
     devDependencies:
       '@pivot/core':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../core
       '@tailwindcss/vite':
         specifier: 4.3.5
@@ -138,7 +138,7 @@ importers:
         specifier: 6.3.0
         version: 6.3.0(vite@8.4.1(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.0))
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
       marked:
         specifier: 18.0.11
@@ -147,7 +147,7 @@ importers:
         specifier: 0.1.2
         version: 0.1.2(marked@18.0.11)
       mermaid:
-        specifier: ^12.4.1
+        specifier: 12.4.1
         version: 12.4.1
       react:
         specifier: 19.3.1
@@ -183,20 +183,20 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../extension-api
       marked:
         specifier: 18.0.11
         version: 18.0.11
     devDependencies:
       '@pivot/coding-tools':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/coding-tools
       '@pivot/extension-watchdog':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/watchdog
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
   packages/e2e:
@@ -211,22 +211,22 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/coding-tools':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/coding-tools
       '@pivot/core':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../core
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../extension-api
       '@pivot/extension-messenger':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/messenger
       '@pivot/extension-watchdog':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/watchdog
       '@pivot/host':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../host
     devDependencies:
       playwright-core:
@@ -246,7 +246,7 @@ importers:
         version: 1.7.0
     devDependencies:
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
   packages/host:
@@ -270,26 +270,26 @@ importers:
         specifier: 1.7.0
         version: 1.7.0
       '@pivot/agent-skills':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/agent-skills
       '@pivot/coding-tools':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/coding-tools
       '@pivot/core':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../core
       '@pivot/extension-api':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../extension-api
       '@pivot/extension-messenger':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/messenger
       '@pivot/extension-watchdog':
-        specifier: 0.3.1
+        specifier: workspace:*
         version: link:../../extensions/watchdog
     devDependencies:
       fast-check:
-        specifier: ^4.11.0
+        specifier: 4.11.0
         version: 4.11.0
 
 packages:
