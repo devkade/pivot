@@ -32,8 +32,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - npm is no longer the package manager: the repository installs and runs with pnpm 11, pinned in the root
   `package.json`, and `package-lock.json` gives way to a `pnpm-lock.yaml` generated from it. One content-addressed store
   per user makes a worktree's install about ten seconds and 18 MB, and a package imported without being declared now
-  fails the type check instead of resolving by npm's hoisting (`worktree.test.ts`, `110-release-bump.test.ts`,
-  `pivot.test.ts`). npm installs pnpm itself, once per machine, where `docs/environments.md` says so.
+  fails the type check instead of resolving by npm's hoisting (`110-release-bump.test.ts`, `pivot.test.ts`). npm
+  installs pnpm itself, once per machine, where `docs/environments.md` says so.
+- The worktree script is gone: a new worktree is `git worktree add <path> -b <branch> origin/dev` followed by
+  `pnpm install --frozen-lockfile` in it, the same install a second checkout uses (5.9 s measured on 2026-12-09).
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's

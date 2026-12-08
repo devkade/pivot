@@ -29,7 +29,7 @@ const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 // B1 and B2 also match every package under extensions/ by its real name (extensionPackages), whatever it is called.
 const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
 
-// B2's one exception, by file and package: `pnpm run prompts` lists the skills an Executor would get with the skills
+// B2's one exception, by file and package: `pnpm --filter @pivot/host run prompts` lists the skills an Executor would get with the skills
 // extension's own loader, because no extension interface exposes that listing; the running host loads every extension
 // by the package name in the settings file.
 const HOST_EXTENSION_IMPORTS: readonly { readonly file: string; readonly pkg: string }[] = [

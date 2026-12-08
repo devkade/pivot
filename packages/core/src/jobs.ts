@@ -4,12 +4,10 @@
 import { execFile } from "node:child_process";
 import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketRead, laneIn } from "./ticket-lookup.ts";
 
 /** One job as a reader sees it. */
 interface JobView {
@@ -247,12 +245,4 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
   }, CTX);
   if (pids.length > 0) await rt.failpoint("job.after-kill-commit");
   for (const job of pids) await killGroup(job);
-}
-
-/** The Executor conversation of a Ticket's newest period, or null when it has none (ended, or never started one). */
-export async function laneOfTicket(rt: Runtime, ticketId: string): Promise<ConversationId | null> {
-  // The record is read before the commit: a Harness read inside a commit callback queues on the line the callback holds.
-  const record = await findTicketRead(rt.harness, ticketId);
-  if (!record) return null;
-  return rt.harness.commit(async (tx) => (await laneIn(tx, record)) as ConversationId | null, CTX);
 }
