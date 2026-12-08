@@ -196,5 +196,11 @@ export function panelActions(ctx: Context) {
       state.sheetOpen = shown;
       store.emit("sheet");
     },
+    /** The diagram viewer (#392): the page behind it is inert and its shortcuts stay off while it is open. */
+    setDiagramOpen(shown: boolean) {
+      if (state.diagramOpen === shown) return;
+      state.diagramOpen = shown;
+      store.emit("diagram");
+    },
   };
 }
