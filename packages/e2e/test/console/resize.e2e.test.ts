@@ -181,29 +181,36 @@ test("the Inbox column begins beside the tab bar, and the tab bar spans only the
   }
 });
 
-test("a folded Inbox's 40 px rail counts against the body's room too", async () => {
-  const { page, close } = await open(browser, LAPTOP);
+test("a folded Inbox's 40 px rail is part of the reading width", async () => {
+  // The review's case: 1230 px wide, saved sidebar 360 and Main 560, Inbox folded. Without the rail in the room, the fit
+  // shrinks Main only to 540 and leaves the body row 330, so the Ticket column is 290 px; with it, Main is 500 and the
+  // Ticket keeps 330.
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 1230, height: 800 });
   try {
-    await page.click(".inbox-fold");
+    await page.evaluate(() => {
+      localStorage.setItem("pivot.sidebar.width", "360");
+      localStorage.setItem("pivot.main.width", "560");
+      localStorage.setItem("pivot.inbox.hidden", "1");
+    });
+    await page.reload();
+    await page.waitForSelector('.conv[data-view="ticket:T1"]');
+    await page.waitForSelector(".inbox-rail");
     assert.equal(Math.round(await widthOf(page, ".inbox-rail")), 40, "the rail takes 40 px");
-    await drag(page, "sidebar", 200);
-    assert.equal(Math.round(await widthOf(page, "aside.sidebar")), 360, "the sidebar may take its own cap");
-    await drag(page, "main", -300);
-    assert.equal(Math.round(await widthOf(page, "aside.mainbar")), 550, "Main stops where the rail and the body's room leave it");
-    assert.ok((await widthOf(page, "main.body")) >= 330, "the rail is part of the room, so the body keeps its 330 px");
+    assert.equal(Math.round(await widthOf(page, "aside.mainbar")), 500, "Main gives back the rail's width with the rest");
+    assert.ok((await widthOf(page, ".body-col")) >= 330, "the Ticket column keeps its 330 px, not the body row's 370");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
   } finally {
-    await close();
+    await context.close();
   }
 });
 
-test("no drag squeezes the body below its reading width, and the page never scrolls sideways", async () => {
+test("no drag squeezes the Ticket column below its reading width, and the page never scrolls sideways", async () => {
   const { page, close } = await open(browser, LAPTOP);
   try {
-    // At 1280, the body's 330 px leaves the Inbox list 338 px however far its boundary is dragged.
+    // At 1280, the Ticket column's 330 px leaves the Inbox list 338 px however far its boundary is dragged.
     await drag(page, "inbox", 300);
-    assert.equal(Math.round(await widthOf(page, "aside.inbox")), 338, "the drag stops where the body's room ends");
-    assert.ok((await widthOf(page, "main.body")) >= 330, "the body keeps its 330 px");
+    assert.equal(Math.round(await widthOf(page, "aside.inbox")), 338, "the drag stops where the Ticket column's room ends");
+    assert.ok((await widthOf(page, ".body-col")) >= 330, "the Ticket column keeps its 330 px");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
   } finally {
     await close();
