@@ -1,6 +1,9 @@
-// The Inbox's own state: which newest Report of a Ticket a person has read, and the Report an Inbox row asked the
-// Ticket's conversation to show. A read mark is kept between visits; a focus lasts until the conversation draws it.
+// The Inbox's own state: which newest Report of a Ticket a person has read, and the Report an Inbox row asked a
+// conversation to show. A Report is admitted to Main (the core's root conversation), not to the Ticket's Executor
+// transcript, so that is where the row opens it. A read mark is kept between visits; the focus lasts until the card
+// is drawn, and only then is the report read.
 
+import { MAIN } from "../store.ts";
 import type { View } from "../types.ts";
 import type { Context } from "./context.ts";
 import { open } from "./frame.ts";
@@ -20,23 +23,21 @@ export function inboxActions(ctx: Context) {
     return true;
   };
   return {
-    /** The person read the newest Report of `ticketId`; the Inbox keeps it read across visits. */
-    markReportRead(ticketId: string, receivedAt: number): void {
-      if (mark(ticketId, receivedAt)) store.emit("inbox");
-    },
     /**
-     * An Inbox report row: read its report, ask the Ticket's conversation to show that card, and open the Ticket.
-     * Marking first means the row is already read when the list redraws.
+     * An Inbox report row: ask Main to show that Ticket's newest Report and open Main, where the core admitted the
+     * report. The row is not read yet: `reportShown` marks it once the card is actually drawn.
      */
     openReport(view: View & { kind: "ticket" }, receivedAt: number): void {
-      mark(view.id, receivedAt);
       state.reportFocus = { ticketId: view.id, receivedAt };
+      // Open first: Main may be folded, and its transcript has to be on screen before the card can be shown and read.
+      open(ctx, MAIN);
       store.emit("inbox");
-      open(ctx, view);
     },
-    /** The Ticket's conversation drew and marked the report `reportFocus` named; there is nothing left to point at. */
-    clearReportFocus(): void {
-      if (state.reportFocus === undefined) return;
+    /** Main drew the focused Report card: now the report is read, and the row moves under 읽은 보고. */
+    reportShown(ticketId: string): void {
+      const focus = state.reportFocus;
+      if (focus === undefined || focus.ticketId !== ticketId) return;
+      mark(ticketId, focus.receivedAt);
       state.reportFocus = undefined;
       store.emit("inbox");
     },

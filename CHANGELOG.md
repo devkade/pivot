@@ -59,6 +59,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   clipped text, accept time and place in the Ticket's report count, and the Main entry carries the same pair so a card
   is matched to the report it names (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`,
   `inbox-reports.e2e.test.ts`).
+  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
+  its diagram, chart, table or file, where the core admitted the report - and becomes read only once the card is
+  drawn; a newer report than the mark is fresh again. Read reports stay under a folded **읽은 보고**, and the marks
+  survive a reload. A Ticket's list summary now carries its newest report's state, clipped text and time
+  (`read-tickets.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working

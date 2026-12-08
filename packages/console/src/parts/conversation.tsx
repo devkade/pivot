@@ -111,19 +111,19 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     updateBottom(scroller);
   }
 
-  // An Inbox report row named this Ticket's newest Report: bring that card into view and mark it, so the person sees
-  // where the arrival is. Only the newest card, and only while the focus stands; a report the page does not hold yet
-  // is retried on the next draw rather than dropped.
+  // An Inbox report row named a Ticket's newest Report, which the core admitted to Main: bring that card into view
+  // and mark it, then tell the Inbox the report is read. Only the newest card for that Ticket, and only while the
+  // focus stands; a card the page does not hold yet is retried on the next draw rather than dropped.
   function focusReport(rows: HTMLElement) {
     const focus = state.reportFocus;
-    if (focus === undefined || view.kind !== "ticket" || focus.ticketId !== view.id) return;
-    const cards = rows.querySelectorAll<HTMLElement>(".row.report");
-    const card = cards[cards.length - 1];
-    if (card === undefined) return;
+    if (focus === undefined || view.kind !== "main") return;
+    const card = [...rows.querySelectorAll<HTMLElement>(".row.report")].filter((row) => row.dataset.reportTicket === focus.ticketId).at(-1);
+    // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
+    if (card === undefined || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });
     card.setAttribute("data-report-focus", "1");
     setTimeout(() => card.removeAttribute("data-report-focus"), 2_000);
-    actions.clearReportFocus();
+    actions.reportShown(focus.ticketId);
   }
 
   useStoreEvent("sent", (sentKey) => {
