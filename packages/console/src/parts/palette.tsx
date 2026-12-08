@@ -6,7 +6,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
-import { MAIN } from "../state/store.ts";
+import { JOBS, MAIN } from "../state/store.ts";
 import { modKey } from "./shortcuts.ts";
 
 type PaletteItem = {
@@ -52,7 +52,8 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
     ...(shell === "desktop"
       ? [{ id: "fold-main", group: "보기", label: state.mainHidden ? "Main 표시" : "Main 숨기기", keys: modKey() === "\u2318" ? "\u2325M" : "AltM", run: () => actions.setMainHidden(!state.mainHidden) }]
       : []),
-    { id: "panel", group: "보기", label: state.panelOpen ? "패널 닫기" : "패널 열기", keys: `${modKey()}.`, run: () => actions.setPanelOpen(!state.panelOpen) },
+    { id: "jobs", group: "보기", label: "작업 목록 열기", run: () => actions.open(JOBS) },
+    { id: "settings", group: "보기", label: "설정", keys: `${modKey()},`, run: () => actions.setSettingsOpen(true) },
   ];
   const needle = query.trim().toLowerCase();
   const shown = needle === "" ? items : items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));

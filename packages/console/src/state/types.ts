@@ -1,8 +1,11 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
-/** The views a person can open: Main, All, or one Ticket. */
-export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
+/** The views a person can open: Main, All, one Ticket, or the job list as a body tab. */
+export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "jobs" } | { readonly kind: "ticket"; readonly id: string };
+
+/** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
+export type Theme = "system" | "light" | "dark";
 
 /** The labels and units a chart's axes carry. */
 export interface ChartLabels {

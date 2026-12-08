@@ -6,8 +6,7 @@ import { viewKey } from "../store.ts";
 import { withTab } from "../tabs.ts";
 import type { View } from "../types.ts";
 
-export const PANEL_OPEN_KEY = "pivot.panel.open";
-export const PANEL_TAB_KEY = "pivot.panel.tab";
+export const THEME_KEY = "pivot.theme";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
@@ -41,9 +40,9 @@ function readTabs(raw: string | null): readonly View[] {
 
 /** What an earlier visit chose, read from `storage` (a `localStorage`), for `initialState`. */
 export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
+  const theme = storage.getItem(THEME_KEY);
   return {
-    panelOpen: storage.getItem(PANEL_OPEN_KEY) === "1",
-    panelTab: storage.getItem(PANEL_TAB_KEY) ?? undefined,
+    theme: theme === "light" || theme === "dark" ? theme : "system",
     finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",

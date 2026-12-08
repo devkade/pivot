@@ -1,0 +1,61 @@
+// The full-page settings (#399): Models and Extensions, over the view the person left. It mounts on open and unmounts
+// on close, so every open reads the host again; the view underneath is never touched, and closing returns to it.
+
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useConsole } from "../lib/console.tsx";
+import { Extensions } from "./extensions.tsx";
+import { Models } from "./models.tsx";
+import type { Refresh } from "./panel-section.ts";
+
+export function SettingsPage() {
+  const { actions } = useConsole();
+  const back = useRef<HTMLButtonElement>(null);
+  const models = useRef<Refresh>(null);
+  const extensions = useRef<Refresh>(null);
+
+  useLayoutEffect(() => {
+    void models.current?.();
+    void extensions.current?.();
+  }, []);
+
+  // Opening moves focus to the way back; closing gives it to what opened settings, unless that is gone.
+  useEffect(() => {
+    const opener = document.activeElement;
+    back.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected && opener.closest("[inert]") === null) opener.focus();
+    };
+  }, []);
+
+  return (
+    <div className="settings-page fixed inset-0 z-70 flex flex-col bg-paper" role="dialog" aria-modal="true" aria-label="설정">
+      <header className="settings-head flex min-h-12 flex-none items-center gap-3 border-b border-hair bg-chrome px-4">
+        <button
+          ref={back}
+          type="button"
+          className="settings-back rounded-sm px-2 text-sm text-mute hover:bg-block hover:text-ink"
+          onClick={() => actions.setSettingsOpen(false)}
+        >
+          ← 돌아가기
+        </button>
+        <h1 className="m-0 text-sm font-semibold text-ink">설정</h1>
+      </header>
+      <div className="settings-body min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-8 px-6 py-6">
+          <section className="settings-section" aria-labelledby="settings-models">
+            <h3 id="settings-models" className="m-0 mb-2 text-xs font-semibold text-mute">
+              모델
+            </h3>
+            <Models ref={models} api={actions.request} announce={actions.announce} modelSaved={actions.modelSaved} />
+          </section>
+          <section className="settings-section" aria-labelledby="settings-extensions">
+            <h3 id="settings-extensions" className="m-0 mb-2 text-xs font-semibold text-mute">
+              Extension
+            </h3>
+            <Extensions ref={extensions} api={actions.request} />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

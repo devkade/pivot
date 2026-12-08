@@ -13,7 +13,7 @@ import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/r
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
 import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
+type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
 const ticket = (id: string) => ({ kind: "ticket", id }) as const;
 
@@ -95,7 +95,7 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
   const store = createStore(initialState());
   const topics: string[] = [];
-  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
+  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "settings", "theme"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
   const actions = createActions({
     store,
     client,
@@ -114,7 +114,7 @@ const settle = () => setImmediate();
 // ---- the URL ------------------------------------------------------------------------------------------------------
 
 test("a view written into the URL reads back as the same view, for every kind", () => {
-  for (const view of [MAIN, { kind: "all" } as View, ticket("T-42"), ticket("a/b?c#d %e")]) {
+  for (const view of [MAIN, { kind: "all" } as View, { kind: "jobs" } as View, ticket("T-42"), ticket("a/b?c#d %e")]) {
     assert.deepEqual(parseRoute(formatRoute(view)), view, formatRoute(view));
   }
   assert.equal(formatRoute(ticket("a/b?c#d %e")), "#/ticket/a%2Fb%3Fc%23d%20%25e", "an id that needs encoding stays one segment");
@@ -667,14 +667,57 @@ test("a row opened by hand stays open across views, and putting it back drops th
   assert.equal(store.state.rowOverrides.has("ticket:T1:r1"), false);
 });
 
-test("the panel's open state and tab, and the finished list's fold, are kept for the next visit", () => {
-  const { actions, stored, topics } = harness();
-  actions.setPanelOpen(true);
-  actions.selectPanelTab("models");
-  actions.selectPanelTab("models");
+test("the settings page leaves the view it covers exactly as it was, and the theme is kept for the next visit", () => {
+  const { actions, store, stored, topics } = harness();
+  actions.open(ticket("T1"));
+  actions.setSettingsOpen(true);
+  assert.equal(store.state.settingsOpen, true);
+  assert.deepEqual(store.state.view, ticket("T1"), "the view under settings does not change");
+  actions.setSettingsOpen(false);
+  assert.deepEqual(store.state.view, ticket("T1"), "closing returns to exactly that view");
+  actions.cycleTheme();
+  actions.cycleTheme();
+  assert.equal(store.state.theme, "dark");
+  assert.equal(stored.get("pivot.theme"), "dark");
+  assert.equal(initialState({ theme: "dark" }).theme, "dark");
+  assert.deepEqual(topics, ["view", "settings", "settings", "theme", "theme"]);
   actions.setFinishedOpen(true);
-  assert.deepEqual(Object.fromEntries(stored), { "pivot.panel.open": "1", "pivot.panel.tab": "models", "pivot.sidebar.finishedOpen": "1" });
-  assert.deepEqual(topics, ["panel", "panel"]);
+  assert.equal(stored.get("pivot.sidebar.finishedOpen"), "1");
+});
+
+test("the job list opens as a body tab, and closing it returns to the tab it covered", () => {
+  const { actions, store, stored } = harness();
+  actions.open(ticket("T1"));
+  actions.open({ kind: "jobs" });
+  assert.deepEqual(store.state.tabs, [ticket("T1"), { kind: "jobs" }]);
+  assert.deepEqual(store.state.view, { kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("T1"));
+  assert.deepEqual(store.state.tabs, [ticket("T1")]);
+  assert.equal(stored.get("pivot.tabs"), JSON.stringify(["#/ticket/T1"]));
+});
+
+test("closing the job tab returns to the tab it covered, not the neighbour a close would pick", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "A covered the job tab, even though B is its neighbour");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
+});
+
+test("reopening a job tab that is already open remembers the tab it now covers", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open({ kind: "jobs" });
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "the tab focused when the job tab was reopened");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
 });
 
 // ---- the desktop frame: body tabs, Main's sidebar, the primary sidebar --------------------------------------------
@@ -822,17 +865,15 @@ test("opening a tab from an enlarged Main shrinks it, even the tab already open 
   assert.equal(store.state.mainWide, false);
 });
 
-test("the panel and an enlarged Main exclude each other: opening the panel shrinks Main, enlarging Main closes the panel", () => {
-  const { actions, store, stored } = harness();
+test("settings and an enlarged Main leave each other as they were: one covers the view, the other covers the body", () => {
+  const { actions, store } = harness();
   actions.open(ticket("T1"));
   actions.setMainWide(true);
-  actions.setPanelOpen(true);
-  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: false, panel: true }, "the panel that opens is one that shows");
-  actions.setMainWide(true);
-  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: true, panel: false }, "the panel would lie under Main");
-  assert.equal(stored.get("pivot.panel.open"), "0", "and a reload does not bring it back under Main");
-  actions.setPanelOpen(false);
-  assert.equal(store.state.mainWide, true, "closing the panel leaves Main as it was");
+  actions.setSettingsOpen(true);
+  assert.equal(store.state.mainWide, true, "settings does not shrink Main");
+  actions.setMainWide(false);
+  assert.equal(store.state.settingsOpen, true, "shrinking Main does not close settings");
+  assert.deepEqual(store.state.view, ticket("T1"));
 });
 
 test("the Inbox workspace returns to the Ticket it had open and tells the shell every time it is chosen", () => {

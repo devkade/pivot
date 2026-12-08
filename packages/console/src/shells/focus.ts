@@ -3,7 +3,7 @@ import type { State } from "../state/store.ts";
 type ShellKind = "desktop" | "phone";
 
 export function contentOf(kind: ShellKind, state: State): HTMLElement | null {
-  if (kind === "phone") return document.querySelector(state.panelOpen ? "#panel" : ".phone-screens");
+  if (kind === "phone") return document.querySelector(".phone-screens");
   return document.querySelector(state.mainWide && !state.mainHidden ? ".mainbar" : ".body");
 }
 

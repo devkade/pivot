@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { entriesOfView, titleOf } from "../state/actions/index.ts";
@@ -126,21 +126,45 @@ export function ViewTitle() {
 export function Health() {
   const { state } = useStore("health");
   const words = healthSummary(state.health, Date.now());
+  const [open, setOpen] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  // The sidebar clips its overflow, so the entries are fixed over the page, just above the line they opened from. The
+  // footer grows when the instance and its address arrive, so the place follows the footer, not the moment of opening.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const node = details.current;
+    const menu = list.current;
+    const summary = node?.querySelector("summary");
+    if (!node || !menu || !summary) return;
+    const place = () => {
+      const box = summary.getBoundingClientRect();
+      menu.style.left = `${box.left}px`;
+      menu.style.bottom = `${Math.max(8, innerHeight - box.top + 8)}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    if (node.parentElement) observer.observe(node.parentElement);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
   return (
     <details
+      ref={details}
       className={cx("health min-w-0 flex-auto font-sans text-xs leading-auto", words.attention && "attention", state.health.failed && "stale")}
       hidden={words.label === ""}
-      onToggle={({ currentTarget }) => {
-        // The bar clips its overflow, so place the list over the page, just above the bar.
-        const summary = currentTarget.querySelector("summary");
-        const list = currentTarget.querySelector("ul");
-        if (currentTarget.open && summary && list) list.style.left = `${summary.getBoundingClientRect().left}px`;
-      }}
     >
-      <summary className={cx("health-summary cursor-pointer list-none truncate [&::-webkit-details-marker]:hidden", (words.attention || state.health.failed) && "text-warn")}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: A summary is the disclosure's own keyboard-operable control; this only follows its native toggle. */}
+      <summary
+        className={cx("health-summary cursor-pointer list-none truncate [&::-webkit-details-marker]:hidden", (words.attention || state.health.failed) && "text-warn")}
+        onClick={() => setOpen(!open)}
+      >
         {words.label}
       </summary>
-      <ul className="health-list fixed bottom-8 z-20 m-0 max-h-[50vh] max-w-[min(640px,calc(100vw-32px))] list-none overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)]">
+      <ul ref={list} className="health-list fixed z-20 m-0 max-h-[50vh] max-w-[min(640px,calc(100vw-32px))] list-none overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)]">
         {words.entries.map((entry) => (
           <li key={entry.key} className={cx("health-entry grid grid-cols-[auto_auto_1fr] gap-3 py-0.5 font-mono text-xs leading-auto", entry.status !== "ok" && "attention")}>
             <span className="health-key">{entry.key}</span>
@@ -210,23 +234,6 @@ export function StopMain({ withMain = false }: { readonly withMain?: boolean }) 
       }}
     >
       중지
-    </button>
-  );
-}
-
-export function PanelToggle() {
-  const { state, actions } = useStore("panel");
-  return (
-    <button
-      type="button"
-      className={cx("panel-toggle grid place-items-center rounded-sm px-2 text-sm leading-none", state.panelOpen ? "active bg-block text-ink" : "text-mute hover:bg-block hover:text-ink")}
-      title="Settings 및 패널 (⌘. / Ctrl+.)"
-      aria-label="Settings 및 패널"
-      aria-controls="panel"
-      aria-expanded={state.panelOpen}
-      onClick={() => actions.setPanelOpen(!state.panelOpen)}
-    >
-      ☰
     </button>
   );
 }

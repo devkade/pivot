@@ -94,13 +94,13 @@ async function measure(page: Page, rules: LookRules, state: string, least = { te
   // is cancelled (its row stopped being the last, or was replaced) is over too, not a failure.
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))));
   const report = await page.evaluate(measureLook, rules);
-  assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure`);
+  assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure: ${JSON.stringify(report.checked)}`);
   return broken(state, report);
 }
 
 for (const [viewport, rules] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width} wide, ${colorScheme}: every rule holds with a Ticket open, its list, and the panel`, async () => {
+    test(`${viewport.width} wide, ${colorScheme}: every rule holds with a Ticket open, its list, and settings`, async () => {
       const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
       try {
         await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
@@ -111,11 +111,12 @@ for (const [viewport, rules] of SIZES) {
           found.push(...(await measure(page, rules, "the list")));
           await page.click('.nav-item:has-text("Fix the build")');
         }
-        await page.keyboard.press("Control+Period");
-        await page.waitForSelector(".panel-body", { state: "visible" });
-        // On the phone the panel covers the content, which is inert under it: what is measured is the top bar (list,
-        // heading, Main, connection, panel toggle) and the panel (title, close, three tabs).
-        found.push(...(await measure(page, rules, "the panel open", phone ? { text: 5, targets: 5 } : undefined)));
+        await page.keyboard.press("Control+Comma");
+        await page.waitForSelector(".settings-page");
+        await page.waitForSelector(".settings-page .ext-lead", { timeout: 5_000 });
+        // The full-page settings cover the frame, which is inert under it: what is measured is the page itself (way
+        // back, heading, both sections' controls).
+        found.push(...(await measure(page, { ...rules, root: ".settings-page" }, "settings open", { text: 3, targets: 0 })));
         assert.deepEqual(found, []);
       } finally {
         await context.close();
@@ -256,16 +257,16 @@ test("1280 wide: the Ticket's send ends its bottom row 16 px from the pane edge,
 });
 
 for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
-  test(`${viewport.width} wide: Escape closes the panel or a picker from any focus, and focus returns to what opened it`, async () => {
+  test(`${viewport.width} wide: Escape closes settings or a picker from any focus, and focus returns to what opened it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       const input = '.composer[data-view="ticket:T1"] .composer-input';
       const focusedIs = (selector: string) => page.evaluate((s) => document.activeElement === document.querySelector(s), selector);
       await page.focus(input);
-      await page.keyboard.press("Control+Period");
-      await page.focus('#panel [role="tab"] >> nth=1');
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page");
       await page.keyboard.press("Escape");
-      assert.equal(await page.isVisible("#panel"), false, "the panel closed with focus inside it");
+      assert.equal(await page.locator(".settings-page").count(), 0, "settings closed from any focus");
       assert.equal(await focusedIs(input), true, "focus is back in the composer that opened it");
 
       const toggle = '.composer[data-view="ticket:T1"] .model-toggle';
@@ -283,7 +284,7 @@ for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
   });
 }
 
-test("with reduced motion, nothing animates: drawn, a run opened, the panel opened; without it, a running tool spins", async () => {
+test("with reduced motion, nothing animates: drawn, a run opened, settings opened; without it, a running tool spins", async () => {
   for (const [viewport] of SIZES) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { reducedMotion: "reduce" });
     try {
@@ -293,8 +294,9 @@ test("with reduced motion, nothing animates: drawn, a run opened, the panel open
       await look("drawn");
       await page.click('.conv[data-view="ticket:T1"] .steps-head >> nth=0');
       await look("a run opened");
-      await page.keyboard.press("Control+Period");
-      await look("the panel opened");
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page");
+      await look("settings opened");
       assert.deepEqual(running, []);
     } finally {
       await context.close();

@@ -12,7 +12,7 @@ import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
 import { conversationActions, memoryActions } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
-import { frameActions, panelActions } from "./frame.ts";
+import { frameActions, uiActions } from "./frame.ts";
 import { inboxActions } from "./inbox.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
 
@@ -78,7 +78,7 @@ export function createActions(deps: ActionDeps) {
     ...serverActions(ctx),
     ...frameActions(ctx),
     ...inboxActions(ctx),
-    ...panelActions(ctx),
+    ...uiActions(ctx),
     ...conversationActions(ctx),
     ...memoryActions(ctx),
     ...agentActions(ctx),

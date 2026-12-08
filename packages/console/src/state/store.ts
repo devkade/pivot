@@ -2,21 +2,23 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
 export const MAIN: View = Object.freeze({ kind: "main" });
 export const ALL: View = Object.freeze({ kind: "all" });
+export const JOBS: View = Object.freeze({ kind: "jobs" });
 export const viewKey = (view: View): string => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
 /** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
 export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "main") return MAIN;
   if (key === "all") return ALL;
+  if (key === "jobs") return JOBS;
   return typeof key === "string" && key.startsWith("ticket:") && key.length > "ticket:".length ? { kind: "ticket", id: key.slice("ticket:".length) } : undefined;
 }
 export const sameView = (a: View | undefined, b: View | undefined): boolean => a !== undefined && b !== undefined && viewKey(a) === viewKey(b);
-/** The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. */
+/** The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no conversation. */
 export const conversationParam = (view: View): string => (view.kind === "ticket" ? view.id : "main");
 
 const FINISHED = new Set(["completed", "dropped", "stopped", "faulted", "failed"]);
@@ -26,8 +28,7 @@ export const openTickets = (tickets: readonly Ticket[]): Ticket[] => tickets.fil
 /** What the person chose on an earlier visit, read from storage by the caller. */
 export interface SavedChoices {
   readonly tabs?: readonly View[];
-  readonly panelOpen?: boolean;
-  readonly panelTab?: string;
+  readonly theme?: Theme;
   readonly finishedOpen?: boolean;
   readonly mainHidden?: boolean;
   readonly listHidden?: boolean;
@@ -43,6 +44,9 @@ export interface State {
   view: View;
   // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
   tabs: readonly View[];
+  // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
+  // a fresh open has no job tab.
+  jobsReturnTo: View | undefined;
   tickets: readonly Ticket[];
   // Whether the latest read of the list failed, and when the list shown was read: a failed read keeps the list.
   ticketsRead: { failed: boolean; readAt: number | undefined };
@@ -79,14 +83,15 @@ export interface State {
   // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
   // check, where the header draws no chip at all).
   update: UpdateInfo | undefined;
-  // The panel of Jobs, Models and Extensions.
-  panelOpen: boolean;
-  panelTab: string | undefined;
+  // The full-page settings (Models and Extensions), over the view that stays exactly as it was. Not kept.
+  settingsOpen: boolean;
   finishedOpen: boolean;
   // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
   finishedPages: number;
+  // The page's appearance: follow the system, or hold light or dark. Kept between visits.
+  theme: Theme;
   // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the Workspace sidebar collapsed, and the side
   // the Workspace sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
   mainHidden: boolean;
@@ -142,6 +147,7 @@ export function initialState(saved: SavedChoices = {}): State {
   return {
     view: MAIN,
     tabs: saved.tabs ?? [],
+    jobsReturnTo: undefined,
     tickets: [],
     ticketsRead: { failed: false, readAt: undefined },
     conversations: new Map(),
@@ -162,11 +168,11 @@ export function initialState(saved: SavedChoices = {}): State {
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
-    panelOpen: saved.panelOpen === true,
-    panelTab: saved.panelTab,
+    settingsOpen: false,
     finishedOpen: saved.finishedOpen === true,
     finished: { total: 0, more: false },
     finishedPages: 1,
+    theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
     mainHidden: saved.mainHidden === true,
     mainWide: false,
     listHidden: saved.listHidden === true,
@@ -196,12 +202,12 @@ export function initialState(saved: SavedChoices = {}): State {
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
  * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `diagram`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "diagram" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "diagram" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

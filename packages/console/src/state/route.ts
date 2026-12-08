@@ -1,14 +1,14 @@
-// The URL names what is open, never where a shell places it: `#/main`, `#/all`, `#/ticket/<id>`. Both shells map the
-// same fragment to their own placement, so a link copied on the phone opens the same thing on the laptop. A fragment
-// needs no server change: the server answers `/` with the page whatever follows the `#`.
+// The URL names what is open, never where a shell places it: `#/main`, `#/all`, `#/jobs`, `#/ticket/<id>`. Both shells
+// map the same fragment to their own placement, so a link copied on the phone opens the same thing on the laptop. A
+// fragment needs no server change: the server answers `/` with the page whatever follows the `#`.
 
-import { ALL, MAIN, sameView } from "./store.ts";
+import { ALL, JOBS, MAIN, sameView } from "./store.ts";
 import type { View } from "./types.ts";
 
 /** The fragment for a view. */
 export function formatRoute(view: View): string {
   if (view.kind === "ticket") return `#/ticket/${encodeURIComponent(view.id)}`;
-  return view.kind === "all" ? "#/all" : "#/main";
+  return view.kind === "all" ? "#/all" : view.kind === "jobs" ? "#/jobs" : "#/main";
 }
 
 /** The view a fragment names, or `undefined` when it names none (empty or malformed): the caller picks the default. */
@@ -16,6 +16,7 @@ export function parseRoute(hash: string | undefined): View | undefined {
   const path = (hash ?? "").replace(/^#/, "");
   if (path === "/main") return MAIN;
   if (path === "/all") return ALL;
+  if (path === "/jobs") return JOBS;
   const ticket = /^\/ticket\/([^/]+)$/.exec(path);
   if (ticket === null) return undefined;
   try {

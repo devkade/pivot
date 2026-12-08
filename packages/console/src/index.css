@@ -24,7 +24,7 @@
    These values come from prototype v24p (research/pivot-console-plannotator-ui), measured for contrast: every pair the
    page draws is at least 4.5:1, which `look.e2e.test.ts` checks at 1440, 1280, 390 and 320 in both schemes. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   /* The type scale, five steps: the mono meta (xs), a row or a label (sm), prose and a field (base), a heading (lg) and a
      display line (xl). */
   --fs-1: 11px;
@@ -66,33 +66,34 @@
   --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: oklch(0.178 0.003 270);
-    --chrome: oklch(0.165 0.003 270);
-    --page: oklch(0.2 0.004 270);
-    --block: oklch(0.235 0.005 270);
-    --hair: oklch(0.275 0.005 270);
-    --soft: oklch(0.3 0.006 270);
-    --line: oklch(0.4 0.007 270);
-    --ink: oklch(0.9 0.004 270);
-    --mute: oklch(0.7 0.01 270);
-    --faint: oklch(0.64 0.01 270);
-    --brand: oklch(0.75 0.13 300);
-    --on-brand: oklch(0.2 0.03 300);
-    --focus: oklch(0.75 0.13 300);
-    --error: oklch(0.74 0.17 25);
-    --error-bg: oklch(0.74 0.17 25 / 0.14);
-    --ok: oklch(0.8 0.14 155);
-    --warn: oklch(0.84 0.13 80);
-    --chart-1: oklch(0.75 0.14 250);
-    --chart-2: oklch(0.78 0.15 35);
-    --chart-3: oklch(0.8 0.14 155);
-    --chart-4: oklch(0.76 0.14 300);
-    --chart-5: oklch(0.82 0.14 90);
-    --chart-6: oklch(0.72 0.1 205);
-    --selection: oklch(0.255 0.006 270);
-  }
+/* `data-theme` is the resolved scheme: main.tsx and app.tsx apply the person's choice, or the system's while it is the
+   choice. The stylesheet never asks the system itself, so one attribute is the whole answer. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: oklch(0.178 0.003 270);
+  --chrome: oklch(0.165 0.003 270);
+  --page: oklch(0.2 0.004 270);
+  --block: oklch(0.235 0.005 270);
+  --hair: oklch(0.275 0.005 270);
+  --soft: oklch(0.3 0.006 270);
+  --line: oklch(0.4 0.007 270);
+  --ink: oklch(0.9 0.004 270);
+  --mute: oklch(0.7 0.01 270);
+  --faint: oklch(0.64 0.01 270);
+  --brand: oklch(0.75 0.13 300);
+  --on-brand: oklch(0.2 0.03 300);
+  --focus: oklch(0.75 0.13 300);
+  --error: oklch(0.74 0.17 25);
+  --error-bg: oklch(0.74 0.17 25 / 0.14);
+  --ok: oklch(0.8 0.14 155);
+  --warn: oklch(0.84 0.13 80);
+  --chart-1: oklch(0.75 0.14 250);
+  --chart-2: oklch(0.78 0.15 35);
+  --chart-3: oklch(0.8 0.14 155);
+  --chart-4: oklch(0.76 0.14 300);
+  --chart-5: oklch(0.82 0.14 90);
+  --chart-6: oklch(0.72 0.1 205);
+  --selection: oklch(0.255 0.006 270);
 }
 /* A phone reads at arm's length and is pressed with a thumb: one step larger, and a finger's target. */
 @media (max-width: 720px) {
@@ -171,7 +172,8 @@
 
 /* Every control is at least a target wide and high, by its own minimum size. Outside the layers, and by an id, so no
    utility on a control can lower it: the old stylesheet's own rule beat every class rule the same way. */
-#app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
+#app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])),
+.settings-page :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
   min-width: var(--target);
   min-height: var(--target);
 }
@@ -319,12 +321,10 @@
   --sh-sign: var(--mute);
   --sh-comment: var(--faint);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --code-key: oklch(0.78 0.13 300);
-    --code-string: oklch(0.78 0.12 150);
-    --code-number: oklch(0.8 0.12 60);
-  }
+:root[data-theme="dark"] {
+  --code-key: oklch(0.78 0.13 300);
+  --code-string: oklch(0.78 0.12 150);
+  --code-number: oklch(0.8 0.12 60);
 }
 .sh__token--keyword, .sh__token--constant { color: var(--code-key); }
 .sh__token--string, .sh__token--template { color: var(--code-string); }

@@ -51,8 +51,8 @@ test("the sheet lists only keys the page answers: each one appears in the handle
     "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
     "명령 팔레트": [app, /event\.code === "KeyK" && \(event\.metaKey \|\| event\.ctrlKey\)/],
     "Inbox 목록 접기 또는 펴기": [app, /event\.key === "\]" && !event\.metaKey/],
-    "패널: 작업, 모델, Extension": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
-    "팝오버 또는 패널 닫기": [app, /event\.key === "Escape"/],
+    "설정": [app, /event\.key === "," && \(event\.metaKey \|\| event\.ctrlKey\)/],
+    "팝오버 또는 설정 닫기": [app, /event\.key === "Escape"/],
     "단축키": [app, /isSheetKey\(event\)/],
   };
   const labels = filterShortcuts("").flatMap((group) => group.items.map((item) => item.label));
@@ -69,8 +69,8 @@ test("a search keeps the matching rows, a group name keeps the whole group, and 
 });
 
 test("the modifiers are drawn as the platform labels them", () => {
-  assert.equal(tagged(list("작업", true), "shortcut-keys")[0]!.textContent, "\u2318.");
-  assert.equal(tagged(list("작업", false), "shortcut-keys")[0]!.textContent, "Ctrl.");
+  assert.equal(tagged(list("설정", true), "shortcut-keys")[0]!.textContent, "\u2318,");
+  assert.equal(tagged(list("설정", false), "shortcut-keys")[0]!.textContent, "Ctrl,");
   assert.equal(tagged(list("MAIN 표시 또는 숨기기", true), "shortcut-keys")[0]!.textContent, "\u2325M");
   assert.equal(tagged(list("MAIN 표시 또는 숨기기", false), "shortcut-keys")[0]!.textContent, "AltM");
 });

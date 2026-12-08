@@ -72,7 +72,7 @@ export function PaneGutter({ pane, label, edge, width, max, anchor, onWidth, onR
       style={anchor}
       className={cx(
         "gutter pane-gutter group z-2 flex cursor-col-resize touch-none items-center justify-center",
-        anchor === undefined ? "relative -mx-3 w-6 flex-none" : "absolute top-10 bottom-7 w-6",
+        anchor === undefined ? "relative -mx-3 w-6 flex-none" : "absolute inset-y-0 w-6",
       )}
       onPointerDown={(event) => {
         if (event.button !== 0) return;

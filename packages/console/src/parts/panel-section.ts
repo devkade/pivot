@@ -1,16 +1,18 @@
-// What the panel's three sections (jobs, models, extensions) share, kept apart from panels.tsx so a section imports it
-// and not the file that imports the section.
+// What the settings sections (models and extensions) and the job list share, kept apart from the pages that mount them
+// so a section imports it and not the file that imports the section.
 import type { Ref } from "react";
 import type { Actions } from "../state/actions/index.ts";
 
 /** Re-reads a section from the host. */
 export type Refresh = () => Promise<void>;
 
-/** What `Panels` hands each section: the request and announce actions and a ref the section fills with its `Refresh`. */
+/** What a host hands a section: the request action and a ref the section fills with its `Refresh`. */
 export interface PanelSectionProps {
   readonly api: Actions["request"];
-  readonly announce: Actions["announce"];
-  readonly modelSaved: Actions["modelSaved"];
+  /** Jobs says a forced stop on the page's status line. */
+  readonly announce?: Actions["announce"];
+  /** Models tells Main's composer its settings changed. */
+  readonly modelSaved?: Actions["modelSaved"];
   readonly ref: Ref<Refresh>;
 }
 
