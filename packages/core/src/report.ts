@@ -121,6 +121,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       text: input.text,
       evidence,
       receivedAt: now,
+      seq,
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
@@ -132,7 +133,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
+    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;

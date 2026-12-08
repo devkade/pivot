@@ -219,12 +219,22 @@ test("RT8: title, startedAt and updatedAt follow every kind of activity, with ex
     assert.equal(view.startedAt, T0, "the start Trigger's receivedAt");
     assert.equal(view.updatedAt, T0);
 
+    // The Main entry and the Ticket summary must name one accepted Report: text, accept time and place together.
+    const reportEntry = async () => {
+      const items = (await pivot.core.entries({ conversation: "main", limit: 200 })).items;
+      // Entries come newest first: the first report for the Ticket is its newest.
+      return items.find((entry) => entry.kind === "report" && entry.report?.ticketId === ticketId);
+    };
+
     clock.set(T0 + 500);
     await pivot.core.report({ ticketId, state: "progress", text: "halfway" });
     view = await viewOf(world, ticketId);
     assert.equal(view.latestReport?.receivedAt, T0 + 500);
     assert.equal(view.updatedAt, T0 + 500, "a Report");
-    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "progress", text: "halfway", receivedAt: T0 + 500, seq: 1 }, "the summary carries the newest Report itself");
+    const openSummary = (await ticketsOf(pivot)).items[0]?.latestReport;
+    assert.deepEqual(openSummary, { state: "progress", text: "halfway", receivedAt: T0 + 500, seq: 1 }, "the summary carries the newest Report itself");
+    const openEntry = await reportEntry();
+    assert.deepEqual({ seq: openEntry?.report?.seq, receivedAt: openEntry?.report?.receivedAt }, { seq: openSummary?.seq, receivedAt: openSummary?.receivedAt }, "the summary and the Main entry pair one accepted Report's place with its own time");
 
     clock.set(T0 + 1000);
     await world.deliver(ticketId, startThread, "a follow-up");
@@ -243,7 +253,11 @@ test("RT8: title, startedAt and updatedAt follow every kind of activity, with ex
     assert.equal(view.outcome?.endedAt, T0 + 3000);
     assert.equal(view.updatedAt, T0 + 3000, "the outcome");
     assert.equal(view.startedAt, T0);
-    assert.deepEqual((await ticketsOf(pivot)).items[0]?.latestReport, { state: "ready", text: "all done", receivedAt: T0 + 3000, seq: 2 }, "an ended Ticket's outcome is its newest Report");
+    const endedSummary = (await ticketsOf(pivot)).items[0]?.latestReport;
+    assert.deepEqual(endedSummary, { state: "ready", text: "all done", receivedAt: T0 + 3000, seq: 2 }, "an ended Ticket's outcome is its newest Report");
+    // The ending Report's entry may still be queued for Main when the period seals: wait for it, as a reader of both must.
+    await world.telemetry.waitFor(async () => (await reportEntry())?.report?.seq === endedSummary?.seq, "the ending Report's Main entry");
+    assert.equal((await reportEntry())?.report?.receivedAt, endedSummary?.receivedAt, "the ended view keeps the time the Report was accepted, not the period's seal time");
   });
 });
 

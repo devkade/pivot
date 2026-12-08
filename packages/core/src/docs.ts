@@ -214,6 +214,9 @@ export type StoredReport = {
   text: string;
   evidence: string | null;
   receivedAt: number;
+  // The Report's place in the Ticket's report count, written in the commit that accepted it. Absent on a Report
+  // recorded before the count was stored here; a reader then has no sequence and matches by the accept time alone.
+  seq?: number;
   question?: string | null;
   blocking?: boolean;
   withdraw?: string[];
@@ -260,8 +263,9 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
-  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`).
-  result: { state: EndingState; text: string; evidence: string | null; at: number } | null;
+  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
+  // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
+  result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.

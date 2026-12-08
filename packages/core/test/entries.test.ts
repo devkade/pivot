@@ -96,7 +96,7 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       );
       assert.equal(mainReport?.report?.surface?.messages.length, 3, "the Report carries its A2UI surface");
       assert.equal(mainReport?.report?.seq, ticketView?.latestReport?.seq, "the entry names the same accepted Report the Ticket view does");
-      assert.equal(typeof mainReport?.report?.receivedAt, "number", "the entry carries the time the core accepted the Report, not the time Main placed it");
+      assert.equal(mainReport?.report?.receivedAt, ticketView?.latestReport?.receivedAt, "both name when the core accepted the Report, not when Main placed or the period sealed it");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
       assert.ok(executor.items.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.callId === report.callId));
     });

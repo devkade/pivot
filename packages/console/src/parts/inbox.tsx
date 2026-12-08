@@ -56,7 +56,7 @@ export function InboxList() {
     const tone = Object.hasOwn(REPORT_TONE, reportState) ? REPORT_TONE[reportState] : "text-mute";
     return (
       <button
-        key={`${ticket.ticketId}:${receivedAt}`}
+        key={`${ticket.ticketId}:${seq ?? receivedAt}`}
         type="button"
         className={cx(ROW, "inbox-report", unread && "unread")}
         data-unread={unread ? "1" : undefined}
