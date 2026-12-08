@@ -36,6 +36,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   installs pnpm itself, once per machine, where `docs/environments.md` says so.
 - The worktree script is gone: a new worktree is `git worktree add <path> -b <branch> origin/dev` followed by
   `pnpm install --frozen-lockfile` in it, the same install a second checkout uses (5.9 s measured on 2026-12-09).
+  fails the type check instead of resolving by npm's hoisting (`worktree.test.ts`, `110-release-bump.test.ts`,
+  `pivot.test.ts`). npm installs pnpm itself, once per machine, where `docs/environments.md` says so.
+- Every internal dependency now says `workspace:*` instead of the tree's version, and the pnpm setting that existed only
+  to make the old pins resolve locally is gone. A release raises ten versions and no pins: pnpm links this tree's
+  package at whatever number it carries, so the bump stops rewriting pins and proves the committed lock against the
+  bumped manifests instead, while `pnpm run check:release` refuses a pin written by hand as an exact version
+  (`110-release-bump.test.ts`, `check-release.test.ts`, `new.test.ts`). `fast-check` is pinned to the exact `4.11.0` it
+  already resolved to, and so is the console's `mermaid` at `12.4.1` (`CODING_STANDARD.md`).
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's

@@ -71,7 +71,7 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 
 ## Dependencies
 
-- Exact pinned versions only, internal workspace packages included.
+- Exact pinned versions only for a package that comes from the registry. An internal `@pivot/*` dependency is `"workspace:*"`: pnpm links this tree's package at whatever version it carries, so a release cannot leave a pin behind.
 - Install with lifecycle scripts off: `pnpm install --frozen-lockfile --ignore-scripts`, as CI does. pnpm refuses an install outright when a dependency has an install script the package manager was not told about, so a new one is an explicit `allowBuilds` line in `pnpm-workspace.yaml`, reviewed with the dependency it names. All four are `false` today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship, and so do `protobufjs` and `@whiskeysockets/baileys`.
 - Dependency and lockfile changes are reviewed as code. Read the changelog before upgrading a dependency that sits on a critical path.
 

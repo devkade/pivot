@@ -113,11 +113,11 @@ function seedRuntime(f: Sandbox) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
   writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module"}');
-  writeFileSync(join(f.repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - extensions/*\nlinkWorkspacePackages: true\n");
+  writeFileSync(join(f.repo, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - extensions/*\n");
   writeFileSync(join(host, "package.json"), '{"name":"@pivot/host","version":"1.0.0","type":"module"}');
-  // It depends on the host so the release's install makes a workspace link, which is what proves the install ran here
-  // rather than reaching into a checkout.
-  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module","dependencies":{"@pivot/host":"1.0.0"}}');
+  // It depends on the host the way the real tree's manifests do, with a `workspace:` pin, so the release's own install
+  // makes the workspace link: that is what proves the install ran here rather than reaching into a checkout.
+  writeFileSync(join(f.repo, "extensions/sample/package.json"), '{"name":"@pivot/sample","version":"1.0.0","type":"module","dependencies":{"@pivot/host":"workspace:*"}}');
   writeFileSync(join(host, "test/local.test.ts"), "not for distribution\n");
   writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
   const dependencies = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
