@@ -73,6 +73,8 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   store.emit("composer", key);
   // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
   const toExecutor = destinationOf(state, view).to === "ticket";
+  // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
+  const reply = toExecutor ? undefined : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   try {
     const previous = toExecutor ? storage.getItem(retryKey) : null;
@@ -85,7 +87,7 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the Inbox just opened is the reply the Report was waiting for.
-    if (!toExecutor) replyHandled(ctx);
+    if (reply !== undefined) replyHandled(ctx, reply);
     // The conversation that was written to shows its newest entry, where the answer will land.
     store.emit("sent", key);
     announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");

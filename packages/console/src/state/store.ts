@@ -190,11 +190,11 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `sheet`, `status`, `echo` (viewKey).
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "sheet" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

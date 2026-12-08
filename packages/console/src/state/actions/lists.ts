@@ -56,7 +56,7 @@ export async function refreshInbox(ctx: Context): Promise<void> {
   } catch {
     state.inboxRead = { ...state.inboxRead, failed: true };
   }
-  store.emit("inbox");
+  store.emit("inbox-marks");
 }
 
 /** "더 보기" under the finished section: one more page of it, read with the rest of the list. */

@@ -7,6 +7,7 @@ import type { Context } from "./context.ts";
 import { message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
 import { open } from "./frame.ts";
+import { sameReport } from "../inbox.ts";
 import { MAIN } from "../store.ts";
 import { refreshInbox } from "./lists.ts";
 
@@ -18,7 +19,7 @@ async function writeInbox(ctx: Context, ticketId: string, action: string, body: 
   try {
     ctx.state.inbox = await ctx.client.post<InboxMarks>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}`, body);
     ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
-    ctx.store.emit("inbox");
+    ctx.store.emit("inbox-marks");
     return true;
   } catch (error) {
     // A write that failed leaves the marks as they were; the row stays where it is and the status line says why.
@@ -27,11 +28,13 @@ async function writeInbox(ctx: Context, ticketId: string, action: string, body: 
   }
 }
 
-/** The Report a person opened and may answer: the next message to Main about it handles it. */
-export function replyHandled(ctx: Context): void {
-  const target = ctx.state.replyTarget;
-  if (target === undefined) return;
-  ctx.state.replyTarget = undefined;
+/**
+ * The Report a send answered, captured when the send started. Opening another Report while Main is busy must not move
+ * the reply: this handles the one the person was answering and leaves the offer of a Report opened since.
+ */
+export function replyHandled(ctx: Context, target: { readonly ticketId: string; readonly report: InboxReportRef }): void {
+  const current = ctx.state.replyTarget;
+  if (current !== undefined && current.ticketId === target.ticketId && sameReport(current.report, target.report)) ctx.state.replyTarget = undefined;
   void writeInbox(ctx, target.ticketId, "handle", { how: "reply", report: target.report });
 }
 
@@ -41,7 +44,7 @@ export function inboxActions(ctx: Context) {
     /** The Inbox's two views: the open list, and the handled Reports kept newest first. */
     setHandledOpen(handledOpen: boolean): void {
       state.handledOpen = handledOpen;
-      store.emit("inbox");
+      store.emit("inbox-marks");
       // Opened now: read the marks again, so a Report handled on another device is already there.
       if (handledOpen) void refreshInbox(ctx);
     },
@@ -67,7 +70,6 @@ export function inboxActions(ctx: Context) {
       state.reportFocus = undefined;
       const body = { report: reportBody(focus) };
       void writeInbox(ctx, ticketId, "seen", body);
-      store.emit("inbox");
     },
 
     /** The 처리 action on a result row, and the reply that handles one, both land here. */
