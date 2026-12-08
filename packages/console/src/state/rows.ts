@@ -73,6 +73,8 @@ export interface Row {
   readonly reportPicture?: Picture | undefined;
   /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
   readonly reportSurface?: SurfaceMessages | undefined;
+  /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
+  readonly reportInterview?: SurfaceMessages | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
   readonly reportTicketId?: string | undefined;
   readonly model?: string | undefined;
@@ -193,7 +195,16 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  return { ...base, reportState: entry.report.state, reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportSurface: entry.report.surface?.messages, reportTicketId: entry.report.ticketId };
+  return {
+    ...base,
+    reportState: entry.report.state,
+    reportBody: entry.report.text,
+    reportEvidence: entry.report.evidence,
+    reportPicture: entry.report.picture,
+    reportSurface: entry.report.surface?.messages,
+    reportInterview: entry.report.interview?.messages,
+    reportTicketId: entry.report.ticketId,
+  };
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({
