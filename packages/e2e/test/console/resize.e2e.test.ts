@@ -181,6 +181,22 @@ test("the Inbox column begins beside the tab bar, and the tab bar spans only the
   }
 });
 
+test("a folded Inbox's 40 px rail counts against the body's room too", async () => {
+  const { page, close } = await open(browser, LAPTOP);
+  try {
+    await page.click(".inbox-fold");
+    assert.equal(Math.round(await widthOf(page, ".inbox-rail")), 40, "the rail takes 40 px");
+    await drag(page, "sidebar", 200);
+    assert.equal(Math.round(await widthOf(page, "aside.sidebar")), 360, "the sidebar may take its own cap");
+    await drag(page, "main", -300);
+    assert.equal(Math.round(await widthOf(page, "aside.mainbar")), 550, "Main stops where the rail and the body's room leave it");
+    assert.ok((await widthOf(page, "main.body")) >= 330, "the rail is part of the room, so the body keeps its 330 px");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
+  } finally {
+    await close();
+  }
+});
+
 test("no drag squeezes the body below its reading width, and the page never scrolls sideways", async () => {
   const { page, close } = await open(browser, LAPTOP);
   try {
