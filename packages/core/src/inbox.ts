@@ -118,7 +118,7 @@ function noteToMain(note: Handled): string {
 
 /** The note an open period's Executor receives: its Report was dealt with, so it need not wait for a person. */
 function noteToExecutor(note: Handled): string {
-  return `The person handled your report (${note.state}): "${oneLine(note.text)}". Continue from the Ticket's brief.`;
+  return `The person handled your report (${note.state}): "${oneLine(note.text)}". No reply is needed.`;
 }
 
 function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Extract<InboxAction, { kind: "seen" | "handle" | "unhandle" | "unread" }>, now: number): { changed: boolean; handled?: InboxHow } {
