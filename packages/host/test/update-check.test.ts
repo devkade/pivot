@@ -20,6 +20,8 @@ const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-C", cwd, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 const HOUR_AGO = Date.now() - FETCH_EVERY_MS - 60_000;
+/** The lock pnpm installs from, and the copy it writes into node_modules: the two are the same bytes. */
+const LOCK = "lockfileVersion: '9.0'\n\nimporters:\n  .: {}\n";
 
 /** A commit in `cwd` with `files` written, its own moment for a build or an install to be older than. */
 function commit(cwd: string, subject: string, files: Readonly<Record<string, string>>): void {
@@ -46,15 +48,16 @@ function world() {
   git(seed, "init", "-q", "-b", "dev");
   commit(seed, "one", {
     "README.md": "v1\n",
-    "package-lock.json": '{"lockfileVersion": 3}\n',
+    "pnpm-lock.yaml": LOCK,
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- 기존 항목\n",
   });
   execFileSync("git", ["clone", "-q", "--bare", seed, remote], { stdio: "ignore" });
   execFileSync("git", ["clone", "-q", remote, clone], { stdio: "ignore" });
   git(seed, "remote", "add", "origin", remote);
-  // What npm and a build leave behind, neither of them committed.
-  mkdirSync(join(clone, "node_modules"), { recursive: true });
-  writeFileSync(join(clone, "node_modules/.package-lock.json"), '{"lockfileVersion": 3}\n');
+  // What pnpm and a build leave behind, neither of them committed: pnpm installs from a byte-identical copy of the
+  // lock it finds, at node_modules/.pnpm/lock.yaml.
+  mkdirSync(join(clone, "node_modules/.pnpm"), { recursive: true });
+  writeFileSync(join(clone, "node_modules/.pnpm/lock.yaml"), LOCK);
   const page = join(clone, "packages/console/dist/app.js");
   mkdirSync(dirname(page), { recursive: true });
   writeFileSync(page, "console.log('page')\n");
@@ -81,7 +84,7 @@ test("a remote that moved: the count, the newest subjects, the Unreleased bullet
   const { seed, clone } = world();
   commit(seed, "두 번째", {
     "packages/console/src/app.tsx": "export const app = 2;\n",
-    "package-lock.json": '{"lockfileVersion": 3, "packages": {}}\n',
+    "pnpm-lock.yaml": `${LOCK}\n# a dependency the install does not have\n`,
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- 새 항목\n- 기존 항목\n",
   });
   commit(seed, "세 번째", { "packages/core/src/api.ts": "export const api = 3;\n" });
@@ -122,12 +125,26 @@ test("the fetch is hourly per clone: a read inside the hour refreshes nothing, a
   assert.ok((after.fetchedAt ?? 0) > HOUR_AGO, "the read that was due fetched");
 });
 
+test("identical bytes are not owed an install, whatever the two files' dates say", async () => {
+  const { clone } = world();
+  // The install is older than the lock it came from, which by mtime alone would read as an install nobody made.
+  utimesSync(join(clone, "node_modules/.pnpm/lock.yaml"), new Date(HOUR_AGO), new Date(HOUR_AGO));
+  assert.equal((await readUpdateState({ root: clone })).installOwed, false, "content decides, not when each file was written");
+});
+
+test("a checkout whose node_modules holds no copy of the lock owes the install", async () => {
+  const { clone } = world();
+  rmSync(join(clone, "node_modules/.pnpm/lock.yaml"));
+  assert.equal((await readUpdateState({ root: clone })).installOwed, true, "nothing was installed from the lock on disk");
+});
+
 test("a checkout that owes an install and a build says so, whatever origin says", async () => {
   const { clone, page } = world();
-  utimesSync(join(clone, "node_modules/.package-lock.json"), new Date(HOUR_AGO), new Date(HOUR_AGO));
+  // What a pull across a lock change leaves: a lock the bytes of which no install has been made from yet.
+  writeFileSync(join(clone, "pnpm-lock.yaml"), `${LOCK}\n# a dependency the install does not have\n`);
   utimesSync(page, new Date(HOUR_AGO), new Date(HOUR_AGO));
   const owed = await readUpdateState({ root: clone });
-  assert.equal(owed.installOwed, true, "package-lock.json is newer than the tree node_modules was installed from");
+  assert.equal(owed.installOwed, true, "pnpm-lock.yaml is not the lock node_modules was installed from");
   assert.equal(owed.buildOwed, false, "no commit has touched packages/console, so an old page still matches it");
 
   commit(clone, "페이지 변경", { "packages/console/src/app.tsx": "export const app = 2;\n" });
@@ -220,15 +237,18 @@ test("the parsers read git's own words, and the layers name what an update needs
   assert.equal(parseCommits(Array.from({ length: 9 }, (_, i) => `s${i}\tsubject ${i}`).join("\n")).length, 5, "five at most");
 
   const cases: readonly (readonly [readonly string[], readonly string[]])[] = [
-    [["package-lock.json"], ["deps"]],
+    [["pnpm-lock.yaml"], ["deps"]],
+    [["pnpm-workspace.yaml"], ["deps"]],
+    [["package.json"], ["deps"]],
     [["packages/console/package.json"], ["deps", "console"]],
+    [["extensions/messenger/package.json"], ["deps", "restart"]],
     [["packages/console/src/app.tsx"], ["console"]],
     [["packages/core/src/api.ts"], ["restart"]],
     [["packages/host/src/main.ts"], ["restart"]],
     [["packages/extension-api/src/text.ts"], ["restart"]],
     [["extensions/messenger/src/index.ts"], ["restart"]],
     [["docs/environments.md", "CHANGELOG.md", "README.md"], []],
-    [["package-lock.json", "packages/console/src/app.tsx", "packages/core/src/api.ts"], ["deps", "console", "restart"]],
+    [["pnpm-lock.yaml", "packages/console/src/app.tsx", "packages/core/src/api.ts"], ["deps", "console", "restart"]],
   ];
   for (const [paths, needs] of cases) assert.deepEqual(classifyPaths(paths), needs, paths.join(", "));
 });
