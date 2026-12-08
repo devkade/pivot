@@ -1,96 +1,69 @@
-// A Report's A2UI surface, drawn without a browser: the lead and every part the core lowered, the display-only next
-// choices, and the whole-surface fallback when a component or a path is outside this page's catalog.
+// The A2UI frame shared by every catalog: three messages, known component names, resolved bindings, and the whole
+// surface dropped when any of that is outside what this page can draw.
 import assert from "node:assert/strict";
-import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
 import type * as SurfaceModule from "../src/parts/surface.tsx";
-import { closeLoader, draw, load, tagged } from "./tree.ts";
+import { closeLoader, load } from "./tree.ts";
 
 const part = await load<typeof SurfaceModule>("parts/surface.tsx");
 after(closeLoader);
 
+const CATALOG = "https://example.org/pivot/catalogs/report/v1";
+const KNOWN = ["Report", "Lead", "How"];
+
 const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
-  { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+  { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: CATALOG } },
   { version: "1.0", updateComponents: { surfaceId: "report:T1:1", components } },
-  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content, records: { ticketId: "T1", state: "ready", at: 1 } } } },
+  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content } } },
 ];
 
 const full = surface(
   [
-    { id: "root", component: "Report", children: ["lead", "how", "changed", "picture", "commands", "evidence", "next", "differences"] },
+    { id: "root", component: "Report", children: ["lead", "how"] },
     { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
     { id: "how", component: "How", text: { "@path": "/content/how" } },
-    { id: "changed", component: "Changed", lines: { "@path": "/content/changed/lines" }, files: { "@path": "/content/changed/files" } },
-    { id: "picture", component: "Picture", picture: { "@path": "/content/picture" } },
-    { id: "commands", component: "Commands", items: { "@path": "/content/commands" } },
-    { id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } },
-    { id: "next", component: "Next", question: { "@path": "/content/next/question" }, options: { "@path": "/content/next/options" } },
-    { id: "differences", component: "Differences", text: { "@path": "/content/differences" } },
   ],
-  {
-    lead: "The build passes.",
-    how: "Rebuilt the wrapper.",
-    changed: { lines: ["+ added.ts", "- removed.ts"], files: ["added.ts", "removed.ts"] },
-    picture: { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] },
-    commands: [{ command: "npm run check", output: ["2065 pass"] }],
-    evidence: "the whole test log",
-    next: {
-      question: "Ship it?",
-      options: [
-        { key: "a", label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
-        { key: "b", label: "Hold", result: "waits" },
-      ],
-    },
-    differences: "None.",
-  },
+  { lead: "The build passes.", how: "Rebuilt the wrapper." },
 );
 
-const render = (messages: SurfaceMessages | undefined) =>
-  draw(createElement(part.ReportSurface, { messages, text: "fallback summary", evidence: "fallback evidence" }));
-
-test("a surface draws the lead and every part in the stored order", () => {
-  const root = render(full);
-  for (const text of ["The build passes.", "Rebuilt the wrapper.", "added.ts", "removed.ts", "2065 pass", "the whole test log", "Ship it?", "Ship", "Hold", "None."]) {
-    assert.match(root.textContent, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  }
-  assert.equal(tagged(root, "tablewrap").length, 1, "the picture keeps its table scroller");
-  assert.match(root.textContent, /preview line/, "an option's preview picture is drawn inside its card");
-  assert.equal(tagged(root, "picture-line").length, 5, "two changed lines, the command and its output, and the preview line");
+test("a stored surface reads when its catalog, components, bindings and graph all hold", () => {
+  const read = part.readSurface(full, CATALOG, KNOWN);
+  assert.equal(read?.components.get("root")?.component, "Report");
+  assert.equal(part.valueAt(read?.data ?? {}, "/content/lead"), "The build passes.");
 });
 
-test("a surface with an unknown component falls back to the whole summary", () => {
-  const unknown = surface(
-    [
-      { id: "root", component: "Report", children: ["lead", "mystery"] },
-      { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
-      { id: "mystery", component: "Mystery", text: "not in this catalog" },
-    ],
-    { lead: "The build passes." },
-  );
-  const root = render(unknown);
-  assert.match(root.textContent, /fallback summary/);
-  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
-  assert.doesNotMatch(root.textContent, /The build passes\./, "the broken surface is not half-drawn");
-});
-
-test("a surface with a dangling binding falls back whole", () => {
+test("an unknown component, a wrong catalog, a broken graph or a dangling binding drops the surface", () => {
+  assert.equal(part.readSurface(surface([{ id: "root", component: "Mystery" }], {}), CATALOG, KNOWN), undefined);
+  assert.equal(part.readSurface(full, "https://example.org/pivot/catalogs/interview/v1", KNOWN), undefined);
   const dangling = surface(
     [
-      { id: "root", component: "Report", children: ["lead", "how"] },
-      { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
-      { id: "how", component: "How", text: { "@path": "/content/missing" } },
+      { id: "root", component: "Report", children: ["lead"] },
+      { id: "lead", component: "Lead", text: { "@path": "/content/missing" } },
     ],
     { lead: "The build passes." },
   );
-  const root = render(dangling);
-  assert.match(root.textContent, /fallback summary/);
-  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+  assert.equal(part.readSurface(dangling, CATALOG, KNOWN), undefined);
+  const missingChild = surface([{ id: "root", component: "Report", children: ["lead"] }], {});
+  assert.equal(part.readSurface(missingChild, CATALOG, KNOWN), undefined);
+  const cycle = surface(
+    [
+      { id: "root", component: "Report", children: ["lead"] },
+      { id: "lead", component: "Lead", text: "x", children: ["root"] },
+    ],
+    {},
+  );
+  assert.equal(part.readSurface(cycle, CATALOG, KNOWN), undefined);
 });
 
-test("a missing surface falls back to the summary and evidence with a note", () => {
-  const root = render(undefined);
-  assert.match(root.textContent, /fallback summary/);
-  assert.match(root.textContent, /fallback evidence/);
-  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+test("a surface without its three messages or over the component limit drops whole", () => {
+  assert.equal(part.readSurface(undefined, CATALOG, KNOWN), undefined);
+  assert.equal(part.readSurface(full.slice(0, 2), CATALOG, KNOWN), undefined);
+  const many: SurfaceComponent[] = [{ id: "root", component: "Report", children: Array.from({ length: 129 }, (_, index) => `c${index}`) }];
+  for (let index = 0; index < 129; index++) many.push({ id: `c${index}`, component: "Lead", text: "x" });
+  assert.equal(part.readSurface(surface(many, {}), CATALOG, KNOWN), undefined);
+  const deep: SurfaceComponent[] = [{ id: "root", component: "Report", children: ["c0"] }];
+  for (let index = 0; index < 9; index++) deep.push({ id: `c${index}`, component: "Lead", text: "x", children: [`c${index + 1}`] });
+  deep.push({ id: "c9", component: "Lead", text: "x" });
+  assert.equal(part.readSurface(surface(deep, {}), CATALOG, KNOWN), undefined);
 });
