@@ -206,6 +206,8 @@ for (const [viewport, rules] of [
       try {
         const bar = viewport.width <= 720 ? ".topbar" : ".titlebar";
         await page.waitForSelector(`${bar} .update-summary`);
+        // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends.
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
         const found = broken("the chip", await page.evaluate(measureLook, rules));
         await openPopover(page, bar);
         await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));

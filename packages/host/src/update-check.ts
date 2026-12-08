@@ -332,6 +332,11 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root) 
     ]);
     gitPaths = { fetchHead: absolute(fetchHead.trim()), commonDir: absolute(commonDir.trim()) };
   } catch (error) {
+    // A checkout whose git cannot be read is still a checkout: the header says its status is unknown instead of
+    // drawing nothing, which would read as a tree that is no checkout at all.
+    if ((await mtimeOf(join(root, ".git"))) !== undefined) {
+      return { ...nothing, kind: "checkout", problem: "git-failed", detail: messageOf(error) };
+    }
     return { ...nothing, kind: "none", detail: messageOf(error) };
   }
 

@@ -151,6 +151,18 @@ test("an installed release and a tree that is neither git nor release are named 
   assert.match(none.detail ?? "", /not a git repository/);
 });
 
+test("a checkout whose git cannot be read is still a checkout, and says it could not be compared", async () => {
+  const { clone } = world();
+  const failing: Git = async (...args) => {
+    if (args[0] === "rev-parse") throw new Error("fatal: not a git repository");
+    return git(clone, ...args);
+  };
+  const state = await readUpdateState({ root: clone, git: failing });
+  assert.equal(state.kind, "checkout", "the header says unknown instead of drawing nothing");
+  assert.equal(state.problem, "git-failed");
+  assert.match(state.detail ?? "", /not a git repository/);
+});
+
 test("a detached HEAD and a branch with no origin counterpart say why they cannot be compared", async () => {
   const { clone } = world();
   git(clone, "checkout", "-q", "--detach");
