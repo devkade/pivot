@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { closeTab, stepTab, withTab } from "../src/state/tabs.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
+type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
 const ALL: View = { kind: "all" };
 const ticket = (id: string): View => ({ kind: "ticket", id });

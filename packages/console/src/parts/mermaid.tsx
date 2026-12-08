@@ -1,14 +1,19 @@
 // A Mermaid fence drawn by the renderer bundled with the page. Nothing is fetched from another host, and the source is
 // what shows until (or unless) it renders: an open fence, an invalid diagram, or a page without a DOM keeps the text.
-// `securityLevel: "strict"` sanitizes labels; HTML labels and click handlers are off.
+// `securityLevel: "strict"` sanitizes labels; HTML labels and click handlers are off. `suppressErrorRendering` keeps a
+// parse failure from drawing Mermaid's "Syntax error" diagram into the temporary element it appends to the page body,
+// which it then leaves behind outside the card.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import mermaid from "mermaid";
+import { DiagramZoom } from "./picture-zoom.tsx";
 
-// Diagrams keep a readable floor and scroll sideways on a phone instead of shrinking below legibility (#226); the floor
-// is CSS (`.diagramwrap svg`), so both Mermaid's SVG and the page's own diagrams share it.
+// Mermaid draws at the diagram's own size; `.diagramwrap svg` fits it to the card, and the viewer opens it large (#392).
+// Both Mermaid's SVG and the page's own diagrams go through the same wrapper, so they fit and zoom alike.
 
 let configured = false;
 
+// `useMaxWidth: false` keeps the diagram's own size in the SVG: the card's CSS fits it to the read width, and the viewer
+// can show it at 100%. Mermaid's `true` would make the SVG a percentage of whatever box contains it, including the viewer.
 function configure(): void {
   if (configured) return;
   configured = true;
@@ -16,6 +21,7 @@ function configure(): void {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
+    suppressErrorRendering: true,
     htmlLabels: false,
     theme: dark ? "dark" : "neutral",
     flowchart: { htmlLabels: false, useMaxWidth: false },
@@ -63,9 +69,9 @@ export function MermaidDiagram({ source, fallback }: { readonly source: string; 
     );
   }
   return (
-    <div className="diagramwrap">
+    <DiagramZoom label="Mermaid 도식">
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid's own SVG, rendered in strict security mode with HTML labels and click handlers off. */}
-      <div className="diagram" dangerouslySetInnerHTML={{ __html: svg }} />
-    </div>
+      <span className="diagram block" dangerouslySetInnerHTML={{ __html: svg }} />
+    </DiagramZoom>
   );
 }

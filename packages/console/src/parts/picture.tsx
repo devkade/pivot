@@ -1,10 +1,13 @@
 // A Report's picture, drawn from the data the core validated. Nothing here is HTML: text lines, boxes, an SVG built from
 // numbers, and Mermaid's own strict-mode SVG. A file picture is the one thing read from disk, through the host's
-// confined route, and it is shown in a frame that runs no script.
-import { useEffect, useId, useState, type ReactNode } from "react";
+// confined route, and it is shown in a frame that runs no script. An image or a document in it opens large over the
+// page (`picture-zoom.tsx`), because a card is too narrow to read a screenshot.
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Picture, TicketFile } from "../state/types.ts";
 import { Markdown, TableWrap } from "./markdown.tsx";
+import { DiagramZoom, imageLarge, type Large, PictureViewer } from "./picture-zoom.tsx";
 import { MermaidDiagram } from "./mermaid.tsx";
+import { Icon } from "./icons.tsx";
 
 export type ReadFile = (ticketId: string, path: string) => Promise<TicketFile>;
 
@@ -86,8 +89,8 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
       {shown === "text" ? (
         <pre className="picture-lines">{picture.messages.map((message) => `${message.from} → ${message.to}: ${message.label}`).join("\n")}</pre>
       ) : (
-        <div className="diagramwrap">
-          <svg role="img" aria-label="순서 그림" className="picture-svg picture-sequence-svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        <DiagramZoom label="순서 그림">
+          <svg role="img" aria-label="순서 그림" className="picture-svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
             <defs>
               <marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0,0 L8,4 L0,8 Z" fill="var(--soft)" />
@@ -122,7 +125,7 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
               );
             })}
           </svg>
-        </div>
+        </DiagramZoom>
       )}
     </Figure>
   );
@@ -238,7 +241,7 @@ function ChartPicture({ picture }: { readonly picture: Extract<Picture, { readon
               </span>
             ))}
           </div>
-          <div className="diagramwrap">
+          <DiagramZoom label={picture.yLabel === undefined ? "차트" : `${picture.yLabel} 차트`}>
             <svg role="img" aria-label={picture.yLabel === undefined ? "차트" : `${picture.yLabel} 차트`} className="picture-svg" width={chartWidth} height={CHART_HEIGHT} viewBox={`0 0 ${chartWidth} ${CHART_HEIGHT}`}>
               {niceTicks(yMin, yTop).map((tick) => (
                 <g key={tick}>
@@ -311,7 +314,7 @@ function ChartPicture({ picture }: { readonly picture: Extract<Picture, { readon
                 </text>
               )}
             </svg>
-          </div>
+          </DiagramZoom>
         </>
       )}
     </Figure>
@@ -367,6 +370,8 @@ type FileState = { readonly state: "loading" } | { readonly state: "error"; read
 
 function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extract<Picture, { readonly type: "file" }>; readonly ticketId: string | undefined; readonly readFile: ReadFile | undefined }) {
   const [read, setRead] = useState<FileState>({ state: "loading" });
+  const [large, setLarge] = useState<Large>();
+  const opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (ticketId === undefined || readFile === undefined) return;
     let live = true;
@@ -384,13 +389,43 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
     };
   }, [readFile, ticketId, picture.path]);
 
+  // The button that opened the viewer takes focus back when it closes, so a keyboard returns where it was.
+  function open(button: HTMLButtonElement, content: Large): void {
+    opener.current = button;
+    setLarge(content);
+  }
+
+  const loaded = read.state === "ready" ? read.file : undefined;
+  // A document opens full window as the same confined page the card's frame draws, never as the file's own bytes: the
+  // policy keeps its script from running wherever it is shown (#180/#226).
+  const confined = loaded?.kind === "html" ? withPolicy(loaded.text ?? "") : undefined;
+
   const body = ((): ReactNode => {
     if (ticketId === undefined || readFile === undefined) return <p className="file-note">파일을 열 수 없습니다: 이 Report가 Ticket을 이름 짓지 않았습니다.</p>;
     if (read.state === "loading") return <p className="file-note">파일을 읽는 중…</p>;
     if (read.state === "error") return <p className="file-note file-missing">{read.message}</p>;
     const file = read.file;
-    if (file.kind === "html") return <iframe className="file-frame" title={picture.path} sandbox="" srcDoc={withPolicy(file.text ?? "")} />;
-    if (file.kind === "image") return <img className="file-image" src={`data:${file.mime};base64,${file.data ?? ""}`} alt={picture.path} />;
+    if (file.kind === "html") return <iframe className="file-frame" title={picture.path} sandbox="" srcDoc={confined ?? ""} />;
+    if (file.kind === "image") {
+      return (
+        <button
+          type="button"
+          className="imagewrap"
+          aria-label={`${picture.path} 크게 보기`}
+          title="크게 보기"
+          onClick={(event) => {
+            const image = event.currentTarget.querySelector("img");
+            const content = image === null ? undefined : imageLarge(image);
+            if (content !== undefined) open(event.currentTarget, content);
+          }}
+        >
+          <img className="file-image" src={`data:${file.mime};base64,${file.data ?? ""}`} alt={picture.path} />
+          <span className="diagram-open">
+            <Icon name="expand" size={14} />
+          </span>
+        </button>
+      );
+    }
     if (file.kind === "markdown") {
       return (
         <div className="prose file-markdown">
@@ -402,13 +437,27 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
   })();
 
   return (
-    <Figure kind="file" extra={`file-picture-${picture.kind}`}>
-      <div className="file-head">
-        <span className="file-kind">{picture.kind.toUpperCase()}</span>
-        <code className="file-path">{picture.path}</code>
-      </div>
-      {body}
-    </Figure>
+    <>
+      <Figure kind="file" extra={`file-picture-${picture.kind}`}>
+        <div className="file-head">
+          <span className="file-kind">{picture.kind.toUpperCase()}</span>
+          <code className="file-path">{picture.path}</code>
+          {confined === undefined ? null : (
+            <button
+              type="button"
+              className="file-open"
+              aria-label={`${picture.path} 전체 창으로 보기`}
+              title="전체 창으로 보기"
+              onClick={(event) => open(event.currentTarget, { kind: "frame", title: picture.path, html: confined })}
+            >
+              <Icon name="expand" size={14} />
+            </button>
+          )}
+        </div>
+        {body}
+      </Figure>
+      {large === undefined ? null : <PictureViewer large={large} label={picture.path} returnTo={opener} onClose={() => setLarge(undefined)} />}
+    </>
   );
 }
 

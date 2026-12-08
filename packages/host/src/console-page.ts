@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 // The console page is three files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
 // on every request. The gate builds a change into a directory of its own, checks it whole, and only after every other
@@ -20,9 +21,28 @@ export interface StagedPage {
 
 let builds = 0;
 
+/**
+ * Vite's entry point, resolved from the console package's own manifest: npm hoists the devDependency to the
+ * repository's `node_modules` and pnpm links it beside the package that declares it, and the manifest resolves to
+ * whichever of the two holds it. The `bin/` script is not an exported subpath, so the package is resolved by its
+ * `package.json` first.
+ */
+export function viteBin(repo: string): string {
+  const consoleRequire = createRequire(join(repo, "packages/console/package.json"));
+  return join(dirname(consoleRequire.resolve("vite/package.json")), "bin/vite.js");
+}
+
 function vite(repo: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [join(repo, "node_modules/vite/bin/vite.js"), "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    let bin: string;
+    try {
+      bin = viteBin(repo);
+    } catch (error) {
+      // Dependencies that were never installed: the gate reports it as a build that wrote no page, not as a crash.
+      resolve({ ok: false, output: `vite is not installed for packages/console: ${error instanceof Error ? error.message : String(error)}\n` });
+      return;
+    }
+    execFile(process.execPath, [bin, "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve({ ok: error === null, output: `${stdout}${stderr}` }),
     );
   });

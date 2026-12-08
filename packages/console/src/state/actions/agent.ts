@@ -57,8 +57,8 @@ async function applyAgentChange(ctx: Context, view: View, change: AgentChange): 
   setPicker(ctx, view, undefined);
   if (view.kind === "main") await loadAgent(ctx, view);
   else ctx.store.emit("agent", key);
-  // The Models view names the same choice; a change made from the toolbar is not left looking absent there.
-  ctx.store.emit("panel");
+  // The settings page names the same choice; a change made from the toolbar is not left looking absent there.
+  ctx.store.emit("settings");
 }
 
 /** The model `name` names among `items`: `provider/model` exactly, else the one whose model or `provider/model` holds it. */

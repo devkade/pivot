@@ -8,6 +8,7 @@ import { createTicket } from "./create-ticket.ts";
 import { deliver } from "./deliver.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { CoreError } from "./errors.ts";
+import { inboxAction } from "./inbox.ts";
 import { killJob, listJobs } from "./jobs.ts";
 import { abortCompaction, compact } from "./manual-compaction.ts";
 import { dismissReceipt } from "./outbox.ts";
@@ -74,5 +75,6 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
     compact: (input) => guarded(() => compact(runtime, input)),
     abortCompaction: (input) => guarded(() => abortCompaction(runtime, input)),
+    inbox: (action) => guarded(() => inboxAction(runtime, action)),
   };
 }

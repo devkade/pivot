@@ -5,8 +5,52 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
+  older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
+  Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
+  (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
+
 ### Changed
 
+- The bar above the body runs on to the window's right edge while Main is enlarged, so the frame no longer leaves a
+  44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
+  (`desktop.e2e.test.ts`, #413).
+
+- A Report's screenshot can be read: an image in a file picture is now a button, and a click, Enter or Space opens it
+  large over the page, fitted to the window and back at 1:1, where a wheel or pinch zooms it and a drag pans it. A file
+  picture's HTML document opens full window from its label row, in the same frame that runs no script, and a click beside
+  the picture closes either one as Escape and the close button do, with focus back on the card that opened it. The
+  diagram viewer keeps its own behaviour and gains the 1:1 button and the click beside the picture
+  (`report-picture.e2e.test.ts`).
+- The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
+  with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
+  keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
+  sidebar or Inbox overlay no longer reaches it (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
+- Enlarged Main again covers the body from the body's bar down to the status bar, and keeps the line being read: a
+  wider Main re-wraps every row, and the browser's own scroll anchoring cannot follow a scroller whose height changes,
+  so the shell puts the row at Main's top edge back where it was. Before this, Main landed in a second grid row below
+  the body, covering the window's bottom half and cutting the Workspace sidebar in half; the frame names each region's
+  cell again (`desktop.e2e.test.ts`; the row case is #334).
+- The console's desktop frame follows prototype v24p: the Workspace sidebar runs from the top down to the status bar
+  and carries the brand, the Ticket search and a footer (job list, settings, theme, instance);
+  the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The
+  full-width title bar is gone, and an enlarged Main covers the body below that bar, so its toggles
+  stay reachable (`desktop.e2e.test.ts`, `look.e2e.test.ts`).
+- The console's sidebar footer no longer offers the swap-sides button: the Workspace sidebar stays on the left of the
+  body and Main on the right, and no stored choice can move them (`desktop.e2e.test.ts`, `state.test.ts`).
+- The console's bottom panel is removed, closing the Inbox squeeze in #393: Models and Extensions are a full-page
+  **설정** window opened by the sidebar footer's settings button or `Cmd/Ctrl+,` and left by `← 돌아가기` or Esc, which
+  returns to the exact view it covered; the job list is a body tab opened from the sidebar footer; the phone reaches
+  both from its drawer footer. No panel is drawn at 1440, 1280 or 390 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`,
+  `look.e2e.test.ts`).
+- The console can hold its appearance: the sidebar footer's theme button cycles system → light → dark and the choice
+  is kept for the next visit; with no choice the page follows the system as before (`desktop.e2e.test.ts`).
+- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
+  natural size. The card's label row carries an expand icon on hover or keyboard focus (always on a phone), and a click
+  over the drawing opens it over the page, where a bottom pill zooms, fits and goes full screen, a drag pans, and Escape
+  or the top-right close closes it (`report-picture.e2e.test.ts`).
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
@@ -31,9 +75,50 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
   is the only counter, and a relay key stays unique across generations because the record carries the count
   (`report.ts`, `period.ts`).
+- The Inbox's 처리됨 list no longer draws one row's second line over the next row: a row keeps the height its lines need,
+  the meta line truncates a 16-character Ticket id before it wraps under 되돌리기, and the rows a deploy sweep handled at
+  one time order by their Report's arrival, newest first (#401; `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
 
 ### Added
 
+- The console's desktop columns can be resized: drag the Workspace sidebar's, the Inbox list's or Main's boundary, move
+  it 24 px at a time with ← →, or double-click for the default width. Each width is kept between visits, a drag stops at
+  the pane's minimum and folds it 40 px past, and no drag squeezes the body below its 330 px to read and write in. The
+  Inbox column now runs the body's full height with its head beside the tab bar, which spans the Ticket column only
+  (`resize.e2e.test.ts`, `widths.test.ts`, `state.test.ts`).
+- A Report can carry structured `parts` (how, changed, picture, commands, next choices, differences) and the core lowers
+  them, with the summary and evidence, into one stored A2UI surface. The console draws the parts in a fixed order; a
+  surface outside its catalog falls back to the whole summary and evidence. An older `picture` is lowered on read, so
+  existing Reports keep drawing (`report-surface.test.ts`, `surface.test.ts`, `report-surface.e2e.test.ts`).
+- A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
+  every question as a Ticket attention item and lowers the questions into their own stored Interview surface; the answer
+  route and the decision UI follow (`interview-surface.test.ts`).
+- The console's Inbox lists each Ticket's newest Report as an arrival beside the decisions that wait on a person: a
+  fresh report has an unread mark and its state, opening it marks it read, opens the Ticket on that report's card - the
+  newest one, with its diagram, chart, table or file - and a newer report than the mark is fresh again. Read reports
+  stay under a folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest
+  report's state, clipped text and time (`read-tickets.test.ts`, `inbox.test.ts`, `state.test.ts`,
+  `inbox-reports.e2e.test.ts`).
+  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
+  its A2UI surface (or its picture, on a Report from before surfaces), where the core admitted the report - and
+  becomes read only once the card is drawn; a newer report than the mark is fresh again. Read reports stay under a
+  folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest report's state,
+  clipped text, accept time and place in the Ticket's report count, and the Main entry carries the same pair so a card
+  is matched to the report it names (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`,
+  `inbox-reports.e2e.test.ts`).
+  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
+  its diagram, chart, table or file, where the core admitted the report - and becomes read only once the card is
+  drawn; a newer report than the mark is fresh again. Read reports stay under a folded **읽은 보고**, and the marks
+  survive a reload. A Ticket's list summary now carries its newest report's state, clipped text, accept time and place
+  in the Ticket's report count, and the Main entry carries the same pair so a card is matched to the report it names
+  (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
+- The Inbox handles and groups: one row per Ticket in **멈춤**, **결정** or **보고** (a waiting question wins over
+  the Report), a progress Report is handled by opening it, a result Report (Ready, Failed, Dropped) is read on opening
+  and leaves only on **처리** or a reply to Main, a **처리됨 N** header view lists handled Reports with undo, and
+  questions can be put away under **나중에** still unanswered. The marks live in the core (`pivot.inbox-marks`), not the
+  browser, so the phone and the desktop read one list; handling tells Main and, while its period is open, the Ticket's
+  Executor, and the deploy marks the Reports already waiting handled once as bulk (`inbox.test.ts`, `state.test.ts`,
+  `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The folded **읽은 보고** and `pivot.inbox.read` are gone.
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working
@@ -197,6 +282,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   label says that sending reopens it; when the core resumes it, the status line says so and the view reads it as in
   flight again (`packages/console/test/outcome.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/ended-ticket.e2e.test.ts` at 1280 and 390 wide).
+- The console's header says when the checkout it runs from is behind its `origin`: a chip beside the instance's name
+  reads **최신**, **새 커밋 3개**, **설치 필요**, **빌드 필요** or **확인 못 함** (a detached checkout, a branch with no
+  counterpart, git that failed, or a fetch that never reached origin: no guess that everything is current), and its
+  popover lists the newest commits, the `Unreleased` changelog lines they added, and what an update would need
+  afterwards (an `npm ci`, the console's build, a restart). It counts from the local refs and fetches `origin` at most
+  once an hour per checkout, never prompts for a password and applies nothing; it also names the two silent failures
+  behind a pull, a `package-lock.json` newer than what `node_modules` was installed from and a console page older than
+  the `packages/console` source it is built from, and says when origin was last reached as well as when it last
+  counted. `update.check: false` turns it off, leaving the header exactly as it was
+  (`packages/host/test/update-check.test.ts`, `packages/console/test/update.test.ts`,
+  `packages/e2e/test/console/update.e2e.test.ts`).
 
 ### Changed
 
@@ -469,6 +565,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Opening a Report that is not a result (progress, idle, blocked) in the Inbox no longer sends a note to Main or to the
+  Ticket's Executor. The Inbox still marks the Report read and handled, but a reading is quiet, so an Executor that
+  reported and stopped is not woken to answer a note that says no reply is needed, which had it report again and
+  refresh the Inbox in a loop (`packages/core/test/inbox.test.ts`).
+- A Mermaid fence that does not parse no longer leaves Mermaid's "Syntax error" diagram at the bottom of the page,
+  outside the card: the renderer suppresses its own error drawing, so the fence keeps its source and the note inside the
+  card and nothing is appended to the page body (`report-picture.e2e.test.ts`).
 - A console left open across a deploy or a dev rebuild reloads itself within a minute, and when its window is focused
   again, instead of keeping the bundle it loaded. After #378's renderer shipped, a page opened before the rebuild drew
   answers only when they committed, which reads as the answer arriving all at once. Its baseline is the bundle the

@@ -12,8 +12,9 @@ import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
 import { conversationActions, memoryActions } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
-import { frameActions, panelActions } from "./frame.ts";
-import { loadTicket, refreshAccess, refreshHealth, refreshTickets, showMoreFinished } from "./lists.ts";
+import { frameActions, uiActions } from "./frame.ts";
+import { inboxActions } from "./inbox.ts";
+import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
 export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
@@ -52,6 +53,7 @@ function serverActions(ctx: Context) {
       void refreshHealth(ctx);
     },
     refreshTickets: () => refreshTickets(ctx),
+    refreshInbox: () => refreshInbox(ctx),
     showMoreFinished: () => showMoreFinished(ctx),
     refreshHealth: () => refreshHealth(ctx),
     /** Record the bundle this page loaded, before the first check (`build.ts`). */
@@ -59,6 +61,7 @@ function serverActions(ctx: Context) {
     /** Reload the page when the host serves a new build of it (`build.ts`). */
     refreshBuild: () => refreshBuild(ctx),
     refreshAccess: () => refreshAccess(ctx),
+    refreshUpdate: () => refreshUpdate(ctx),
     loadTicket: (view: View & { kind: "ticket" }) => loadTicket(ctx, view),
     resolve: (view: View) => resolve(ctx, view),
   };
@@ -74,7 +77,8 @@ export function createActions(deps: ActionDeps) {
   return {
     ...serverActions(ctx),
     ...frameActions(ctx),
-    ...panelActions(ctx),
+    ...inboxActions(ctx),
+    ...uiActions(ctx),
     ...conversationActions(ctx),
     ...memoryActions(ctx),
     ...agentActions(ctx),

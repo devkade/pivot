@@ -3,6 +3,8 @@
 // browser (`page.evaluate`), so it closes over nothing; `focusRing` reads one focused element the same way.
 
 export interface LookRules {
+  /** The element whose subtree is measured; `#app` unless a full-page overlay is what is in front. */
+  readonly root?: string;
   /** The type scale's steps, in px: every rendered font size is one of them. */
   readonly scale: readonly number[];
   /** The smallest a target may be, in px, on either side. */
@@ -28,8 +30,13 @@ export interface LookReport {
   readonly unnamed: readonly string[];
 }
 
+/** The type scale's steps and the smallest target, measured at a window wider than a phone. */
+export const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
+/** The same on a phone, where a text field must also keep the browser from zooming into it. */
+export const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
+
 export function measureLook(rules: LookRules): LookReport {
-  const app = document.querySelector("#app")!;
+  const app = document.querySelector(rules.root ?? "#app")!;
   const EPS = 0.5;
   const style = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo);
   const desc = (el: Element | null | undefined): string => {

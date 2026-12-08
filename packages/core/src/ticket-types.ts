@@ -67,4 +67,8 @@ export type TicketResult = {
   text: string;
   evidence: string | null;
   endedAt: number;
+  // The ending Report's place in the Ticket's report count and the time the core accepted it; absent on a period
+  // sealed before they were carried, when `endedAt` is all there is.
+  seq?: number;
+  receivedAt?: number;
 };

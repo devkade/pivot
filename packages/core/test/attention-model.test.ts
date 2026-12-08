@@ -252,6 +252,9 @@ test("PM4: checkReportFields rejects every malformed combination and accepts the
     ["non-string question", report({ state: "progress", question: 5 as never })],
     ["blocking without question", report({ state: "progress", blocking: true })],
     ["blocking on idle without question", report({ state: "idle", blocking: true })],
+    ["question and interview", report({ state: "progress", question: "x?", interview: { questions: [{ text: "y?" }] } })],
+    ["interview on ready", report({ state: "ready", interview: { questions: [{ text: "y?" }] } })],
+    ["interview on dropped", report({ state: "dropped", interview: { questions: [{ text: "y?" }] } })],
     ["non-boolean blocking", report({ state: "progress", question: "x?", blocking: "yes" as never })],
     ["too many withdraw ids", report({ state: "progress", withdraw: Array.from({ length: MAX_IDS + 1 }, (_, index) => `q${index}`) })],
     ["empty withdraw id", report({ state: "progress", withdraw: ["q1", ""] })],
@@ -266,6 +269,7 @@ test("PM4: checkReportFields rejects every malformed combination and accepts the
     ["question with blocking", report({ state: "progress", question: "x?", blocking: true })],
     ["blocked without a question", report({ state: "blocked" })],
     ["blocked with blocking true", report({ state: "blocked", blocking: true })],
+    ["interview with progress", report({ state: "progress", interview: { questions: [{ text: "y?" }] } })],
     ["blocking false without question", report({ state: "progress", blocking: false })],
     ["most withdraw ids", report({ state: "progress", withdraw: Array.from({ length: MAX_IDS }, (_, index) => `q${index}`) })],
     ["ready with withdraw", report({ state: "ready", withdraw: ["q1"] })],
@@ -284,6 +288,48 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const withdrawing = applyReport(state, report({ state: "progress", text: "swap", question: "swapped in", withdraw: ["q1"] }), 9, 9);
   assert.equal(withdrawing.opened?.id, "q9", "a withdraw in the same Report makes room");
   assert.equal(openQuestions(state).length, MAX_OPEN_QUESTIONS);
+});
+
+test("PM3d: an interview opens one item per question, keeps an open one, and re-asks a closed one as a new item", () => {
+  const state = fresh();
+  const interview: Report["interview"] = {
+    questions: [
+      {
+        text: "Which?",
+        kind: "choice",
+        blocking: true,
+        options: [
+          { key: "a", label: "A", result: "a", recommended: true },
+          { key: "b", label: "B", result: "b" },
+        ],
+      },
+      { text: "Note?", kind: "text", input: "long" },
+    ],
+  };
+  const first = applyReport(state, report({ state: "progress", interview }), 7, 7);
+  assert.deepEqual(first.openedQuestions.map((item) => item.id), ["q7", "q7.2"]);
+  assert.equal(first.opened?.id, "q7");
+  assert.deepEqual(openQuestions(state).map((item) => item.id), ["q7", "q7.2"]);
+  const choice = openQuestions(state)[0];
+  assert.equal(choice?.kind, "choice");
+  assert.deepEqual(choice?.options, [
+    { key: "a", label: "A", result: "a", recommended: true },
+    { key: "b", label: "B", result: "b" },
+  ]);
+  assert.equal(choice?.interviewId, "interview:t:7");
+  assert.equal(openQuestions(state)[1]?.kind, "text");
+  assert.equal(openQuestions(state)[1]?.input, "long");
+  assert.equal(statusOf(undefined, state), "blocked");
+  assert.equal(first.changed, true);
+
+  const again = applyReport(state, report({ state: "progress", text: "again", interview }), 8, 8);
+  assert.deepEqual(again.openedQuestions, []);
+  assert.equal(openQuestions(state).length, 2, "an open question is not opened twice");
+
+  applyAnswers(state, ["q7"], 9);
+  const reasked = applyReport(state, report({ state: "progress", text: "changed", interview }), 10, 10);
+  assert.deepEqual(reasked.openedQuestions.map((item) => item.id), ["q10"], "a changed interview may ask a closed question again");
+  assert.deepEqual(openQuestions(state).map((item) => item.id), ["q7.2", "q10"], "the open Note? keeps its id; the closed Which? is new");
 });
 
 test("PM5: sameReport compares every field", () => {

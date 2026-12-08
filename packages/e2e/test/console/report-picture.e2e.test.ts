@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import type { PartialAnswer } from "@pivot/core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+import { DESKTOP_RULES, measureLook, PHONE_RULES } from "./look.ts";
 
 const AT = 1_790_000_000_000;
 const TICKET = ".conv[data-view='ticket:T1']";
@@ -44,7 +45,17 @@ const scatter = {
   yLabel: "errors",
   series: [{ name: "run", points: [{ x: 1.234, y: 0.004 }, { x: 2.5, y: 3.75 }] }],
 };
-const mermaid = "flowchart LR\n  A[request] --> B[work]\n  B --> C[report]";
+// A diagram wider than any card, like the one the owner saw cropped (#392).
+const mermaid = [
+  "flowchart LR",
+  '  subgraph exec["Executor 대화 · 티켓마다 하나"]',
+  '    model["Executor 모델"] -->|report / progress 를| core["core report"]',
+  "  end",
+  '  subgraph verify["검증"]',
+  '    state["state"] --> text["text"] --> evidence["evidence"] --> picture["picture"] --> parts["parts"] --> interview["interview"]',
+  "  end",
+  "  core --> state",
+].join("\n");
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
@@ -100,6 +111,18 @@ for (const { viewport, name } of viewports) {
         assert.match((await page.textContent(bar)) ?? "", /Runs per day/);
         await page.locator(bar).scrollIntoViewIfNeeded();
         await shot(page, `chart-${name}`);
+        await page.locator(`${bar} .diagramwrap`).click();
+        const chartViewer = page.locator(".diagram-zoom");
+        await chartViewer.waitFor();
+        const chartCopy = await page.locator(".diagram-zoom-art svg").boundingBox();
+        assert.ok(chartCopy !== null && chartCopy.width > 0 && chartCopy.height > 0, "the chart's copy is drawn in the viewer");
+        assert.deepEqual(await page.evaluate(() => {
+          const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+          return ids.filter((id, index) => ids.indexOf(id) !== index);
+        }), [], "the chart's copy keeps its marker ids to itself");
+        await shot(page, `chart-viewer-${name}`);
+        await page.click(".diagram-zoom-close");
+        await chartViewer.waitFor({ state: "detached" });
         await page.click(`${bar} .picture-toggle`);
         await page.waitForSelector(`${bar} .tablewrap table`);
         const chartRows = page.locator(`${bar} .tablewrap tbody tr`);
@@ -128,6 +151,96 @@ for (const { viewport, name } of viewports) {
 
         const diagram = await page.waitForSelector(`${TICKET} .prose .diagramwrap svg`);
         assert.ok(await diagram.isVisible(), "a Mermaid fence is drawn, not only marked");
+        const fitted = await page.locator(`${TICKET} .prose .diagramwrap`).first().evaluate((wrap) => {
+          const drawn = wrap.querySelector("svg");
+          return drawn === null ? undefined : { card: wrap.clientWidth, whole: drawn.getBoundingClientRect().width };
+        });
+        assert.ok(fitted !== undefined, "the Mermaid is drawn inside its wrapper");
+        assert.ok(fitted.whole <= fitted.card + 0.5, `the whole diagram fits the card (${fitted.whole} <= ${fitted.card})`);
+        const label = await page.evaluate((conv) => {
+          const block = document.querySelector(`${conv} .prose .code-block[data-diagram="mermaid"]`);
+          const lang = block?.querySelector(".code-lang");
+          const drawn = block?.querySelector(".diagramwrap svg");
+          if (lang === null || lang === undefined || drawn === null || drawn === undefined) return undefined;
+          return { labelBottom: lang.getBoundingClientRect().bottom, drawingTop: drawn.getBoundingClientRect().top };
+        }, TICKET);
+        assert.ok(label !== undefined, "the fence has its language label and drawing");
+        assert.ok(label.labelBottom <= label.drawingTop, `the language label keeps its own row above the drawing (${label.labelBottom} <= ${label.drawingTop})`);
+        assert.equal(await page.locator(".diagram-hint").count(), 0, "the text hint is gone");
+        const openIcon = page.locator(`${TICKET} .prose .diagramwrap .diagram-open`).first();
+        assert.equal(await openIcon.evaluate((element) => getComputedStyle(element).opacity), viewport.width <= 720 ? "1" : "0", "the open icon waits for hover on a wide screen and stays on a phone");
+        await page.locator(`${TICKET} .prose .diagramwrap`).first().hover();
+        await page.waitForFunction(() => {
+          const icon = document.querySelector(".prose .diagramwrap .diagram-open");
+          return icon !== null && getComputedStyle(icon).opacity === "1";
+        });
+
+        const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
+        await page.locator(`${TICKET} .prose .diagramwrap`).first().click();
+        const viewer = page.locator(".diagram-zoom");
+        await viewer.waitFor();
+        assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+        assert.equal(await page.locator(".diagram-zoom-bar").count(), 0, "the text button row is gone");
+        assert.ok(await page.locator(".diagram-zoom-dock").isVisible(), "the bottom pill holds the viewer's chrome");
+        assert.ok(await page.locator(".diagram-zoom-close").isVisible(), "the close sits at the top right");
+        await page.waitForSelector("#app[inert]");
+        await page.keyboard.press("Control+KeyK");
+        assert.equal(await page.isVisible(".command-palette"), false, "a global shortcut does not open the palette over the viewer");
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await page.evaluate(() => document.activeElement?.closest(".diagram-zoom") !== null), "Shift+Tab stays in the viewer");
+        assert.deepEqual(await page.evaluate(() => {
+          const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+          return ids.filter((id, index) => ids.indexOf(id) !== index);
+        }), [], "the viewer's copy renames every id instead of duplicating the card's");
+        await shot(page, `mermaid-viewer-${name}`);
+        const fittedPercent = await percent();
+        await page.keyboard.press("Equal");
+        assert.ok((await percent()) > fittedPercent, "+ zooms the viewer");
+        const beforeArrow = await page.locator(".diagram-zoom-art").boundingBox();
+        await page.keyboard.press("ArrowRight");
+        const afterArrow = await page.locator(".diagram-zoom-art").boundingBox();
+        assert.ok(Math.abs((afterArrow?.x ?? 0) - (beforeArrow?.x ?? 0) - 48) < 1, "an arrow key pans the drawing in the viewer");
+        await page.click(".diagram-zoom-in");
+        const zoomedPercent = await percent();
+        assert.ok(zoomedPercent > fittedPercent, `확대 raises the scale (${fittedPercent}% -> ${zoomedPercent}%)`);
+        const stage = page.locator(".diagram-zoom-stage");
+        const stageBox = await stage.boundingBox();
+        assert.ok(stageBox !== null, "the stage has a box");
+        await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + stageBox.height / 2);
+        await page.mouse.wheel(0, -200);
+        assert.ok((await percent()) > zoomedPercent, "the wheel zooms the drawing");
+
+        const art = page.locator(".diagram-zoom-art");
+        const beforePan = await art.boundingBox();
+        assert.ok(beforePan !== null, "the drawing has a box");
+        const cx = stageBox.x + stageBox.width / 2;
+        const cy = stageBox.y + stageBox.height / 2;
+        await page.mouse.down();
+        await page.mouse.move(cx - 80, cy - 40, { steps: 4 });
+        await page.waitForFunction(() => {
+          const dock = document.querySelector(".diagram-zoom-dock");
+          return dock !== null && getComputedStyle(dock).opacity === "0";
+        });
+        await page.mouse.up();
+        await page.waitForFunction(() => {
+          const dock = document.querySelector(".diagram-zoom-dock");
+          return dock !== null && getComputedStyle(dock).opacity === "1";
+        });
+        const afterPan = await art.boundingBox();
+        assert.ok(afterPan !== null, "the drawing keeps a box");
+        assert.ok(Math.abs(afterPan.x - (beforePan.x - 80)) < 2, `a drag moves the drawing sideways (${beforePan.x} -> ${afterPan.x})`);
+        assert.ok(Math.abs(afterPan.y - (beforePan.y - 40)) < 2, `and vertically (${beforePan.y} -> ${afterPan.y})`);
+        await shot(page, `mermaid-zoom-${name}`);
+
+        await page.keyboard.press("Escape");
+        await viewer.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("크게 보기") ?? false);
+        await page.waitForSelector("#app:not([inert])");
+        assert.equal(await page.getAttribute("#app", "inert"), null, "the page is no longer inert after the viewer closes");
+        await page.keyboard.press("Enter");
+        await viewer.waitFor();
+        await page.click(".diagram-zoom-close");
+        await viewer.waitFor({ state: "detached" });
 
         const mobile = `${TICKET} .row.report[data-row-key="r1"]`;
         const card = (await page.textContent(mobile)) ?? "";
@@ -138,6 +251,12 @@ for (const { viewport, name } of viewports) {
         const broken = page.locator(`${TICKET} .row.report`).filter({ has: page.locator(".diagram-failed") });
         assert.match((await broken.textContent()) ?? "", /A broken diagram keeps this summary\./, "an invalid Mermaid keeps the Report's summary");
         assert.match((await broken.textContent()) ?? "", /flowchart LR/, "and shows its source");
+        const strays = await page.evaluate(() => ({
+          nodes: [...document.body.children].filter((element) => element.id.startsWith("dpivot-mermaid-")).map((element) => element.id),
+          errors: (document.body.textContent?.match(/Syntax error in text/g) ?? []).length,
+        }));
+        assert.deepEqual(strays.nodes, [], "a broken Mermaid leaves no temporary element in the page body");
+        assert.equal(strays.errors, 0, "and no Mermaid error diagram");
 
         await page.waitForSelector(`${TICKET} .row.report:has-text("An unknown picture keeps this summary.")`);
         assert.equal(await page.locator(`${TICKET} .report-picture[data-picture="gantt"]`).count(), 0, "an unknown picture draws nothing and hides nothing");
@@ -230,6 +349,115 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// A screenshot is unreadable at the card's width: the image is a button that opens the same viewer as a diagram, at its
+// own size, fitted and back to 100%, and Escape gives the card focus back. A file picture's HTML document opens full
+// window from its label row, in the frame that runs no script.
+for (const { viewport, name } of viewports) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${viewport.width} wide, ${colorScheme}: a screenshot opens the viewer at its own size, and Escape gives the card focus back`, async () => {
+      const rules = viewport.width <= 720 ? PHONE_RULES : DESKTOP_RULES;
+      const root = await mkdtemp(join(tmpdir(), "pivot-report-image-"));
+      const workingDir = join(root, "ticket");
+      await mkdir(workingDir);
+      // A drawing at a screenshot's size: the browser still gives the frame an image its natural pixels, as it does a PNG.
+      const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#334155"/><text x="40" y="90" fill="#e2e8f0" font-size="48">screenshot</text></svg>';
+      await writeFile(join(workingDir, "shot.svg"), picture);
+      await writeFile(join(workingDir, "report.html"), '<!doctype html><html><body><h1>report body</h1><script>window.__ran = 1</script></body></html>');
+      const server = await startConsole({
+        tickets: [{ ticketId: "T1", title: "Show the screenshot", status: "working", updatedAt: AT, workingDir }],
+        entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "show the screenshot" }] },
+      });
+      try {
+        const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+        try {
+          server.push("T1", [
+            { id: "i1", at: AT, kind: "report", text: "Report: image.", report: { state: "ready", text: "The screenshot:", ticketId: "T1", picture: { type: "file", path: "shot.svg", kind: "image" } } },
+            { id: "i2", at: AT + 1, kind: "report", text: "Report: document.", report: { state: "ready", text: "The document:", ticketId: "T1", picture: { type: "file", path: "report.html", kind: "html" } } },
+          ]);
+          const card = `${TICKET} .row.report[data-row-key="i1"]`;
+          const opener = await page.waitForSelector(`${card} .imagewrap`);
+          assert.equal(await opener.evaluate((element) => element.tagName), "BUTTON", "the image is a button, so Enter and Space open it");
+          assert.match((await opener.getAttribute("aria-label")) ?? "", /크게 보기/, "and says what it does");
+          const inCard = await opener.evaluate((element) => {
+            const image = element.querySelector("img");
+            return { natural: image?.naturalWidth ?? 0, drawn: image?.getBoundingClientRect().width ?? 0 };
+          });
+          assert.equal(inCard.natural, 1200, "the file loads at its own size");
+          assert.ok(inCard.drawn < inCard.natural, `the card shrinks it: ${inCard.drawn} < ${inCard.natural}`);
+          const target = await opener.boundingBox();
+          assert.ok(target !== null && target.width >= rules.target && target.height >= rules.target, `the image is a target of ${rules.target} px (${target?.width}x${target?.height})`);
+          await page.locator(card).scrollIntoViewIfNeeded();
+          await shot(page, `image-card-${name}-${colorScheme}`);
+
+          const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
+          const viewer = page.locator(".diagram-zoom");
+          await opener.focus();
+          await page.keyboard.press("Enter");
+          await viewer.waitFor();
+          assert.equal(await viewer.getAttribute("role"), "dialog");
+          assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+          await page.waitForSelector("#app[inert]");
+          const fitted = await percent();
+          assert.ok(fitted <= 100, `fit shows the whole picture, never larger than it (${fitted}%)`);
+          // The look rules a viewer must hold: the page's heading and its one status line are the page's own, behind the
+          // overlay and inert, so they are not measured over it.
+          const look = await page.evaluate(measureLook, { ...rules, root: ".diagram-zoom" });
+          assert.ok(look.checked.targets >= 5, `the viewer drew its controls: ${JSON.stringify(look.checked)}`);
+          assert.deepEqual(
+            { contrast: look.contrast, type: look.type, spacing: look.spacing, targets: look.targets, overflow: look.overflow, uppercase: look.uppercase, backgrounds: look.backgrounds, unnamed: look.unnamed },
+            { contrast: [], type: [], spacing: [], targets: [], overflow: [], uppercase: [], backgrounds: [], unnamed: [] },
+            `${viewport.width} ${colorScheme}: the viewer follows the look rules`,
+          );
+          await shot(page, `image-viewer-fit-${name}-${colorScheme}`);
+
+          await page.click(".diagram-zoom-actual");
+          await page.waitForFunction(() => document.querySelector(".diagram-zoom-scale")?.textContent === "100%");
+          const actual = await page.locator(".diagram-zoom-art img").evaluate((element) => element.getBoundingClientRect().width);
+          assert.ok(Math.abs(actual - 1200) < 1, `1:1 draws the picture at its own pixels (${actual})`);
+          await shot(page, `image-viewer-actual-${name}-${colorScheme}`);
+          await page.click(".diagram-zoom-fit");
+          await page.waitForFunction(() => Number.parseInt(document.querySelector(".diagram-zoom-scale")?.textContent ?? "100", 10) < 100);
+
+          await page.keyboard.press("Escape");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("imagewrap") ?? false);
+          await page.waitForSelector("#app:not([inert])");
+
+          // Space opens it too, and a click beside the picture is the backdrop that closes it.
+          await page.keyboard.press("Space");
+          await viewer.waitFor();
+          await page.mouse.click(6, 6);
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("imagewrap") ?? false);
+
+          const documentCard = `${TICKET} .row.report[data-row-key="i2"]`;
+          await page.waitForSelector(`${documentCard} iframe`);
+          await page.locator(`${documentCard} .file-open`).click();
+          await viewer.waitFor();
+          const frameElement = await page.waitForSelector(".diagram-zoom-frame");
+          const frame = await frameElement.contentFrame();
+          assert.ok(frame !== null, "the document is in a frame");
+          await frame.waitForSelector("h1");
+          assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body");
+          assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "the document's script does not run in the full window either");
+          assert.equal(await frameElement.getAttribute("sandbox"), "", "the frame keeps its empty sandbox");
+          const full = await page.locator(".diagram-zoom-frame").boundingBox();
+          assert.ok(full !== null && full.width >= viewport.width - 1 && full.height >= viewport.height - 1, `the document fills the window (${full?.width}x${full?.height})`);
+          await shot(page, `file-frame-${name}-${colorScheme}`);
+          await page.keyboard.press("Escape");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
+        } finally {
+          await context.close();
+        }
+      } finally {
+        await server.close();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  }
+}
 
 test("a wide table that is still being written says it scrolls", async () => {
   const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"];

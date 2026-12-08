@@ -3,6 +3,8 @@ import { firstScreen } from "./state/frame.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
+// The update chip: the page asks once a minute, and the host counts again at most every five, so a poll is one request.
+const UPDATE_EVERY_MS = 60_000;
 
 export async function boot({ store, actions }: Console): Promise<void> {
   const { state } = store;
@@ -13,15 +15,18 @@ export async function boot({ store, actions }: Console): Promise<void> {
   window.addEventListener("focus", () => {
     void actions.refreshTickets();
     void actions.refreshBuild();
+    void actions.refreshUpdate();
   });
   setInterval(() => void actions.refreshHealth(), HEALTH_EVERY_MS);
   setInterval(() => void actions.refreshBuild(), HEALTH_EVERY_MS);
+  setInterval(() => void actions.refreshUpdate(), UPDATE_EVERY_MS);
 
   await actions.refreshTickets();
   // Main's entries are how the page hears that the Tickets changed.
   actions.followTicketChanges();
   void actions.refreshHealth();
   void actions.refreshAccess();
+  void actions.refreshUpdate();
   void actions.refreshBuild();
 
   // The URL names the open view; opening a view writes the URL.

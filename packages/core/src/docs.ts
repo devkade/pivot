@@ -1,6 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { EntryId } from "@pivot/extension-api";
+import type { EntryId, ReportState } from "@pivot/extension-api";
+import type { InboxHow, InboxReportRef } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -214,12 +215,25 @@ export type StoredReport = {
   text: string;
   evidence: string | null;
   receivedAt: number;
+  // The Report's place in the Ticket's report count, written in the commit that accepted it. Absent on a Report
+  // recorded before the count was stored here; a reader then has no sequence and matches by the accept time alone.
+  seq?: number;
   question?: string | null;
   blocking?: boolean;
   withdraw?: string[];
   // The evidence the Console draws beside the summary, as stored JSON (the core validated it before writing). Absent on
   // a Report that carries none, and on records written before Report pictures existed.
   picture?: JsonObject;
+  // The show-me parts as the Executor sent them, kept so a repeat is recognised without lowering a new surface. Absent
+  // on a Report with no parts.
+  parts?: JsonObject;
+  // The Report's A2UI surface, stored after lowering. A reader that finds none lowers `text`/`evidence`/`picture` itself,
+  // so a record written before surfaces existed still draws. Absent on those records.
+  surface?: JsonObject;
+  // The interview as the Executor sent it, kept for the same repeat check as `parts`.
+  interview?: JsonObject;
+  // The Interview surface the core lowered from `interview`. Separate from `surface`: its own id, catalog and questions.
+  interviewSurface?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
@@ -229,8 +243,20 @@ export type StoredReport = {
   note?: boolean;
 };
 
-// An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's periods).
-export type QuestionState = { id: string; text: string; blocking: boolean; seq: number; askedAt: number };
+// An open question. `id` is `q<seq>` with seq the reportSeq of the Report that opened it (unique across a Ticket's
+// periods); a later question of the same multi-question interview adds `.<n>`. `options`, `input` and `interviewId` are
+// absent on a plain text question and on records written before Interviews existed.
+export type QuestionState = {
+  id: string;
+  text: string;
+  blocking: boolean;
+  seq: number;
+  askedAt: number;
+  kind?: "choice" | "text";
+  options?: { key: string; label: string; result: string; recommended?: boolean }[];
+  input?: "short" | "long" | "number" | "date";
+  interviewId?: string;
+};
 
 type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
 
@@ -238,8 +264,9 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
-  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`).
-  result: { state: EndingState; text: string; evidence: string | null; at: number } | null;
+  // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
+  // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
+  result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
@@ -279,6 +306,31 @@ export const TicketStateDoc = defineDoc<TicketStateValue>({
   scope: "task",
   initial: () => ({ latestReport: null, result: null, attention: null, idle: false, deliveries: [], submissions: {}, stopping: false }),
   checkpointWhen: () => false,
+});
+
+// One Ticket's Inbox mark, as stored. Public `InboxMark` is its readonly form; a document value is written in place.
+export type InboxMarkState = {
+  // The newest Report the person opened. Absent on a Ticket never opened.
+  seen: InboxReportRef | null;
+  // The Report the person handled, with the summary kept so the 처리됨 view can name it after the Ticket moves on.
+  handled: (InboxReportRef & { state: ReportState; text: string; at: number; how: InboxHow }) | null;
+  // Ids of open questions the person set aside for later.
+  aside: string[];
+};
+
+/**
+ * What the Inbox remembers, across browsers: one mark per Ticket. Session scope, so the phone and the desktop read the
+ * same list and a restart keeps it. `migratedAt` is set by the one deploy-time sweep that marks the Reports already
+ * waiting handled (`migrate-inbox.ts`); absent or null means the sweep has not run.
+ */
+export type InboxMarksState = { marks: Record<string, InboxMarkState>; migratedAt: number | null };
+
+export const InboxMarksDoc = defineDoc<InboxMarksState>({
+  kind: "pivot.inbox-marks",
+  version: 1,
+  scope: "session",
+  initial: () => ({ marks: {}, migratedAt: null }),
+  checkpointWhen,
 });
 
 // One Ticket's life, in one record of its own (re0 step 4, option B). A Ticket's work still runs in one Durable task per

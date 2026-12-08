@@ -4,10 +4,11 @@
 import { formatRoute } from "../route.ts";
 import { MAIN, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
-import type { View } from "../types.ts";
+import type { Theme, View } from "../types.ts";
+import { clampWidth, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, MAIN_HIDDEN_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, TABS_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -32,14 +33,18 @@ function setUnsaved({ state, store }: Context, field: "mainWide" | "phoneList", 
   store.emit("frame");
 }
 
-// The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
-// other, so a panel that says it is open is one that can be seen and used.
-function setPanelOpen(ctx: Context, open: boolean): void {
-  if (open) setUnsaved(ctx, "mainWide", false);
-  if (ctx.state.panelOpen === open) return;
-  ctx.state.panelOpen = open;
-  ctx.storage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
-  ctx.store.emit("panel");
+const WIDTH_FIELD = { sidebar: "sidebarWidth", inbox: "inboxWidth", main: "mainWidth" } as const;
+const WIDTH_KEY = { sidebar: SIDEBAR_WIDTH_KEY, inbox: INBOX_WIDTH_KEY, main: MAIN_WIDTH_KEY } as const;
+
+// How wide one of the desktop's adjustable columns is: kept between the pane's bounds (widths.ts) and saved, so the next
+// visit opens the way this one was left.
+function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
+  const field = WIDTH_FIELD[pane];
+  const next = clampWidth(pane, width);
+  if (ctx.state[field] === next) return;
+  ctx.state[field] = next;
+  ctx.storage.setItem(WIDTH_KEY[pane], String(next));
+  ctx.store.emit("frame");
 }
 
 /**
@@ -48,15 +53,21 @@ function setPanelOpen(ctx: Context, open: boolean): void {
  */
 export function open(ctx: Context, view: View): void {
   const { state, store } = ctx;
+  // A focus names one Ticket's one Report in Main; opening anything else ends it, so a later visit cannot be scrolled.
+  if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
+  // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
+  if (view.kind !== "main") state.replyTarget = undefined;
   if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
   // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
   else setUnsaved(ctx, "mainWide", false);
   // Opening anything on the phone closes the list over it, so what was opened is what shows.
   setUnsaved(ctx, "phoneList", false);
+  // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
+  if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
   if (sameView(view, state.view)) return;
   state.view = view;
-  // The Inbox remembers what it had open, whichever way the view changed.
-  if (view.kind !== "main") state.inboxView = view;
+  // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
+  if (view.kind !== "main" && view.kind !== "jobs") state.inboxView = view;
   setTabs(ctx, withTab(state.tabs, view));
   // A view opens as it did the first time: its composer sends to its default, with no error left from before.
   state.targets.delete(viewKey(view));
@@ -70,25 +81,28 @@ export function open(ctx: Context, view: View): void {
 }
 
 export function frameActions(ctx: Context) {
-  const { state, storage, store } = ctx;
+  const { state, store } = ctx;
   return {
     open: (view: View) => open(ctx, view),
-    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. */
+    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
+     * tab returns to the view it covered when that view is still open. */
     closeTab: (view: View): void => {
-      const next = closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view);
+      const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
+      const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
+      const next = back === undefined
+        ? closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view)
+        : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
       if (next.tabs === state.tabs) return;
+      if (view.kind === "jobs") state.jobsReturnTo = undefined;
       // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
       setTabs(ctx, next.tabs, false);
       if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
       store.emit("tabs");
     },
-    // Only a person can enlarge Main. It closes the panel but preserves the body's tabs, drafts, and reading positions.
-    // Shrinking Main restores its sidebar without changing the open tab.
+    // Only a person can enlarge Main. It preserves the body's tabs, drafts, and reading positions. Shrinking Main
+    // restores its sidebar without changing the open tab.
     setMainWide: (wide: boolean): void => {
-      if (wide) {
-        setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-        setPanelOpen(ctx, false);
-      }
+      if (wide) setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
       setUnsaved(ctx, "mainWide", wide);
     },
     /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
@@ -129,17 +143,12 @@ export function frameActions(ctx: Context) {
     /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
     setPhoneList: (shown: boolean) => setUnsaved(ctx, "phoneList", shown),
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
-    /** Puts the Workspace sidebar on `side` ("left" or "right"); Main moves to the other side. */
-    setSidebarSide(side: "left" | "right") {
-      if (state.sidebarSide === side) return;
-      state.sidebarSide = side;
-      storage.setItem(SIDEBAR_SIDE_KEY, side);
-      store.emit("frame");
-    },
+    /** Sets a column's width from its boundary: a drag, the arrow keys, or the default a double-click restores. */
+    setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),
   };
 }
 
-export function panelActions(ctx: Context) {
+export function uiActions(ctx: Context) {
   const { state, storage, store } = ctx;
   return {
     setQuery(query: string) {
@@ -147,12 +156,18 @@ export function panelActions(ctx: Context) {
       state.query = query;
       store.emit("query");
     },
-    setPanelOpen: (shown: boolean) => setPanelOpen(ctx, shown),
-    selectPanelTab(id: string) {
-      if (state.panelTab === id) return;
-      state.panelTab = id;
-      storage.setItem(PANEL_TAB_KEY, id);
-      store.emit("panel");
+    /** The full-page settings; the view under it is untouched, so closing returns to exactly that view. */
+    setSettingsOpen(shown: boolean) {
+      if (state.settingsOpen === shown) return;
+      state.settingsOpen = shown;
+      store.emit("settings");
+    },
+    /** System → light → dark → system, kept for the next visit. */
+    cycleTheme() {
+      const next: Theme = state.theme === "system" ? "light" : state.theme === "light" ? "dark" : "system";
+      state.theme = next;
+      storage.setItem(THEME_KEY, next);
+      store.emit("theme");
     },
     setFinishedOpen(shown: boolean) {
       state.finishedOpen = shown;
@@ -174,6 +189,12 @@ export function panelActions(ctx: Context) {
       if (state.sheetOpen === shown) return;
       state.sheetOpen = shown;
       store.emit("sheet");
+    },
+    /** The picture viewer (#392, #414): the page behind it is inert and its shortcuts stay off while it is open. */
+    setPictureOpen(shown: boolean) {
+      if (state.pictureOpen === shown) return;
+      state.pictureOpen = shown;
+      store.emit("picture");
     },
   };
 }

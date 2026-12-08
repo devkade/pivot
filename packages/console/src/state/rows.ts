@@ -6,7 +6,7 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { toolSummary } from "./tools.ts";
-import type { Entry, Picture, Usage } from "./types.ts";
+import type { Entry, Picture, SurfaceMessages, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
@@ -71,8 +71,17 @@ export interface Row {
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
   readonly reportPicture?: Picture | undefined;
+  /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
+  readonly reportSurface?: SurfaceMessages | undefined;
+  /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note. */
+  readonly reportSurfaceUnreadable?: boolean | undefined;
+  /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
+  readonly reportInterview?: SurfaceMessages | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
   readonly reportTicketId?: string | undefined;
+  /** The accepted Report's place in the Ticket's count, and when it was accepted: the arrival's identity. */
+  readonly reportSeq?: number | undefined;
+  readonly reportReceivedAt?: number | undefined;
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
@@ -191,7 +200,19 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  return { ...base, reportState: entry.report.state, reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportTicketId: entry.report.ticketId };
+  return {
+    ...base,
+    reportState: entry.report.state,
+    reportBody: entry.report.text,
+    reportEvidence: entry.report.evidence,
+    reportPicture: entry.report.picture,
+    reportSurface: entry.report.surface?.messages,
+    reportSurfaceUnreadable: entry.report.surfaceUnreadable,
+    reportInterview: entry.report.interview?.messages,
+    reportTicketId: entry.report.ticketId,
+    reportSeq: entry.report.seq,
+    reportReceivedAt: entry.report.receivedAt,
+  };
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({

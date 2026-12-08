@@ -1,6 +1,8 @@
-// The desktop shell (#159): Main docked in its own sidebar beside a body of Ticket tabs, the panel of Jobs, Models and
-// Extensions under the body, and the frame's landmarks. Checked at 1440 and 1280 wide in Chrome.
+// The desktop shell (#159): the Workspace sidebar runs the full height and carries brand, search and footer; the body
+// has one bar above it with its tabs; Main docks beside it. Checked at 1440 and 1280 wide in Chrome.
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
@@ -37,8 +39,9 @@ after(async () => {
   await server?.close();
 });
 
-// The body's tab strip; the bottom panel has a tablist of its own.
+// The body's tab strip in the bar above the body.
 const BODY_TAB = '.body-tabs [role="tab"]';
+const BODY_TAB_SELECTED = '.body-tabs [role="tab"][aria-selected="true"]';
 const tabNames = (page: Page) => page.locator(BODY_TAB).allTextContents();
 const selectedTab = (page: Page) => page.locator(`${BODY_TAB}[aria-selected="true"]`).textContent();
 
@@ -64,7 +67,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       assert.deepEqual(await tabNames(page), ["Fix the build"], "the tab stays under it");
       assert.equal(await page.locator(`${BODY_TAB}[aria-selected="true"]`).count(), 0);
-      assert.equal(await page.isVisible("main.body"), false, "Main covers the body");
+      assert.equal(await page.getAttribute(".body-row", "inert"), "", "the body is inert under Main");
       // The Inbox workspace puts Main back in its column and returns to the Ticket it had open.
       await page.click('.sidebar .ws-item:has-text("Inbox")');
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
@@ -113,21 +116,41 @@ for (const viewport of [WIDE, LAPTOP]) {
     }
   });
 
-  test(`${viewport.width} wide: the Jobs, Models and Extensions tabs work from the bottom panel`, async () => {
+  test(`${viewport.width} wide: there is no bottom panel; settings is a full page and the job list is a body tab`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
-      assert.equal(await page.isVisible('section[aria-label="패널"]'), false);
-      await page.click(".toggle-panel");
-      assert.ok(await page.isVisible('section[aria-label="패널"]'));
-      for (const [name, id] of [["모델", "models"], ["Extension", "extensions"], ["작업", "jobs"]]) {
-        await page.click(`.bottom-panel [role="tab"]:has-text("${name}")`);
-        assert.equal(await page.getAttribute(`.bottom-panel [role="tab"]:has-text("${name}")`, "aria-selected"), "true");
-        // Read the section's own state: the fake core serves no models, so a shown section may still be empty.
-        const shown = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".bottom-panel [role=tabpanel]")].filter((node) => !node.hidden).map((node) => node.id));
-        assert.deepEqual(shown, [`panel-${id}`], `${name} shows its section and only it`);
-      }
-      await page.keyboard.press("Control+Period");
-      assert.equal(await page.isVisible('section[aria-label="패널"]'), false, "the panel's key closes it");
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
+      assert.equal(await page.locator("#panel").count(), 0, "no bottom panel is drawn");
+      assert.equal(await page.locator('section[aria-label="패널"]').count(), 0);
+      assert.equal(await page.locator(".toggle-panel").count(), 0, "and no control opens one");
+      const hash = new URL(page.url()).hash;
+
+      // The sidebar's settings button opens the full page; Escape returns to exactly the view it covered.
+      await page.click(".toggle-settings");
+      await page.waitForSelector(".settings-page");
+      assert.ok(await page.isVisible('.settings-page [aria-labelledby="settings-models"]'));
+      assert.ok(await page.isVisible('.settings-page [aria-labelledby="settings-extensions"]'));
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".settings-page", { state: "detached" });
+      assert.equal(new URL(page.url()).hash, hash, "the same view, the same URL");
+
+      // Cmd/Ctrl+, opens the same page.
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page");
+      await page.click(".settings-back");
+      await page.waitForSelector(".settings-page", { state: "detached" });
+      assert.equal(await page.textContent(BODY_TAB_SELECTED), "Fix the build", "the same tab");
+
+      // The job list opens as a body tab; closing it returns to the tab it covered, not the neighbour a close picks.
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
+      await page.click('.sidebar .nav-item:has-text("Fix the build")');
+      await page.click(".toggle-jobs");
+      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "작업"]);
+      assert.equal(await selectedTab(page), "작업");
+      assert.ok(await page.isVisible(".jobs-pane"));
+      await page.click('[aria-label="작업 닫기"]');
+      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
+      assert.equal(await selectedTab(page), "Fix the build", "the tab Jobs covered, not its neighbour Write the notes");
     } finally {
       await context.close();
     }
@@ -138,6 +161,79 @@ for (const viewport of [WIDE, LAPTOP]) {
 
 const mainWidth = (page: Page) => page.locator("aside.mainbar").evaluate((node) => node.getBoundingClientRect().width);
 
+/** The frame's boxes as drawn: the body's bar, the status bar and an enlarged Main between them. */
+const frameBoxes = (page: Page) =>
+  page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+    return { bodyBar: box(".body-bar"), main: box("aside.mainbar"), status: box("footer.statusbar"), sidebar: box("aside.sidebar"), width: innerWidth };
+  });
+
+/** What the window's top-right corner is drawn by: the body's bar, Main's own header, or nothing of either. */
+const topRightCorner = (page: Page) =>
+  page.evaluate(() => {
+    const node = document.elementFromPoint(innerWidth - 2, 2);
+    if (node?.closest(".body-bar") != null) return "bar";
+    if (node?.closest("aside.mainbar") != null) return "main";
+    return `neither: ${node?.tagName.toLowerCase() ?? "nothing"}`;
+  });
+
+for (const width of [1440, 1280, 1100]) {
+  test(`${width} wide: enlarged Main fills the body, from under its bar down to the status bar`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
+    try {
+      await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
+      assert.deepEqual(
+        { bodyBar: await page.locator(".body-bar").count(), status: await page.locator("footer.statusbar").count() },
+        { bodyBar: 1, status: 1 },
+        "the frame draws the body's bar above Main and the status bar below it",
+      );
+      const docked = await frameBoxes(page);
+      // Docked, the bar's right edge is Main's column's left edge, and Main's own header is over the window's top-right.
+      assert.equal(Math.round(docked.bodyBar.right), Math.round(docked.main.left), `the bar above the body ends where Main's column begins: ${JSON.stringify(docked)}`);
+      assert.equal(await topRightCorner(page), "main", "docked: Main's header draws the window's top-right corner");
+      await page.click(".mainbar-wide");
+      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+      const enlarged = await frameBoxes(page);
+      // #413: the bar keeps the body column's width, so an enlarged Main left a 44 px strip of the frame's bare
+      // background along the window's top-right. The bar runs on to Main's edge, which is the window's right edge now.
+      assert.deepEqual(
+        { barRight: Math.round(enlarged.bodyBar.right), mainRight: Math.round(enlarged.main.right) },
+        { barRight: enlarged.width, mainRight: enlarged.width },
+        `the bar above an enlarged Main reaches the window's right edge: ${JSON.stringify(enlarged)}`,
+      );
+      assert.equal(Math.round(enlarged.bodyBar.bottom), Math.round(enlarged.main.top), "and Main starts on its underside");
+      assert.equal(await topRightCorner(page), "bar", "enlarged: the bar draws the window's top-right corner, not bare frame");
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        0,
+        "the bar's extra width adds no sideways overflow",
+      );
+      // #404 lost the frame's rows, so Main fell into an implicit second row: it covered the window's bottom half and
+      // cut the sidebar in half. It belongs in the body's own row, its top under the body's bar and its bottom on the bar.
+      assert.deepEqual(
+        { top: Math.round(enlarged.main.top), bottom: Math.round(enlarged.main.bottom), left: Math.round(enlarged.main.left), right: Math.round(enlarged.main.right) },
+        { top: Math.round(enlarged.bodyBar.bottom), bottom: Math.round(enlarged.status.top), left: Math.round(enlarged.bodyBar.left), right: enlarged.width },
+        `an enlarged Main fills the body's cells: ${JSON.stringify(enlarged)}`,
+      );
+      assert.equal(Math.round(enlarged.sidebar.height), Math.round(docked.sidebar.height), "enlarging moves nothing else");
+      // At 1100 the sidebar is a drawer over the body, so it has no column of its own to end at.
+      if (width >= 1280) assert.equal(Math.round(enlarged.sidebar.bottom), Math.round(enlarged.status.top), `the sidebar ends at the bar: ${JSON.stringify(enlarged.sidebar)}`);
+      assert.equal(Math.round(enlarged.status.height), 28, "and the status bar stays at the window's bottom");
+      // Back in its column, exactly where it was.
+      await page.click(".mainbar-wide");
+      const shrunk = await frameBoxes(page);
+      assert.deepEqual(
+        { top: Math.round(shrunk.main.top), bottom: Math.round(shrunk.main.bottom), left: Math.round(shrunk.main.left), right: Math.round(shrunk.main.right) },
+        { top: Math.round(docked.main.top), bottom: Math.round(docked.main.bottom), left: Math.round(docked.main.left), right: Math.round(docked.main.right) },
+        "shrinking puts Main back in its column",
+      );
+      assert.equal(Math.round(shrunk.bodyBar.right), Math.round(docked.bodyBar.right), "and the bar back to its own width");
+      assert.equal(await topRightCorner(page), "main", "Main's header draws the corner again");
+    } finally {
+      await context.close();
+    }
+  });
+}
 for (const viewport of [WIDE, LAPTOP]) {
   test(`${viewport.width} wide: enlarging and shrinking Main keeps its draft, its reading position and the tabs under it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
@@ -152,16 +248,30 @@ for (const viewport of [WIDE, LAPTOP]) {
         scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       }, MAIN_CONV);
       const narrow = await mainWidth(page);
-      const kept = async () => ({ draft: await page.inputValue(MAIN_INPUT), row: await mainReadingRow(page), tabs: await tabNames(page), open: await selectedTab(page) });
+      // The line being read: the row at the top of Main's transcript and how far below the scroller's edge it sits. A
+      // wider Main re-wraps every row, so `scrollTop` moves even when the line stays; the row is the promise (#334).
+      const readingLine = () =>
+        page.evaluate((conv) => {
+          const scroller = document.querySelector(`${conv} .conv-scroller`)!;
+          const top = scroller.getBoundingClientRect().top;
+          const row = [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1)!;
+          // `|| 0` because a rounded `-0` is not `0` to this test's assertion.
+          return { key: row.getAttribute("data-row-key"), offset: Math.round(row.getBoundingClientRect().top - top) || 0 };
+        }, MAIN_CONV);
+      const kept = async () => ({
+        draft: await page.inputValue(MAIN_INPUT),
+        line: await readingLine(),
+        tabs: await tabNames(page),
+        open: await selectedTab(page),
+      });
       const before = await kept();
-      assert.deepEqual(before, { draft: "a note for Main", row: "main.21", tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
+      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
 
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       assert.ok((await mainWidth(page)) > narrow * 2, "Main covers the body");
-      assert.equal(await page.isVisible("main.body"), false, "the body is under it");
+      assert.equal(await page.getAttribute(".body-row", "inert"), "", "the body is under it, inert");
       assert.deepEqual(await kept(), before, "enlarged: the same draft, line, tabs and open tab");
-
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
       assert.equal(await mainWidth(page), narrow);
@@ -173,27 +283,19 @@ for (const viewport of [WIDE, LAPTOP]) {
   });
 }
 
-test("the panel opens over an enlarged Main from the title bar and from Ctrl+Period, shrinking Main so it can be used", async () => {
+test("settings covers an enlarged Main and gives it back exactly as it was", async () => {
   const { context, page } = await openConsole(browser, server.url, WIDE);
-  const panel = 'section[aria-label="패널"]';
-  const usable = () => page.locator(panel).evaluate((node) => node.checkVisibility() && node.closest("[inert]") === null);
   try {
     await page.waitForSelector(`${MAIN_CONV} >> text=main entry 30`);
-    for (const open of [() => page.click(".toggle-panel"), () => page.keyboard.press("Control+Period")]) {
-      // The fresh open is the Inbox with Main docked; each round enlarges Main first.
-      if ((await page.getAttribute(".mainbar-wide", "aria-pressed")) !== "true") await page.click(".mainbar-wide");
-      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
-      await open();
-      await page.waitForSelector(panel, { state: "visible" });
-      assert.equal(await usable(), true, "the panel is in sight and reachable");
-      assert.equal(await page.getAttribute(".toggle-panel", "aria-expanded"), "true");
-      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "Main went back to its sidebar");
-      await page.click(`.bottom-panel [role="tab"]:has-text("모델")`);
-      assert.equal(await page.getAttribute(`.bottom-panel [role="tab"]:has-text("모델")`, "aria-selected"), "true");
-    }
-    // Enlarging Main again closes the panel rather than leaving it open under Main.
     await page.click(".mainbar-wide");
-    assert.equal(await page.getAttribute(".toggle-panel", "aria-expanded"), "false");
+    assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
+    await page.keyboard.press("Control+Comma");
+    await page.waitForSelector(".settings-page");
+    assert.equal(await page.locator("#app").getAttribute("inert"), "", "the frame is inert under the page");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".settings-page", { state: "detached" });
+    assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true", "Main is still enlarged");
+    assert.ok(await page.isVisible('aside[aria-label="Main"]'));
   } finally {
     await context.close();
   }
@@ -292,23 +394,56 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
   }
 });
 
+for (const width of [1440, 1280, 1100]) {
+  test(`${width} wide: the Workspace sidebar runs from the top down to the status bar, and the body bar runs only from it to Main`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
+    try {
+      await page.waitForSelector("aside.sidebar", { state: "attached" });
+      if (!(await page.isVisible("aside.sidebar"))) await page.click(".toggle-sidebar");
+      assert.equal(await page.locator("footer.statusbar").count(), 1, "the frame draws its status bar");
+      const boxes = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+        return { sidebar: box("aside.sidebar"), bodyBar: box(".body-bar"), main: box("aside.mainbar"), status: box("footer.statusbar"), height: innerHeight, width: innerWidth };
+      });
+      // The owner's footer (2026-12-08, kept after #404): one status bar runs the window's whole width along its bottom,
+      // and every column above it ends where it starts.
+      assert.equal(await page.locator("header.titlebar").count(), 0, "no bar spans the window above the frame");
+      assert.deepEqual({ left: Math.round(boxes.status.left), right: Math.round(boxes.status.right), bottom: Math.round(boxes.status.bottom), height: Math.round(boxes.status.height) }, { left: 0, right: boxes.width, bottom: boxes.height, height: 28 }, `the status bar runs the bottom edge: ${JSON.stringify(boxes.status)}`);
+      assert.ok(Math.abs(boxes.sidebar.top) <= 1 && Math.abs(boxes.sidebar.bottom - boxes.status.top) <= 1, `the sidebar runs down to the bar: ${JSON.stringify(boxes.sidebar)}`);
+      if (width >= 1280) {
+        assert.ok(Math.abs(boxes.bodyBar.left - boxes.sidebar.right) <= 1, "the body bar starts at the sidebar's right edge");
+        assert.ok(boxes.bodyBar.right <= boxes.main.left + 1, "and ends at Main's left edge");
+        assert.ok(Math.abs(boxes.main.top) <= 1 && Math.abs(boxes.main.bottom - boxes.status.top) <= 1, "Main ends at the bar too");
+      }
+      // One of each: the frame's connection, Health board and address sit in the status bar, not a second time in the
+      // sidebar footer that #404 put them in.
+      assert.equal(await page.locator(".side-foot .conn, .side-foot .health, .side-foot .tailnet").count(), 0, "the sidebar footer keeps its buttons, not a second copy");
+      assert.deepEqual(
+        { conn: await page.locator("footer.statusbar .conn").count(), health: await page.locator("footer.statusbar .health").count(), tailnet: await page.locator("footer.statusbar .tailnet").count() },
+        { conn: 1, health: 1, tailnet: 1 },
+        "the bar carries one of each",
+      );
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("the frame names its landmarks and has one h1", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
   try {
     assert.equal(await page.locator("h1").count(), 1);
     const landmarks = await page.evaluate(() =>
-      [...document.querySelectorAll("header.titlebar, aside.sidebar, main, aside.inbox, aside.mainbar, footer.statusbar")].map((node) => `${node.tagName.toLowerCase()}:${node.getAttribute("aria-label")}`),
+      [...document.querySelectorAll("aside.sidebar, main, aside.inbox, aside.mainbar")].map((node) => `${node.tagName.toLowerCase()}:${node.getAttribute("aria-label")}`),
     );
-    assert.deepEqual(landmarks, ["header:제목 표시줄", "aside:Workspace", "main:본문", "aside:Inbox", "aside:Main", "footer:상태 표시줄"]);
+    assert.deepEqual(landmarks, ["aside:Workspace", "main:본문", "aside:Inbox", "aside:Main"]);
+    assert.equal(await page.locator("header.titlebar").count(), 0, "the full-width title bar is gone");
+    assert.equal(await page.locator("footer.statusbar").count(), 1, "the full-width status bar stays, as the owner asked after #404");
     assert.equal(await page.locator(".activitybar").count(), 0, "the activity bar is gone");
-    // The sidebar and Main swap sides together, and the choice survives a reload.
+    // The Workspace sidebar stays on the left of Main; there is no swap control in the footer.
     const leftOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().left);
     assert.ok((await leftOf("aside.sidebar")) < (await leftOf("aside.mainbar")));
-    await page.click(".toggle-side");
-    assert.ok((await leftOf("aside.sidebar")) > (await leftOf("aside.mainbar")));
-    await page.reload();
-    await page.waitForSelector("aside.mainbar");
-    assert.ok((await leftOf("aside.sidebar")) > (await leftOf("aside.mainbar")));
+    assert.equal(await page.locator(".toggle-side").count(), 0, "the sidebar footer offers no swap");
   } finally {
     await context.close();
   }
@@ -391,8 +526,12 @@ for (const width of [1280, 800]) {
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
       // Enlarge Main the way each width offers: the Main workspace on a wide window, its own button on a narrow one.
+      // On a narrow window the search lives in the sidebar, so the overlay is opened first.
       if (width >= 1230) await page.click('.sidebar .ws-item:has-text("Main")');
-      else await page.click(".mainbar-wide");
+      else {
+        await page.click(".mainbar-wide");
+        await page.click(".toggle-sidebar");
+      }
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
       await page.fill(".title-search", "Write the notes");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false", "the search shrinks Main so the list can show");
@@ -457,7 +596,7 @@ test("a window narrowed and widened again keeps the wide sidebar choice the narr
     await page.setViewportSize({ width: 800, height: 800 });
     await page.waitForSelector(".sidebar", { state: "hidden" });
     await page.click(".toggle-sidebar");
-    await page.click(".toggle-sidebar");
+    await page.click(".side-close");
     await page.setViewportSize(LAPTOP);
     await page.waitForSelector(".sidebar", { state: "visible" });
   } finally {
@@ -493,7 +632,7 @@ test("the Inbox folds from its header and the rail unfolds it; the fold is kept 
   }
 });
 
-test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle folds it", async () => {
+test("] folds and unfolds the Inbox unless a field has the key, and a double-click on the handle restores its width", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
@@ -506,14 +645,16 @@ test("] folds and unfolds the Inbox unless a field has the key, and a double-cli
     await page.keyboard.press("]");
     assert.equal(await page.inputValue('.composer[data-view="ticket:T1"] .composer-input'), "]");
     assert.ok(await page.isVisible(".inbox"), "typing ] does not fold the list");
+    // A double-click on the list|Ticket boundary puts its width back to the default and never folds the list.
     await page.dblclick(".gutter");
-    assert.ok(await page.isVisible(".inbox-rail"), "a double-click on the list|Ticket handle folds it");
+    assert.ok(await page.isVisible(".inbox"), "the double-click leaves the list open");
+    assert.equal(await page.getAttribute(".gutter", "aria-valuenow"), "288", "and the default width is back");
   } finally {
     await context.close();
   }
 });
 
-test("the rail counts the Inbox decisions and draws one dot per decision", async () => {
+test("the rail counts the rows that wait on a person, and draws one dot per row", async () => {
   const rail = await startConsole({
     tickets: [
       { ticketId: "W1", title: "Working", status: "working", updatedAt: Date.now() },
@@ -527,11 +668,11 @@ test("the rail counts the Inbox decisions and draws one dot per decision", async
   try {
     await page.waitForSelector('.sidebar .nav-item:has-text("Blocked")');
     await page.click(".inbox-fold");
-    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 결정 1건", "one blocking question waits");
-    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "1");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["which?"], "one dot per decision");
-    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error"], "the dot takes the blocked Ticket's tone");
-    assert.equal(await page.locator(railDots).count(), 1, "the non-blocking question and the finished Ticket have no dot");
+    assert.equal(await page.getAttribute(".inbox-rail", "aria-label"), "Inbox 목록 펴기 · 기다리는 항목 2건", "the blocking and the open question both wait");
+    assert.equal(await page.textContent(".inbox-rail .bg-warn"), "2");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title"))), ["which?", "how?"], "one dot per waiting row");
+    assert.deepEqual(await page.locator(railDots).evaluateAll((nodes) => nodes.map((node) => [...node.classList].find((name) => name.startsWith("bg-")))), ["bg-error", "bg-warn"], "each dot takes its Ticket's tone");
+    assert.equal(await page.locator(railDots).count(), 2, "the working and finished Tickets have no dot");
   } finally {
     await context.close();
     await rail.close();
@@ -559,7 +700,7 @@ test("Cmd/Ctrl+K opens the command palette, and its Inbox row folds and unfolds 
     await page.keyboard.press("Control+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true, "the palette's field has focus");
-    assert.equal(await page.locator(".palette-row").count(), 6, "the frame's actions");
+    assert.equal(await page.locator(".palette-row").count(), 7, "the frame's actions");
     await page.fill(".palette-query", "Inbox 목록");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 접기]"]);
     await page.keyboard.press("Enter");
@@ -814,5 +955,30 @@ test("the list shortcut leaves the background unchanged while a modal owns focus
     assert.equal(await page.locator(".inbox-rail").count(), 0, "and the palette's key does not fold it either");
   } finally {
     await context.close();
+  }
+});
+
+test("the sidebar footer's screenshots at 1440 light and dark and 1280 light", async () => {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  await mkdir(dir, { recursive: true });
+  for (const [name, viewport, media] of [
+    ["footer-light-1440", WIDE, { colorScheme: "light" as const }],
+    ["footer-dark-1440", WIDE, { colorScheme: "dark" as const }],
+    ["footer-light-1280", LAPTOP, { colorScheme: "light" as const }],
+  ] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, media);
+    try {
+      await page.waitForSelector("aside[aria-label='Workspace'] .side-actions");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.evaluate(() => {
+        const drawn = Promise.withResolvers<undefined>();
+        requestAnimationFrame(() => requestAnimationFrame(() => drawn.resolve(undefined)));
+        return drawn.promise;
+      });
+      await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+    } finally {
+      await context.close();
+    }
   }
 });

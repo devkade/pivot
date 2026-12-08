@@ -1,5 +1,5 @@
 // What a screen reader gets (#150), in Chrome: every button that shows only a glyph (or nothing) has a name, in both
-// shells with the panel open and a Ticket open; and the page's one status line (#160) says a finished answer once,
+// shells with settings open and a Ticket open; and the page's one status line (#160) says a finished answer once,
 // when the stream brings it.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -36,10 +36,10 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
       assert.deepEqual(await unnamed(page), [], "a Ticket open");
-      // The panel, opened from its toggle, adds its own buttons.
-      await page.click(name === "desktop" ? ".toggle-panel" : ".panel-toggle:visible");
-      await page.waitForSelector(".panel-close", { state: "visible" });
-      assert.deepEqual(await unnamed(page), [], "the panel open");
+      // The settings page adds its own buttons and selects.
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page .settings-back", { state: "visible" });
+      assert.deepEqual(await unnamed(page), [], "settings open");
     } finally {
       await context.close();
     }

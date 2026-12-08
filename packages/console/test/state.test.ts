@@ -13,7 +13,7 @@ import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/r
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
 import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "ticket"; id: string };
+type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "ticket"; id: string };
 const MAIN: View = { kind: "main" };
 const ticket = (id: string) => ({ kind: "ticket", id }) as const;
 
@@ -95,7 +95,7 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
   const store = createStore(initialState());
   const topics: string[] = [];
-  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "panel"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
+  for (const topic of ["view", "tickets", "conversation", "connection", "composer", "agent", "settings", "theme"] as const) store.on(topic, (detail?: string) => topics.push(detail === undefined ? topic : `${topic}:${detail}`));
   const actions = createActions({
     store,
     client,
@@ -114,7 +114,7 @@ const settle = () => setImmediate();
 // ---- the URL ------------------------------------------------------------------------------------------------------
 
 test("a view written into the URL reads back as the same view, for every kind", () => {
-  for (const view of [MAIN, { kind: "all" } as View, ticket("T-42"), ticket("a/b?c#d %e")]) {
+  for (const view of [MAIN, { kind: "all" } as View, { kind: "jobs" } as View, ticket("T-42"), ticket("a/b?c#d %e")]) {
     assert.deepEqual(parseRoute(formatRoute(view)), view, formatRoute(view));
   }
   assert.equal(formatRoute(ticket("a/b?c#d %e")), "#/ticket/a%2Fb%3Fc%23d%20%25e", "an id that needs encoding stays one segment");
@@ -667,14 +667,57 @@ test("a row opened by hand stays open across views, and putting it back drops th
   assert.equal(store.state.rowOverrides.has("ticket:T1:r1"), false);
 });
 
-test("the panel's open state and tab, and the finished list's fold, are kept for the next visit", () => {
-  const { actions, stored, topics } = harness();
-  actions.setPanelOpen(true);
-  actions.selectPanelTab("models");
-  actions.selectPanelTab("models");
+test("the settings page leaves the view it covers exactly as it was, and the theme is kept for the next visit", () => {
+  const { actions, store, stored, topics } = harness();
+  actions.open(ticket("T1"));
+  actions.setSettingsOpen(true);
+  assert.equal(store.state.settingsOpen, true);
+  assert.deepEqual(store.state.view, ticket("T1"), "the view under settings does not change");
+  actions.setSettingsOpen(false);
+  assert.deepEqual(store.state.view, ticket("T1"), "closing returns to exactly that view");
+  actions.cycleTheme();
+  actions.cycleTheme();
+  assert.equal(store.state.theme, "dark");
+  assert.equal(stored.get("pivot.theme"), "dark");
+  assert.equal(initialState({ theme: "dark" }).theme, "dark");
+  assert.deepEqual(topics, ["view", "settings", "settings", "theme", "theme"]);
   actions.setFinishedOpen(true);
-  assert.deepEqual(Object.fromEntries(stored), { "pivot.panel.open": "1", "pivot.panel.tab": "models", "pivot.sidebar.finishedOpen": "1" });
-  assert.deepEqual(topics, ["panel", "panel"]);
+  assert.equal(stored.get("pivot.sidebar.finishedOpen"), "1");
+});
+
+test("the job list opens as a body tab, and closing it returns to the tab it covered", () => {
+  const { actions, store, stored } = harness();
+  actions.open(ticket("T1"));
+  actions.open({ kind: "jobs" });
+  assert.deepEqual(store.state.tabs, [ticket("T1"), { kind: "jobs" }]);
+  assert.deepEqual(store.state.view, { kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("T1"));
+  assert.deepEqual(store.state.tabs, [ticket("T1")]);
+  assert.equal(stored.get("pivot.tabs"), JSON.stringify(["#/ticket/T1"]));
+});
+
+test("closing the job tab returns to the tab it covered, not the neighbour a close would pick", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "A covered the job tab, even though B is its neighbour");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
+});
+
+test("reopening a job tab that is already open remembers the tab it now covers", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("A"));
+  actions.open(ticket("B"));
+  actions.open({ kind: "jobs" });
+  actions.open(ticket("A"));
+  actions.open({ kind: "jobs" });
+  actions.closeTab({ kind: "jobs" });
+  assert.deepEqual(store.state.view, ticket("A"), "the tab focused when the job tab was reopened");
+  assert.deepEqual(store.state.tabs, [ticket("A"), ticket("B")]);
 });
 
 // ---- the desktop frame: body tabs, Main's sidebar, the primary sidebar --------------------------------------------
@@ -715,18 +758,39 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
   actions.open({ kind: "all" });
   actions.setMainHidden(true);
   actions.setSidebarHidden(true);
-  actions.setSidebarSide("right");
   actions.setListHidden(true);
   const storage = { getItem: (key: string) => stored.get(key) ?? null };
   const saved = savedChoices(storage);
   assert.deepEqual(saved.tabs, [ticket("T1"), { kind: "all" }]);
   const state = initialState(saved);
-  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.listHidden, state.sidebarSide], [true, true, true, "right"]);
+  assert.deepEqual([state.mainHidden, state.sidebarHidden, state.listHidden], [true, true, true]);
   stored.set("pivot.tabs", JSON.stringify(["#/main", "#/ticket/T1", "#/ticket/T1", "#/nope", 7]));
   assert.deepEqual(savedChoices(storage).tabs, [ticket("T1")], "Main, a repeat and what is not a route are dropped");
   stored.set("pivot.tabs", "{not json");
   assert.deepEqual(savedChoices(storage).tabs, []);
-  assert.equal(initialState({ sidebarSide: "up" }).sidebarSide, "left");
+});
+
+test("the columns' widths are kept for the next visit between their bounds; junk falls back to the default", () => {
+  const { actions, store, stored } = harness();
+  const heard: string[] = [];
+  store.on("frame", () => heard.push("frame"));
+  actions.setPaneWidth("sidebar", 300);
+  actions.setPaneWidth("sidebar", 300);
+  actions.setPaneWidth("inbox", 20);
+  actions.setPaneWidth("main", 900);
+  assert.deepEqual(Object.fromEntries(stored), {
+    "pivot.sidebar.width": "300",
+    "pivot.inbox.width": "200",
+    "pivot.main.width": "560",
+  });
+  assert.deepEqual(heard, ["frame", "frame", "frame"], "one emit per change; the repeat says nothing");
+  const saved = savedChoices({ getItem: (key) => stored.get(key) ?? null });
+  const state = initialState(saved);
+  assert.deepEqual([state.sidebarWidth, state.inboxWidth, state.mainWidth], [300, 200, 560]);
+  stored.set("pivot.sidebar.width", "wide");
+  stored.set("pivot.inbox.width", "999");
+  const junk = initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null }));
+  assert.deepEqual([junk.sidebarWidth, junk.inboxWidth], [232, 560], "unreadable is the default, out of range is clamped");
 });
 
 test("All shows the open Tickets' entries and never Main's: Main is read in its own sidebar", async () => {
@@ -750,14 +814,12 @@ test("the search entry and the frame's toggles tell their listeners once per cha
   for (const topic of ["frame", "query"] as const) store.on(topic, () => heard.push(topic));
   actions.setQuery("build");
   actions.setQuery("build");
-  actions.setSidebarSide("left");
-  actions.setSidebarSide("right");
   actions.setSidebarHidden(false);
   actions.setSidebarHidden(true);
   actions.setListHidden(true);
   actions.setListHidden(true);
   assert.equal(store.state.query, "build");
-  assert.deepEqual(heard, ["query", "frame", "frame", "frame"], "the Inbox fold tells its listeners once per change");
+  assert.deepEqual(heard, ["query", "frame", "frame"], "the Inbox fold tells its listeners once per change");
 });
 
 // ---- Main enlarged over the body (#161) ----------------------------------------------------------------------------
@@ -799,17 +861,15 @@ test("opening a tab from an enlarged Main shrinks it, even the tab already open 
   assert.equal(store.state.mainWide, false);
 });
 
-test("the panel and an enlarged Main exclude each other: opening the panel shrinks Main, enlarging Main closes the panel", () => {
-  const { actions, store, stored } = harness();
+test("settings and an enlarged Main leave each other as they were: one covers the view, the other covers the body", () => {
+  const { actions, store } = harness();
   actions.open(ticket("T1"));
   actions.setMainWide(true);
-  actions.setPanelOpen(true);
-  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: false, panel: true }, "the panel that opens is one that shows");
-  actions.setMainWide(true);
-  assert.deepEqual({ wide: store.state.mainWide, panel: store.state.panelOpen }, { wide: true, panel: false }, "the panel would lie under Main");
-  assert.equal(stored.get("pivot.panel.open"), "0", "and a reload does not bring it back under Main");
-  actions.setPanelOpen(false);
-  assert.equal(store.state.mainWide, true, "closing the panel leaves Main as it was");
+  actions.setSettingsOpen(true);
+  assert.equal(store.state.mainWide, true, "settings does not shrink Main");
+  actions.setMainWide(false);
+  assert.equal(store.state.settingsOpen, true, "shrinking Main does not close settings");
+  assert.deepEqual(store.state.view, ticket("T1"));
 });
 
 test("the Inbox workspace returns to the Ticket it had open and tells the shell every time it is chosen", () => {
@@ -822,6 +882,101 @@ test("the Inbox workspace returns to the Ticket it had open and tells the shell 
   assert.deepEqual(store.state.view, ticket("T1"), "the Ticket it had open is selected again");
   actions.openInbox();
   assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
+});
+
+test("an Inbox report row opens Main on the card and sends the read mark to the core once that card is drawn", async () => {
+  const inbox = { marks: { T1: { seen: { seq: 7, receivedAt: 500 }, handled: null, aside: [] } }, asOf: 1 };
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen" ? { status: 200, body: inbox } : undefined);
+  const { actions, store, calls } = harness(route);
+  actions.open(ticket("T2"));
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  assert.deepEqual(store.state.view, MAIN, "Main opens, where the core admitted the report");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "Main is asked to show that exact card");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "the opened Report is the one a Main message answers");
+  assert.equal(calls.some((call) => call.method === "POST" && call.path.startsWith("/api/inbox/")), false, "nothing is sent before the card is drawn");
+
+  actions.reportShown("T2");
+  await settle();
+  assert.equal(calls.some((call) => call.path.startsWith("/api/inbox/")), false, "another Ticket's card does not read this one");
+  assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "and the focus stays");
+
+  actions.reportShown("T1");
+  await settle();
+  const seen = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/seen");
+  assert.deepEqual(seen?.body, { report: { seq: 7, receivedAt: 500 } }, "the core hears which Report was drawn");
+  assert.equal(store.state.reportFocus, undefined, "the focus is spent");
+  assert.equal(store.state.inbox.marks.T1?.seen?.seq, 7, "and the marks it answers with are the ones the page reads");
+});
+
+test("a message to Main after opening a Report is the reply that handles it; another view ends the offer", async () => {
+  let handled: unknown;
+  const route: Route = (call) => {
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+      handled = call.body;
+      return { status: 200, body: { marks: { T1: { seen: null, handled: { seq: 7, receivedAt: 500, state: "ready", text: "done", at: 900, how: "reply" }, aside: [] } }, asOf: 900 } };
+    }
+    return undefined;
+  };
+  const { actions, store } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  await actions.send(MAIN, "보고 잘 봤습니다");
+  await settle();
+  assert.deepEqual(handled, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "Main's reply handled the Report it answered");
+  assert.equal(store.state.replyTarget, undefined, "the offer is spent");
+  assert.equal(store.state.inbox.marks.T1?.handled?.how, "reply");
+
+  handled = undefined;
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  actions.open(ticket("T2"));
+  assert.equal(store.state.replyTarget, undefined, "opening another view ends the offer");
+});
+
+test("a reply handles the Report it was sent for, even if another is opened while it is in flight", async () => {
+  let releaseSay: (() => void) | undefined;
+  const handled: unknown[] = [];
+  const marks = { marks: {}, asOf: 1 };
+  const route: Route = (call) => {
+    if (call.method === "POST" && call.path === "/api/say") {
+      return new Promise<Answer>((resolve) => {
+        releaseSay = () => resolve({ status: 200, body: { result: "accepted" } });
+      });
+    }
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+      handled.push(call.body);
+      return { status: 200, body: marks };
+    }
+    if (call.method === "POST" && call.path === "/api/inbox/T2/handle") {
+      handled.push(call.body);
+      return { status: 200, body: marks };
+    }
+    return undefined;
+  };
+  const { actions, store } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  const sending = actions.send(MAIN, "보고 잘 봤습니다");
+  await settle();
+  // While Main is busy, the person opens another Report: T2 becomes the offer for the next message.
+  actions.openReport(ticket("T2"), { receivedAt: 600, seq: 8 });
+  releaseSay?.();
+  await sending;
+  await settle();
+  assert.deepEqual(handled, [{ how: "reply", report: { seq: 7, receivedAt: 500 } }], "the Report the reply was sent for is the one handled");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T2", report: { seq: 8, receivedAt: 600 } }, "the Report opened since keeps its offer");
+});
+
+test("a message to a Ticket's Executor is not a reply to Main, and the handle action sends the explicit 처리", async () => {
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : undefined);
+  const { actions, store, calls } = harness(route);
+  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  await actions.send(ticket("T1"), "이 Ticket에 보냅니다");
+  await settle();
+  assert.equal(calls.some((call) => call.path === "/api/inbox/T1/handle"), false, "the Executor's answer is not Main's reply");
+
+  actions.handleReport("T1", { receivedAt: 500, seq: 7 });
+  await settle();
+  const explicit = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
+  assert.deepEqual(explicit?.body, { how: "explicit", report: { seq: 7, receivedAt: 500 } }, "the 처리 action is explicit and names the Report");
+  assert.equal(store.state.replyTarget, undefined);
 });
 
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {
@@ -1045,7 +1200,13 @@ test("the list reads every in-flight page to its end, the finished ones a page a
   await actions.showMoreFinished();
   assert.equal(ids().filter((id: string) => id.startsWith("C")).length, 45);
   assert.deepEqual(store.state.finished, { total: 45, more: false });
-  assert.ok(calls.slice(reads).every((call) => /[?&]limit=(20|25)\b/.test(call.path)), "every read names its page size");
+  assert.ok(
+    calls
+      .slice(reads)
+      .filter((call) => call.path.startsWith("/api/tickets?"))
+      .every((call) => /[?&]limit=(20|25)\b/.test(call.path)),
+    "every list read names its page size",
+  );
 });
 
 test("a list read answered after a newer one started is dropped, so a late answer never puts back an older list", async () => {

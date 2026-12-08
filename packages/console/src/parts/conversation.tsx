@@ -6,7 +6,8 @@ import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { cardsFor, conversationsOf, entriesOfView, overridesFor, partialsOfView } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
-import { openTickets, type State, viewKey } from "../state/store.ts";
+import { reportEntryOf } from "../state/inbox.ts";
+import { openTickets, type ReportRef, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
@@ -82,13 +83,15 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", ["rows", key], ["echo", key], ...specs);
+  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
   const atBottomRef = useRef(true);
   const keepRow = useRef<{ key: string; top: number }>(undefined);
   const restored = useRef(false);
+  // The focused Report whose history is being read back; one walk at a time, and it stops when the focus changes.
+  const reportPaging = useRef<ReportRef | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
   // One stable reader for every file picture: the card fetches on mount, and a new function each render would refetch.
@@ -109,6 +112,48 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     if (!scroller) return;
     scroller.scrollTop = scroller.scrollHeight;
     updateBottom(scroller);
+  }
+
+  // An Inbox report row names one accepted Report, which the core admitted to Main: bring its card into view and mark
+  // it, then tell the Inbox the report is read. The card may sit before Main's loaded window, so older pages are read
+  // until it arrives; a card the page does not hold yet is retried on the next draw rather than dropped.
+  function focusReport(rows: HTMLElement) {
+    const focus = state.reportFocus;
+    // Without a place in the count there is no card to find: the row only opened Main.
+    if (focus === undefined || focus.seq === undefined || view.kind !== "main") return;
+    const entry = reportEntryOf(entriesOfView(state, view), focus);
+    if (entry === undefined) {
+      void readBackToReport(focus);
+      return;
+    }
+    const card = rows.querySelector<HTMLElement>(rowSelector(entry.id));
+    // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
+    if (card === null || rows.clientHeight === 0) return;
+    card.scrollIntoView({ block: "center" });
+    card.setAttribute("data-report-focus", "1");
+    setTimeout(() => card.removeAttribute("data-report-focus"), 2_000);
+    actions.reportShown(focus.ticketId);
+  }
+
+  /** Reads Main's history back page by page until the focused Report is in it; the draw that follows shows its card. */
+  async function readBackToReport(focus: ReportRef): Promise<void> {
+    if (reportPaging.current === focus) return;
+    reportPaging.current = focus;
+    try {
+      while (state.reportFocus === focus) {
+        const conversation = state.conversations.get(key);
+        if (conversation === undefined || !conversation.loaded || conversation.exhausted) return;
+        if (reportEntryOf(entriesOfView(state, view), focus) !== undefined) return;
+        const oldest = conversation.oldest;
+        await actions.loadOlder(view);
+        // A page that moved nothing would ask for itself forever.
+        if (state.conversations.get(key)?.oldest === oldest) return;
+      }
+    } catch {
+      // The transcript shows its own load state; another draw retries the page.
+    } finally {
+      if (reportPaging.current === focus) reportPaging.current = undefined;
+    }
   }
 
   useStoreEvent("sent", (sentKey) => {
@@ -135,14 +180,14 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       const saved = state.scroll.get(key);
       state.scroll.delete(key);
       restore(scroller, rows, saved);
-      updateBottom(scroller);
-      return;
+    } else {
+      const keep = keepRow.current;
+      keepRow.current = undefined;
+      const row = keep && rows.querySelector(rowSelector(keep.key));
+      if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
+      else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
     }
-    const keep = keepRow.current;
-    keepRow.current = undefined;
-    const row = keep && rows.querySelector(rowSelector(keep.key));
-    if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
-    else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+    focusReport(rows);
     updateBottom(scroller);
   });
 

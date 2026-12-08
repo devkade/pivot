@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -373,8 +373,8 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
-  /** The newest Report the Ticket took. */
-  readonly latestReport?: Report & { readonly receivedAt: number };
+  /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
+  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -405,6 +405,16 @@ export interface TicketSummary {
   readonly assignments: number;
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
+  /**
+   * The newest Report (the outcome for an ended Ticket) as its own fields, without evidence or picture: what a list
+   * of arrivals reads, text clipped, `receivedAt` and `seq` naming the one report a person has or has not seen.
+   */
+  readonly latestReport?: {
+    readonly state: ReportState;
+    readonly text: string;
+    readonly receivedAt: number;
+    readonly seq?: number;
+  };
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
   /** As `TicketView.activity`. */
@@ -419,6 +429,58 @@ export interface TicketsWhere {
   /** Every term (whitespace separated, at most 8) is a case-insensitive substring of the Ticket's text. */
   readonly text?: string;
 }
+
+/**
+ * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report, and the one way of
+ * handling that tells nobody), with the 처리 action (`explicit`), by answering Main about it (`reply`), or by the one
+ * deploy-time sweep that closed the backlog (`bulk`).
+ */
+export type InboxHow = "read" | "explicit" | "reply" | "bulk";
+
+/**
+ * One Report as an Inbox mark names it: its place in the Ticket's count when stored, and when the core accepted it.
+ * A type alias, not an interface: the core stores it inside a durable document, and only object literals carry the
+ * implicit index signature that a JsonObject needs.
+ */
+export type InboxReportRef = {
+  readonly seq?: number;
+  readonly receivedAt: number;
+};
+
+/** What the Inbox remembers about one Ticket; the console derives its sections from these and the Ticket list. */
+export interface InboxMark {
+  /** The newest Report the person opened. */
+  readonly seen: InboxReportRef | null;
+  /**
+   * The Report the person handled, kept with its summary so the 처리됨 view can name it after the Ticket has moved on.
+   * `at` is when it was handled; `how` how.
+   */
+  readonly handled: (InboxReportRef & { readonly state: ReportState; readonly text: string; readonly at: number; readonly how: InboxHow }) | null;
+  /** Ids of open questions the person set aside for later. */
+  readonly aside: readonly string[];
+}
+
+/** Every Inbox mark, keyed by Ticket id. `asOf` is the core's clock when they were read. */
+export interface InboxMarks {
+  readonly marks: Readonly<Record<TicketId, InboxMark>>;
+  readonly asOf: number;
+}
+
+/**
+ * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the explicit
+ * 처리; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh again (and returns an
+ * auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
+ * idempotent, and `report` names the Report the page showed: a page whose Report is no longer the newest one changes
+ * nothing, so a stale write never marks a Report the person did not see.
+ * @slice S12
+ */
+export type InboxAction =
+  | { readonly kind: "seen"; readonly ticketId: TicketId; readonly report?: InboxReportRef }
+  | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "explicit" | "reply"; readonly report?: InboxReportRef }
+  | { readonly kind: "unhandle"; readonly ticketId: TicketId }
+  | { readonly kind: "unread"; readonly ticketId: TicketId }
+  | { readonly kind: "aside"; readonly ticketId: TicketId; readonly questionId: string }
+  | { readonly kind: "unaside"; readonly ticketId: TicketId; readonly questionId: string };
 
 /** One bounded page of Tickets, newest activity first. @slice S8 */
 export interface TicketPage {
@@ -465,7 +527,9 @@ export type ReadQuery =
   /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
   /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
-  | { readonly kind: "compaction"; readonly conversation: ConversationRef };
+  | { readonly kind: "compaction"; readonly conversation: ConversationRef }
+  /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
+  | { readonly kind: "inbox" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -486,7 +550,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                 ? AgentSettings | undefined
                 : Q extends { readonly kind: "compaction" }
                   ? CompactionStatus | undefined
-                  : never;
+                  : Q extends { readonly kind: "inbox" }
+                    ? InboxMarks
+                    : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 export interface JobSummary {
@@ -560,6 +626,22 @@ export interface ConversationEntry {
     readonly evidence?: string;
     readonly ticketId?: string;
     readonly picture?: ReportPicture;
+    /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent when the entry carried none. */
+    readonly surface?: ReportSurface;
+    /**
+     * The entry carried a stored surface that no longer reads (tampered, or written by a broken version). The page drops
+     * the structured parts whole and keeps the summary and evidence. An absent surface without this flag is a Report
+     * from before surfaces, or one whose optional surface was too large to store, and draws as plain text.
+     */
+    readonly surfaceUnreadable?: boolean;
+    /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
+    readonly interview?: ReportSurface;
+    /**
+     * The Report's place in the Ticket's report count, and when the core accepted it. Both name the same accepted Report
+     * the Ticket summary names, so a reader can show that one card and not a newer or older one.
+     */
+    readonly seq?: number;
+    readonly receivedAt?: number;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
@@ -826,6 +908,19 @@ export interface Core {
   dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
 
   /**
+   * One Inbox write, answered with every mark as it now stands. A `seen` Report that is not a result (`progress`, `idle`,
+   * `blocked`) is handled by that alone and sends nothing: a reading is quiet, where an explicit 처리가 would tell Main
+   * and wake an Executor for no decision. A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
+   * note to Main and, for a Report whose Ticket's period is still open, a delivery to its Executor; a `bulk` sweep at
+   * open sends none. `handle` and `seen` name the Report the page showed, so a page holding a Report newer than this
+   * Ticket's changes nothing. Every action is idempotent; a repeat returns the same marks and sends nothing again.
+   * Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
+   *
+   * @slice S12
+   */
+  inbox(action: InboxAction): Promise<InboxMarks>;
+
+  /**
    * Compacts one conversation now (Main by default), through Durable's own compaction task, so Main's summary is still the
    * ticket-state snapshot and an Executor conversation's is Durable's one summarizer call, with `instructions` as its
    * focus. Resolves once the compaction is admitted; `read({ kind: "compaction" })` follows it to its end. Refuses with
@@ -860,6 +955,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
 import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout } from "./kit.ts";
@@ -27,6 +28,41 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const picture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] } as const;
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open" }, "a repeat with the same picture changes nothing");
+    const parts = {
+      how: "Rebuilt the wrapper.",
+      changed: { lines: ["+ added.ts"], files: ["added.ts"] },
+      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      next: {
+        question: "Ship it?",
+        options: [
+          { key: "a", label: "Ship", result: "merges", recommended: true },
+          { key: "b", label: "Hold", result: "waits" },
+        ],
+      },
+    } as const;
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "accepted", stage: "open" });
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "ignored", stage: "open" }, "a repeat with the same parts changes nothing");
+    const interview = {
+      title: "Merge 전 확인",
+      questions: [
+        {
+          text: "Which branch?",
+          kind: "choice" as const,
+          blocking: true,
+          options: [
+            { key: "a", label: "main", result: "deploys now", recommended: true },
+            { key: "b", label: "release/0.4", result: "stays stable" },
+          ],
+        },
+        { text: "One line for the notes?", kind: "text" as const, input: "long" as const },
+      ],
+    };
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with an interview", interview }), { result: "accepted", stage: "open" });
+    assert.deepEqual(
+      await core.report({ ticketId, state: "progress", text: "with an interview", interview }),
+      { result: "ignored", stage: "open" },
+      "a repeat with the same interview changes nothing",
+    );
     assert.deepEqual(await core.report({ ticketId, state: "blocked", text: "need a key" }), { result: "accepted", stage: "open" });
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "open");
@@ -36,14 +72,48 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       core.report({ ticketId, state: "progress", text: "bad picture", picture: { type: "sequence", actors: ["a"], messages: [{ from: "a", to: "b", label: "x" }] } as never }),
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
-    await withTimeout(main.whenCalls(3), "the three relayed Reports");
+    await withTimeout(main.whenCalls(5), "the five relayed Reports");
     assert.deepEqual(
       main.calls.map((last) => parseReport(last.text)?.body),
-      ["halfway", "with a picture", "need a key"],
+      ["halfway", "with a picture", "with parts", "with an interview", "need a key"],
     );
     const relayed = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with a picture");
     assert.deepEqual(relayed?.report?.picture, picture, "the stored entry carries the picture the Console draws");
     assert.equal(relayed?.report?.ticketId, ticketId);
+    const withParts = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with parts");
+    assert.equal(withParts?.report?.surface?.messages.length, 3, "the parts were lowered into one A2UI surface");
+    const model = withParts?.report?.surface?.messages.find((message) => "updateDataModel" in message);
+    assert.ok(model !== undefined && "updateDataModel" in model);
+    const value = model.updateDataModel.value;
+    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value) && "content" in value && "records" in value);
+    assert.deepEqual(value.content, {
+      lead: "with parts",
+      how: "Rebuilt the wrapper.",
+      changed: { lines: ["+ added.ts"], files: ["added.ts"] },
+      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      next: { question: "Ship it?", options: parts.next.options },
+    });
+    const records = value.records;
+    assert.ok(records !== null && typeof records === "object" && !Array.isArray(records));
+    assert.ok("ticketId" in records && "state" in records && "at" in records);
+    assert.equal(records.ticketId, ticketId);
+    assert.equal(records.state, "progress");
+    assert.equal(typeof records.at, "number");
+
+    const withInterview = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with an interview");
+    const interviewMessages = withInterview?.report?.interview?.messages;
+    assert.equal(interviewMessages?.length, 3, "the interview is its own surface on the same entry");
+    const interviewCreate = interviewMessages?.find((message) => "createSurface" in message);
+    assert.ok(interviewCreate !== undefined && "createSurface" in interviewCreate);
+    assert.equal(interviewCreate.createSurface.catalogId, SURFACE_CATALOGS.interview);
+    assert.match(interviewCreate.createSurface.surfaceId, /^interview:/);
+    const interviewUpdate = interviewMessages?.find((message) => "updateComponents" in message);
+    assert.ok(interviewUpdate !== undefined && "updateComponents" in interviewUpdate);
+    assert.deepEqual(
+      interviewUpdate.updateComponents.components.filter((component) => component.component === "Question").map((component) => [component.kind, component.blocking]),
+      [["choice", true], ["text", false]],
+      "one open question per interview question",
+    );
 
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it" }), {
       result: "accepted",
@@ -59,8 +129,8 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it" }), { result: "ignored", stage: "completed" });
     assert.deepEqual(await core.report({ ticketId, state: "progress", text: "late" }), { result: "ignored", stage: "completed" });
     assert.deepEqual(await core.read({ kind: "open-tickets" }), []);
-    await withTimeout(main.whenCalls(3), "the ready Report's relay");
-    assert.equal(main.calls.length, 3, "ignored Reports were not relayed");
+    await withTimeout(main.whenCalls(6), "the ready Report's relay");
+    assert.equal(main.calls.length, 6, "ignored Reports were not relayed");
   });
 });
 
@@ -97,5 +167,61 @@ test("the first terminal Report is final even before the period settles", { time
     await withTimeout(main.whenCalls(1), "the first result's relay");
     await probe.mainIdle();
     assert.deepEqual(main.calls.map((last) => parseReport(last.text)?.body), [first.text]);
+  });
+});
+
+test("a sizeable legacy Report is accepted and stored as plain text when no surface fits", { timeout: 30_000 }, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    // The Report contract never capped text and evidence; a surface that cannot fit them is left off, not a refusal.
+    const evidence = "x".repeat(70_000);
+    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence }), { result: "accepted", stage: "completed" });
+    await withTimeout(main.whenCalls(1), "the relayed Report");
+    await telemetry.waitEnded("pivot.ticket");
+    const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report");
+    assert.equal(entry?.report?.text, "done");
+    assert.equal(entry?.report?.evidence, evidence);
+    assert.equal(entry?.report?.surface, undefined, "no surface was stored");
+    assert.equal(entry?.report?.surfaceUnreadable, undefined, "an optional surface over a cap is not an error");
+    const ended = await core.read({ kind: "ticket", ticketId });
+    assert.equal(ended?.stage, "completed");
+    assert.equal(ended?.outcome?.evidence, evidence);
+  });
+});
+
+test("a Report with explicit parts is refused when its surface cannot fit, then accepted after the fix", { timeout: 30_000 }, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "quiet", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const parts = { how: "Rebuilt the wrapper." } as const;
+    // The parts are the Executor's explicit input and the stored surface is their only drawing; an over-cap surface
+    // must come back as a size refusal, not as a completed Report whose parts silently disappeared.
+    await assert.rejects(
+      core.report({ ticketId, state: "progress", text: "done", question: "Which?", evidence: "x".repeat(70_000), parts }),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /do not fit a stored surface/.test(error.message),
+    );
+    const refused = await core.read({ kind: "ticket", ticketId });
+    assert.equal(refused?.latestReport, undefined, "the refused Report stored nothing");
+    assert.deepEqual(refused?.questions, [], "the refusal happened before any question opened");
+    assert.equal(main.calls.length, 0, "the refused Report was not relayed");
+
+    assert.deepEqual(await core.report({ ticketId, state: "ready", text: "done", evidence: "ran it", parts }), { result: "accepted", stage: "completed" });
+    await withTimeout(main.whenCalls(1), "the corrected Report");
+    await telemetry.waitEnded("pivot.ticket");
+    const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report");
+    assert.equal(entry?.report?.surface?.messages.length, 3, "the corrected Report keeps its parts as a surface");
+    const data = entry?.report?.surface?.messages.find((message) => "updateDataModel" in message);
+    assert.ok(data !== undefined && "updateDataModel" in data);
+    const value = data.updateDataModel.value as Record<string, Record<string, unknown>>;
+    assert.equal(value.content?.how, "Rebuilt the wrapper.");
   });
 });

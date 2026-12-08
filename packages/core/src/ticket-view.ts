@@ -64,7 +64,9 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
       status,
       questions: [],
       assignments: generations,
-      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
+      // Everything from the one ending record: its text, times and place. `receivedAt` is when the Report was accepted,
+      // not when the period sealed, so it names the same moment the Main entry carries.
+      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
   }
@@ -98,6 +100,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
             ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,
+            ...(latest.seq === undefined ? {} : { seq: latest.seq }),
           },
         }
       : {}),

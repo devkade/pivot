@@ -6,7 +6,9 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
+import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
+import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -49,6 +51,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   checkReportFields(input);
   const evidence = input.evidence ?? null;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
+  const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
+  // Trimmed text and a resolved choice/text kind: the attention reducer and the surface both read this value, never the
+  // model's raw input.
+  const interview = input.interview === undefined ? undefined : checkInterviewInput(input.interview);
+  const checked = interview === undefined ? input : { ...input, interview };
   // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
@@ -71,13 +78,42 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const recorded = state.result;
     if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
-    if (sameReport(latest, input)) return { kind: "ignored", stage: "open" };
+    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
-    const effect = applyReport(state, input, seq, now);
+    // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
+    // the Executor wrote the parts, the core owns the layout and the Ticket facts. Text and evidence are not capped by
+    // the Report contract, so a legacy Report whose surface cannot fit them is stored without one and draws as text.
+    // Explicit parts are the new write contract: if they cannot be stored as a surface, the call is refused before the
+    // Ticket state changes so the Executor can shorten the content in the same call (design #4.5).
+    const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+    if (lowered === undefined && parts !== undefined) {
+      throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
+    }
+    const surface = lowered === undefined ? undefined : surfaceJson(lowered);
+    const effect = applyReport(state, checked, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
+    // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
+    // keeps its id, so the Interview the page draws and the Inbox row name the same item.
+    const interviewSurface =
+      interview === undefined
+        ? undefined
+        : surfaceJson(
+            lowerInterviewSurface({
+              ticketId: input.ticketId,
+              seq,
+              state: input.state,
+              at: now,
+              interview,
+              questions: interview.questions.map((question) => {
+                const item = state.attention?.open.find((open) => open.text === question.text);
+                if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+                return { id: item.id, blocking: item.blocking };
+              }),
+            }),
+          );
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     state.latestReport = {
@@ -85,14 +121,19 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       text: input.text,
       evidence,
       receivedAt: now,
+      seq,
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
+      ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
+      ...(surface === undefined ? {} : { surface }),
+      ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
+      ...(interviewSurface === undefined ? {} : { interviewSurface }),
       ...(picture === undefined ? {} : { picture }),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
+    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -107,7 +148,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const questionLines =
       ending === undefined
         ? [
-            ...[...(effect.opened ? [effect.opened] : []), ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
+            ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
               (item) => `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
             ),
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
@@ -128,7 +169,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, picture, seq, startThread, replyThreads, at: now }, effect, state),
+        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
     return {
@@ -154,7 +195,16 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
 // blocks, which questions it opened, escalated or withdrew, and which stay open after it.
 function reportEntryData(
   input: ReportInput,
-  fields: { readonly evidence: string | null; readonly picture: JsonObject | undefined; readonly seq: number; readonly startThread: string; readonly replyThreads: string[]; readonly at: number },
+  fields: {
+    readonly evidence: string | null;
+    readonly picture: JsonObject | undefined;
+    readonly surface: JsonObject | undefined;
+    readonly interviewSurface: JsonObject | undefined;
+    readonly seq: number;
+    readonly startThread: string;
+    readonly replyThreads: string[];
+    readonly at: number;
+  },
   effect: ReportEffect,
   state: { readonly attention: TicketStateValue["attention"] },
 ) {
@@ -167,10 +217,13 @@ function reportEntryData(
     startThread: fields.startThread,
     replyThreads: fields.replyThreads,
     at: fields.at,
+    ...(fields.surface === undefined ? {} : { surface: fields.surface }),
+    ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),
     question: input.question?.trim() ?? null,
     blocking: input.blocking === true,
     ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),
+    ...(effect.openedQuestions.length < 2 ? {} : { openedQuestions: effect.openedQuestions.map((item) => item.id) }),
     ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
     ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
     open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),

@@ -24,7 +24,7 @@
    These values come from prototype v24p (research/pivot-console-plannotator-ui), measured for contrast: every pair the
    page draws is at least 4.5:1, which `look.e2e.test.ts` checks at 1440, 1280, 390 and 320 in both schemes. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   /* The type scale, five steps: the mono meta (xs), a row or a label (sm), prose and a field (base), a heading (lg) and a
      display line (xl). */
   --fs-1: 11px;
@@ -66,33 +66,34 @@
   --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: oklch(0.178 0.003 270);
-    --chrome: oklch(0.165 0.003 270);
-    --page: oklch(0.2 0.004 270);
-    --block: oklch(0.235 0.005 270);
-    --hair: oklch(0.275 0.005 270);
-    --soft: oklch(0.3 0.006 270);
-    --line: oklch(0.4 0.007 270);
-    --ink: oklch(0.9 0.004 270);
-    --mute: oklch(0.7 0.01 270);
-    --faint: oklch(0.64 0.01 270);
-    --brand: oklch(0.75 0.13 300);
-    --on-brand: oklch(0.2 0.03 300);
-    --focus: oklch(0.75 0.13 300);
-    --error: oklch(0.74 0.17 25);
-    --error-bg: oklch(0.74 0.17 25 / 0.14);
-    --ok: oklch(0.8 0.14 155);
-    --warn: oklch(0.84 0.13 80);
-    --chart-1: oklch(0.75 0.14 250);
-    --chart-2: oklch(0.78 0.15 35);
-    --chart-3: oklch(0.8 0.14 155);
-    --chart-4: oklch(0.76 0.14 300);
-    --chart-5: oklch(0.82 0.14 90);
-    --chart-6: oklch(0.72 0.1 205);
-    --selection: oklch(0.255 0.006 270);
-  }
+/* `data-theme` is the resolved scheme: main.tsx and app.tsx apply the person's choice, or the system's while it is the
+   choice. The stylesheet never asks the system itself, so one attribute is the whole answer. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: oklch(0.178 0.003 270);
+  --chrome: oklch(0.165 0.003 270);
+  --page: oklch(0.2 0.004 270);
+  --block: oklch(0.235 0.005 270);
+  --hair: oklch(0.275 0.005 270);
+  --soft: oklch(0.3 0.006 270);
+  --line: oklch(0.4 0.007 270);
+  --ink: oklch(0.9 0.004 270);
+  --mute: oklch(0.7 0.01 270);
+  --faint: oklch(0.64 0.01 270);
+  --brand: oklch(0.75 0.13 300);
+  --on-brand: oklch(0.2 0.03 300);
+  --focus: oklch(0.75 0.13 300);
+  --error: oklch(0.74 0.17 25);
+  --error-bg: oklch(0.74 0.17 25 / 0.14);
+  --ok: oklch(0.8 0.14 155);
+  --warn: oklch(0.84 0.13 80);
+  --chart-1: oklch(0.75 0.14 250);
+  --chart-2: oklch(0.78 0.15 35);
+  --chart-3: oklch(0.8 0.14 155);
+  --chart-4: oklch(0.76 0.14 300);
+  --chart-5: oklch(0.82 0.14 90);
+  --chart-6: oklch(0.72 0.1 205);
+  --selection: oklch(0.255 0.006 270);
 }
 /* A phone reads at arm's length and is pressed with a thumb: one step larger, and a finger's target. */
 @media (max-width: 720px) {
@@ -171,7 +172,8 @@
 
 /* Every control is at least a target wide and high, by its own minimum size. Outside the layers, and by an id, so no
    utility on a control can lower it: the old stylesheet's own rule beat every class rule the same way. */
-#app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
+#app :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])),
+.settings-page :where(button, a[href], input:not([type=hidden]), select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])) {
   min-width: var(--target);
   min-height: var(--target);
 }
@@ -225,8 +227,8 @@
 .prose .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
 .report-picture .tablewrap { margin: 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .report-picture .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
-/* A Report's picture: data the page draws, never HTML. A wide diagram or chart scrolls sideways instead of shrinking. */
-.report-picture { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
+/* A Report's picture: data the page draws, never HTML. */
+.report-picture { position: relative; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
 .picture-tools { display: flex; justify-content: flex-end; }
 .picture-toggle { margin-bottom: 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); cursor: pointer; }
@@ -240,10 +242,61 @@
 .picture-line.cmd { color: var(--ink); font-weight: 600; }
 .picture-line.ok { color: var(--ok); }
 .picture-line.bad { color: var(--error); }
-.diagramwrap { max-width: 100%; overflow-x: auto; }
-.diagramwrap svg { display: block; height: auto; min-width: 390px; }
-.picture-sequence-svg { min-width: 0; max-width: 100%; }
+/* A diagram fits the card's width, whole, and opens large in the viewer (#392): shrinking on a phone is what the viewer
+   answers, so the old 390 px floor that cropped every wide diagram (#226) is gone. The wrapper is a button, so the viewer
+   is one Tab stop per diagram. */
+.diagramwrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; overflow-x: auto; cursor: zoom-in; }
+/* The card says it opens with one icon (#392, A1): a Mermaid fence already has a label row, and a Report's picture gets
+   the same band in front of the drawing. It waits for hover or keyboard focus, and stays on a phone. */
+.prose .code-block[data-diagram="mermaid"] .diagramwrap,
+.report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: calc(var(--target) + 8px); }
+.prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
+.diagramwrap svg { display: block; height: auto; max-width: 100%; }
+/* A picture that already has a tools row puts the icon in it, one row and no extra height. */
+.report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
+.report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
+.report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 12px; }
+.diagram-open { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
+.diagram-open .icon { width: 14px; height: 14px; }
+.diagramwrap:hover .diagram-open,
+.diagramwrap:focus-visible .diagram-open,
+.imagewrap:hover .diagram-open,
+.imagewrap:focus-visible .diagram-open { opacity: 1; }
+.diagramwrap:hover .diagram-open,
+.imagewrap:hover .diagram-open { color: var(--ink); background: var(--block); }
+@media (hover: none), (max-width: 720px) { .diagram-open { opacity: 1; } }
+@media (max-width: 720px) { .diagram-open .icon { width: 18px; height: 18px; } }
+@media (max-width: 720px) { .report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 8px; } }
+/* The card's own focus ring, not a ring inside it: the label row and the drawing are one card. */
+.prose .code-block[data-diagram="mermaid"]:has(.diagramwrap:focus-visible),
+.report-picture:has(.diagramwrap:focus-visible),
+.report-picture:has(.imagewrap:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.prose .code-block[data-diagram="mermaid"] .diagramwrap:focus-visible,
+.report-picture .diagramwrap:focus-visible,
+.report-picture .imagewrap:focus-visible { outline: none; }
 .diagram-note { display: block; margin-top: 4px; font-size: var(--fs-1); color: var(--mute); }
+/* The viewer's one chrome (#392, B1): a bottom pill for zoom, fit and full screen, and a close at the top right. The pill
+   leaves while a drag moves the drawing, so the gesture sees nothing but the drawing. */
+.diagram-zoom-dock { position: absolute; bottom: 20px; left: 50%; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; border: 1px solid var(--hair); border-radius: 999px; background: var(--paper); box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.1); transform: translateX(-50%); transition: opacity 120ms ease-out; }
+.diagram-zoom[data-dragging="true"] .diagram-zoom-dock { opacity: 0; pointer-events: none; }
+.diagram-zoom-dock button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; color: var(--mute); }
+.diagram-zoom-dock button:hover { background: var(--block); color: var(--ink); }
+.diagram-zoom-dock .icon { width: 16px; height: 16px; }
+.diagram-zoom-scale { display: grid; place-items: center; width: 50px; font: var(--fs-1) var(--mono); color: var(--mute); }
+.diagram-zoom-actual { font: var(--fs-1) var(--mono); }
+.diagram-zoom-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.diagram-zoom-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--hair); }
+.diagram-zoom-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); color: var(--mute); }
+.diagram-zoom-close:hover { background: var(--block); color: var(--ink); }
+.diagram-zoom-close .icon { width: 18px; height: 18px; }
+@media (max-width: 720px) {
+  .diagram-zoom-dock { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: 16px; height: auto; padding: 8px; transform: none; }
+  .diagram-zoom-dock button { width: var(--target); height: var(--target); }
+  .diagram-zoom-dock .icon { width: 18px; height: 18px; }
+  .diagram-zoom-scale { flex: 1; width: auto; }
+  .diagram-zoom-close { width: var(--target); height: var(--target); }
+  .diagram-zoom-close .icon { width: 20px; height: 20px; }
+}
 .structure-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .structure-column { display: flex; flex-direction: column; gap: 8px; }
 .structure-box { padding: 6px 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--page); font-size: var(--fs-2); }
@@ -256,6 +309,15 @@
 .file-kind { padding: 0 4px; border: 1px solid var(--soft); border-radius: var(--radius-sm); font: var(--fs-1) var(--mono); color: var(--mute); }
 .file-path { font: var(--fs-1) var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .file-frame { width: 100%; min-height: 320px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: #fff; }
+/* A document opens full window from its card's label row, and a screenshot opens the viewer from the image itself: the
+   card's width is what hides a screenshot's detail, so the picture is the button and the icon sits in the band in front
+   of it, as a diagram's does (#392). */
+.file-open { display: grid; place-items: center; align-self: center; width: var(--target); height: var(--target); margin-left: auto; border-radius: var(--radius-sm); color: var(--faint); }
+.file-open:hover { color: var(--ink); background: var(--block); }
+.file-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.file-open .icon { width: 14px; height: 14px; }
+.imagewrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: calc(var(--target) + 8px) 0 0; border: 0; background: none; cursor: zoom-in; }
+.imagewrap img { display: block; }
 .file-image { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .file-markdown { max-height: 480px; overflow-y: auto; }
 .file-note { margin: 0; font-size: var(--fs-2); color: var(--mute); }
@@ -275,15 +337,25 @@
   --sh-sign: var(--mute);
   --sh-comment: var(--faint);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --code-key: oklch(0.78 0.13 300);
-    --code-string: oklch(0.78 0.12 150);
-    --code-number: oklch(0.8 0.12 60);
-  }
+:root[data-theme="dark"] {
+  --code-key: oklch(0.78 0.13 300);
+  --code-string: oklch(0.78 0.12 150);
+  --code-number: oklch(0.8 0.12 60);
 }
 .sh__token--keyword, .sh__token--constant { color: var(--code-key); }
 .sh__token--string, .sh__token--template { color: var(--code-string); }
 .sh__token--number { color: var(--code-number); }
 .sh__token--comment { color: var(--faint); font-style: italic; }
 .sh__token--function, .sh__token--class { color: var(--brand); }
+
+/* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
+.row.report[data-report-focus] {
+  animation: report-focus 2s ease-out;
+}
+@keyframes report-focus {
+  0%, 25% { box-shadow: 0 0 0 2px var(--focus); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row.report[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
+}

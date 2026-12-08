@@ -71,6 +71,61 @@ export type ReportPicture =
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
 
+// One next choice: what it is, what it is expected to do, and whether the Executor recommends it. Display only: a
+// person answers through the Report's question, never by pressing this card.
+export interface ReportOption {
+  readonly key: string;
+  readonly label: string;
+  readonly result: string;
+  readonly recommended?: boolean;
+  readonly preview?: ReportPicture;
+}
+
+export interface ReportNext {
+  readonly question: string;
+  readonly options: readonly ReportOption[];
+}
+
+/**
+ * The show-me parts of a Report, in the order the console draws them after the summary: how, changed, picture, commands,
+ * next, differences. `text` is the lead and `evidence` is the folded proof; neither is repeated here. A Report with no
+ * parts is still valid and renders as its summary and evidence did before.
+ */
+export interface ReportParts {
+  readonly how?: string;
+  readonly changed?: { readonly lines: readonly string[]; readonly files: readonly string[] };
+  readonly picture?: ReportPicture;
+  readonly commands?: readonly { readonly command: string; readonly output: readonly string[] }[];
+  readonly next?: ReportNext;
+  readonly differences?: string;
+}
+
+/**
+ * One question in an Interview: 2–5 display choices or free text, or free text alone. The core assigns each question
+ * its id and opens it as an item of the Ticket's attention; answering is a later phase.
+ */
+export interface InterviewQuestion {
+  readonly text: string;
+  /** `choice` needs options; `text` refuses them. Omitted: decided by whether options were sent. */
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly ReportOption[];
+  /** The hint a text answer carries: `short` is one line, `long` a paragraph, `number`/`date` narrow the browser input. */
+  readonly input?: "short" | "long" | "number" | "date";
+  readonly blocking?: boolean;
+  /** The form cannot be submitted while this question has no answer. */
+  readonly required?: boolean;
+}
+
+/**
+ * Questions for a person, lowered by the core into one Interview surface beside the Report. Send this instead of
+ * `question` when the Report asks more than one line or offers choices. `parts.next` is display-only and is not an
+ * Interview.
+ */
+export interface InterviewInput {
+  readonly title?: string;
+  readonly questions: readonly InterviewQuestion[];
+}
+
 export interface Report {
   readonly ticketId: string;
   readonly state: ReportState;
@@ -78,10 +133,18 @@ export interface Report {
   readonly text: string;
   // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
   readonly evidence?: string;
-  // Evidence the console draws beside the summary. The messenger relay carries `text` alone.
+  /**
+   * The structured parts, lowered by the core into the Report's A2UI surface. Send this, not `picture`, when the
+   * evidence has a shape. A Report may carry one picture, in `parts.picture` or `picture`.
+   */
+  readonly parts?: ReportParts;
+  // Evidence the console draws beside the summary. The messenger relay carries `text` alone. Kept as an older
+  // Executor's way to carry one picture; new Executors put it in `parts.picture`.
   readonly picture?: ReportPicture;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".
   readonly question?: string;
+  // One or more questions with choices, lowered into an Interview surface. Never together with `question`.
+  readonly interview?: InterviewInput;
   // With `question`: nothing more can happen until it is answered. (With state "blocked" it is implied.)
   readonly blocking?: boolean;
   // Ids of this Ticket's open questions the Executor no longer needs answered (it found the answer, or the person's message made them moot).

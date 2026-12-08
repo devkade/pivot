@@ -25,6 +25,7 @@ export function conversationIn(state: State, view: View): ConversationState {
  * it leaves Main's out, because Main's conversation has one place and All is not it.
  */
 export function entriesOfView(state: State, view: View): Entry[] {
+  if (view.kind === "jobs") return [];
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
   return openTickets(state.tickets)
     .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
@@ -33,6 +34,7 @@ export function entriesOfView(state: State, view: View): Entry[] {
 
 /** The answer each conversation of a view is writing now; All tags each with its Ticket, oldest first. */
 export function partialsOfView(state: State, view: View): { readonly partial: StreamingAnswer; readonly tag?: string }[] {
+  if (view.kind === "jobs") return [];
   if (view.kind !== "all") {
     const partial = state.conversations.get(viewKey(view))?.partial;
     return partial === undefined ? [] : [{ partial }];
@@ -47,7 +49,7 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
 
 /** The views whose conversations a view reads: All reads the open Tickets, any other view its own. */
 export const conversationsOf = (state: State, view: View): View[] =>
-  view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+  view.kind === "jobs" ? [] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
 
 function prefixed<T>(map: ReadonlyMap<string, T>, view: View): Map<string, T> {
   const prefix = `${viewKey(view)}:`;
@@ -85,4 +87,5 @@ export function currentCatalogueModel(agent: Agent | undefined): CatalogueItem |
 }
 
 /** The open view's name: Main, All or the Ticket's title (a Ticket past the list's page by the read of its own). */
-export const titleOf = (state: State, view: View): string => (view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : ticketOf(state, view)?.title || view.id);
+export const titleOf = (state: State, view: View): string =>
+  view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : ticketOf(state, view)?.title || view.id;

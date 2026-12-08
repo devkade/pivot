@@ -1,15 +1,55 @@
 // The gate's page swap (console-page.ts): the live directory is replaced only by a whole, complete build.
 import assert from "node:assert/strict";
-import { copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { discardPage, firstMissing, PAGE_FILES, type PageFs, publishPage } from "../src/console-page.ts";
+import { fileURLToPath } from "node:url";
+import { discardPage, firstMissing, PAGE_FILES, type PageFs, publishPage, stagePage, viteBin } from "../src/console-page.ts";
 
 async function pageIn(dir: string, tag: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   for (const name of PAGE_FILES) await writeFile(join(dir, name), `${tag} ${name}`);
 }
+
+// The gate runs Vite as a child process, so it needs Vite's own entry point rather than an import of this package;
+// `vite` is a devDependency of `@pivot/console`, and where it lands depends on the package manager.
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+const VITE_PACKAGE = dirname(createRequire(join(REPO, "packages/console/package.json")).resolve("vite/package.json"));
+
+test("the gate runs the Vite the console package declares", async () => {
+  const bin = viteBin(REPO);
+  assert.ok((await stat(bin)).isFile(), "an entry point where the console's Vite is installed");
+  assert.equal(JSON.parse(await readFile(join(dirname(bin), "..", "package.json"), "utf8")).name, "vite", "Vite's own, not another package's file of that name");
+});
+
+test("a checkout whose root node_modules holds no Vite still finds the console's own, as pnpm's layout leaves it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-repo-"));
+  try {
+    await mkdir(join(root, "packages/console/node_modules"), { recursive: true });
+    await writeFile(join(root, "packages/console/package.json"), JSON.stringify({ name: "@pivot/console", private: true, devDependencies: { vite: "*" } }));
+    await symlink(VITE_PACKAGE, join(root, "packages/console/node_modules/vite"), "dir");
+    // Nothing at the root to fall back on: a resolution that still reached for `node_modules/vite` would find no file.
+    const bin = await realpath(viteBin(root));
+    assert.equal(bin, join(await realpath(VITE_PACKAGE), "bin/vite.js"));
+    assert.ok((await stat(bin)).isFile());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the gate builds the console package into a whole page", async () => {
+  const staged = await stagePage(REPO);
+  const { dir } = staged;
+  if (dir === undefined) return assert.fail(staged.output);
+  try {
+    assert.ok(staged.ok, staged.output);
+    assert.equal(await firstMissing(dir), undefined, "the build wrote all three page files");
+  } finally {
+    await discardPage(dir);
+  }
+});
 
 test("a staged page replaces the live files and leaves no staging or temporary file", async () => {
   const root = await mkdtemp(join(tmpdir(), "pivot-page-"));

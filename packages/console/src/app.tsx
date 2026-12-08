@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
 import { CommandPalette } from "./parts/palette.tsx";
+import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
 import { isSheetKey } from "./parts/shortcuts.ts";
@@ -11,6 +12,7 @@ import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
 import { pageTitle } from "./state/route.ts";
 import { type State, viewOfKey } from "./state/store.ts";
+import { applyTheme, darkMediaQuery } from "./state/theme.ts";
 
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
 const PHONE_QUERY = "(max-width: 720px)";
@@ -23,9 +25,6 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
     const toggle = popover && document.querySelector<HTMLElement>(`#app [aria-controls="${CSS.escape(popover.id)}"]`);
     actions.setPicker(state.view, undefined);
     toggle?.focus();
-  } else if (state.panelOpen) {
-    event.preventDefault();
-    actions.setPanelOpen(false);
   } else if (state.phoneList && document.getElementById("app")?.dataset.shell === "phone") {
     event.preventDefault();
     actions.setPhoneList(false);
@@ -35,6 +34,17 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
 function handleKey(event: KeyboardEvent, console: Console) {
   const { store, actions } = console;
   const { state } = store;
+  // The settings page covers the frame; only its own keys (and the way back) are the page's.
+  if (state.settingsOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      actions.setSettingsOpen(false);
+    }
+    return;
+  }
+  // The picture viewer owns the keyboard while it is open: its controls zoom, pan and close, and nothing behind hears a
+  // shortcut or changes (#392). Its Escape is captured by the viewer before this handler, which closes it.
+  if (state.pictureOpen) return;
   if (isSheetKey(event)) {
     event.preventDefault();
     actions.setSheetOpen(!state.sheetOpen);
@@ -87,9 +97,10 @@ function handleKey(event: KeyboardEvent, console: Console) {
     actions.setMainHidden(!state.mainHidden);
     return;
   }
-  if (event.key === "." && (event.metaKey || event.ctrlKey)) {
+  // Cmd/Ctrl+, opens the full-page settings, as the sidebar's settings button does.
+  if (event.key === "," && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
     event.preventDefault();
-    actions.setPanelOpen(!state.panelOpen);
+    actions.setSettingsOpen(true);
     return;
   }
   if (event.key !== "Tab" || !event.shiftKey) return;
@@ -130,28 +141,17 @@ function usePageEffects({ store, actions }: Console) {
     };
   }, [store]);
 
-  useEffect(() => {
-    let opener: Element | null | undefined;
-    return store.on("panel", () => {
-      if (store.state.panelOpen) {
-        opener ??= document.activeElement;
-        return;
-      }
-      const previous = opener;
-      opener = undefined;
-      const focused = document.activeElement;
-      if (focused === document.body || document.getElementById("panel")?.contains(focused)) {
-        // After the shell has heard the close: on a phone, the content underneath the panel was inert.
-        queueMicrotask(() => {
-          if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) previous.focus();
-          else {
-            const kind = document.getElementById("app")?.dataset.shell === "phone" ? "phone" : "desktop";
-            inputOf(kind, store.state)?.focus();
-          }
-        });
-      }
-    });
-  }, [store]);
+  // The page follows the system until the person picks a scheme; while the choice is the system's, a change of the
+  // system's scheme applies at once.
+  useLayoutEffect(() => {
+    applyTheme(store.state.theme);
+    const media = darkMediaQuery();
+    const apply = () => {
+      if (store.state.theme === "system") applyTheme(store.state.theme);
+    };
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [store, store.state.theme]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => handleKey(event, { store, actions });
@@ -161,7 +161,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status", "palette", "workspace");
+  const { store, actions, state } = useStore("status", "palette", "workspace", "settings", "theme", "picture");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -171,7 +171,7 @@ export function App() {
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
         href="#body"
-        inert={state.paletteOpen || state.workspaceOpen}
+        inert={state.paletteOpen || state.workspaceOpen || state.settingsOpen || state.pictureOpen}
         onClick={(event) => {
           event.preventDefault();
           const content = contentOf(kind, store.state);
@@ -182,9 +182,10 @@ export function App() {
       >
         본문으로 건너뛰기
       </a>
-      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen}>
+      <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen || state.settingsOpen || state.pictureOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
+      {state.settingsOpen && <SettingsPage />}
       <div
         className="status-line fixed bottom-0 left-1/2 z-60 flex h-7 max-w-[min(512px,calc(100vw-32px))] items-center overflow-hidden bg-chrome px-3 text-xs text-ellipsis whitespace-nowrap text-ink [transform:translateX(-50%)] empty:h-0 empty:p-0 peer-data-[shell=phone]:top-[calc(48px+env(safe-area-inset-top))] peer-data-[shell=phone]:right-0 peer-data-[shell=phone]:bottom-auto peer-data-[shell=phone]:left-0 peer-data-[shell=phone]:h-auto peer-data-[shell=phone]:min-h-8 peer-data-[shell=phone]:max-w-none peer-data-[shell=phone]:border-b peer-data-[shell=phone]:border-hair peer-data-[shell=phone]:transform-none peer-data-[shell=phone]:empty:min-h-0 peer-data-[shell=phone]:empty:border-0"
         role="status"

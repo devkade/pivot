@@ -1,8 +1,11 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
-/** The views a person can open: Main, All, or one Ticket. */
-export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
+/** The views a person can open: Main, All, one Ticket, or the job list as a body tab. */
+export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "jobs" } | { readonly kind: "ticket"; readonly id: string };
+
+/** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
+export type Theme = "system" | "light" | "dark";
 
 /** The labels and units a chart's axes carry. */
 export interface ChartLabels {
@@ -36,6 +39,36 @@ export interface TicketFile {
   readonly data?: string;
 }
 
+/** A binding to the surface's data model, resolved by the page. */
+export interface SurfacePath {
+  readonly "@path": string;
+}
+
+export type SurfaceValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly SurfaceValue[]
+  | { readonly [key: string]: SurfaceValue }
+  | SurfacePath;
+
+/** One entry of the flat A2UI component list the core stored with a Report. */
+export interface SurfaceComponent {
+  readonly id: string;
+  readonly component: string;
+  readonly [prop: string]: SurfaceValue | undefined;
+}
+
+export interface SurfaceMessage {
+  readonly version: string;
+  readonly createSurface?: { readonly surfaceId: string; readonly catalogId: string };
+  readonly updateComponents?: { readonly surfaceId: string; readonly components: readonly SurfaceComponent[] };
+  readonly updateDataModel?: { readonly surfaceId: string; readonly path?: string; readonly value?: SurfaceValue };
+}
+
+export type SurfaceMessages = readonly SurfaceMessage[];
+
 export interface Usage {
   readonly input: number;
   readonly output: number;
@@ -59,7 +92,21 @@ export interface Entry {
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture };
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: Picture;
+    readonly surface?: { readonly messages: SurfaceMessages };
+    /** The core stored a surface that no longer reads; draw the whole-surface fallback, never a regenerated one. */
+    readonly surfaceUnreadable?: boolean;
+    /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
+    readonly interview?: { readonly messages: SurfaceMessages };
+    /** The accepted Report's place in the Ticket's count, and when the core accepted it (core ConversationEntry.report). */
+    readonly seq?: number;
+    readonly receivedAt?: number;
+  };
   readonly tag?: string;
   readonly role?: string;
 }
@@ -71,12 +118,36 @@ export interface Question {
   readonly askedAt: number;
 }
 
+/** How a Report was handled: by opening it, with 처리, by a reply to Main, or by the deploy-time sweep. */
+export type InboxHow = "read" | "explicit" | "reply" | "bulk";
+
+/** One Report as an Inbox mark names it. */
+export interface InboxReportRef {
+  readonly seq?: number;
+  readonly receivedAt: number;
+}
+
+/** What the Inbox remembers about one Ticket, as `GET /api/inbox` serves it. */
+export interface InboxMark {
+  readonly seen: InboxReportRef | null;
+  readonly handled: (InboxReportRef & { readonly state: string; readonly text: string; readonly at: number; readonly how: InboxHow }) | null;
+  readonly aside: readonly string[];
+}
+
+/** Every Inbox mark, keyed by Ticket id; `asOf` is the host's clock when they were read. */
+export interface InboxMarks {
+  readonly marks: Readonly<Record<string, InboxMark>>;
+  readonly asOf: number;
+}
+
 /** One Ticket as `/api/tickets` lists it. */
 export interface Ticket {
   readonly ticketId: string;
   readonly title?: string;
   readonly status: string;
   readonly updatedAt: number;
+  /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
   readonly questions?: readonly Question[];
 }
 
@@ -124,6 +195,24 @@ export interface Access {
   readonly state: string;
   readonly url?: string;
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
+}
+
+/** `GET /api/update`: this checkout's stand against its origin, as the host counts it (update-check.ts there). */
+export interface UpdateInfo {
+  readonly kind: "checkout" | "release" | "none" | "off";
+  readonly branch?: string;
+  readonly behind: number;
+  readonly ahead: number;
+  readonly commits: readonly { readonly sha: string; readonly subject: string }[];
+  readonly notes: readonly string[];
+  readonly needs: readonly string[];
+  readonly installOwed: boolean;
+  readonly buildOwed: boolean;
+  readonly fetchedAt?: number;
+  readonly checkedAt: number;
+  readonly problem?: "detached" | "no-upstream" | "git-failed";
+  readonly fetchError?: string;
+  readonly detail?: string;
 }
 
 /** A caret kept while a composer is away: where it was, and whether it had focus. */

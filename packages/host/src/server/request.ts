@@ -1,4 +1,4 @@
-import type { ConversationRef, TicketStatus } from "@pivot/core";
+import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
@@ -19,8 +19,13 @@ export type Request =
   | { readonly kind: "entries" }
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
   | { readonly kind: "access" }
+  // This checkout's stand against its origin: read-only, and nothing an update would do.
+  | { readonly kind: "update" }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
+  // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
+  | { readonly kind: "inbox" }
+  | { readonly kind: "inbox-write"; readonly action: InboxAction }
   | { readonly kind: "ticket"; readonly ticketId: string }
   // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
   | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
@@ -72,8 +77,11 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   entries: false,
   entry: true,
   access: false,
+  update: false,
   health: false,
   tickets: false,
+  inbox: false,
+  "inbox-write": true,
   ticket: false,
   file: false,
   tasks: false,
@@ -104,8 +112,11 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   entries: "person",
   entry: "person",
   access: "person",
+  update: "person",
   health: "person",
   tickets: "person",
+  inbox: "person",
+  "inbox-write": "person",
   ticket: "person",
   file: "person",
   tasks: "person",
@@ -236,6 +247,18 @@ function boundedPathId(segment: string, what: string): string {
   return id;
 }
 
+// The Report an Inbox write names: `seq` when the core stored one, and the accept time, so a page holding a stale Report
+// changes nothing. Absent means the page named none, as the 처리됨 view's undo does.
+function reportRefField(args: Args): InboxReportRef | undefined {
+  const value = args.report;
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new RequestError("invalid_input", "report must be {seq?, receivedAt}");
+  const { seq, receivedAt } = value as { readonly seq?: unknown; readonly receivedAt?: unknown };
+  if (seq !== undefined && (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0)) throw new RequestError("invalid_input", "report.seq must be a non-negative integer");
+  if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt) || receivedAt <= 0) throw new RequestError("invalid_input", "report.receivedAt must be a positive number");
+  return { ...(seq === undefined ? {} : { seq }), receivedAt };
+}
+
 // The routes that carry a Ticket's, a job's or a Receipt's id in the path; `undefined` for any other path.
 function idRoute(method: string, path: string): Request | undefined {
   const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
@@ -272,6 +295,22 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (value.length === 0 || value.length > BOUNDS.id) throw new RequestError("invalid_input", `${name} must be at most ${BOUNDS.id} characters`);
       return value;
     };
+    const inbox = /^\/api\/inbox\/([^/]+)\/(seen|handle|unhandle|unread|aside|unaside)$/.exec(path);
+    if (method === "POST" && inbox) {
+      const ticketId = boundedPathId(inbox[1]!, "Ticket");
+      const report = reportRefField(body);
+      // The regex above allows only these six verbs.
+      const verb = inbox[2]! as "seen" | "handle" | "unhandle" | "unread" | "aside" | "unaside";
+      if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) } };
+      if (verb === "handle") {
+        const how = body.how ?? "explicit";
+        if (how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "explicit" or "reply"');
+        return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) } };
+      }
+      if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId } };
+      const questionId = textField(body, "questionId", BOUNDS.id);
+      return { kind: "inbox-write", action: { kind: verb, ticketId, questionId } };
+    }
     const entry = /^\/api\/entries\/([^/]+)$/.exec(path);
     if (method === "POST" && entry) {
       const id = pathId(entry[1]!, "entry");
@@ -295,10 +334,12 @@ export function parseRequest(raw: RawRequest): Parsed {
     if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
+      if (path === "/api/update") return { kind: "update" };
       if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };
       if (path === "/api/jobs") return { kind: "jobs" };
+      if (path === "/api/inbox") return { kind: "inbox" };
       if (path === "/api/tickets") {
         const statuses = statusesOf(query.getAll("status").length === 0 ? undefined : query.getAll("status"));
         const cursor = optional("cursor");
