@@ -50,13 +50,14 @@ export function inboxActions(ctx: Context) {
     },
 
     /**
-     * A Report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. The row is not
-     * read yet: `reportShown` marks it once that card is actually drawn. From then on a message to Main about it counts as
-     * the reply that handles it.
+     * A Report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. Only a row
+     * with a place in the Ticket's count names its card; a row from before the count opens Main alone. The row is not
+     * read yet: `reportShown` marks it once that card is actually drawn. From then on a message to Main about it counts
+     * as the reply that handles it.
      */
     openReport(view: View & { kind: "ticket" }, report: { readonly receivedAt: number; readonly seq?: number }): void {
       const ref = reportBody(report);
-      state.reportFocus = { ticketId: view.id, ...ref };
+      state.reportFocus = report.seq === undefined ? undefined : { ticketId: view.id, receivedAt: report.receivedAt, seq: report.seq };
       state.replyTarget = { ticketId: view.id, report: ref };
       // Open first: Main may be folded, and its transcript has to be on screen before the card can be shown and read.
       open(ctx, MAIN);

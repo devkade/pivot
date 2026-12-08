@@ -38,6 +38,14 @@ export interface SavedChoices {
   readonly mainWidth?: number;
 }
 
+/** The accepted Report an Inbox row asked Main to show: its place in the Ticket's count, and the time its mark names. */
+export interface ReportRef {
+  readonly ticketId: string;
+  readonly receivedAt: number;
+  /** The accepted Report's place in the Ticket's count, the only thing that names its card; absent on a record from before it. */
+  readonly seq?: number;
+}
+
 export interface State {
   // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
   view: View;
@@ -107,9 +115,9 @@ export interface State {
   // The Report a person opened from the Inbox and has not answered yet: a message to Main from here about it counts as
   // the reply that handles it. Cleared by the send, by another Inbox row, and by opening another view.
   replyTarget: { readonly ticketId: string; readonly report: InboxReportRef } | undefined;
-  // The accepted Report the Inbox opened: the conversation scrolls that exact card into view, marks it read once
-  // drawn, and clears this. `seq` names the report; an older record matches by `receivedAt`.
-  reportFocus: { readonly ticketId: string; readonly receivedAt: number; readonly seq?: number } | undefined;
+  // The accepted Report the Inbox opened: the conversation reads Main back to that card, scrolls it into view, marks
+  // it read once drawn, and clears this. Only `seq` names the card; a row from before the count opens Main and stops.
+  reportFocus: ReportRef | undefined;
   // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
   // the last tab.
   inboxView: View | undefined;

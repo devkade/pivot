@@ -87,6 +87,11 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"]').length === 0);
     await page.click(".inbox-handled-toggle");
     assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /처리 버튼/);
+    // The handled row keeps the Report's place, so its card is still the one Main focuses. Wait out the focus the
+    // active row left on that same card first, so this click is what sets the attribute.
+    await page.waitForFunction(() => document.querySelectorAll(".row.report[data-report-focus]").length === 0);
+    await page.click('.inbox-handled[data-inbox-handled="handled:T2"] .inbox-open');
+    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T2"][data-report-focus]');
     await page.click(".inbox-handled-toggle");
 
     // A question can be put away under 나중에, still unanswered, and brought back.

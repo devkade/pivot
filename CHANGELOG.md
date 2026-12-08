@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
+  older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
+  Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
+  (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
+
 ### Changed
 
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns

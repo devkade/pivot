@@ -54,7 +54,12 @@ export function InboxList() {
           type="button"
           className={OPEN}
           aria-label={`처리한 ${row.state === "ready" ? "결과" : "중간"} 보고, ${row.ticketId}, ${reportTitle(row.text)}`}
-          onClick={() => actions.openReport({ kind: "ticket", id: row.ticketId }, { receivedAt: row.receivedAt })}
+          onClick={() =>
+            actions.openReport(
+              { kind: "ticket", id: row.ticketId },
+              { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) },
+            )
+          }
         >
           <span className="inbox-line flex min-w-0 items-baseline gap-2">
             <span className={cx(KIND, isResult(row.state) ? "text-ok" : "text-mute")}>{isResult(row.state) ? "결과" : "중간"}</span>
@@ -121,7 +126,12 @@ export function InboxList() {
           type="button"
           className={OPEN}
           aria-label={`${row.read ? "읽은 " : "읽지 않은 "}보고, ${stateLabel(row.state)}, ${row.ticket.ticketId}, ${reportTitle(row.text)}`}
-          onClick={() => actions.openReport({ kind: "ticket", id: row.ticket.ticketId }, { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) })}
+          onClick={() =>
+            actions.openReport(
+              { kind: "ticket", id: row.ticket.ticketId },
+              { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) },
+            )
+          }
         >
           <span className="inbox-line flex min-w-0 items-baseline gap-2">
             {row.read ? null : <span className="inbox-unread flex-none text-xs leading-auto text-brand" aria-hidden="true">{"\u25cf"}</span>}

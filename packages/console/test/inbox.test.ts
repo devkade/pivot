@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRows, inboxSections, isResult, reportTitle, sameReport } from "../src/state/inbox.ts";
-import type { InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
+import { inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
+import type { Entry, InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
 
 const AT = 1_790_000_000_000;
 
@@ -86,6 +86,8 @@ test("handled: one row per handled Report, newest first, named after its Ticket 
     ],
     "newest handling first; a Ticket outside the list still names itself",
   );
+  assert.equal(sections.handled[0]?.seq, 2, "a handled Report keeps its place for the click-through");
+  assert.equal(sections.handled[1]?.seq, undefined, "a record from before the count has none");
 });
 
 test("handled: one sweep time orders by the Report's arrival, newest first (#401)", () => {
@@ -116,4 +118,25 @@ test("a report title is the first line of prose, one row long", () => {
   assert.equal(reportTitle(""), "보고서");
   assert.equal(reportTitle("가".repeat(200)).length, 100, "cut to one row, ellipsis included");
   assert.ok(reportTitle("가".repeat(200)).endsWith("\u2026"));
+});
+
+test("report identity: only the place in the Ticket's count names the card", () => {
+  const card = (over: Partial<Pick<NonNullable<Entry["report"]>, "ticketId" | "seq">> = {}) => ({ ticketId: "T1", ...over });
+
+  // The place names one report for good: no time or text stands in for it.
+  const placed = { ticketId: "T1", receivedAt: AT, seq: 2 };
+  assert.equal(sameReportEntry(card({ seq: 2 }), placed), true, "the place names its own card");
+  assert.equal(sameReportEntry(card({ seq: 1 }), placed), false, "another place is another report");
+  assert.equal(sameReportEntry(card({}), placed), false, "a card without a place waits for the named one");
+  assert.equal(sameReportEntry(card({ ticketId: "T2", seq: 2 }), placed), false, "another Ticket's report is not it");
+
+  // A row from before the count names no card: Main opens without focusing one.
+  const legacy = { ticketId: "T1", receivedAt: AT };
+  assert.equal(sameReportEntry(card({ seq: 2 }), legacy), false, "a later card with a place is not a record from before the count");
+  assert.equal(sameReportEntry(card({}), legacy), false, "a card of the same era is not named either");
+
+  const entry = (id: string, seq?: number): Entry => ({ id, at: AT, kind: "report", report: { ticketId: "T1", state: "ready", text: "same", ...(seq === undefined ? {} : { seq }) } });
+  assert.equal(reportEntryOf([entry("old", 1), entry("older", 2), entry("other", 1)], placed)?.id, "older", "the card with that place is the one the row names");
+  assert.equal(reportEntryOf([entry("old", 1), entry("other")], placed), undefined, "no card with that place leaves the focus waiting");
+  assert.equal(reportEntryOf([entry("old", 1), entry("newer", 2)], legacy), undefined, "a row from before the count names no card");
 });

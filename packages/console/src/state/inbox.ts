@@ -3,7 +3,8 @@
 // these say. One Ticket appears once in the open list: a waiting question wins over its Report, a blocking one over a
 // plain one.
 
-import type { InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
+import type { ReportRef } from "./store.ts";
+import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
 
 /** The states that end a period: only these wait for the explicit 처리. Every other Report is handled by being opened. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
@@ -43,6 +44,8 @@ export interface InboxHandledRow {
   readonly state: string;
   readonly text: string;
   readonly receivedAt: number;
+  /** The accepted Report's place in the Ticket's count; absent on a record from before it. */
+  readonly seq?: number;
   readonly handledAt: number;
   readonly how: InboxHow;
   /** The Ticket has reported again since; this handled Report is history. */
@@ -73,6 +76,23 @@ export function reportTitle(text: string): string {
 
 /** Two marks name one Report: the sequence when both have it (a Ticket's count never repeats it), else the accept time. */
 export const sameReport = (a: InboxReportRef, b: InboxReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
+
+/**
+ * Whether an entry's Report is the one `ref` names. Only the place in the Ticket's count names a card: a row from
+ * before the count carries none, and Main then opens without focusing one rather than guessing by time or text.
+ */
+export function sameReportEntry(report: Pick<NonNullable<Entry["report"]>, "ticketId" | "seq">, ref: ReportRef): boolean {
+  return ref.seq !== undefined && report.ticketId === ref.ticketId && report.seq === ref.seq;
+}
+
+/** The newest Report the entries hold that `ref` names, or `undefined` while the history has not read back to it. */
+export function reportEntryOf(entries: readonly Entry[], ref: ReportRef): Entry | undefined {
+  let found: Entry | undefined;
+  for (const entry of entries) {
+    if (entry.kind === "report" && entry.report !== undefined && sameReportEntry(entry.report, ref)) found = entry;
+  }
+  return found;
+}
 
 const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
   id: `question:${ticket.ticketId}:${question.id ?? question.askedAt}`,
@@ -142,6 +162,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
       state: mark.handled.state,
       text: mark.handled.text,
       receivedAt: mark.handled.receivedAt,
+      ...(mark.handled.seq === undefined ? {} : { seq: mark.handled.seq }),
       handledAt: mark.handled.at,
       how: mark.handled.how,
       superseded: latest !== undefined && !sameReport(mark.handled, latest),

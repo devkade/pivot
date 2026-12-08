@@ -6,7 +6,8 @@ import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { cardsFor, conversationsOf, entriesOfView, overridesFor, partialsOfView } from "../state/actions/index.ts";
 import { buildRows } from "../state/rows.ts";
-import { openTickets, type State, viewKey } from "../state/store.ts";
+import { reportEntryOf } from "../state/inbox.ts";
+import { openTickets, type ReportRef, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
@@ -89,6 +90,8 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const atBottomRef = useRef(true);
   const keepRow = useRef<{ key: string; top: number }>(undefined);
   const restored = useRef(false);
+  // The focused Report whose history is being read back; one walk at a time, and it stops when the focus changes.
+  const reportPaging = useRef<ReportRef | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
   // One stable reader for every file picture: the card fetches on mount, and a new function each render would refetch.
@@ -111,27 +114,46 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     updateBottom(scroller);
   }
 
-  // An Inbox report row named a Ticket's newest Report, which the core admitted to Main: bring that card into view
-  // and mark it, then tell the Inbox the report is read. Only the newest card for that Ticket, and only while the
-  // focus stands; a card the page does not hold yet is retried on the next draw rather than dropped.
+  // An Inbox report row names one accepted Report, which the core admitted to Main: bring its card into view and mark
+  // it, then tell the Inbox the report is read. The card may sit before Main's loaded window, so older pages are read
+  // until it arrives; a card the page does not hold yet is retried on the next draw rather than dropped.
   function focusReport(rows: HTMLElement) {
     const focus = state.reportFocus;
-    if (focus === undefined || view.kind !== "main") return;
-    // The exact accepted Report, not simply the Ticket's newest card: an earlier card stays until the report the row
-    // names is drawn. `seq` names it; a record from before the count matches by the time the core accepted it.
-    const card = [...rows.querySelectorAll<HTMLElement>(".row.report")]
-      .filter((row) => {
-        if (row.dataset.reportTicket !== focus.ticketId) return false;
-        if (focus.seq !== undefined && row.dataset.reportSeq !== undefined) return Number(row.dataset.reportSeq) === focus.seq;
-        return focus.receivedAt > 0 && Number(row.dataset.reportAt) === focus.receivedAt;
-      })
-      .at(-1);
+    // Without a place in the count there is no card to find: the row only opened Main.
+    if (focus === undefined || focus.seq === undefined || view.kind !== "main") return;
+    const entry = reportEntryOf(entriesOfView(state, view), focus);
+    if (entry === undefined) {
+      void readBackToReport(focus);
+      return;
+    }
+    const card = rows.querySelector<HTMLElement>(rowSelector(entry.id));
     // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
-    if (card === undefined || rows.clientHeight === 0) return;
+    if (card === null || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });
     card.setAttribute("data-report-focus", "1");
     setTimeout(() => card.removeAttribute("data-report-focus"), 2_000);
     actions.reportShown(focus.ticketId);
+  }
+
+  /** Reads Main's history back page by page until the focused Report is in it; the draw that follows shows its card. */
+  async function readBackToReport(focus: ReportRef): Promise<void> {
+    if (reportPaging.current === focus) return;
+    reportPaging.current = focus;
+    try {
+      while (state.reportFocus === focus) {
+        const conversation = state.conversations.get(key);
+        if (conversation === undefined || !conversation.loaded || conversation.exhausted) return;
+        if (reportEntryOf(entriesOfView(state, view), focus) !== undefined) return;
+        const oldest = conversation.oldest;
+        await actions.loadOlder(view);
+        // A page that moved nothing would ask for itself forever.
+        if (state.conversations.get(key)?.oldest === oldest) return;
+      }
+    } catch {
+      // The transcript shows its own load state; another draw retries the page.
+    } finally {
+      if (reportPaging.current === focus) reportPaging.current = undefined;
+    }
   }
 
   useStoreEvent("sent", (sentKey) => {
