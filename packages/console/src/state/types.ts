@@ -89,7 +89,16 @@ export interface Entry {
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
-  readonly report?: { readonly state: string; readonly text: string; readonly evidence?: string; readonly ticketId?: string; readonly picture?: Picture; readonly surface?: { readonly messages: SurfaceMessages } };
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: Picture;
+    readonly surface?: { readonly messages: SurfaceMessages };
+    /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
+    readonly interview?: { readonly messages: SurfaceMessages };
+  };
   readonly tag?: string;
   readonly role?: string;
 }

@@ -12,6 +12,19 @@ export const SURFACE_CATALOGS = {
 
 export type SurfaceCatalog = keyof typeof SURFACE_CATALOGS;
 
+/** A catalog id as it appears in `createSurface`: one of Pivot's three constants, never a fetched URL. */
+export type SurfaceCatalogId = (typeof SURFACE_CATALOGS)[SurfaceCatalog];
+
+/** The counts and sizes the core enforces on one stored surface; the values are core constants, not wire data. */
+export interface SurfaceLimits {
+  /** The whole stored `{ messages }` object, as UTF-8 JSON. */
+  readonly bytes: number;
+  readonly components: number;
+  /** The longest root-to-leaf path in the component graph. */
+  readonly depth: number;
+  readonly dataNodes: number;
+}
+
 /** A binding to the surface's data model, resolved by the renderer. */
 export interface SurfacePath {
   readonly "@path": string;
@@ -50,6 +63,9 @@ export interface UpdateDataModelMessage {
 
 /** The messages one surface is built from, in the order a renderer applies them. */
 export type SurfaceMessage = CreateSurfaceMessage | UpdateComponentsMessage | UpdateDataModelMessage;
+
+/** The A2UI v1.0 message a surface is built from; the name the design gives the wire type. */
+export type A2uiMessage = SurfaceMessage;
 
 export interface ReportSurface {
   readonly messages: readonly SurfaceMessage[];

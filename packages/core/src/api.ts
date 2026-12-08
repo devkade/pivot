@@ -560,6 +560,8 @@ export interface ConversationEntry {
     readonly picture?: ReportPicture;
     /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent only when it cannot be read. */
     readonly surface?: ReportSurface;
+    /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
+    readonly interview?: ReportSurface;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
