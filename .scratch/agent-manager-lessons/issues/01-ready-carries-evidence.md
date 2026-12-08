@@ -35,7 +35,7 @@ decision on the merge, as Untangle does.
 ### 2026-11-18: the owner likes show-me reports
 
 From the console interview, after clicking through a prototype (`.scratch/console/prototype/brief-board.html`, fake
-data, no Pivot behind it). Agreed: a Report reads the way the `show-me` skill (`~/.agents/skills/show-me`) answers a
+data, no Pivot behind it). Agreed: a Report reads the way the `show-me` skill answers a
 question, a few lines of prose next to the smallest picture that makes the point, so a person understands one Ticket's
 work from its Report alone and never opens the Executor Session.
 
