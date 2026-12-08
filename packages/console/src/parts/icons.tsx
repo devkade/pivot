@@ -20,6 +20,12 @@ const PATHS = {
   // Main spreads over the body, and back.
   expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   shrink: "M4 10h6V4M20 14h-6v6M10 10L4 4M14 14l6 6",
+  // The sidebar footer: the job list, settings, a new message to Main and the theme choice.
+  jobs: "M5 6l5 6-5 6M12 18h7",
+  settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M8 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4",
+  compose: "M4 20h4L20 8l-3-3L5 17zM14 6l4 4",
+  sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

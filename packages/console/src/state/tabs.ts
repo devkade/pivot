@@ -1,6 +1,6 @@
 // The desktop body's tabs as plain values: which views are open as tabs, in what order, and which one a close or an
 // arrow key lands on. No DOM; the desktop shell draws what these return. Main is never a tab: it lives in its own
-// sidebar, so a route that names Main opens no tab.
+// sidebar, so a route that names Main opens no tab. The job list is one, opened from the sidebar footer.
 
 import { sameView } from "./store.ts";
 import type { View } from "./types.ts";

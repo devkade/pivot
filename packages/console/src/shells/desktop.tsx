@@ -5,15 +5,15 @@ import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Health, Identity, StopMain, Tailnet } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
+import { JobsPane } from "../parts/jobs.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
-import { Panels } from "../parts/panels.tsx";
 import { InboxList } from "../parts/inbox.tsx";
 import { inboxRows, inboxSections } from "../state/inbox.ts";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { lookOf } from "../state/model.ts";
-import { MAIN } from "../state/store.ts";
+import { JOBS, MAIN } from "../state/store.ts";
 import { BODY_MIN, fitWidths, INBOX_RAIL, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
@@ -47,7 +47,6 @@ type ToggleProps = {
   text?: string;
   onClick: () => void;
   pressed?: boolean;
-  expanded?: boolean;
 };
 
 type RailProps = {
@@ -78,8 +77,8 @@ function InboxRail({ waiting, dots, onOpen }: RailProps) {
   );
 }
 
-/** A title-bar toggle: a pressed button for a region that is shown, and the pressed background is what says so. */
-function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleProps) {
+/** A tab-bar toggle: a pressed button for a region that is shown, and the pressed background is what says so. */
+function Toggle({ name, label, icon, text, onClick, pressed }: ToggleProps) {
   return (
     <button
       type="button"
@@ -87,8 +86,6 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
       title={label}
       aria-label={text === undefined ? label : undefined}
       aria-pressed={pressed}
-      aria-expanded={expanded}
-      aria-controls={expanded === undefined ? undefined : "panel"}
       onClick={onClick}
     >
       <Icon name={icon} />
@@ -98,8 +95,9 @@ function Toggle({ name, label, icon, text, onClick, pressed, expanded }: ToggleP
 }
 
 export function Desktop() {
-  const { actions, store, state } = useStore("frame", "panel", "view", "query", "tickets", "inbox-marks");
+  const { actions, store, state } = useStore("frame", "view", "query", "tickets", "inbox-marks", "theme");
   const narrow = useMedia(NARROW_QUERY);
+  const dark = useMedia("(prefers-color-scheme: dark)");
   // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
   // wide-window sidebar preference.
   const [peek, setPeek] = useState<Peek>();
@@ -117,11 +115,14 @@ export function Desktop() {
   }));
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
-  // An enlarged Main makes the body - and the Inbox inside it - invisible and inert, so it is not in sight.
+  // An enlarged Main covers the body and the Inbox inside it, and the body is inert, so neither is in reach; the body's
+  // bar stays above Main so its toggles remain reachable.
   const inboxListShown = !wide && (narrow ? inboxShown : !state.listHidden);
   const right = state.sidebarSide === "right";
   const tab = state.view.kind !== "main";
+  const jobs = state.view.kind === "jobs";
   const sideLabel = right ? "사이드바는 왼쪽으로, Main은 오른쪽으로 이동" : "사이드바는 오른쪽으로, Main은 왼쪽으로 이동";
+  const themeLabel = state.theme === "system" ? `테마: 시스템 (${dark ? "다크" : "라이트"}) · 누르면 라이트` : state.theme === "light" ? "테마: 라이트 · 누르면 다크" : "테마: 다크 · 누르면 시스템";
   // The frame's measured width: what the columns may take without squeezing the body below its reading width. The first
   // paint has no measurement yet and shows the saved widths; the layout effect fills it in before the next paint.
   const [frameWidth, setFrameWidth] = useState<number | undefined>(undefined);
@@ -189,7 +190,7 @@ export function Desktop() {
   // The palette's list row and `]` show the Inbox when it is not in sight (an enlarged Main hides the body), else
   // fold it: the saved rail wide, the overlay narrow.
   useStoreEvent("inbox-list", toggleInbox);
-  useStoreEvent("panel", rememberFocus);
+  useStoreEvent("settings", rememberFocus);
   useStoreEvent("view", closePeek);
   // The palette shows the fold or unfold its row would perform, whatever made the list visible.
   useLayoutEffect(() => {
@@ -271,58 +272,26 @@ export function Desktop() {
     setPeek(undefined);
   }
 
+  // The sidebar's compose button: Main in sight, its field ready for a new message.
+  function newMessage() {
+    actions.open(MAIN);
+    requestAnimationFrame(() => frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus());
+  }
+
   return (
     <div
       ref={frame}
       className={cx(
-        "frame desk relative grid h-full grid-rows-[40px_minmax(0,1fr)_28px]",
+        "frame desk relative grid h-full",
         right
-          ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)] [grid-template-areas:'title_title_title'_'aux_body_side'_'status_status_status']`
-          : `grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'title_title_title'_'side_body_aux'_'status_status_status']`,
+          ? `grid-cols-[var(--main-w)_minmax(0,1fr)_var(--side-w)] [grid-template-areas:'aux_body_side']`
+          : `grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'side_body_aux']`,
       )}
       data-side={state.sidebarSide}
       data-narrow={narrow}
       data-main-wide={wide}
       style={columns}
     >
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy title bar's region label. */}
-      <header
-        aria-label="제목 표시줄"
-        className="titlebar flex min-w-0 items-center gap-3 border-b border-hair bg-chrome pr-2 pl-3 [grid-area:title] [&>.identity]:min-w-0 [&>.identity]:flex-row [&>.identity]:items-baseline [&>.identity]:gap-2 [&>.identity]:border-none [&>.identity]:p-0"
-      >
-        <h1 className="brand m-0 text-sm font-semibold">Pivot</h1>
-        <Identity />
-        <input
-          className="title-search mx-auto h-7 min-w-32 flex-[0_1_416px] rounded-sm border border-soft bg-paper px-2 py-0 text-sm"
-          type="search"
-          placeholder="예: 빌드"
-          aria-label="Ticket 검색"
-          value={state.query}
-          onChange={(event) => {
-            actions.setQuery(event.currentTarget.value);
-            // The Ticket list lives in the Workspace sidebar: a search must bring that into sight, even from an
-            // enlarged Main or a hidden sidebar.
-            if (wide) actions.setMainWide(false);
-            if (narrow) setPeek("sidebar");
-            else if (state.sidebarHidden) actions.setSidebarHidden(false);
-          }}
-        />
-        <div className="tbs inline-flex flex-none items-center gap-1">
-          <Toggle name="toggle-sidebar" label="Workspace 사이드바" icon="sidebar" pressed={sideShown} onClick={() => setSidebarShown(!sideShown)} />
-          <Toggle
-            name="toggle-panel"
-            label="패널: 작업, 모델, Extension (⌘. / Ctrl+.)"
-            icon="panel"
-            expanded={state.panelOpen}
-            onClick={() => actions.setPanelOpen(!store.state.panelOpen)}
-          />
-          <Toggle name="toggle-side" label={sideLabel} icon="swap" onClick={() => actions.setSidebarSide(right ? "left" : "right")} />
-          {/* One control, one icon, in both states (v24p): the glyph never changes and `aria-pressed` plus its background
-              say whether Main is open, the way the sidebar's button does. Main's own header used to carry a second
-              control on the close glyph for the same state, so it read as two different actions. */}
-          <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
-        </div>
-      </header>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: The Ticket rows are native buttons; this click only closes the narrow overlay. */}
       <aside
         aria-label="Workspace"
@@ -335,8 +304,32 @@ export function Desktop() {
         hidden={!sideShown}
         onClick={onSidebarClick}
       >
-        <div className="side-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
-          <h2 className={cx("side-title flex-1", REGION_TITLE)}>Workspace</h2>
+        <div className="side-top flex-none px-3 pt-3">
+          <div className="flex items-center gap-2">
+            <h1 className="brand m-0 text-sm font-semibold">Pivot</h1>
+            {narrow && (
+              <button type="button" className="side-close ml-auto grid size-7 place-items-center rounded-sm text-mute hover:bg-block hover:text-ink" title="사이드바 닫기" aria-label="사이드바 닫기" onClick={() => setPeek(undefined)}>
+                <Icon name="close" size={14} />
+              </button>
+            )}
+          </div>
+          <div className="side-search mt-2 flex items-center gap-1">
+            <input
+              className="title-search h-7 min-w-0 flex-1 rounded-sm border border-soft bg-paper px-2 py-0 text-sm"
+              type="search"
+              placeholder="예: 빌드"
+              aria-label="Ticket 검색"
+              value={state.query}
+              onChange={(event) => {
+                actions.setQuery(event.currentTarget.value);
+                // The list the search filters is the sidebar's own, but an enlarged Main hides the body it opens in.
+                if (wide) actions.setMainWide(false);
+              }}
+            />
+            <button type="button" className="side-compose grid size-7 flex-none place-items-center rounded-sm border border-solid border-soft text-mute hover:bg-block hover:text-ink" title="Main에게 새 메시지" aria-label="Main에게 새 메시지" onClick={newMessage}>
+              <Icon name="compose" size={18} />
+            </button>
+          </div>
         </div>
         <nav className="ws-items flex flex-col gap-1 px-2 py-2" aria-label="Workspace">
           <button
@@ -347,6 +340,7 @@ export function Desktop() {
           >
             <Icon name="inbox" />
             <span className="truncate">Inbox</span>
+            {waiting > 0 && <span className="ws-count ml-auto min-w-[18px] rounded-full bg-warn px-1 text-center text-xs font-bold text-paper [line-height:18px]">{waiting}</span>}
           </button>
           <button
             type="button"
@@ -363,12 +357,48 @@ export function Desktop() {
           <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>
           <TicketList mainItem={false} />
         </div>
+        {/* v24p's sidebar footer: the link, the checks, the job list and settings, and the theme choice. */}
+        <footer className="side-foot flex flex-none flex-col gap-1 border-t border-hair px-2 py-2 font-mono text-xs leading-auto text-mute">
+          <div className="side-status flex min-w-0 items-center gap-2 px-1">
+            <Connection />
+          </div>
+          <div className="px-1"><Health /></div>
+          <div className="side-actions flex items-center gap-1">
+            <button type="button" className={cx(TB, "toggle-jobs")} title="작업 목록 (본문 탭)" aria-label="작업 목록" onClick={() => actions.open(JOBS)}>
+              <Icon name="jobs" />
+            </button>
+            <button type="button" className={cx(TB, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
+              <Icon name="settings" />
+            </button>
+            <button type="button" className={cx(TB, "toggle-side")} title={sideLabel} aria-label={sideLabel} onClick={() => actions.setSidebarSide(right ? "left" : "right")}>
+              <Icon name="swap" />
+            </button>
+            <button type="button" className={cx(TB, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
+              <Icon name={dark ? "sun" : "moon"} />
+            </button>
+            <Tailnet />
+          </div>
+          <div className="side-identity min-w-0 px-1 [&>.identity]:border-0 [&>.identity]:p-0">
+            <Identity />
+          </div>
+        </footer>
       </aside>
       {/* Leave the body laid out beneath enlarged Main so the tabs, drafts and reading positions stay put. */}
-      <main aria-label="본문" className={cx("body flex min-h-0 min-w-0 flex-col [grid-area:body]", wide && "invisible")} inert={wide}>
-        {/* The Inbox column runs the body's whole height, so its head sits beside the tab bar; the tab bar spans the
-            Ticket column only, and the list|Ticket boundary resizes the list. */}
-        <div className="body-row relative flex min-h-0 flex-1">
+      <main aria-label="본문" className="body flex min-h-0 min-w-0 flex-col [grid-area:body]">
+        {/* v24p's bar above the body only: the sidebar toggle, the open place, the tabs and the Main toggle. It runs from
+            the sidebar's edge to Main's edge, so nothing spans the window above or below the frame. */}
+        <div className="body-bar relative z-3 flex h-11 flex-none items-center gap-2 border-b border-hair bg-chrome px-2">
+          <Toggle name="toggle-sidebar" label="Workspace 사이드바" icon="sidebar" pressed={sideShown} onClick={() => setSidebarShown(!sideShown)} />
+          <span className="ws-name min-w-0 max-w-40 truncate text-sm font-semibold text-ink">Inbox</span>
+          <span className="crumb text-sm text-faint" aria-hidden="true">›</span>
+          <div className="body-tabs min-w-0 flex-1">
+            <TabStrip />
+          </div>
+          {/* One control, one icon, in both states (v24p): the glyph never changes and `aria-pressed` plus its background
+              say whether Main is open, the way the sidebar's button does. */}
+          <Toggle name="toggle-main" label="Main 표시 또는 숨기기 (Alt+M)" icon="main" pressed={!hidden} onClick={() => actions.setMainHidden(!store.state.mainHidden)} />
+        </div>
+        <div className="body-row relative flex min-h-0 flex-1" inert={wide}>
           {/* Folded, the Inbox is its 40 px rail; the list stays mounted (hidden) so a fold keeps its content and scroll. */}
           {folded && <InboxRail waiting={waiting} dots={dots} onOpen={() => actions.setListHidden(false)} />}
           {/* The Inbox workspace's list: the saved width on a wide window, an overlay over the body on a narrow one. */}
@@ -414,39 +444,39 @@ export function Desktop() {
             />
           )}
           <div className="body-col flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="body-tabs flex-none border-b border-hair bg-chrome">
-              <TabStrip />
-            </div>
             <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
-              <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
-                Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
-              </div>
-              {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
-              <div className={CONVERSATION}>
-                {tab && <TicketHead view={state.view} />}
-                {tab && <Conversation view={state.view} />}
-              </div>
-              <div className={COMPOSER}>
-                {tab && <Composer view={state.view} />}
-                {tab && <Usage view={state.view} />}
-              </div>
+              {jobs ? (
+                <JobsPane />
+              ) : (
+                <>
+                  <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>
+                    Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
+                  </div>
+                  {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
+                  <div className={CONVERSATION}>
+                    {tab && <TicketHead view={state.view} />}
+                    {tab && <Conversation view={state.view} />}
+                  </div>
+                  <div className={COMPOSER}>
+                    {tab && <Composer view={state.view} />}
+                    {tab && <Usage view={state.view} />}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>
-        <section className="bottom-panel flex min-h-40 flex-[0_0_38%] flex-col overflow-hidden border-t border-hair bg-chrome" id="panel" aria-label="패널" hidden={!state.panelOpen}>
-          <Panels />
-        </section>
       </main>
       <aside
         aria-label="Main"
         className={cx(
           "mainbar flex min-h-0 min-w-0 flex-col border-hair bg-paper",
           right ? "border-r" : "border-l",
-          wide ? (right ? "[grid-area:2/1/3/3]" : "[grid-area:2/2/3/4]") : "[grid-area:aux]",
+          wide ? cx("z-10 mt-11", right ? "[grid-column:1/3]" : "[grid-column:2/4]") : "[grid-area:aux]",
         )}
         hidden={hidden}
       >
-        <header className="mainbar-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
+        <header className="mainbar-head flex h-11 flex-none items-center gap-2 border-b border-hair pr-1 pl-4">
           <h2 className={cx("mainbar-title flex-1", REGION_TITLE)}>Main</h2>
           <StopMain withMain />
           <button
@@ -491,12 +521,6 @@ export function Desktop() {
           onFold={() => actions.setMainHidden(true)}
         />
       )}
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy status bar's region label. */}
-      <footer className="statusbar flex min-w-0 items-center gap-4 overflow-hidden border-t border-hair bg-chrome px-3 font-mono text-xs leading-auto whitespace-nowrap text-mute [grid-area:status]" aria-label="상태 표시줄">
-        <Connection />
-        <Health />
-        <Tailnet />
-      </footer>
     </div>
   );
 }

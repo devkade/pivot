@@ -1,5 +1,5 @@
 // What a screen reader gets (#150), in Chrome: every button that shows only a glyph (or nothing) has a name, in both
-// shells with the panel open and a Ticket open; and the page's one status line (#160) says a finished answer once,
+// shells with settings open and a Ticket open; and the page's one status line (#160) says a finished answer once,
 // when the stream brings it.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -36,10 +36,10 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
       assert.deepEqual(await unnamed(page), [], "a Ticket open");
-      // The panel, opened from its toggle, adds its own buttons.
-      await page.click(name === "desktop" ? ".toggle-panel" : ".panel-toggle:visible");
-      await page.waitForSelector(".panel-close", { state: "visible" });
-      assert.deepEqual(await unnamed(page), [], "the panel open");
+      // The settings page adds its own buttons and selects.
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page .settings-back", { state: "visible" });
+      assert.deepEqual(await unnamed(page), [], "settings open");
     } finally {
       await context.close();
     }
@@ -49,7 +49,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
 test("the status line says the answers the stream brings, all of one batch at once, and not the answers already on the page", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector(".statusbar .conn[data-state=live]");
+    await page.waitForSelector(".side-foot .conn[data-state=live]");
     assert.equal(await page.textContent(".status-line"), "", "an answer read with the history is not news");
     assert.equal(await page.getAttribute(".status-line", "role"), "status", "a polite live region");
     server.push("main", [{ id: "m2", at: Date.now(), kind: "assistant", text: "The build passes now.\nDetails below." }]);

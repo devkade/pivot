@@ -3,6 +3,8 @@
 // browser (`page.evaluate`), so it closes over nothing; `focusRing` reads one focused element the same way.
 
 export interface LookRules {
+  /** The element whose subtree is measured; `#app` unless a full-page overlay is what is in front. */
+  readonly root?: string;
   /** The type scale's steps, in px: every rendered font size is one of them. */
   readonly scale: readonly number[];
   /** The smallest a target may be, in px, on either side. */
@@ -29,7 +31,7 @@ export interface LookReport {
 }
 
 export function measureLook(rules: LookRules): LookReport {
-  const app = document.querySelector("#app")!;
+  const app = document.querySelector(rules.root ?? "#app")!;
   const EPS = 0.5;
   const style = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo);
   const desc = (el: Element | null | undefined): string => {

@@ -53,13 +53,13 @@ const PHONES: readonly Viewport[] = [
  * width), except a code block, which scrolls sideways by design. A box clipped by an ancestor that itself fits is not
  * seen past the edge (an ellipsis).
  */
-const overflowing = (page: Page) =>
-  page.evaluate(() => {
+const overflowing = (page: Page, root = "#app") =>
+  page.evaluate((root) => {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
     const fitsWidth = (box: DOMRect) => box.left >= -0.5 && box.right <= width + 0.5;
-    for (const node of document.querySelectorAll("#app *")) {
+    for (const node of document.querySelectorAll(`${root} *`)) {
       if (!node.checkVisibility() || node.closest("pre")) continue;
       const box = node.getBoundingClientRect();
       if ((box.width === 0 && box.height === 0) || fitsWidth(box)) continue;
@@ -68,7 +68,7 @@ const overflowing = (page: Page) =>
       if (!clipped) out.push(`${node.localName}.${[...node.classList].join(".")} "${(node.textContent ?? "").slice(0, 40)}": ${box.left.toFixed(0)}..${box.right.toFixed(0)}`);
     }
     return out;
-  });
+  }, root);
 const listToggle = '.topbar [aria-label="사이드바"]';
 const heading = (page: Page) => page.locator("h1").textContent();
 /** Whether `selector`'s box lies wholly inside the visual viewport. */
@@ -107,8 +107,9 @@ for (const viewport of PHONES) {
         await page.click(listToggle);
         await page.click('.nav-item:has-text("전체")');
         found.push(...(await overflowing(page)).map((line) => `All: ${line}`));
-        await page.click(".panel-toggle");
-        found.push(...(await overflowing(page)).map((line) => `the panel: ${line}`));
+        await page.keyboard.press("Control+Comma");
+        await page.waitForSelector(".settings-page");
+        found.push(...(await overflowing(page, ".settings-page")).map((line) => `settings: ${line}`));
         assert.deepEqual(found, []);
       } finally {
         await context.close();
@@ -131,10 +132,12 @@ for (const viewport of PHONES) {
       assert.equal(await page.getAttribute(listToggle, "aria-expanded"), "true");
       await page.click('.topbar [aria-label="Main"]');
       assert.equal(await page.isVisible(".phone-list"), false, "Main from the list takes the list away");
-      await page.click(".panel-toggle");
+      assert.equal(await page.locator("#panel").count(), 0, "there is no bottom panel");
       await page.click(listToggle);
-      assert.equal(await page.isVisible("#panel"), false, "the list from the panel closes the panel");
-      assert.equal(await onTop(page), "list");
+      await page.click('.phone-list button:has-text("설정")');
+      await page.waitForSelector(".settings-page");
+      await page.click(".settings-back");
+      assert.equal(await page.isVisible(".settings-page"), false, "settings returns to the same view");
     } finally {
       await context.close();
     }
@@ -180,14 +183,10 @@ test("the list comes back at the scroll position it was left at", async () => {
   }
 });
 
-test("while the panel or the list lies over the content, the content is inert; Escape takes the list away", async () => {
+test("while the list lies over the content, the content is inert; Escape takes the list away", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {
     const inert = () => page.evaluate(() => [".topbar", ".phone-screens", ".phone-item"].map((selector) => (document.querySelector(selector) as HTMLElement).inert));
-    assert.deepEqual(await inert(), [false, false, false]);
-    await page.click(".panel-toggle");
-    assert.deepEqual(await inert(), [false, true, false], "the content under the panel; the top bar stays");
-    await page.click(".panel-close");
     assert.deepEqual(await inert(), [false, false, false]);
     await page.click(listToggle);
     assert.deepEqual(await inert(), [false, false, true], "the item under the list");
@@ -199,20 +198,18 @@ test("while the panel or the list lies over the content, the content is inert; E
   }
 });
 
-test("the skip link lands in what is in front: the screens, or the panel while it lies over them", async () => {
+test("the skip link lands in the screens", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   const skipTo = async () => {
     await page.focus(".skip-link");
     await page.keyboard.press("Enter");
     return page.evaluate(() => {
       const focused = document.activeElement as HTMLElement;
-      return { in: focused.closest(".panel") ? "panel" : focused.closest(".phone-screens") ? "screens" : focused.className, usable: focused.closest("[inert]") === null };
+      return { in: focused.closest(".phone-screens") ? "screens" : focused.className, usable: focused.closest("[inert]") === null };
     });
   };
   try {
     assert.deepEqual(await skipTo(), { in: "screens", usable: true });
-    await page.click(".panel-toggle");
-    assert.deepEqual(await skipTo(), { in: "panel", usable: true }, "the screens are inert under the panel");
   } finally {
     await context.close();
   }
@@ -246,7 +243,7 @@ test("the palette's Inbox opens the phone list, its list row toggles it, and Mai
   try {
     assert.equal(await page.isVisible(".phone-list"), false, "the list starts closed");
     await page.keyboard.press("Control+KeyK");
-    assert.equal(await page.locator(".palette-row").count(), 5, "the phone lists what it can do, plus 새 Workspace…; no Main sidebar toggle");
+    assert.equal(await page.locator(".palette-row").count(), 6, "the phone lists what it can do, plus 새 Workspace…, 작업 and 설정; no Main sidebar toggle");
     await page.fill(".palette-query", "Inbox");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
     await page.keyboard.press("Enter");
@@ -335,7 +332,7 @@ test("the phone drawer is the sidebar: the Workspace list over the Ticket list, 
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
     await page.click(listToggle);
-    assert.deepEqual(await page.locator(".phone-list .ws-item").allTextContents(), ["Inbox", "Main"], "the Workspace list is part of the drawer");
+    assert.deepEqual(await page.locator(".drawer-ws .ws-item").allTextContents(), ["Inbox", "Main"], "the Workspace list is part of the drawer");
     assert.equal(await page.isVisible(".phone-search"), true, "the Ticket search stays under it");
     await page.click('.phone-list .nav-item:has-text("Ticket number 2")');
     assert.equal(await page.isVisible(".phone-list"), false, "a Ticket row opens its session full-screen");

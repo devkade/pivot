@@ -173,7 +173,7 @@ export function Models({ api, modelSaved, ref }: PanelSectionProps) {
         body: JSON.stringify({ role, ...body }),
       });
       setRoles((previous) => previous?.map((row) => (row.role === result.row.role ? result.row : row)));
-      void modelSaved(result.row.role);
+      void modelSaved?.(result.row.role);
       setNote(`${ROLES[result.row.role] ?? result.row.role}: ${APPLIED[result.applied] ?? result.applied}${result.warning === undefined ? "" : ` — ${result.warning}`}`);
     } catch (failure) {
       setError(`${ROLES[role] ?? role}: ${message(failure)}`);

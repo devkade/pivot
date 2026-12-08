@@ -91,9 +91,9 @@ function useOutsidePress(open: boolean, box: RefObject<HTMLDivElement | null>, i
  * never stops anything with it: a Ticket's only stop is the permanent one, behind its own button and question.
  */
 function useEscapeStops(view: View): { readonly stops: boolean; readonly stop: () => void } {
-  const { state, actions } = useStore(["conversation", viewKey(MAIN)], "picker", "panel", "sheet");
+  const { state, actions } = useStore(["conversation", viewKey(MAIN)], "picker", "settings", "sheet");
   const working = view.kind === "main" && buildRows(entriesOfView(state, MAIN)).working;
-  return { stops: working && state.openPicker === undefined && !state.panelOpen && !state.sheetOpen, stop: () => void actions.stopMain() };
+  return { stops: working && state.openPicker === undefined && !state.settingsOpen && !state.sheetOpen, stop: () => void actions.stopMain() };
 }
 
 /** Puts `command` in the field as typed text, so the field's own input handler sizes it, keeps the draft and tells the menu. */

@@ -4,11 +4,11 @@
 import { formatRoute } from "../route.ts";
 import { MAIN, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
-import type { View } from "../types.ts";
+import type { Theme, View } from "../types.ts";
 import { clampWidth, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, PANEL_OPEN_KEY, PANEL_TAB_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_SIDE_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -47,16 +47,6 @@ function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
   ctx.store.emit("frame");
 }
 
-// The panel (Jobs, Models, Extensions) sits in the body on the desktop, under an enlarged Main: the two exclude each
-// other, so a panel that says it is open is one that can be seen and used.
-function setPanelOpen(ctx: Context, open: boolean): void {
-  if (open) setUnsaved(ctx, "mainWide", false);
-  if (ctx.state.panelOpen === open) return;
-  ctx.state.panelOpen = open;
-  ctx.storage.setItem(PANEL_OPEN_KEY, open ? "1" : "0");
-  ctx.store.emit("panel");
-}
-
 /**
  * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket or All also opens as a body
  * tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
@@ -74,8 +64,8 @@ export function open(ctx: Context, view: View): void {
   setUnsaved(ctx, "phoneList", false);
   if (sameView(view, state.view)) return;
   state.view = view;
-  // The Inbox remembers what it had open, whichever way the view changed.
-  if (view.kind !== "main") state.inboxView = view;
+  // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
+  if (view.kind !== "main" && view.kind !== "jobs") state.inboxView = view;
   setTabs(ctx, withTab(state.tabs, view));
   // A view opens as it did the first time: its composer sends to its default, with no error left from before.
   state.targets.delete(viewKey(view));
@@ -101,13 +91,10 @@ export function frameActions(ctx: Context) {
       if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
       store.emit("tabs");
     },
-    // Only a person can enlarge Main. It closes the panel but preserves the body's tabs, drafts, and reading positions.
-    // Shrinking Main restores its sidebar without changing the open tab.
+    // Only a person can enlarge Main. It preserves the body's tabs, drafts, and reading positions. Shrinking Main
+    // restores its sidebar without changing the open tab.
     setMainWide: (wide: boolean): void => {
-      if (wide) {
-        setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-        setPanelOpen(ctx, false);
-      }
+      if (wide) setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
       setUnsaved(ctx, "mainWide", wide);
     },
     /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
@@ -160,7 +147,7 @@ export function frameActions(ctx: Context) {
   };
 }
 
-export function panelActions(ctx: Context) {
+export function uiActions(ctx: Context) {
   const { state, storage, store } = ctx;
   return {
     setQuery(query: string) {
@@ -168,12 +155,18 @@ export function panelActions(ctx: Context) {
       state.query = query;
       store.emit("query");
     },
-    setPanelOpen: (shown: boolean) => setPanelOpen(ctx, shown),
-    selectPanelTab(id: string) {
-      if (state.panelTab === id) return;
-      state.panelTab = id;
-      storage.setItem(PANEL_TAB_KEY, id);
-      store.emit("panel");
+    /** The full-page settings; the view under it is untouched, so closing returns to exactly that view. */
+    setSettingsOpen(shown: boolean) {
+      if (state.settingsOpen === shown) return;
+      state.settingsOpen = shown;
+      store.emit("settings");
+    },
+    /** System → light → dark → system, kept for the next visit. */
+    cycleTheme() {
+      const next: Theme = state.theme === "system" ? "light" : state.theme === "light" ? "dark" : "system";
+      state.theme = next;
+      storage.setItem(THEME_KEY, next);
+      store.emit("theme");
     },
     setFinishedOpen(shown: boolean) {
       state.finishedOpen = shown;
