@@ -16,6 +16,7 @@ major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 # Workspace links must point into this checkout, or the unit timings measure another tree (a worktree without its own
 # install resolves @pivot/* to the main checkout). pnpm links a dependency beside the package that declares it, so the
 # links to read are the root's and the workspaces' own.
+[ -d node_modules/.pnpm ] && ok "an install is here" || bad "no node_modules here: run pnpm install --frozen-lockfile"
 for link in node_modules/@pivot/* packages/*/node_modules/@pivot/* extensions/*/node_modules/@pivot/*; do
   [ -e "$link" ] || [ -L "$link" ] || continue
   pkg=${link#*node_modules/@pivot/}

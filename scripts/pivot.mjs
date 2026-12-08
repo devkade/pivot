@@ -256,10 +256,15 @@ function unpackRelease(scratch, verified) {
   }
   writeFileSync(join(dir, manifest), JSON.stringify(verified.identity), { flag: "wx" });
   writeFileSync(join(dir, archive), verified.bytes, { flag: "wx" });
-  // The release carries its own lock and installs from it alone, so the machine needs pnpm: say so here, where the
-  // command is missing, instead of failing at the next start.
-  if (execute("pnpm", ["--version"], { capture: true }).code !== 0) {
-    throw new CliError("pnpm is required to install a release: install pnpm 11 and run this again (see docs/environments.md)");
+  // The release carries its own lock and installs from it alone, so the machine needs pnpm, at the major the tree pins:
+  // say so here, where the command is missing or too old, instead of failing at the next start.
+  const pnpmVersion = execute("pnpm", ["--version"], { capture: true });
+  if (pnpmVersion.code !== 0) {
+    throw new CliError(`pnpm is required to install a release: install pnpm ${minimumPnpm} and run this again (see docs/environments.md)`);
+  }
+  const pnpmMajor = Number.parseInt(pnpmVersion.output.split(".")[0] ?? "", 10);
+  if (!(pnpmMajor >= Number.parseInt(minimumPnpm, 10))) {
+    throw new CliError(`pnpm ${minimumPnpm} or newer is required to install a release; this machine has ${pnpmVersion.output}`);
   }
   mustRun("pnpm", ["install", "--prod", "--frozen-lockfile", "--ignore-scripts"], { cwd: dir });
   return dir;

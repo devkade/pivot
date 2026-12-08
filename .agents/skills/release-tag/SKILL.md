@@ -49,11 +49,11 @@ tag and the files agree.
 and a hand edit that misses one is a release that fails late:
 
 1. the `version` of the root `package.json` and of all nine workspaces (`packages/*`, `extensions/*`);
-2. the `@pivot/*` dependency pins — 18 of them across 8 `package.json` files — which today read `"0.0.0"`. Raise a
+2. the `@pivot/*` dependency pins — 22 of them across 9 `package.json` files — which today read `"0.0.0"`. Raise a
    workspace and leave its pin behind and pnpm stops linking that workspace locally, asks the registry for
    `@pivot/core@0.0.0`, and stops with a 404 (`linkWorkspacePackages` links a workspace only when the pin matches its
-   version). Proven on a throwaway workspace: a pin left at the old version fails the bump's lock check with a 404 for
-   `@t/a@0.0.0`; raised with it, the check passes;
+   version). Proven on a throwaway workspace: with the pin left at the old version, `pnpm install --lockfile-only` stops with
+   `ERR_PNPM_FETCH_404` for `@t/a@0.0.0`; raised with it, the lock regenerates and proves clean;
 3. `pnpm-lock.yaml`, which records the root version and the pins inside every workspace's entry. The bump never edits
    it by hand: pnpm regenerates it from the manifests.
 

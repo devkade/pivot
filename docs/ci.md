@@ -93,7 +93,7 @@ two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill
   `release only (PIVOT_KILL_SET=merge)`. `pnpm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
 - `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all pnpm run check`) and `release.yml` use it.
 
-When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `pnpm run check:changed --base origin/dev` per pull request; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. A flag goes straight after the script name, with no `--`: pnpm passes what you write to the script, where npm ate an unrecognised flag and needed the separator.
+When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `pnpm run check:changed --base origin/dev` per pull request; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 

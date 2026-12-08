@@ -60,6 +60,16 @@ test("a checkout with no lockfile is refused and left untouched (#110)", (t) => 
   assert.match(result.stderr, /pnpm-lock\.yaml is missing/);
 });
 
+test("a checkout with no workspace list is refused and left untouched (#110)", (t) => {
+  const root = fixture(t, { "package.json": manifest("0.0.0"), "packages/core/package.json": CORE });
+  rmSync(join(root, "pnpm-workspace.yaml"));
+  writeFileSync(join(root, LOCK), "lockfileVersion: '9.0'\n");
+  const result = bump(root);
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.equal(readFileSync(join(root, "package.json"), "utf8"), manifest("0.0.0"));
+  assert.match(result.stderr, /pnpm-workspace\.yaml is missing/);
+});
+
 test("a full bump checks the planned versions and updates the manifests and the lock (#110)", (t) => {
   const root = withLock(t, { "package.json": manifest("0.0.0"), "packages/core/package.json": CORE });
   const before = readFileSync(join(root, LOCK), "utf8");
