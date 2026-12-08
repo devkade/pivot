@@ -244,6 +244,9 @@
    answers, so the old 390 px floor that cropped every wide diagram (#226) is gone. The wrapper is a button, so the viewer
    is one Tab stop per diagram. */
 .diagramwrap { display: block; width: 100%; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; overflow-x: auto; cursor: zoom-in; }
+/* A Mermaid fence's language label sits at the block's top-left; a code block's `pre` reserves its row, and a diagram
+   must too, or the label lands on the drawing (#392). The copy button shares the band at the other end. */
+.prose .code-block[data-diagram="mermaid"] .diagramwrap { padding-top: 24px; }
 .diagramwrap svg { display: block; height: auto; max-width: 100%; }
 .diagram-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--mute); }
 .diagramwrap:hover .diagram-hint { color: var(--ink); }

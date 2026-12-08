@@ -156,6 +156,15 @@ for (const { viewport, name } of viewports) {
         });
         assert.ok(fitted !== undefined, "the Mermaid is drawn inside its wrapper");
         assert.ok(fitted.whole <= fitted.card + 0.5, `the whole diagram fits the card (${fitted.whole} <= ${fitted.card})`);
+        const label = await page.evaluate((conv) => {
+          const block = document.querySelector(`${conv} .prose .code-block[data-diagram="mermaid"]`);
+          const lang = block?.querySelector(".code-lang");
+          const drawn = block?.querySelector(".diagramwrap svg");
+          if (lang === null || lang === undefined || drawn === null || drawn === undefined) return undefined;
+          return { labelBottom: lang.getBoundingClientRect().bottom, drawingTop: drawn.getBoundingClientRect().top };
+        }, TICKET);
+        assert.ok(label !== undefined, "the fence has its language label and drawing");
+        assert.ok(label.labelBottom <= label.drawingTop, `the language label keeps its own row above the drawing (${label.labelBottom} <= ${label.drawingTop})`);
 
         const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
         await page.locator(`${TICKET} .prose .diagramwrap`).first().click();
