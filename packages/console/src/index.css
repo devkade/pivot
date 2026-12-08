@@ -225,7 +225,7 @@
 .prose .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
 .report-picture .tablewrap { margin: 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .report-picture .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
-/* A Report's picture: data the page draws, never HTML. A wide diagram or chart scrolls sideways instead of shrinking. */
+/* A Report's picture: data the page draws, never HTML. */
 .report-picture { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
 .picture-tools { display: flex; justify-content: flex-end; }
@@ -240,9 +240,13 @@
 .picture-line.cmd { color: var(--ink); font-weight: 600; }
 .picture-line.ok { color: var(--ok); }
 .picture-line.bad { color: var(--error); }
-.diagramwrap { max-width: 100%; overflow-x: auto; }
-.diagramwrap svg { display: block; height: auto; min-width: 390px; }
-.picture-sequence-svg { min-width: 0; max-width: 100%; }
+/* A diagram fits the card's width, whole, and opens large in the viewer (#392): shrinking on a phone is what the viewer
+   answers, so the old 390 px floor that cropped every wide diagram (#226) is gone. The wrapper is a button, so the viewer
+   is one Tab stop per diagram. */
+.diagramwrap { display: block; width: 100%; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; overflow-x: auto; cursor: zoom-in; }
+.diagramwrap svg { display: block; height: auto; max-width: 100%; }
+.diagram-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--mute); }
+.diagramwrap:hover .diagram-hint { color: var(--ink); }
 .diagram-note { display: block; margin-top: 4px; font-size: var(--fs-1); color: var(--mute); }
 .structure-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .structure-column { display: flex; flex-direction: column; gap: 8px; }

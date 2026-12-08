@@ -44,7 +44,17 @@ const scatter = {
   yLabel: "errors",
   series: [{ name: "run", points: [{ x: 1.234, y: 0.004 }, { x: 2.5, y: 3.75 }] }],
 };
-const mermaid = "flowchart LR\n  A[request] --> B[work]\n  B --> C[report]";
+// A diagram wider than any card, like the one the owner saw cropped (#392).
+const mermaid = [
+  "flowchart LR",
+  '  subgraph exec["Executor 대화 · 티켓마다 하나"]',
+  '    model["Executor 모델"] -->|report / progress 를| core["core report"]',
+  "  end",
+  '  subgraph verify["검증"]',
+  '    state["state"] --> text["text"] --> evidence["evidence"] --> picture["picture"] --> parts["parts"] --> interview["interview"]',
+  "  end",
+  "  core --> state",
+].join("\n");
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
@@ -100,6 +110,18 @@ for (const { viewport, name } of viewports) {
         assert.match((await page.textContent(bar)) ?? "", /Runs per day/);
         await page.locator(bar).scrollIntoViewIfNeeded();
         await shot(page, `chart-${name}`);
+        await page.locator(`${bar} .diagramwrap`).click();
+        const chartViewer = page.locator(".diagram-zoom");
+        await chartViewer.waitFor();
+        const chartCopy = await page.locator(".diagram-zoom-art svg").boundingBox();
+        assert.ok(chartCopy !== null && chartCopy.width > 0 && chartCopy.height > 0, "the chart's copy is drawn in the viewer");
+        assert.deepEqual(await page.evaluate(() => {
+          const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+          return ids.filter((id, index) => ids.indexOf(id) !== index);
+        }), [], "the chart's copy keeps its marker ids to itself");
+        await shot(page, `chart-viewer-${name}`);
+        await page.click(".diagram-zoom-close");
+        await chartViewer.waitFor({ state: "detached" });
         await page.click(`${bar} .picture-toggle`);
         await page.waitForSelector(`${bar} .tablewrap table`);
         const chartRows = page.locator(`${bar} .tablewrap tbody tr`);
@@ -128,6 +150,55 @@ for (const { viewport, name } of viewports) {
 
         const diagram = await page.waitForSelector(`${TICKET} .prose .diagramwrap svg`);
         assert.ok(await diagram.isVisible(), "a Mermaid fence is drawn, not only marked");
+        const fitted = await page.locator(`${TICKET} .prose .diagramwrap`).first().evaluate((wrap) => {
+          const drawn = wrap.querySelector("svg");
+          return drawn === null ? undefined : { card: wrap.clientWidth, whole: drawn.getBoundingClientRect().width };
+        });
+        assert.ok(fitted !== undefined, "the Mermaid is drawn inside its wrapper");
+        assert.ok(fitted.whole <= fitted.card + 0.5, `the whole diagram fits the card (${fitted.whole} <= ${fitted.card})`);
+
+        const percent = async (): Promise<number> => Number.parseInt((await page.textContent(".diagram-zoom-scale")) ?? "0", 10);
+        await page.locator(`${TICKET} .prose .diagramwrap`).first().click();
+        const viewer = page.locator(".diagram-zoom");
+        await viewer.waitFor();
+        assert.equal(await viewer.getAttribute("aria-modal"), "true", "the viewer is a modal dialog");
+        assert.deepEqual(await page.evaluate(() => {
+          const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+          return ids.filter((id, index) => ids.indexOf(id) !== index);
+        }), [], "the viewer's copy renames every id instead of duplicating the card's");
+        await shot(page, `mermaid-viewer-${name}`);
+        const fittedPercent = await percent();
+        await page.click(".diagram-zoom-in");
+        const zoomedPercent = await percent();
+        assert.ok(zoomedPercent > fittedPercent, `확대 raises the scale (${fittedPercent}% -> ${zoomedPercent}%)`);
+        const stage = page.locator(".diagram-zoom-stage");
+        const stageBox = await stage.boundingBox();
+        assert.ok(stageBox !== null, "the stage has a box");
+        await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + stageBox.height / 2);
+        await page.mouse.wheel(0, -200);
+        assert.ok((await percent()) > zoomedPercent, "the wheel zooms the drawing");
+
+        const art = page.locator(".diagram-zoom-art");
+        const beforePan = await art.boundingBox();
+        assert.ok(beforePan !== null, "the drawing has a box");
+        const cx = stageBox.x + stageBox.width / 2;
+        const cy = stageBox.y + stageBox.height / 2;
+        await page.mouse.down();
+        await page.mouse.move(cx - 80, cy - 40, { steps: 4 });
+        await page.mouse.up();
+        const afterPan = await art.boundingBox();
+        assert.ok(afterPan !== null, "the drawing keeps a box");
+        assert.ok(Math.abs(afterPan.x - (beforePan.x - 80)) < 2, `a drag moves the drawing sideways (${beforePan.x} -> ${afterPan.x})`);
+        assert.ok(Math.abs(afterPan.y - (beforePan.y - 40)) < 2, `and vertically (${beforePan.y} -> ${afterPan.y})`);
+        await shot(page, `mermaid-zoom-${name}`);
+
+        await page.keyboard.press("Escape");
+        await viewer.waitFor({ state: "detached" });
+        assert.match((await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "")), /크게 보기/, "closing gives focus back to the diagram");
+        await page.keyboard.press("Enter");
+        await viewer.waitFor();
+        await page.click(".diagram-zoom-close");
+        await viewer.waitFor({ state: "detached" });
 
         const mobile = `${TICKET} .row.report[data-row-key="r1"]`;
         const card = (await page.textContent(mobile)) ?? "";

@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
+  natural size; the **크게 보기** hint or a click over any of them opens the drawing over the page, where the wheel, pinch or
+  **축소**/**확대** zooms it, a drag pans it, **화면 맞춤** and **100%** reset it, and Escape or **닫기** closes it
+  (`report-picture.e2e.test.ts`).
 - The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
   Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
   or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
