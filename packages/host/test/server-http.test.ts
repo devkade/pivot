@@ -19,6 +19,8 @@ const ENTRY = entryId("forge");
 
 // What the job routes did, for the test to read back.
 const jobCalls: string[] = [];
+// The Inbox writes the routes handed the core.
+const inboxCalls: unknown[] = [];
 
 // Only what the routes under test call; anything else fails loudly rather than silently answering.
 function fakeCore(): ConsoleCore {
@@ -28,6 +30,7 @@ function fakeCore(): ConsoleCore {
       if (query.kind === "health") return [];
       if (query.kind === "tickets") return { items: [], total: 0, counts: {}, asOf: 0 };
       if (query.kind === "compaction") return { conversation: "main", tokens: 823_000, running: [] };
+      if (query.kind === "inbox") return { marks: {}, asOf: 1_000 };
       return undefined;
     },
     entries: async () => ({ items: [], next: undefined }),
@@ -47,6 +50,10 @@ function fakeCore(): ConsoleCore {
     abortCompaction: async (input: { conversation: unknown }) => {
       jobCalls.push(`abortCompaction ${JSON.stringify(input)}`);
       return { aborted: 1, blocking: 0 };
+    },
+    inbox: async (action: unknown) => {
+      inboxCalls.push(action);
+      return { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
     },
     // The core's own answer for a Ticket it does not know; any other id stops.
     stop: async (input: { ticketId: string }) => {
@@ -101,6 +108,39 @@ test("the server answers a person's reads on loopback and refuses a write with n
     assert.equal((await send(server.port, "/api/nope", { headers: loopback(server) })).status, 404);
     assert.equal((await send(server.port, "/api/health", { headers: { host: "rebind.example" } })).status, 403, "a Host that is not the loopback authority");
     assert.equal((await send(server.port, "/api/health", { headers: loopback(server, { "x-forwarded-for": "100.64.0.2" }) })).status, 403, "a forwarded request on a local-only door");
+  });
+});
+
+test("the Inbox routes read the marks and take one action at a time, as a person's write", async () => {
+  inboxCalls.length = 0;
+  await withServer({}, async (server) => {
+    const marks = await send(server.port, "/api/inbox", { headers: loopback(server) });
+    assert.equal(marks.status, 200);
+    assert.deepEqual(marks.json(), { marks: {}, asOf: 1_000 });
+
+    const write = (path: string, body: unknown) =>
+      send(server.port, path, { method: "POST", headers: loopback(server, { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` }), body: JSON.stringify(body) });
+    assert.equal((await send(server.port, "/api/inbox/T1/seen", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a write with no Origin");
+
+    assert.equal((await write("/api/inbox/T1/seen", { report: { seq: 2, receivedAt: 10 } })).status, 200);
+    assert.equal((await write("/api/inbox/T1/handle", { how: "reply", report: { seq: 2, receivedAt: 10 } })).status, 200);
+    assert.equal((await write("/api/inbox/T1/unhandle", {})).status, 200);
+    assert.equal((await write("/api/inbox/T1/unread", {})).status, 200);
+    assert.equal((await write("/api/inbox/T1/aside", { questionId: "q1" })).status, 200);
+    assert.equal((await write("/api/inbox/T1/unaside", { questionId: "q1" })).status, 200);
+    assert.deepEqual(inboxCalls, [
+      { kind: "seen", ticketId: "T1", report: { seq: 2, receivedAt: 10 } },
+      { kind: "handle", ticketId: "T1", how: "reply", report: { seq: 2, receivedAt: 10 } },
+      { kind: "unhandle", ticketId: "T1" },
+      { kind: "unread", ticketId: "T1" },
+      { kind: "aside", ticketId: "T1", questionId: "q1" },
+      { kind: "unaside", ticketId: "T1", questionId: "q1" },
+    ]);
+
+    assert.equal((await write("/api/inbox/T1/handle", { how: "later" })).status, 400, "an unknown how");
+    assert.equal((await write("/api/inbox/T1/aside", {})).status, 400, "an aside with no question");
+    assert.equal((await write("/api/inbox/T1/seen", { report: { receivedAt: 0 } })).status, 400, "a Report with no accept time");
+    assert.equal((await send(server.port, "/api/inbox/T1/seen", { headers: loopback(server) })).status, 404, "a GET is no Inbox write");
   });
 });
 

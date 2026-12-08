@@ -204,6 +204,12 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "health":
       return json({ entries: await need().read({ kind: "health" }) });
 
+    case "inbox":
+      return json(await need().read({ kind: "inbox" }));
+
+    case "inbox-write":
+      return json(await need().inbox(request.action));
+
     case "tickets": {
       const { status, cursor, limit } = request;
       return json(
