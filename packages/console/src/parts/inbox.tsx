@@ -51,7 +51,7 @@ export function InboxList() {
     </button>
   );
 
-  const report = ({ ticket, state: reportState, text, receivedAt, unread }: InboxReport) => {
+  const report = ({ ticket, state: reportState, text, receivedAt, seq, unread }: InboxReport) => {
     const title = reportTitle(text);
     const tone = Object.hasOwn(REPORT_TONE, reportState) ? REPORT_TONE[reportState] : "text-mute";
     return (
@@ -61,7 +61,7 @@ export function InboxList() {
         className={cx(ROW, "inbox-report", unread && "unread")}
         data-unread={unread ? "1" : undefined}
         aria-label={`${unread ? "읽지 않은 " : ""}보고, ${stateLabel(reportState)}, ${ticket.ticketId}, ${title}`}
-        onClick={() => actions.openReport({ kind: "ticket", id: ticket.ticketId }, receivedAt)}
+        onClick={() => actions.openReport({ kind: "ticket", id: ticket.ticketId }, { receivedAt, ...(seq === undefined ? {} : { seq }) })}
       >
         <span className="inbox-line flex min-w-0 items-baseline gap-2">
           {unread && <span className="inbox-unread flex-none text-xs leading-auto text-brand" aria-hidden="true">{"\u25cf"}</span>}

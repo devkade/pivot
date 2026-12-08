@@ -95,9 +95,9 @@ export interface State {
   // The newest Report of each Ticket a person has read, kept between visits: ticketId → that report's receivedAt.
   // A Report newer than the mark is the row the Inbox shows as unread.
   inboxRead: Map<string, number>;
-  // The Ticket whose newest Report the Inbox opened, and which report: the Ticket's conversation scrolls that card
-  // into view, marks it, and clears this.
-  reportFocus: { readonly ticketId: string; readonly receivedAt: number } | undefined;
+  // The accepted Report the Inbox opened: the conversation scrolls that exact card into view, marks it read once
+  // drawn, and clears this. `seq` names the report; an older record matches by `receivedAt`.
+  reportFocus: { readonly ticketId: string; readonly receivedAt: number; readonly seq?: number } | undefined;
   // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
   // the last tab.
   inboxView: View | undefined;

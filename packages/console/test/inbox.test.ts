@@ -28,7 +28,7 @@ test("decisions: only blocking questions of blocked and attention Tickets, block
 
 test("reports: one row per Ticket that reported, newest first; newer than its read mark is fresh", () => {
   const tickets = [
-    ticket({ ticketId: "T1", latestReport: report("progress", "halfway", AT) }),
+    ticket({ ticketId: "T1", latestReport: { ...report("progress", "halfway", AT), seq: 4 } }),
     ticket({ ticketId: "T2", latestReport: report("ready", "done", AT - 1000) }),
     ticket({ ticketId: "T3", latestReport: report("blocked", "which?", AT + 1000) }),
     ticket({ ticketId: "T4" }),
@@ -52,6 +52,8 @@ test("reports: one row per Ticket that reported, newest first; newer than its re
   const untouched = reportRows(tickets, new Map());
   assert.deepEqual(untouched.map((row) => row.unread), [true, true, true], "no mark at all leaves every report fresh");
   assert.equal(reportRows([ticket({ ticketId: "T5", latestReport: report("ready", "", 0) })], new Map())[0]?.unread, false, "a report with no time is not claimed fresh");
+  assert.equal(rows.find((row) => row.ticket.ticketId === "T1")?.seq, 4, "the row carries the accepted Report's count");
+  assert.equal(rows.find((row) => row.ticket.ticketId === "T2")?.seq, undefined, "a record from before the count carries none");
 });
 
 test("groups: decisions beside fresh and read reports, each keeping its order", () => {

@@ -56,6 +56,9 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
       ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
       ...(typeof ticketId === "string" && ticketId !== "" ? { ticketId } : {}),
       ...(drawn === undefined ? {} : { picture: drawn }),
+      ...(typeof seq === "number" && Number.isFinite(seq) ? { seq } : {}),
+      // The accept time, not the entry's own timestamp: Main's queue may place the entry later while it is busy.
+      ...(typeof at === "number" && Number.isFinite(at) && at > 0 ? { receivedAt: at } : {}),
       ...(stored === undefined && lowered === undefined ? {} : { surface: stored ?? lowered }),
       ...(hasSurface && stored === undefined ? { surfaceUnreadable: true } : {}),
       ...(asked === undefined ? {} : { interview: asked }),

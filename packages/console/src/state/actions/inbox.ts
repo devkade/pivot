@@ -24,11 +24,11 @@ export function inboxActions(ctx: Context) {
   };
   return {
     /**
-     * An Inbox report row: ask Main to show that Ticket's newest Report and open Main, where the core admitted the
-     * report. The row is not read yet: `reportShown` marks it once the card is actually drawn.
+     * An Inbox report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. The
+     * row is not read yet: `reportShown` marks it once that card is actually drawn.
      */
-    openReport(view: View & { kind: "ticket" }, receivedAt: number): void {
-      state.reportFocus = { ticketId: view.id, receivedAt };
+    openReport(view: View & { kind: "ticket" }, report: { readonly receivedAt: number; readonly seq?: number }): void {
+      state.reportFocus = { ticketId: view.id, receivedAt: report.receivedAt, ...(report.seq === undefined ? {} : { seq: report.seq }) };
       // Open first: Main may be folded, and its transcript has to be on screen before the card can be shown and read.
       open(ctx, MAIN);
       store.emit("inbox");

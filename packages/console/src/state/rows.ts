@@ -79,6 +79,9 @@ export interface Row {
   readonly reportInterview?: SurfaceMessages | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
   readonly reportTicketId?: string | undefined;
+  /** The accepted Report's place in the Ticket's count, and when it was accepted: the arrival's identity. */
+  readonly reportSeq?: number | undefined;
+  readonly reportReceivedAt?: number | undefined;
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
@@ -207,6 +210,8 @@ function plainRow(entry: Entry, role: string): Row {
     reportSurfaceUnreadable: entry.report.surfaceUnreadable,
     reportInterview: entry.report.interview?.messages,
     reportTicketId: entry.report.ticketId,
+    reportSeq: entry.report.seq,
+    reportReceivedAt: entry.report.receivedAt,
   };
 }
 

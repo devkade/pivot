@@ -17,6 +17,8 @@ export interface InboxReport {
   readonly state: string;
   readonly text: string;
   readonly receivedAt: number;
+  /** The accepted Report's place in the Ticket's count; absent on a record from before it. */
+  readonly seq?: number;
   readonly unread: boolean;
 }
 
@@ -54,7 +56,7 @@ export function reportRows(tickets: readonly Ticket[], read: ReadonlyMap<string,
   for (const ticket of tickets) {
     const report = ticket.latestReport;
     if (report === undefined) continue;
-    rows.push({ ticket, state: report.state, text: report.text, receivedAt: report.receivedAt, unread: report.receivedAt > (read.get(ticket.ticketId) ?? 0) });
+    rows.push({ ticket, state: report.state, text: report.text, receivedAt: report.receivedAt, ...(report.seq === undefined ? {} : { seq: report.seq }), unread: report.receivedAt > (read.get(ticket.ticketId) ?? 0) });
   }
   return rows.sort((a, b) => b.receivedAt - a.receivedAt || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0));
 }
