@@ -96,7 +96,7 @@ for (const { path, json } of packages) {
   for (const [name, pin] of Object.entries({ ...(json.dependencies ?? {}), ...(json.devDependencies ?? {}) })) {
     if (!name.startsWith("@pivot/")) continue;
     const actual = byName.get(name);
-    // `*` is what `npm run new` scaffolds: npm links the workspace for any version, so it can never go stale.
+    // `*` is what `pnpm run new` scaffolds: pnpm links the workspace for any version, so it can never go stale.
     const wildcard = pin === "*";
     const ok = wildcard || actual === pin;
     if (!ok) mismatched += 1;
@@ -104,7 +104,7 @@ for (const { path, json } of packages) {
   }
 }
 console.log(`internal pins: ${mismatched} stale`);
-// One tag names one version for the whole tree, so a workspace left behind is drift: `npm run new` scaffolds `0.0.0`.
+// One tag names one version for the whole tree, so a workspace left behind is drift: `pnpm run new` scaffolds `0.0.0`.
 const rootVersion = packages.find((entry) => entry.path === "package.json").json.version;
 const drifted = packages.filter((entry) => entry.path !== "package.json" && entry.json.version !== rootVersion);
 console.log(
@@ -166,7 +166,7 @@ if [[ -n "$tag" ]]; then
   fi
 fi
 if [[ -f scripts/deploy.sh ]]; then echo "ok    scripts/deploy.sh is here"; else fail "no scripts/deploy.sh: this is not a Pivot checkout"; fi
-if [[ -d node_modules ]]; then echo "ok    node_modules is here (npm run check can run)"; else echo "NOTE  no node_modules here: run npm ci before the gate"; fi
+if [[ -d node_modules/.pnpm ]]; then echo "ok    node_modules is here (pnpm run check can run)"; else echo "NOTE  no node_modules here: run pnpm install --frozen-lockfile before the gate"; fi
 echo
 if [[ "$fails" -gt 0 ]]; then
   echo "RESULT  ${fails} problem(s) to settle before a release"

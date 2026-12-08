@@ -7,7 +7,7 @@
 //   node scripts/typecheck.ts           both projects
 //   node scripts/typecheck.ts --fresh   ignore the build info (what `tsc -p ...` did before)
 //
-// The build info lives under `node_modules/.cache/pivot-tsc/`, so it is never committed and `npm ci` does not see it.
+// The build info lives under `node_modules/.cache/pivot-tsc/`, so it is never committed and an install does not see it.
 // A tree with no build info costs exactly what it cost before; the first run writes them.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";

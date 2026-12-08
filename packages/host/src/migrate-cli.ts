@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
 import { runMigrate } from "./migrate.ts";
 
-// `npm run migrate -w @pivot/host`: moves the home named by PIVOT_HOME (the default instance when it is unset).
-// `-- --settings-only` rewrites the settings keys that moved or were removed and leaves the layout alone.
+// `pnpm --filter @pivot/host run migrate`: moves the home named by PIVOT_HOME (the default instance when it is unset).
+// `--settings-only` rewrites the settings keys that moved or were removed and leaves the layout alone.
 const { values } = parseArgs({ options: { "settings-only": { type: "boolean", default: false } } });
 process.exitCode = await runMigrate({
   ...(values["settings-only"] === true ? { settingsOnly: true } : {}),

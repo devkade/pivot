@@ -15,7 +15,7 @@ done
 RUN="$(resolve_run)"
 deadline=$(( $(date +%s) + timeout ))
 while :; do
-  id="$({ PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" npm --prefix "$REPO" run --silent status -w @pivot/host 2>/dev/null || true; } | node "$SKILL_DIR/scripts/ticket-of.ts" "$thread" || true)"
+  id="$({ PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" pnpm -C "$REPO" -s --filter @pivot/host run status 2>/dev/null || true; } | node "$SKILL_DIR/scripts/ticket-of.ts" "$thread" || true)"
   if [[ -n "$id" ]]; then echo "$id"; exit 0; fi
   (( $(date +%s) >= deadline )) && { echo "no Ticket started in thread $thread after ${timeout}s" >&2; exit 1; }
   sleep 3

@@ -20,18 +20,18 @@ prod and dev start differently, and each writes its logs into its own home.
 | | start and restart | logs |
 |---|---|---|
 | prod | per-user LaunchAgent installed by `pivot install` | `~/.pivot/bot/state/logs/pivot.out.log` |
-| dev | by hand: `npm run start:dev` (sets `PIVOT_HOME=$HOME/.pivot-dev`); stop with Ctrl-C or `kill -TERM <pid>` | `~/.pivot-dev/bot/state/logs/pivot.out.log` |
+| dev | by hand: `pnpm run start:dev` (sets `PIVOT_HOME=$HOME/.pivot-dev`); stop with Ctrl-C or `kill -TERM <pid>` | `~/.pivot-dev/bot/state/logs/pivot.out.log` |
 
 Ready is one `pivot: open (attempt 1)` line in that environment's own log.
 
 ## Changes apply while it runs
 
-`npm start`, `npm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `npm run start:direct` runs the host alone; in a checkout it builds the page first, and where `pivot-release.json` is present (an installed release, which has no build tools) it starts at once on the page the release carries.
+`pnpm start`, `pnpm run start:dev` and the LaunchAgent run the supervisor, which runs the host as its child. In a checkout, the supervisor builds the console page (`packages/console/dist/`) before the first start, watches the code and gates a saved change with the type checks, the page's build and the config check; a failure leaves the running process as it is. Installed releases do not watch code, carry the page built from their tag, and only run the config check for a settings-triggered swap. `pnpm run start:direct` runs the host alone; in a checkout it builds the page first, and where `pivot-release.json` is present (an installed release, which has no build tools) it starts at once on the page the release carries.
 
 | What changed | How it goes live |
 |---|---|
 | `extensions/<name>/` (not `test/`, not its `package.json`) | Reloaded inside the running process: the extension facets swap through Chord, then every messenger and Watchdog restarts on the new code. Main, the Harness and running Tickets keep going. A reload that adds, removes or renames a messenger or Executor extension, or that fails, is not applied in place: the first swaps the process, the second keeps the previous extensions and logs why. |
-| `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `package-lock.json`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
+| `packages/{core,host,extension-api}/`, `extensions/<name>/package.json`, the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json` | The process is swapped: the old one closes (SIGTERM) and releases the database, a new one opens it, and Recovery continues the work it had. A Ticket that was running carries on in the new process. |
 | `packages/console/` (not `dist/`, not `test/`) | The gate builds the page into a directory of its own beside `dist/` and, only after the type checks and the config check have passed, replaces the three files in `dist/` one by one (a write beside each, then a rename). The process is then swapped like a core change. The host reads the built files on each request and sends them with `no-cache` and an ETag, so a reload of the tab shows the new page. A change that fails any step keeps both the old process and the old page. |
 | `packages/e2e/`, tests, docs, `.scratch/` | Nothing. |
 | `$PIVOT_HOME/bot/AGENTS.md`, `$PIVOT_HOME/agent/AGENTS.md` | Reloaded and reconfigured: Main gets the new prompt from its next request, an Executor whose Assignment starts after the change gets the new suffix, and a running Executor conversation keeps the one it started with. |
@@ -43,18 +43,36 @@ Skills apply per request; nothing hot-reloads them separately.
 
 The supervisor also restarts a host that dies (after 1, 2, then 4 s), and waits for the next change after three starts in a row that never opened or after a settings error (exit 78). Its lines are prefixed `pivot-supervisor:` in the same log.
 
-A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. The supervisor does not restart itself: it holds the public port and the Tailscale mapping for every generation, nothing but launchd (or a person running `npm run start:dev`) can bring it back, and a self-exit would drop the port for exactly the connections it exists to keep. It logs `its own code changed; restart the supervisor` instead.
+A change to the supervisor's own code swaps the child but keeps the supervisor running its original code. Restart the supervisor to apply changes to its code or to settings that only it reads. The supervisor does not restart itself: it holds the public port and the Tailscale mapping for every generation, nothing but launchd (or a person running `pnpm run start:dev`) can bring it back, and a self-exit would drop the port for exactly the connections it exists to keep. It logs `its own code changed; restart the supervisor` instead.
 
-The console page makes this matter once. A checkout whose supervisor started before the page was built (before the merge that added `packages/console/`) has a gate with no page build, so its first swap across that merge opens a host whose `packages/console/dist/` is empty or stale. For that crossing, install the dependencies first (`npm ci`; the page build needs Vite), then restart the supervisor once (`launchctl kickstart -k gui/$UID/<label>`, or stop and rerun `npm run start:dev`); the new supervisor builds the page before it starts the host. Every later change builds the page in its gate. Keep two things apart when reading a failed gate: the old process keeps running (nothing is swapped), and the old page keeps being served (`dist/` is only touched after every check has passed). Keep a worktree on a separate instance with `PIVOT_HOME`; plain `npm start` otherwise uses the default instance.
+The console page makes this matter once. A checkout whose supervisor started before the page was built (before the merge that added `packages/console/`) has a gate with no page build, so its first swap across that merge opens a host whose `packages/console/dist/` is empty or stale. For that crossing, install the dependencies first (`pnpm install --frozen-lockfile`; the page build needs Vite), then restart the supervisor once (`launchctl kickstart -k gui/$UID/<label>`, or stop and rerun `pnpm run start:dev`); the new supervisor builds the page before it starts the host. Every later change builds the page in its gate. Keep two things apart when reading a failed gate: the old process keeps running (nothing is swapped), and the old page keeps being served (`dist/` is only touched after every check has passed). Keep a worktree on a separate instance with `PIVOT_HOME`; plain `pnpm start` otherwise uses the default instance.
+
+## Install a checkout
+
+pnpm installs a checkout's dependencies; Node stays the runtime. The root `package.json` pins the version in
+`packageManager` (`pnpm@11.8.0`), and corepack — the thing that would enforce that pin — is not part of the Node these
+machines run, so pnpm is installed once per machine where a person can see it:
+
+```bash
+npm install -g pnpm@11.8.0      # or the standalone installer from pnpm.io, pinned to the same version
+pnpm install --frozen-lockfile  # 31 s cold, and it fills the store every install after it shares
+```
+
+pnpm keeps one content-addressed store per user (`~/Library/pnpm/store` on macOS) and links every package out of it, so a
+second checkout, or a worktree from `pnpm run worktree`, installs in about ten seconds and adds around 18 MB of its own.
+An Executor runs with its own `HOME`, so it warms its own store: one cold install per instance rather than per worktree.
+A dependency that ships an install script fails the whole install until it is named in `pnpm-workspace.yaml`'s
+`allowBuilds`, which is the decision table for those scripts and says `false` for all four today
+([CODING_STANDARD](../CODING_STANDARD.md), Dependencies).
 
 ## Set up dev or lab once
 
 ```
 export PIVOT_HOME=~/.pivot-dev            # or ~/.pivot-lab
 mkdir -p -m 700 "$PIVOT_HOME/bot" "$PIVOT_HOME/agent"
-npm run setup -w @pivot/host -- <entryId>   # writes $PIVOT_HOME/bot/config.json
-npm run check-config -w @pivot/host
-npm run start:dev                           # dev; lab: PIVOT_HOME=~/.pivot-lab npm start
+pnpm --filter @pivot/host run setup <entryId>   # writes $PIVOT_HOME/bot/config.json
+pnpm --filter @pivot/host run check-config
+pnpm run start:dev                              # dev; lab: PIVOT_HOME=~/.pivot-lab pnpm start
 ```
 
 Use separate messenger accounts for different instances (`botId`). Lab's config has no messenger entry. Benchmarks under `packages/e2e/eval` build their own world and need no host. `PIVOT_HOME` must be absolute.
@@ -64,10 +82,10 @@ Use separate messenger accounts for different instances (`botId`). Lab's config 
 The console page is `packages/console/` (React, TypeScript, Tailwind, built by Vite). Against a running host, serve it with hot reload from a second port and open that port:
 
 ```
-PIVOT_URL=http://127.0.0.1:<host port> npm run dev -w @pivot/console
+PIVOT_URL=http://127.0.0.1:<host port> pnpm --filter @pivot/console run dev
 ```
 
-The dev server listens on 127.0.0.1 only. It proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write, only for a request whose own Origin is the dev page's (`http://127.0.0.1:<dev port>` or `http://localhost:<dev port>`); a write with a missing, `null` or foreign Origin is refused with 403 before it reaches the host (`packages/console/dev-proxy.ts`). `npm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
+The dev server listens on 127.0.0.1 only. It proxies `/api` to `PIVOT_URL` (default `http://127.0.0.1:4780`) and sends the host's own address as the Origin, which the host requires of a write, only for a request whose own Origin is the dev page's (`http://127.0.0.1:<dev port>` or `http://localhost:<dev port>`); a write with a missing, `null` or foreign Origin is refused with 403 before it reaches the host (`packages/console/dev-proxy.ts`). `pnpm run build:console` writes the three files the host serves (`index.html`, `app.js`, `app.css`) to `packages/console/dist/`, which git ignores.
 
 ## Prompts per environment
 
@@ -81,9 +99,9 @@ A Ticket with a workspace (the repository Main names in `create_ticket`) adds on
 
 If the fetch or the worktree fails, Pivot does not fall back to the checkout's stale state. The Executor starts in the Ticket's directory, its prompt names the reason, and it reports blocked. The next message to the Ticket tries again, and once the worktree is made it moves the same conversation there. A blocked Report keeps the Ticket's period open, so that message is a delivery into the same conversation rather than a new period, and the hand-over of a pending delivery is what makes the worktree, whether a running process recorded the message or Recovery replays one a crash left; a Ticket that ended takes the message as a Resume, whose start phase does the same. The Executor's cwd is the worktree. The repository's context files inside the worktree follow the instance context as quoted project layers: the files a coding agent reads for a session started there, the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md` or `CLAUDE.MD` in each directory. They are read once, when the conversation is created or moved, as a coding agent reads them at its start. A worktree already there on the Ticket's branch is reused, so a start that runs again after a crash makes nothing new; one a crash left half made (still locked `initializing` by git) or an empty directory in its place is made again. Worktrees and branches stay after the Ticket ends.
 
-Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `npm run migrate -w @pivot/host` has run.
+Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md` or `EXECUTOR.md`; a home that still has them does not start (exit 78) until `pnpm --filter @pivot/host run migrate` has run.
 
-Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `npm run prompts -w @pivot/host` to see the text each role would get, and `check-config` to list the files found.
+Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `pnpm --filter @pivot/host run prompts` to see the text each role would get, and `check-config` to list the files found.
 
 ## Tuning
 
@@ -121,7 +139,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.tailscale.allow` | Tailscale logins that may reach Pivot from the tailnet | the machine owner's login | supervisor restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
-| `update.check` | Compare this checkout with its `origin` and show the console's header chip: the commits it is behind, the `Unreleased` lines they added, what an update would need afterwards, and whether a `package-lock.json` or a console build is owed. It reads only: one `git fetch origin` an hour per checkout, shared with every Pivot running from it through that checkout's `FETCH_HEAD` mtime and a `pivot-update.lock` in the clone's common git directory (git runs without `gc` or maintenance), and nothing is ever applied | true | automatic swap |
+| `update.check` | Compare this checkout with its `origin` and show the console's header chip: the commits it is behind, the `Unreleased` lines they added, what an update would need afterwards, and whether an install from the lock or a console build is owed. It reads only: one `git fetch origin` an hour per checkout, shared with every Pivot running from it through that checkout's `FETCH_HEAD` mtime and a `pivot-update.lock` in the clone's common git directory (git runs without `gc` or maintenance), and nothing is ever applied | true | automatic swap |
 | `PIVOT_TEST_CONCURRENCY` (environment, not `config.json`) | Test files one `node --test` of the repo's test scripts runs at once, unless the run passes its own `--test-concurrency` | 4 | each run |
 | `PIVOT_TEST_TIMEOUT_MS` (environment, not `config.json`) | Milliseconds one test of the repo's test scripts may run before it is cancelled, unless the test sets its own `timeout` or the run passes `--test-timeout`; with `--test-force-exit`, a file whose test left a handle open still ends | 300000 | each run |
 | `PIVOT_CHECK_LOCK_MAX_SECONDS` (environment, not `config.json`) | Seconds one run may hold the machine's test slot; a run still going then is stopped with everything it started and ends with 124. Raise it for a release's run of every kill test if that takes longer | 3600 | each run |
@@ -180,7 +198,7 @@ its own near the window, and a tool Main calls mid-run would drop the context th
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
-the three files `npm run build:console` writes to `packages/console/dist/`, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
+the three files `pnpm run build:console` writes to `packages/console/dist/`, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
 and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
 `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
 login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the
@@ -189,7 +207,7 @@ bounded at 1 MiB and 64 headers (`WEBHOOK_BODY_BYTES`, `WEBHOOK_MAX_HEADERS` in 
 
 `server.port` is absent by default, which takes an ephemeral port so two Pivots on one machine never collide; pin it
 to reach the same port every restart. `server.enabled: false` means no server object is built at all, so nothing
-listens, the supervisor binds no port either, and `npm run status` prints `server: off`.
+listens, the supervisor binds no port either, and `pnpm --filter @pivot/host run status` prints `server: off`.
 
 Under the supervisor the public port belongs to the supervisor, not to a Pivot generation (`packages/host/src/proxy.ts`).
 It copies bytes to whichever generation holds the database and holds connections while none does, so a swap costs a
@@ -222,7 +240,7 @@ is on the allowlist, and an `Origin`, if present, is `https://<dns>:<port>` (`se
 forwarding headers is never treated as local, whatever Host it claims. Funnel is never enabled, so the mapping is
 reachable from the tailnet alone. `start:direct` runs without a supervisor and so without a tailnet; it logs one line
 saying so. Tailscale must be installed, logged in, with HTTPS certificates enabled in the admin console and, if the
-CLI asks for it, `sudo tailscale set --operator=$USER`. `npm run status` prints what the settings ask for; the live
+CLI asks for it, `sudo tailscale set --operator=$USER`. `pnpm --filter @pivot/host run status` prints what the settings ask for; the live
 state is in the supervisor's log.
 
 ## Release and deploy
@@ -232,7 +250,7 @@ Pull requests merge into `dev`, the default branch, and `main` holds releases: a
 Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
 
 1. Fetch tags. Run `.agents/skills/release-tag/scripts/release-bump.sh <version>` and `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD> --base origin/main`. If the changelog tool reports entries under a previous version, move those entries to `Unreleased` by hand and rerun. `--base` holds a section recorded after its tag (`## 0.2.0`) as `main` has it, and lets it give up only lines its tag never carried, moved to `Unreleased`. Review and commit the result. See the [release-tag skill](../.agents/skills/release-tag/SKILL.md) for choosing a version and getting approval.
-2. With the release commit on `main`, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag> --base origin/main`, `npm run check:changelog -- --base origin/main`, and `PIVOT_KILL_SET=all npm run check` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging. Use the commit subject `Release v<x.y.z>` and the heading `## <x.y.z> — <YYYY-MM-DD>`.
+2. With the release commit on `main`, run `node scripts/release-changelog.mjs check <previous-tag> <new-tag> --base origin/main`, `pnpm run check:changelog --base origin/main`, and `PIVOT_KILL_SET=all pnpm run check` on the exact candidate. For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the commit and evidence before tagging. Use the commit subject `Release v<x.y.z>` and the heading `## <x.y.z> — <YYYY-MM-DD>`.
 3. Tag the verified commit, run the tag checks, build the assets locally, then publish the tag and release. The builder reads the tagged tree, not local changes. Never move a published tag or replace its assets; cut a new version instead.
 
 ```bash
@@ -249,19 +267,19 @@ git tag -a "$tag" "$verified_commit" -m "$tag" &&
 
 `notes` is the output file for the new version's changelog entries. Tags without both published assets are not installable. Check the tag workflow's result before activating the release.
 
-The builder also builds the page from the tagged tree, in a scratch copy with its own `npm ci`, and adds `packages/console/dist/{index.html,app.js,app.css}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
+The builder also builds the page from the tagged tree, in a scratch copy with its own install, and adds `packages/console/dist/{index.html,app.js,app.css}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
 
 `pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 
 `pivot update` applies the latest stable release; `pivot update vX.Y.Z` selects a named release. `pivot update --from <folder>` reads `pivot-runtime.tar.gz` and `pivot-release.json` from that folder instead of downloading the archive; it still fetches the published manifest for comparison. Both paths match the manifest's tag object and commit to the published tag, then check the archive's SHA-256 and embedded commit before extraction. This trusts the repository's release publishers and is not independent signing.
 
-Staging uses `npm ci --omit=dev --ignore-scripts`. Activation stops the previous service, backs up config and the two SQLite files (`pivot.sqlite` and `telemetry.sqlite`), migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. After a successful switch it records the old release as `previous`. On failure it restores the old link and settings and, if the candidate may have written to SQLite, restores both backups before restarting the original service (a release can migrate `telemetry.sqlite` in place, which the old release then cannot open). `pivot rollback [--expect vX.Y.Z]` activates `previous` through the same transaction. A successful rollback makes the release it replaced the new `previous`; it does not revert successful writes made after the earlier update, so after an upgrade that migrated a SQLite file, restore the pre-update backup (or delete `telemetry.sqlite`) before running it.
+Staging unpacks the archive and runs `pnpm install --prod --frozen-lockfile --ignore-scripts` on the lock the archive carries, so a release needs pnpm on the machine and nothing from the registry that the store or the network cannot provide. Activation stops the previous service, backs up config and the two SQLite files (`pivot.sqlite` and `telemetry.sqlite`), migrates settings, and runs the candidate's offline config check. It atomically switches `current`, starts the service and waits for a new `pivot: open` log entry. After a successful switch it records the old release as `previous`. On failure it restores the old link and settings and, if the candidate may have written to SQLite, restores both backups before restarting the original service (a release can migrate `telemetry.sqlite` in place, which the old release then cannot open). `pivot rollback [--expect vX.Y.Z]` activates `previous` through the same transaction. A successful rollback makes the release it replaced the new `previous`; it does not revert successful writes made after the earlier update, so after an upgrade that migrated a SQLite file, restore the pre-update backup (or delete `telemetry.sqlite`) before running it.
 
 There is no `--no-restart`: launchd follows `current` and can relaunch on its own. Switching the link while the old host is running would let a new release start without the stopped-state backup, migration, or readiness check.
 
 ## First installation
 
-Use the logged-in macOS user with Node.js 24 or newer, Pi 1.5.0 or newer for model login, npm, Git, and authenticated GitHub CLI access. For a private repository, run `gh auth login` and, if Git cannot read the tags over HTTPS, `gh auth setup-git`. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. Override `PIVOT_INSTALL_DIR` or `PIVOT_LAUNCH_AGENT_LABEL` only if needed, and use the same values for subsequent CLI calls. The default installation directory is `$HOME/.local/share/pivot`.
+Use the logged-in macOS user with Node.js 24 or newer, Pi 1.5.0 or newer for model login, pnpm 11 (the version the root `package.json` pins), Git, and authenticated GitHub CLI access. For a private repository, run `gh auth login` and, if Git cannot read the tags over HTTPS, `gh auth setup-git`. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. Override `PIVOT_INSTALL_DIR` or `PIVOT_LAUNCH_AGENT_LABEL` only if needed, and use the same values for subsequent CLI calls. The default installation directory is `$HOME/.local/share/pivot`.
 
 Save the standalone launcher outside the installation. Set `PIVOT_CLI_COMMIT` to the verified full commit ID that contains this launcher, not a moving branch.
 
@@ -278,7 +296,7 @@ Log in to your model provider with Pi, put `config.json` under the default insta
 
 ## Operator commands
 
-The launcher runs the active release's host tools. The existing npm commands still work in their own checkouts.
+The launcher runs the active release's host tools. The existing pnpm scripts still work in their own checkouts.
 
 | Command | What it does |
 |---|---|
@@ -287,8 +305,8 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | `pivot update [vX.Y.Z] [--dry-run]` / `pivot update --from <folder> [--dry-run]` | Activate or preview a published release. |
 | `pivot rollback [--expect vX.Y.Z]` | Activate the retained previous release, optionally asserting its tag. |
 | `pivot status` | Show the installed artifact, loaded service and offline snapshot separately. |
-| `pivot status --install` | Identify a release installation or source checkout. Verify release links, archive hashes, embedded commits and archived files (not npm dependencies); exit `1` with a repair hint on a problem. |
-| `pivot version` / `pivot --version` | Print the installed tag and commit and the Node.js and Pi minimums, without loading config. |
+| `pivot status --install` | Identify a release installation or source checkout. Verify release links, archive hashes, embedded commits and archived files (not installed dependencies); exit `1` with a repair hint on a problem. |
+| `pivot version` / `pivot --version` | Print the installed tag and commit and the Node.js, Pi and pnpm minimums, without loading config. |
 | `pivot uninstall --yes [--stop]` | Remove the release directory, its LaunchAgent definition and the launcher at the documented path. Refuse a loaded service without `--stop`. Keep config, SQLite and backups. |
 | `pivot setup <entryId>` | Write extension settings through setup prompts. |
 | `pivot check-config` | Validate settings, model access and extensions offline. |
@@ -298,4 +316,4 @@ The launcher runs the active release's host tools. The existing npm commands sti
 | `pivot migrate [--settings-only]` | Migrate the instance layout or rewrite only config keys. |
 | `pivot --help` | List commands without an installation. Each command has `--help`. |
 
-Use npm scripts to run from a worktree. `PIVOT_HOME` can select a separate instance for host commands. Installation changes and `launchd` refuse `PIVOT_HOME` and `PIVOT_CONFIG` overrides. The owner runs `install`, `update`, `rollback` and `uninstall` from a terminal, not from a Pivot agent shell. Read-only previews and checks remain available in agent shells. See `scripts/pivot.test.ts` for the temporary-installation and rollback scenarios.
+Use the pnpm scripts to run from a worktree. `PIVOT_HOME` can select a separate instance for host commands. Installation changes and `launchd` refuse `PIVOT_HOME` and `PIVOT_CONFIG` overrides. The owner runs `install`, `update`, `rollback` and `uninstall` from a terminal, not from a Pivot agent shell. Read-only previews and checks remain available in agent shells. See `scripts/pivot.test.ts` for the temporary-installation and rollback scenarios.

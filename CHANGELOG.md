@@ -24,6 +24,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the picture closes either one as Escape and the close button do, with focus back on the card that opened it. The
   diagram viewer keeps its own behaviour and gains the 1:1 button and the click beside the picture
   (`report-picture.e2e.test.ts`).
+- npm is no longer the package manager: the repository installs and runs with pnpm 11, pinned in the root
+  `package.json`, and `package-lock.json` gives way to a `pnpm-lock.yaml` generated from it. One content-addressed store
+  per user makes a worktree's install about ten seconds and 18 MB, and a package imported without being declared now
+  fails the type check instead of resolving by npm's hoisting (`worktree.test.ts`, `110-release-bump.test.ts`,
+  `pivot.test.ts`). npm installs pnpm itself, once per machine, where `docs/environments.md` says so.
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's

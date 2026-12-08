@@ -34,7 +34,7 @@ export interface FailedReceipt {
   readonly lastError?: string;
 }
 
-/** One background shell job still running, for a person reading `npm run status`. */
+/** One background shell job still running, for a person reading `pnpm --filter @pivot/host run status`. */
 export interface RunningJob {
   readonly id: string;
   readonly command: string;

@@ -3,27 +3,24 @@
   "version": "0.3.1",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.8.0",
   "engines": {
     "node": ">=24"
   },
-  "workspaces": [
-    "packages/*",
-    "extensions/*"
-  ],
   "scripts": {
     "typecheck": "node scripts/typecheck.ts",
     "lint": "biome lint --error-on-warnings",
-    "test": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-unit.ts && npm run test:e2e\"",
+    "test": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-unit.ts && pnpm run test:e2e\"",
     "test:unit": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-unit.ts\"",
     "test:e2e": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/test-e2e.ts\"",
     "check:deps": "node scripts/check-deps.ts",
-    "build:console": "npm run build -w @pivot/console",
+    "build:console": "pnpm --filter @pivot/console run build",
     "start": "node packages/host/src/supervisor-cli.ts",
     "start:dev": "PIVOT_HOME=$HOME/.pivot-dev node packages/host/src/supervisor-cli.ts",
-    "start:direct": "[ -e pivot-release.json ] || npm run build:console && node packages/host/src/main.ts",
-    "check": "node extensions/coding-tools/src/machine-slot.ts \"npm run check:static && PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} npm test\"",
-    "check:static": "npm run typecheck && npm run lint && npm run check:deps && npm run check:stale-paths && npm run check:internal-config && npm run check:tests",
-    "check:dev": "node extensions/coding-tools/src/machine-slot.ts \"npm run check:static && node scripts/affected.ts --dev\"",
+    "start:direct": "[ -e pivot-release.json ] || pnpm run build:console && node packages/host/src/main.ts",
+    "check": "node extensions/coding-tools/src/machine-slot.ts \"pnpm run check:static && PIVOT_KILL_SET=${PIVOT_KILL_SET:-merge} NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-${TMPDIR:-/tmp}/pivot-node-compile-cache} pnpm test\"",
+    "check:static": "pnpm run typecheck && pnpm run lint && pnpm run check:deps && pnpm run check:stale-paths && pnpm run check:internal-config && pnpm run check:tests",
+    "check:dev": "node extensions/coding-tools/src/machine-slot.ts \"pnpm run check:static && node scripts/affected.ts --dev\"",
     "check:stale-paths": "node scripts/check-stale-paths.ts",
     "check:internal-config": "node scripts/check-internal-config.ts",
     "check:tests": "node scripts/check-tests.ts",
@@ -35,7 +32,7 @@
     "dev-flow": "node scripts/dev-flow.ts",
     "issues:frontier": "node scripts/issues.ts --frontier",
     "issues:blockers": "node scripts/issues.ts --blockers",
-    "check:changed": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/checked-tree.ts 'npm run check:static && node scripts/affected.ts'\""
+    "check:changed": "node extensions/coding-tools/src/machine-slot.ts \"node scripts/checked-tree.ts 'pnpm run check:static && node scripts/affected.ts'\""
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

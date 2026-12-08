@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only: did the deploy land? Checks that the prod checkout is on the tag's commit, that the port answers
 # GET /api/health with 200, that the environment's log carries "pivot: open" after the deploy, and prints
-# `npm run status`. Prints PASS/FAIL per assertion and exits 1 if any FAILed; changes nothing.
+# `pnpm --filter @pivot/host run status`. Prints PASS/FAIL per assertion and exits 1 if any FAILed; changes nothing.
 #
 #   scripts/release-verify.sh v0.3.0 --checkout "$PIVOT_CHECKOUT" --port 4780
 set -euo pipefail
@@ -124,11 +124,11 @@ echo
 if [[ -n "${PIVOT_HOME:-}" ]]; then
   echo "NOTE  PIVOT_HOME is set in this shell ($PIVOT_HOME): status would read that home, not prod's"
 fi
-if status="$(cd "$checkout" && npm run --silent status -w @pivot/host 2>&1)"; then
-  ok "npm run status answered"
+if status="$(cd "$checkout" && pnpm -s --filter @pivot/host run status 2>&1)"; then
+  ok "pnpm --filter @pivot/host run status answered"
   printf '%s\n' "$status" | head -20 | sed 's/^/          /'
 else
-  bad "npm run status failed:"
+  bad "pnpm --filter @pivot/host run status failed:"
   printf '%s\n' "$status" | head -20 | sed 's/^/          /'
 fi
 echo

@@ -126,8 +126,9 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
     "packages/core/test/kit.ts": undefined,
     // The reload area moved with the directory: a leftover plugins/ path in a stale checkout is nothing the host runs.
     "plugins/messenger/src/rest.ts": undefined,
-    "package-lock.json": "core",
     "package.json": "core",
+    "pnpm-lock.yaml": "core",
+    "pnpm-workspace.yaml": "core",
     "README.md": undefined,
     "docs/environments.md": undefined,
     ".scratch/x/spec.md": undefined,
@@ -154,7 +155,7 @@ test("a change to the supervisor's own code logs that a supervisor restart appli
   const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
   assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
   assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
-  assert.ok(ownCodeLines[0]!.includes("npm run start:dev"));
+  assert.ok(ownCodeLines[0]!.includes("pnpm run start:dev"));
 
   const core = harness();
   core.supervisor.start();

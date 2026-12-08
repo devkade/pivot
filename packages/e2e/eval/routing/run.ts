@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Main Session routing evaluation (contract section 6). A manual measurement: it is NOT part of `npm test`, and no
+// Main Session routing evaluation (contract section 6). A manual measurement: it is NOT part of `pnpm test`, and no
 // package.json script runs it. Run it directly:
 //
 //   node packages/e2e/eval/routing/run.ts --dry --n 2                 offline: scripted faux Main, no model, no network

@@ -29,7 +29,7 @@ before(async () => {
   const done = { status: "completed", startedAt: STARTED, updatedAt: STARTED + 192 * MINUTE, assignments: 2 };
   server = await startConsole({
     tickets: [
-      { ticketId: "T5", title: "Fix the build", ...done, outcome: { state: "ready", text: "The build passes again; the lockfile pins 1.3.0.", evidence: "npm test: 128 pass, 0 fail", endedAt: STARTED + 192 * MINUTE } },
+      { ticketId: "T5", title: "Fix the build", ...done, outcome: { state: "ready", text: "The build passes again; the lockfile pins 1.3.0.", evidence: "pnpm test: 128 pass, 0 fail", endedAt: STARTED + 192 * MINUTE } },
       { ticketId: "T6", title: "Write the notes", ...done, outcome: { state: "ready", text: "The notes are written.", endedAt: STARTED + 192 * MINUTE } },
       { ticketId: "T7", title: "Rewrite the parser", status: "stopped", startedAt: STARTED, updatedAt: STARTED + 50 * MINUTE, assignments: 1 },
       { ticketId: "T8", title: "Tidy the docs", ...done, outcome: { state: "ready", text: "The first pass is done.", endedAt: STARTED + 192 * MINUTE } },
@@ -63,7 +63,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await page.textContent(".ticket-head .ticket-outcome"), "The build passes again; the lockfile pins 1.3.0.");
       for (const part of [".ticket-head .ticket-facts", ".ticket-head .ticket-outcome", ".ticket-head .ticket-evidence > summary"]) assert.ok(await inView(page, part), `${part} shows without scrolling`);
       await page.click(".ticket-head .ticket-evidence > summary");
-      assert.equal(await page.textContent(".ticket-head .ticket-evidence .code"), "npm test: 128 pass, 0 fail");
+      assert.equal(await page.textContent(".ticket-head .ticket-evidence .code"), "pnpm test: 128 pass, 0 fail");
       assert.equal(await label(page, "T5"), "이 Ticket의 Executor에게 (보내면 Ticket이 다시 열립니다)");
     } finally {
       await context.close();

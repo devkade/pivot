@@ -1,7 +1,7 @@
 import type { Cursor, Storage } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 
-// What `npm run usage` reads (host usage.ts prints it): plain facts lifted from the stored entries, tasks and Trigger
+// What `pnpm --filter @pivot/host run usage` reads (host usage.ts prints it): plain facts lifted from the stored entries, tasks and Trigger
 // documents, which Durable keeps for ever, so the history goes back to an instance's first day. Read only, from a
 // snapshot; nothing here opens a Harness or writes. Ids, names, counts, times and costs only: no message text.
 

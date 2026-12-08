@@ -9,7 +9,7 @@ const picture = { type: "table", columns: ["step", "result"], rows: [["build", "
 const parts = {
   how: "Rebuilt the wrapper.",
   changed: { lines: ["+ added.ts", "- removed.ts"], files: ["added.ts"] },
-  commands: [{ command: "npm run check", output: ["2065 pass"] }],
+  commands: [{ command: "pnpm run check", output: ["2065 pass"] }],
   next: {
     question: "Ship it?",
     options: [

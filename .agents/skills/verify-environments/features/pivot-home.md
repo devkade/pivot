@@ -11,13 +11,13 @@
 - `home-config-override` `PIVOT_CONFIG` replaces only the settings file path.
 - `home-relative` a relative `PIVOT_HOME` stops startup.
 - `home-launchd-guard` `launchd-cli` refuses when `PIVOT_HOME` is set.
-- `home-old-layout` a home still holding the pre-role-split files (`bot/pivot.sqlite`, `SOUL.md`, …) exits 78 naming `npm run migrate` instead of opening fresh state.
+- `home-old-layout` a home still holding the pre-role-split files (`bot/pivot.sqlite`, `SOUL.md`, …) exits 78 naming `pnpm --filter @pivot/host run migrate` instead of opening fresh state.
 
 ## How to get to it (user POV)
 
-- Start dev or lab by hand: set `PIVOT_HOME` to a dedicated absolute directory and run `npm start`.
-- Check a deployment: `PIVOT_HOME=<dir> npm run check-config -w @pivot/host`, `... npm run status -w @pivot/host`.
-- Install prod's LaunchAgent: `npm run launchd -w @pivot/host -- install --yes`.
+- Start dev or lab by hand: set `PIVOT_HOME` to a dedicated absolute directory and run `pnpm start`.
+- Check a deployment: `PIVOT_HOME=<dir> pnpm --filter @pivot/host run check-config`, `... pnpm --filter @pivot/host run status`.
+- Install prod's LaunchAgent: `pnpm --filter @pivot/host run launchd install --yes`.
 
 ## Driving it with the verify-environments scripts
 
@@ -32,7 +32,7 @@ Preconditions: `doctor.sh` has no `BAD`; `PIVOT_HOME` unset in the shell.
   - `home-config-override`: `config-override.txt` names `<run>/other-config.json` for the settings, and its models still resolve against the sandbox Pi.
   - `home-relative`: `relative-home.txt` says `PIVOT_HOME must be an absolute path`, exit not 0.
   - `home-launchd-guard`: `launchd-guard.txt` says `PIVOT_HOME is set`, `exit=2`, no `<plist`.
-  - `home-old-layout`: `old-layout.txt` says `npm run migrate` and `exit=78`.
+  - `home-old-layout`: `old-layout.txt` says `pnpm --filter @pivot/host run migrate` and `exit=78`.
 - **Clean up.** Run `$S/stop.sh`; `evidence/` stays, `<run>/pivot` is gone.
 
 ## Gotchas

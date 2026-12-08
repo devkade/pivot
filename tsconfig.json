@@ -8,6 +8,6 @@
     "scripts/**/*.ts"
   ],
   // The console page is a browser app with its own compiler options (DOM, JSX, a bundler's module resolution):
-  // `packages/console/tsconfig.json`, which `npm run typecheck` runs after this one.
+  // `packages/console/tsconfig.json`, which `pnpm run typecheck` runs after this one.
   "exclude": ["packages/console"]
 }

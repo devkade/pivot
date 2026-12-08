@@ -25,7 +25,7 @@ interface JobView {
 /** The reason a Ticket's end kills its jobs; `job-task.ts` reads it to stay silent instead of waking a dead Executor. */
 export const KILLED_BY_TICKET_END = "ticket ended";
 
-/** How many jobs the index keeps after they ended, so the page and `npm run status` can still show a recent one. */
+/** How many jobs the index keeps after they ended, so the page and `pnpm --filter @pivot/host run status` can still show a recent one. */
 export const JOBS_KEPT = 20;
 
 /** Bytes of a job's captured output the delivered message carries. */

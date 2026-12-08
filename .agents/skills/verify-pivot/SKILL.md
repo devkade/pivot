@@ -7,7 +7,7 @@ description: "Verify a Pivot release candidate end to end through real Discord a
 
 Pivot's user surface is a Discord channel: a person @mentions the bot, Pivot opens a thread from that message, Main says in its own words that the work started, runs the work in an Executor Session and posts the result in the thread. This skill runs a second, isolated Pivot host and drives that surface for real: real Discord, real model provider, real Durable SQLite state.
 
-`npm run check` and `packages/e2e` (fake Discord, faux models) prove the code paths; this proves the deployed shape works. For the Ticket period state machine use `verify-ticket-periods` instead.
+`pnpm run check` and `packages/e2e` (fake Discord, faux models) prove the code paths; this proves the deployed shape works. For the Ticket period state machine use `verify-ticket-periods` instead.
 
 All helpers are in `.agents/skills/verify-pivot/scripts/` (run them from anywhere):
 

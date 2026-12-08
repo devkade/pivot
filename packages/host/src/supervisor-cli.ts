@@ -12,7 +12,7 @@ import { isChildMessage, PROCESS_START_ENV, type ProcessStart } from "./supervis
 import { logStamp } from "./log-stamp.ts";
 import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type TailnetKeeper, type TailnetSettings } from "./tailnet.ts";
 
-// What launchd (and `npm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
+// What launchd (and `pnpm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
 const PAGE_DIR = join(REPO, "packages/console/dist");

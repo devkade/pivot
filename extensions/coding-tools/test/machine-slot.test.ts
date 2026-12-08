@@ -188,7 +188,7 @@ test("a background child outlives a slotted command that ends on its own, as it 
   process.kill(pid, "SIGKILL");
 });
 
-// The slot takes a command, then the arguments a caller appended to it: `npm run test:e2e -- --test-name-pattern "a b"`
+// The slot takes a command, then the arguments a caller appended to it: `pnpm run test:e2e -- --test-name-pattern "a b"`
 // hands this entry the pattern as one argument, and joining them with spaces split it into words the inner script then
 // refused, so the suite never started (a review finding on this branch's third head).
 test("an appended argument keeps its spaces and shell characters through the slot", { timeout: 60_000 }, async (t) => {
@@ -207,6 +207,22 @@ test("an appended argument keeps its spaces and shell characters through the slo
     ["[a b c]", "[it's]", "[$HOME]", "[x;y]"],
     "each appended argument arrives whole, and none of it is expanded or split",
   );
+});
+
+// pnpm hands the runner's `--` separator to the script, where npm stripped it: the inner command must not see it.
+test("the runner's -- separator is not passed on as an argument of its own", { timeout: 60_000 }, async (t) => {
+  const { env } = await scratch(t);
+  const command = `sh -c 'for a in "$@"; do echo "[$a]"; done' slot`;
+  const shapes = [
+    ["--"] as string[],
+    ["--", "--base", "origin/dev"] as string[],
+  ].map((appended) => {
+    const result = spawnSync(process.execPath, [MACHINE_SLOT, command, ...appended], { env: { ...env, PIVOT_CHECK_LOCK: "off" }, encoding: "utf8", timeout: 30_000 });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split("\n").filter((line) => line !== "");
+  });
+  // `--` on its own appends nothing; with flags after it, they arrive whole and without the separator in front.
+  assert.deepEqual(shapes, [[], ["[--base]", "[origin/dev]"]], "the separator is dropped and the flags after it are appended as they are");
 });
 
 // A test that never ended held the check lock for about 27 minutes on 2026-12-04.
@@ -247,6 +263,7 @@ test("test suites and checks are heavy; a command that only mentions one is not"
     "sh -c 'node --test'",
     "time npm -w @pivot/core test",
     "pnpm test",
+    "pnpm run check:changed -- --base origin/dev",
     "yarn test",
     "bun test",
   ];
@@ -258,6 +275,7 @@ test("test suites and checks are heavy; a command that only mentions one is not"
     "node scripts/affected.ts --list",
     "echo npm test",
     "npm install",
+    "pnpm run status",
     "cat test/x.test.ts",
     "rg \"npm test\" .",
     "rg -n 'vitest' docs",

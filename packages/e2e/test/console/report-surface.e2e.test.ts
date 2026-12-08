@@ -24,7 +24,7 @@ const content = {
   how: "Rebuilt the wrapper.",
   changed: { lines: ["+ added.ts", "- removed.ts"], files: ["added.ts", "removed.ts"] },
   picture: { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] },
-  commands: [{ command: "npm run check", output: ["2065 pass"] }],
+  commands: [{ command: "pnpm run check", output: ["2065 pass"] }],
   evidence: "the whole test log",
   next: {
     question: "Ship it?",
@@ -95,7 +95,7 @@ for (const { viewport, name } of viewports) {
         const row = `${TICKET} .row.report[data-row-key="r1"]`;
         await page.waitForSelector(`${row} .report-surface`);
         const text = (await page.textContent(row)) ?? "";
-        for (const part of ["The build passes.", "Rebuilt the wrapper.", "+ added.ts", "- removed.ts", "added.ts", "removed.ts", "$ npm run check", "2065 pass", "the whole test log", "Ship it?", "Ship", "merges after review", "추천", "Hold", "waits", "None.", "preview line"]) {
+        for (const part of ["The build passes.", "Rebuilt the wrapper.", "+ added.ts", "- removed.ts", "added.ts", "removed.ts", "$ pnpm run check", "2065 pass", "the whole test log", "Ship it?", "Ship", "merges after review", "추천", "Hold", "waits", "None.", "preview line"]) {
           assert.match(text, new RegExp(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `the surface draws ${part}`);
         }
         assert.equal(await page.locator(`${row} .report-picture[data-picture="table"]`).count(), 1, "the Picture part is the existing table renderer");

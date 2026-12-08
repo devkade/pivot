@@ -23,7 +23,7 @@ check_run_discord_settings "$RUN"
 # `status` names a Ticket by its display id (`<slug>-<16 hex>`, or the bare id); `|| true` keeps a Ticket the snapshot
 # does not list yet from ending the script under pipefail.
 stage_of() {
-  { PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" npm --prefix "$REPO" run --silent status -w @pivot/host 2>/dev/null || true; } \
+  { PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/config.json" pnpm -C "$REPO" -s --filter @pivot/host run status 2>/dev/null || true; } \
     | grep -m1 -E "^  ([a-z0-9-]+-)?$ticket  " | awk '{print $2}' || true
 }
 

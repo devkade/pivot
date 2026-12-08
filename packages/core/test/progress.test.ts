@@ -98,17 +98,17 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     if (call_ === 1) return call("progress", { step: "reading the brief" });
     if (call_ === 2) {
       clock.t += MIN;
-      return call("progress", { step: "running the checks", detail: "npm test" });
+      return call("progress", { step: "running the checks", detail: "pnpm test" });
     }
     if (call_ === 3) {
       clock.t += 15 * MIN;
-      return call("progress", { step: "running the checks", detail: "npm test" });
+      return call("progress", { step: "running the checks", detail: "pnpm test" });
     }
     if (call_ === 4) {
       clock.t += MIN;
-      return call("progress", { step: "running the checks", detail: "npm test" });
+      return call("progress", { step: "running the checks", detail: "pnpm test" });
     }
-    return call("report", { state: "ready", text: "checks pass", evidence: "npm test printed ok" });
+    return call("report", { state: "ready", text: "checks pass", evidence: "pnpm test printed ok" });
   });
   const { extension } = profileExecutor();
   const telemetry = observedTelemetry();
@@ -122,7 +122,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const [ack, first, second, result] = afterStart(messenger.posts(thread));
     assert.equal(ack?.text, MAIN_START, "Main's start line, not a core notice");
     assert.equal(first?.text, "reading the brief", "the first heartbeat is relayed at once");
-    assert.equal(second?.text, "running the checks — npm test (for 16m)", "the next relayed step carries the Assignment's elapsed time");
+    assert.equal(second?.text, "running the checks — pnpm test (for 16m)", "the next relayed step carries the Assignment's elapsed time");
     assert.equal(result?.text, "checks pass", "the result still arrives, exactly once");
     assert.equal(messenger.posts(thread).length, 4, "two heartbeats were relayed: the too-soon and the unchanged ones were dropped");
 
@@ -130,7 +130,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
-    assert.ok(heartbeats[1]!.includes("\nrunning the checks — npm test (for 16m)\n"));
+    assert.ok(heartbeats[1]!.includes("\nrunning the checks — pnpm test (for 16m)\n"));
 
     // What the Executor Session was told, so a model learns the throttle instead of hammering it.
     const skipped = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
