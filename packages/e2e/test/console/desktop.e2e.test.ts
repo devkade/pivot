@@ -139,14 +139,16 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.waitForSelector(".settings-page", { state: "detached" });
       assert.equal(await page.textContent(BODY_TAB_SELECTED), "Fix the build", "the same tab");
 
-      // The job list opens as a body tab; closing it returns to the tab it covered.
+      // The job list opens as a body tab; closing it returns to the tab it covered, not the neighbour a close picks.
+      await page.click('.sidebar .nav-item:has-text("Write the notes")');
+      await page.click('.sidebar .nav-item:has-text("Fix the build")');
       await page.click(".toggle-jobs");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "작업"]);
+      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "작업"]);
       assert.equal(await selectedTab(page), "작업");
       assert.ok(await page.isVisible(".jobs-pane"));
       await page.click('[aria-label="작업 닫기"]');
-      assert.deepEqual(await tabNames(page), ["Fix the build"]);
-      assert.equal(await selectedTab(page), "Fix the build");
+      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
+      assert.equal(await selectedTab(page), "Fix the build", "the tab Jobs covered, not its neighbour Write the notes");
     } finally {
       await context.close();
     }
