@@ -13,7 +13,7 @@ import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
 import { lookOf } from "../state/model.ts";
-import { JOBS, MAIN } from "../state/store.ts";
+import { JOBS, MAIN, viewKey } from "../state/store.ts";
 import { BODY_MIN, fitWidths, INBOX_RAIL, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
 import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 
@@ -180,6 +180,43 @@ export function Desktop() {
   }
 
   useStoreEvent("frame", rememberFocus);
+  // Main's reading line survives a width change. A wider Main re-wraps every row, and the browser's own scroll
+  // anchoring cannot follow it: the scroller's height changes with the column, which switches anchoring off (#334).
+  // The row at the top and its offset are taken before the frame changes and put back after it; a person reading the
+  // newest line stays at the end instead, where a wider column would otherwise leave them behind.
+  const reading = useRef<{ readonly key: string; readonly offset: number } | "end" | undefined>(undefined);
+  const mainScroller = useCallback(() => {
+    const scroller = frame.current?.querySelector<HTMLElement>(`.conv[data-view="${viewKey(MAIN)}"] .conv-scroller`);
+    // A hidden Main has no column: its rows are laid out at no width, so nothing there is worth remembering.
+    return scroller !== null && scroller !== undefined && scroller.getBoundingClientRect().width >= 1 ? scroller : undefined;
+  }, []);
+  const rememberReading = useCallback(() => {
+    const scroller = mainScroller();
+    if (scroller === undefined) return;
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2) {
+      reading.current = "end";
+      return;
+    }
+    const top = scroller.getBoundingClientRect().top;
+    const row = [...scroller.querySelectorAll<HTMLElement>(".conv-rows > [data-row-key]")].find((node) => node.getBoundingClientRect().bottom > top + 1);
+    const key = row?.getAttribute("data-row-key");
+    reading.current = row === undefined || key === null || key === undefined ? undefined : { key, offset: row.getBoundingClientRect().top - top };
+  }, [mainScroller]);
+  useStoreEvent("frame", rememberReading);
+  // Put that back, once the new column has been laid out. Clamped by the scroller's own end either way.
+  useLayoutEffect(() => {
+    const anchor = reading.current;
+    reading.current = undefined;
+    if (anchor === undefined) return;
+    const scroller = mainScroller();
+    if (scroller === undefined) return;
+    if (anchor === "end") {
+      scroller.scrollTop = scroller.scrollHeight;
+      return;
+    }
+    const row = scroller.querySelector<HTMLElement>(`.conv-rows > [data-row-key="${CSS.escape(anchor.key)}"]`);
+    if (row !== null) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
+  });
   // Every Inbox entry point (the sidebar, the palette) ends here; a narrow window opens its overlay too.
   useStoreEvent("inbox", () => {
     rememberFocus();
@@ -279,7 +316,9 @@ export function Desktop() {
   return (
     <div
       ref={frame}
-      className="frame desk relative grid h-full grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'side_body_aux']"
+      // The owner's footer, kept after #404: a 28 px status bar runs the window's bottom under all three columns (D6).
+      // Every region names its cell, so the shell places them rather than the browser's auto-placement.
+      className="frame desk relative grid h-full grid-rows-[minmax(0,1fr)_28px] grid-cols-[var(--side-w)_minmax(0,1fr)_var(--main-w)] [grid-template-areas:'side_body_aux'_'status_status_status']"
       data-narrow={narrow}
       data-main-wide={wide}
       style={columns}
@@ -348,12 +387,9 @@ export function Desktop() {
           <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>
           <TicketList mainItem={false} />
         </div>
-        {/* v24p's sidebar footer: the link, the checks, the job list and settings, and the theme choice. */}
+        {/* v24p's sidebar footer holds the frame's buttons and the instance; the connection, the Health board and the
+            address live in the status bar along the bottom, once, not in both. */}
         <footer className="side-foot flex flex-none flex-col gap-1 border-t border-hair px-2 py-2 font-mono text-xs leading-auto text-mute">
-          <div className="side-status flex min-w-0 items-center gap-2 px-1">
-            <Connection />
-          </div>
-          <div className="px-1"><Health /></div>
           <div className="side-actions flex items-center gap-1">
             <button type="button" className={cx(TB, "toggle-jobs")} title="작업 목록 (본문 탭)" aria-label="작업 목록" onClick={() => actions.open(JOBS)}>
               <Icon name="jobs" />
@@ -364,7 +400,6 @@ export function Desktop() {
             <button type="button" className={cx(TB, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
               <Icon name={dark ? "sun" : "moon"} />
             </button>
-            <Tailnet />
           </div>
           <div className="side-identity min-w-0 px-1 [&>.identity]:border-0 [&>.identity]:p-0">
             <Identity />
@@ -460,7 +495,9 @@ export function Desktop() {
         aria-label="Main"
         className={cx(
           "mainbar flex min-h-0 min-w-0 flex-col border-l border-hair bg-paper",
-          wide ? "z-10 mt-11 [grid-column:2/4]" : "[grid-area:aux]",
+          // Enlarged Main takes the body's columns in the body's own row (#161), starting under the body's bar so
+          // that bar's toggles stay in reach; without the row it falls into an implicit second row below the body.
+          wide ? "z-10 mt-11 [grid-area:1/2/2/4]" : "[grid-area:aux]",
         )}
         hidden={hidden}
       >
@@ -509,6 +546,15 @@ export function Desktop() {
           onFold={() => actions.setMainHidden(true)}
         />
       )}
+      {/* The owner's footer (2026-12-08, kept after #404): one status bar along the frame's bottom, D6, holding the
+          frame's one connection, Health board and address, in the v24p colours and type. The live status line is a
+          separate strip that floats over its middle, not this bar. */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy status bar's region label. */}
+      <footer className="statusbar flex min-w-0 items-center gap-4 overflow-hidden border-t border-hair bg-chrome px-3 font-mono text-xs leading-auto whitespace-nowrap text-mute [grid-area:status]" aria-label="상태 표시줄">
+        <Connection />
+        <Health />
+        <Tailnet />
+      </footer>
     </div>
   );
 }

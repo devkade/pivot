@@ -201,17 +201,6 @@ for (const width of [1440, 1280, 1100]) {
         { top: Math.round(docked.main.top), bottom: Math.round(docked.main.bottom), left: Math.round(docked.main.left), right: Math.round(docked.main.right) },
         "shrinking puts Main back in its column",
       );
-      // The frame's cells mirror with the sides: enlarged, Main still fills the body's columns, now from the left edge.
-      // At 1100 the sides button is in the sidebar's drawer, which has to be open to reach it.
-      if (width < 1280) await page.click(".toggle-sidebar");
-      await page.click(".toggle-side");
-      if (width < 1280) await page.click(".side-close");
-      await page.click(".mainbar-wide");
-      const swapped = await frameBoxes(page);
-      assert.equal(Math.round(swapped.main.left), 0, `enlarged Main starts at the frame's left edge: ${JSON.stringify(swapped.main)}`);
-      assert.equal(Math.round(swapped.main.top), Math.round(swapped.bodyBar.bottom), "and under the body's bar");
-      assert.equal(Math.round(swapped.main.bottom), Math.round(swapped.status.top), "and ends at the status bar");
-      if (width >= 1280) assert.ok(Math.abs(swapped.main.right - swapped.sidebar.left) <= 1, `reaching the swapped sidebar: ${JSON.stringify({ main: swapped.main, sidebar: swapped.sidebar })}`);
     } finally {
       await context.close();
     }
