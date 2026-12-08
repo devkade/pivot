@@ -11,7 +11,7 @@ import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
-import { ReportSurface } from "./surface.tsx";
+import { ReportSurface } from "./report-surface.tsx";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
