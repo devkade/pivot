@@ -264,7 +264,7 @@ test("executors.maxTurns is refused, naming the new place and the migration comm
   const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write(valid({ executors: { maxTurns: 40 } })) }, importPackage }));
   assert.equal(error.code, "invalid");
   assert.match(error.message, /executors\.maxTurns: moved under executors\.builtin/);
-  assert.match(error.message, /npm run migrate/);
+  assert.match(error.message, /pnpm --filter @pivot\/host run migrate/);
 });
 
 test("the old plugins key is refused, naming the new key and the migration command", async () => {
@@ -272,7 +272,7 @@ test("the old plugins key is refused, naming the new key and the migration comma
   const error = await rejection(loadPivotConfig({ env: { PIVOT_CONFIG: await write({ ...rest, plugins: extensions }) }, importPackage }));
   assert.equal(error.code, "invalid");
   assert.match(error.message, /plugins: renamed to "extensions"/);
-  assert.match(error.message, /npm run migrate -w @pivot\/host/);
+  assert.match(error.message, /pnpm --filter @pivot\/host run migrate/);
 });
 
 test("an unknown key under executors.builtin is refused with its path, so a typo never silently does nothing", async () => {
@@ -345,7 +345,7 @@ test("main.replyGuard is refused, naming the migration command, and a file witho
     const error = await rejection(loadPivotConfig({ env: await env(patch), importPackage }));
     assert.equal(error.code, "invalid");
     assert.match(error.message, /main\.replyGuard: removed/);
-    assert.match(error.message, /npm run migrate -w @pivot\/host -- --settings-only/);
+    assert.match(error.message, /pnpm --filter @pivot\/host run migrate --settings-only/);
   }
 });
 

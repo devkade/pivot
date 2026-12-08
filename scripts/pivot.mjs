@@ -32,6 +32,7 @@ const archive = "pivot-runtime.tar.gz";
 const manifest = "pivot-release.json";
 const minimumNode = 24;
 const minimumPi = "1.5.0";
+const minimumPnpm = "11";
 const releaseWrites = new Set(["install", "update", "rollback", "uninstall"]);
 
 class CliError extends Error {
@@ -255,7 +256,12 @@ function unpackRelease(scratch, verified) {
   }
   writeFileSync(join(dir, manifest), JSON.stringify(verified.identity), { flag: "wx" });
   writeFileSync(join(dir, archive), verified.bytes, { flag: "wx" });
-  mustRun("npm", ["ci", "--omit=dev", "--ignore-scripts"], { cwd: dir });
+  // The release carries its own lock and installs from it alone, so the machine needs pnpm: say so here, where the
+  // command is missing, instead of failing at the next start.
+  if (execute("pnpm", ["--version"], { capture: true }).code !== 0) {
+    throw new CliError("pnpm is required to install a release: install pnpm 11 and run this again (see docs/environments.md)");
+  }
+  mustRun("pnpm", ["install", "--prod", "--frozen-lockfile", "--ignore-scripts"], { cwd: dir });
   return dir;
 }
 
@@ -569,7 +575,7 @@ async function main([name, ...args]) {
   if (name === "version" || name === "--version") {
     if (release) printVersion(release);
     else console.log("installed: none");
-    console.log(`runtime minimums: Node.js >=${minimumNode}; pi >=${minimumPi}`);
+    console.log(`runtime minimums: Node.js >=${minimumNode}; pi >=${minimumPi}; pnpm ${minimumPnpm}`);
     return;
   }
   if (!release) throw new CliError("no installed release; run pivot install first");

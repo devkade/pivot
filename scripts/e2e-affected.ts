@@ -93,7 +93,7 @@ export function select(verdicts: readonly Verdict[]): Selection {
 
 // The console suite drives the page in a real browser and is the heaviest and most load-sensitive e2e suite. A
 // per-change run leaves it out unless asked (`--with-console` or PIVOT_E2E_CONSOLE=1) or unless the change edits the
-// suite itself; the full run after merges (`npm run check`, `npm run test:e2e`, CI on a push) always includes it.
+// suite itself; the full run after merges (`pnpm run check`, `pnpm run test:e2e`, CI on a push) always includes it.
 export const CONSOLE_SUITE = "console";
 
 export function consoleWanted(args: readonly string[], env: NodeJS.ProcessEnv = process.env, changed: readonly string[] = []): boolean {

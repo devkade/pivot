@@ -23,7 +23,7 @@ test("a release tag push runs the tag's gate, and nothing else triggers it", () 
 test("the suite job runs after the cheap tag gate, not beside it", () => {
   const text = workflow("release.yml");
   assert.match(text, /check:\n {4}needs: verify/, "a tag with a wrong version does not spend 10 minutes on a suite");
-  assert.match(text, /npm run check\b/);
+  assert.match(text, /pnpm run check\b/);
   assert.match(text, /PIVOT_KILL_SET: all/, "deploy.sh runs every kill test; the tag is verified the same way");
 });
 

@@ -6,13 +6,13 @@ import { e2eArgs } from "./test-e2e.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 
-// `npm run test:e2e -- <flags>` appends the flags to the package script's own command line, so they arrive at
+// `pnpm run test:e2e -- <flags>` appends the flags to the package script's own command line, so they arrive at
 // `scripts/test-e2e.ts` as bare arguments with no `--` of their own. The script refused them and the suite never ran.
-test("the arguments `npm run test:e2e -- <flags>` forwards are accepted, not refused", () => {
+test("the arguments `pnpm run test:e2e -- <flags>` forwards are accepted, not refused", () => {
   const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
   assert.match(scripts["test:e2e"] ?? "", /machine-slot\.ts "node scripts\/test-e2e\.ts"/, "test:e2e goes through the slot");
 
-  // The slots's own `main` joins its argv onto the command, so what reaches this script is exactly what npm appended.
+  // The slot's own `main` joins its argv onto the command, so what reaches this script is exactly what npm appended.
   for (const argv of [["--test-shard=1/2"], ["--test-concurrency=2", "--test-timeout=1000"], ["--", "--test-shard=1/2"]]) {
     const parsed = e2eArgs(argv);
     assert.equal(parsed.error, undefined, `${argv.join(" ")} was refused: ${parsed.error}`);

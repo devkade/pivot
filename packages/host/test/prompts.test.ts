@@ -135,7 +135,7 @@ test("loadPrompts: a home of the old layout stops with a ConfigError naming the 
       assert.ok(error instanceof ConfigError);
       assert.equal(error.code, "layout");
       assert.ok(error.message.includes("SOUL.md"));
-      assert.ok(error.message.includes("npm run migrate"), "the message names the command that fixes it");
+      assert.ok(error.message.includes("pnpm --filter @pivot/host run migrate"), "the message names the command that fixes it");
       return true;
     },
   );

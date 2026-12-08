@@ -3,7 +3,7 @@
 // contract an extension package runs in its own `test/contract.test.ts`.
 // Run it alone from the repository root:
 //   node --test packages/extension-api/test/examples/01-minimal-extension.test.ts
-// The unit suite (`npm run test:unit`, and CI) runs it with every other extension-api test.
+// The unit suite (`pnpm run test:unit`, and CI) runs it with every other extension-api test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";

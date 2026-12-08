@@ -15,7 +15,7 @@ import { clockAt, mainForReads, T0, type MainReads } from "./read-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 // `read_tickets` shows what an open Ticket's Executor is doing, from Durable's run and task records, so Main can tell a
-// Ticket that is still working (a long `npm test`, say) from one where nothing runs. Nothing here comes from a Report.
+// Ticket that is still working (a long `pnpm test`, say) from one where nothing runs. Nothing here comes from a Report.
 
 const MINUTE = 60_000;
 
@@ -188,7 +188,7 @@ test("an external Executor in flight reports unavailable activity in both list a
 
 // The text before activity existed, by `find_tickets` and `read_ticket` on main for these very inputs: list and detail
 // mode keep every line of it, and add only the `activity:` line of an open Ticket.
-const BUILD_ACTIVITY: TicketActivity = { run: { turns: 87, maxTurns: 120, tool: { name: "bash", since: T0, argument: "npm run test:unit" } } };
+const BUILD_ACTIVITY: TicketActivity = { run: { turns: 87, maxTurns: 120, tool: { name: "bash", since: T0, argument: "pnpm run test:unit" } } };
 const OPEN_ITEM = {
   ticketId: "0000000000000001",
   displayId: "long-build-0000000000000001",
@@ -237,9 +237,9 @@ const BEFORE_DETAIL = [
 const withLine = (lines: readonly string[], at: number, line: string): string => [...lines.slice(0, at), line, ...lines.slice(at)].join("\n");
 
 test("TA3: list and detail mode are the old find_tickets and read_ticket text plus one activity line for an open Ticket", () => {
-  assert.equal(formatPage(PAGE), withLine(BEFORE_LIST, 5, '  activity: bash "npm run test:unit" for 18m; turn 87/120'));
+  assert.equal(formatPage(PAGE), withLine(BEFORE_LIST, 5, '  activity: bash "pnpm run test:unit" for 18m; turn 87/120'));
   const view = { ...OPEN_ITEM, brief: "Run the long build\nand report", latestReport: { ticketId: OPEN_ITEM.ticketId, state: "progress", text: "running the unit suite", receivedAt: T0 + MINUTE } } as never;
-  assert.equal(formatTicket(view, T0 + 18 * MINUTE), withLine(BEFORE_DETAIL, 5, 'activity: turn 87/120; in flight: bash "npm run test:unit" for 18m'));
+  assert.equal(formatTicket(view, T0 + 18 * MINUTE), withLine(BEFORE_DETAIL, 5, 'activity: turn 87/120; in flight: bash "pnpm run test:unit" for 18m'));
   const ended = { ...(view as object), status: "completed", stage: "completed", activity: undefined } as never;
   assert.equal(formatTicket(ended, T0).includes("activity:"), false, "an ended Ticket has no activity line");
 });

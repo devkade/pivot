@@ -26,7 +26,7 @@ test("node --test gets a default concurrency cap and test timeout that the envir
   assert.throws(() => testRunnerArgs([], { PIVOT_TEST_CONCURRENCY: "0" }), /not a positive whole number/);
   assert.throws(() => testRunnerArgs([], { PIVOT_TEST_TIMEOUT_MS: "soon" }), /not a positive whole number/);
   const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-  // test:e2e goes through a script that passes the same flags, so `npm run test:e2e -- --test-shard=1/2` reaches it too.
+  // test:e2e goes through a script that passes the same flags, so `pnpm run test:e2e -- --test-shard=1/2` reaches it too.
   assert.match(scripts["test:e2e"] ?? "", /machine-slot\.ts "node scripts\/test-e2e\.ts"/);
 });
 
@@ -53,7 +53,7 @@ test("a messenger change reaches the messenger, the host that assembles it, and 
 });
 
 test("a path no package owns selects everything; docs and records select nothing", () => {
-  assert.equal(reach(["package-lock.json"], all), ALL);
+  assert.equal(reach(["pnpm-lock.yaml"], all), ALL);
   const quiet = explain(["docs/roadmap.md", ".scratch/ci/spec.md", "AGENTS.md", "packages/core/test/stop.test.ts"], all);
   assert.deepEqual(quiet.slice(0, 3).map((entry) => (entry.packages === ALL ? -1 : entry.packages.size)), [0, 0, 0]);
   assert.deepEqual([...(quiet[3]!.packages as ReadonlySet<string>)].sort(), ["packages/core", "packages/e2e", "packages/host"], "a core test still runs on a host change");
@@ -63,7 +63,7 @@ test("the TLA+ models and the lint config select no unit test; the root manifest
   const quiet = explain(["verification/ticket-lifecycle/PivotTickets.tla", "verification/ticket-periods/sync-check.sh", "biome.jsonc"], all);
   assert.deepEqual(quiet.map((entry) => (entry.packages === ALL ? -1 : entry.packages.size)), [0, 0, 0]);
   assert.equal(explain(["package.json"], all)[0]!.packages, ALL);
-  assert.equal(explain(["package-lock.json"], all)[0]!.packages, ALL);
+  assert.equal(explain(["pnpm-lock.yaml"], all)[0]!.packages, ALL);
 });
 
 test("the overview runs the core's tests, which pin its core API list", () => {

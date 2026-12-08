@@ -342,11 +342,14 @@ export function isHeavy(command: string): boolean {
 }
 
 async function main(): Promise<number> {
-  // The first argument is the command; anything after it is what a caller appended (npm appends `npm run x -- <flags>`
-  // to the script's own command line). Those are re-quoted one by one instead of joined with spaces: a value with a space
-  // in it, `--test-name-pattern "a test name"`, otherwise splits into words the inner script then refuses, and the suite
-  // never starts (a review finding on this branch's third head).
-  const [first, ...rest] = process.argv.slice(2);
+  // The first argument is the command; anything after it is what a caller appended (`pnpm run x -- <flags>` reaches the
+  // script's own command line with the flags). Those are re-quoted one by one instead of joined with spaces: a value with
+  // a space in it, `--test-name-pattern "a test name"`, otherwise splits into words the inner script then refuses, and
+  // the suite never starts (a review finding on this branch's third head). The runner hands over the `--` separator
+  // itself, where npm dropped it, so it is taken off here: with it, `pnpm run check:changed -- --base origin/dev` would
+  // append a `--` to the command line and the inner script would read every flag after it as a test runner's.
+  const [first, ...appended] = process.argv.slice(2);
+  const rest = appended[0] === "--" ? appended.slice(1) : appended;
   const command = first === undefined ? "" : [first, ...rest.map(quote)].join(" ");
   if (command.trim() === "") {
     console.error(`usage: node ${MACHINE_SLOT} "<shell command>" [<argument>…]`);

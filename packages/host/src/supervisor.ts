@@ -36,7 +36,7 @@ function isSupervisorOwnFile(path: string): boolean {
   return SUPERVISOR_OWN_FILES.has(path);
 }
 
-const SUPERVISOR_RESTART_HINT = "restart the supervisor (launchctl kickstart -k, or Ctrl-C and npm run start:dev)";
+const SUPERVISOR_RESTART_HINT = "restart the supervisor (launchctl kickstart -k, or Ctrl-C and pnpm run start:dev)";
 
 // What a path (relative to the repository root, `/`-separated) changes. Undefined: nothing the host runs.
 export function classifyChange(path: string): ChangeKind | undefined {
@@ -46,7 +46,8 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (parts.some((part) => part === "node_modules" || part === "test" || part.startsWith("."))) return undefined;
   // The console page's build output: the gate writes it, so it is no change of its own.
   if (parts[0] === "packages" && parts[1] === "console" && parts[2] === "dist") return undefined;
-  if (parts.length === 1) return ["package.json", "package-lock.json", "tsconfig.json"].includes(name) ? "core" : undefined;
+  // The lock and the workspace list change what is installed, so the process is rebuilt like a changed manifest is.
+  if (parts.length === 1) return ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json"].includes(name) ? "core" : undefined;
   const [area, pkg] = parts;
   if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";
   // The end-to-end harness runs in its own process; the host never loads it.

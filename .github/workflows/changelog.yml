@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # No `npm ci`: the gate reads git and one file, and runs on the Node the setup step installs.
+      # No install: the gate reads git and one file, and runs on the Node the setup step installs.
       # The base holds the sections recorded after their tag (`## 0.2.0`, #96), which no tag carries: the pull request's
       # target branch, or on a push to dev or main the commit the push replaced.
       - name: released sections are unchanged

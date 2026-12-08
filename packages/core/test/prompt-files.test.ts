@@ -187,7 +187,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     resumeFaulted: messages.resumeText(trigger, "faulted"),
     answerText: messages.answerText(trigger, questions),
     // S10: a heartbeat's words, with elapsed time and a blocker.
-    progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
+    progressText: messages.progressText({ step: "running the checks", detail: "pnpm test" }, 6 * 60_000),
     progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),

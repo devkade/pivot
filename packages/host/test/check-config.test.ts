@@ -114,7 +114,7 @@ test("check-config: a home of the old layout fails one line naming the migration
   const lines = await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) });
   assert.equal(failed(lines).length, 1);
   assert.match(failed(lines)[0]!, /old layout/);
-  assert.match(failed(lines)[0]!, /npm run migrate/);
+  assert.match(failed(lines)[0]!, /pnpm --filter @pivot\/host run migrate/);
   assert.ok(!JSON.stringify(lines).includes("be kind"), "the file's content never appears");
 });
 

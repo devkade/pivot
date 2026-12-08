@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// The Ticket a thread started, read from `npm run status`: the display id on the line above `start discord:<thread>`.
+// The Ticket a thread started, read from `pnpm --filter @pivot/host run status`: the display id on the line above `start discord:<thread>`.
 // Pivot posts no fixed line when a Ticket opens (Main's own reply is the first message, in its own words), so the id comes
 // from Pivot's state, never from matching words in the thread.
-//   npm run --silent status -w @pivot/host | node ticket-of.ts <thread-id>
+//   pnpm --filter @pivot/host run status | node ticket-of.ts <thread-id>
 // Prints `<16 hex>` and exits 0, or exits 1 when no Ticket started in that thread yet.
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +20,7 @@ export function ticketOf(statusText: string, threadId: string): string | undefin
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const thread = process.argv[2];
   if (!thread) {
-    console.error("usage: npm run --silent status -w @pivot/host | node ticket-of.ts <thread-id>");
+    console.error("usage: pnpm --filter @pivot/host run status | node ticket-of.ts <thread-id>");
     process.exit(2);
   }
   let text = "";

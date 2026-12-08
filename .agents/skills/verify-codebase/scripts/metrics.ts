@@ -211,7 +211,7 @@ interface Branch {
   notRun?: string;
 }
 const unit = (glob: string): readonly string[] => ["node", "--test", glob];
-// The unit areas are the ones `npm run test:unit` runs (scripts/test-unit.ts reads them from the workspaces), so a new
+// The unit areas are the ones `pnpm run test:unit` runs (scripts/test-unit.ts reads them from the workspaces), so a new
 // package with a test directory gets a row without an edit here. What each area touches is known only for these.
 const { unitAreas } = (await import(pathToFileURL(join(root, "scripts", "test-unit.ts")).href)) as {
   unitAreas: (root: string) => readonly { readonly dir: string; readonly files: readonly string[] }[];
@@ -231,17 +231,17 @@ const areaName = (dir: string): string => (dir === "scripts" ? "scripts" : dir.s
 const UNIT_CI = "PR: the areas its change reaches (scripts/affected.ts); push: all";
 const checkDepsRules = /Rule = ([^;]+);/.exec(readFileSync(join(root, "scripts", "check-deps.ts"), "utf8"))?.[1]?.match(/"B[^"]+"/g) ?? [];
 const branches: Branch[] = [
-  { id: "typecheck", command: "npm run typecheck", touches: "types only", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "typecheck"] } },
+  { id: "typecheck", command: "pnpm run typecheck", touches: "types only", inCi: "every PR", run: { mode: "fast", argv: ["pnpm", "run", "-s", "typecheck"] } },
   {
     id: "check:deps",
-    command: "npm run check:deps",
+    command: "pnpm run check:deps",
     touches: `source text (boundary rules ${checkDepsRules.length > 0 ? `${checkDepsRules[0]!.slice(1, -1)}-${checkDepsRules.at(-1)!.slice(1, -1)}` : "B*"})`,
     inCi: "every PR",
-    run: { mode: "fast", argv: ["npm", "run", "-s", "check:deps"] },
+    run: { mode: "fast", argv: ["pnpm", "run", "-s", "check:deps"] },
   },
-  { id: "check:stale-paths", command: "npm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:stale-paths"] } },
-  { id: "check:internal-config", command: "npm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["npm", "run", "-s", "check:internal-config"] } },
-  { id: "check:tests", command: "npm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["npm", "run", "-s", "check:tests"] } },
+  { id: "check:stale-paths", command: "pnpm run check:stale-paths", touches: "source and doc text (S1-S4)", inCi: "every PR", run: { mode: "fast", argv: ["pnpm", "run", "-s", "check:stale-paths"] } },
+  { id: "check:internal-config", command: "pnpm run check:internal-config", touches: "repository text (machine-specific configuration)", inCi: "check workflow", run: { mode: "fast", argv: ["pnpm", "run", "-s", "check:internal-config"] } },
+  { id: "check:tests", command: "pnpm run check:tests", touches: "test source text (assertions that cannot fail, fakes nothing receives), against a baseline", inCi: "every PR", run: { mode: "fast", argv: ["pnpm", "run", "-s", "check:tests"] } },
   ...unitAreas(root).map(
     (area): Branch => ({
       id: `unit:${areaName(area.dir)}`,
@@ -253,7 +253,7 @@ const branches: Branch[] = [
   ),
   {
     id: "e2e",
-    command: "npm run test:e2e",
+    command: "pnpm run test:e2e",
     touches: "real child processes, real SIGKILL and SQLite, and real Chrome driving the page (console suite); fake Discord, scripted models",
     inCi: "PR: the suites its change reaches (scripts/e2e-affected.ts), the console browser suite only with --with-console; push: all; 1 repeat, merge kill set, 4 shards",
     run: { mode: "full", argv: unit("packages/e2e/test/**/*.test.ts"), env: { NODE_COMPILE_CACHE: join(tmpdir(), "pivot-node-compile-cache") } },

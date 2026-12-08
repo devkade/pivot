@@ -19,11 +19,12 @@ const dir = resolve(output);
 mkdirSync(dir, { mode: 0o700 });
 const archive = join(dir, "pivot-runtime.tar.gz");
 
-// The console page is built from the tagged tree, in a scratch copy of it with its own `npm ci`, so the release carries
-// what that tag builds to and not what a working tree happens to hold. The install names `--include=dev` because the
-// page's build tools are devDependencies and a production or omit-dev setting in the environment would drop them. The three files go into the archive beside the
-// tree's own entries (`git archive --add-file`), which keeps the commit id the archive records. A tag from before the
-// page had a build has no console package and adds nothing. The scratch copy is removed whether or not any step of
+// The console page is built from the tagged tree, in a scratch copy of it with its own install, so the release carries
+// what that tag builds to and not what a working tree happens to hold. The install keeps the page's build tools, which
+// are devDependencies: pnpm installs them unless `--prod` is passed and ignores npm's omit settings in the environment,
+// so no flag has to hold against a shell that exports NODE_ENV=production. The three files go into the archive beside
+// the tree's own entries (`git archive --add-file`), which keeps the commit id the archive records. A tag from before
+// the page had a build has no console package and adds nothing. The scratch copy is removed whether or not any step of
 // extracting it, installing in it, building the page or writing the archive failed.
 const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css"];
 function hasPage() {
@@ -39,18 +40,19 @@ function buildPage(scratch) {
   const tree = join(scratch, "tree.tar");
   execFileSync("git", ["archive", "--format=tar", `--output=${tree}`, commit], { cwd: root, stdio: "inherit" });
   execFileSync("tar", ["-xf", tree, "-C", scratch], { stdio: "inherit" });
-  execFileSync("npm", ["ci", "--ignore-scripts", "--include=dev"], { cwd: scratch, stdio: "inherit" });
-  execFileSync("npm", ["run", "build", "-w", "@pivot/console"], { cwd: scratch, stdio: "inherit" });
+  execFileSync("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd: scratch, stdio: "inherit" });
+  execFileSync("pnpm", ["--filter", "@pivot/console", "run", "build"], { cwd: scratch, stdio: "inherit" });
   return join(scratch, "packages", "console", "dist");
 }
 
 const scratch = hasPage() ? mkdtempSync(join(tmpdir(), "pivot-release-page-")) : undefined;
 try {
   const dist = scratch === undefined ? undefined : buildPage(scratch);
-  // Keep all workspace manifests for npm ci, but not tests, history, or contributor tooling.
+  // Keep all workspace manifests, the workspace list and the lock for the release's own install, but not tests, history,
+  // or contributor tooling.
   const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...FIXED_PAGE_FILES.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
-    "package.json", "package-lock.json", "packages", "extensions", "scripts/deploy.sh",
+    "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "packages", "extensions", "scripts/deploy.sh",
     ":(exclude,glob)**/test/**"], { cwd: root, stdio: "inherit" });
 } finally {
   if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });

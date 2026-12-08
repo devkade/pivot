@@ -66,7 +66,7 @@ Run it before a merge, at the end of a long session, and whenever a person asks 
 
 1. Collect events from the session or the branch: tool calls that failed, work tried twice for the same goal, a person's correction ("not that", "you missed"), a done claim that a later check contradicted, an item of the request left out, steps run in series that could have run at once.
 2. For each event with a cause in this repo's structure, write or extend a record (step 1). Skip luck and one-offs.
-3. List what is open: `gh issue list --label area:mistakes` (and `npm run issues:frontier` for what can start).
+3. List what is open: `gh issue list --label area:mistakes` (and `pnpm run issues --frontier` for what can start).
 4. For each open record: decide (step 2) and apply (step 3), or move it to `needs-info` with the missing evidence named, or close it as `wontfix` with the reason.
 5. Read "Rules no check enforces" in `AGENTS.md` once: a line a check could now hold becomes that check, and the line goes.
 

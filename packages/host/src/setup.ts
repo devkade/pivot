@@ -43,7 +43,7 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
   }
   const [entryId, ...extra] = positional;
   if (entryId === undefined || extra.length > 0) {
-    throw new HostSetupError("usage: npm run setup -w @pivot/host -- <entryId> [--package <name>] [--instance <name>] [--<option> <value>...]");
+    throw new HostSetupError("usage: pnpm --filter @pivot/host run setup <entryId> [--package <name>] [--instance <name>] [--<option> <value>...]");
   }
   return { entryId, flags };
 }

@@ -99,14 +99,14 @@ test("an answer still being written draws the marker it has not closed yet as wh
   assert.match(renderStreaming("Here is **bold"), /<strong>bold<\/strong>/);
   assert.match(renderStreaming("Use *it and _it"), /<em>it<\/em>/);
   assert.match(renderStreaming("a ~~gone"), /<del>gone<\/del>/);
-  assert.match(renderStreaming("run `npm test"), /<code>npm test<\/code>/);
+  assert.match(renderStreaming("run `pnpm test"), /<code>pnpm test<\/code>/);
 });
 
 test("a committed answer keeps a marker that never closed as text", () => {
   assert.doesNotMatch(render("Here is **bold"), /<strong>/);
   assert.match(render("Here is **bold"), /\*\*bold/);
-  assert.doesNotMatch(render("run `npm test"), /<code>npm test<\/code>/);
-  assert.match(render("run `npm test"), /`npm test/);
+  assert.doesNotMatch(render("run `pnpm test"), /<code>pnpm test<\/code>/);
+  assert.match(render("run `pnpm test"), /`pnpm test/);
 });
 
 test("an open fence is a code block while it streams, with no closing marker invented inside it", () => {

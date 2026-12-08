@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The whole e2e suite: `npm run test:e2e [-- <node --test flags>]`. It goes through the machine's slot (machine-slot.ts,
+// The whole e2e suite: `pnpm run test:e2e [-- <node --test flags>]`. It goes through the machine's slot (machine-slot.ts,
 // around this script in package.json) and through the same flags every other test script passes, so a run can name its
-// own `--test-concurrency`, `--test-timeout` or `--test-shard` and keep it. `npm run check` reaches it through `npm test`.
+// own `--test-concurrency`, `--test-timeout` or `--test-shard` and keep it. `pnpm run check` reaches it through `pnpm test`.
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import { withoutRepository } from "./git-env.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// What `node --test` accepts from a caller here. `npm run test:e2e -- <flags>` appends the flags to the package
+// What `node --test` accepts from a caller here. `pnpm run test:e2e -- <flags>` appends the flags to the package
 // script's own command line, so they arrive as bare arguments with no `--` of their own: a `--`-only reading refused
 // every one of them and the suite never ran (a failed review finding on the first commit of this branch).
 const TEST_FLAG = /^--test(-|$)/;

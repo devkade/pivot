@@ -405,7 +405,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
 
   // 5. What the person has to do by hand.
   if (paths.homeDir === join(home, ".pivot")) {
-    log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, npm run launchd -w @pivot/host -- install --yes");
+    log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, pnpm --filter @pivot/host run launchd install --yes");
   }
   if (await exists(join(agentDir, "work"))) {
     log(`note  ${ticketWorkRoot(agentDir)} is where new Tickets run; agent/work/ is left alone, because an existing Ticket keeps its stored cwd`);

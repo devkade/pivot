@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 // how often a run was retried, how many failed within seconds (a billing stop's signature), and what the independent review found. GitHub is the record
 // for all of it (an Executor's own account of its PR is not read); review findings come from the PR body's line
 // `Review findings: high N, medium N, low N`, which PRs written to the workflow carry. Read-only: `gh` list and GET calls only.
-// `npm run dev-flow [-- --limit N]`.
+// `pnpm run dev-flow [--limit N]`.
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

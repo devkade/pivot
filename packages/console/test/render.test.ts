@@ -272,13 +272,13 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   const relay = [
     "[report ticket t1] state: ready; reply in thread discord:1",
     "**Done**\n- one\n- two",
-    "evidence: npm test: 3 pass",
+    "evidence: pnpm test: 3 pass",
     "question q1 (blocking): which one?",
     "status: working",
     "title: Fix the thing",
     "threads: start discord:1; attached discord:2",
   ].join("\n");
-  const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "npm test: 3 pass" } });
+  const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "pnpm test: 3 pass" } });
   const { root } = draw([report]);
   const row = only(root, "report");
   assert.equal(only(row, "chip").textContent, "Ready");
@@ -289,7 +289,7 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
     "the Report's Markdown draws as elements, not as an HTML string",
   );
   assert.equal(body.textContent, "Doneonetwo");
-  assert.equal(only(row, "report-evidence").textContent, "근거npm test: 3 pass");
+  assert.equal(only(row, "report-evidence").textContent, "근거pnpm test: 3 pass");
   for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
 });
 
@@ -336,7 +336,7 @@ test("the answer being written draws each text block once, in order, and no thin
 });
 
 test("a finished Ticket's result draws a code block with its own copy button", () => {
-  const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\nnpm test\n```", evidence: undefined, resumes: false };
+  const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\npnpm test\n```", evidence: undefined, resumes: false };
   const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
   const copy = only(outcome, "copy");
   assert.equal(copy.tagName.toLowerCase(), "button");

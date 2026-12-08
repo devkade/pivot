@@ -374,7 +374,7 @@ test("98d98d1e: unanswered cutoffs continue within their own budget unless the r
 
 test("a ready Report still ends the Ticket: no continue and no nudge follows", async () => {
   const { adapter, reports, base } = harness();
-  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test ok" }]);
+  adapter.driver.script("t1", [{ state: "ready", text: "done", evidence: "pnpm test ok" }]);
   await adapter.extension.start(makeAssignment({ ticketId: "t1" }), base);
   await adapter.driver.settle();
   assert.deepEqual(adapter.conversationFor("t1").submissions.map((s) => s.submissionKey), ["assign:1"]);

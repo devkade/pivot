@@ -8,9 +8,9 @@ description: "Verify that an isolated Pivot instance keeps its state separate an
 Pivot can run separate release, development and lab instances ([docs/environments.md](../../../docs/environments.md)). This skill proves two things without changing the default instance:
 
 1. **`PIVOT_HOME` isolates a whole instance.** A real host process starts under a sandbox `PIVOT_HOME` and everything it writes lands there; prod's directories gain and lose no names.
-2. **Release artifacts install, update and roll back.** The launcher tests build real archives and use local tags, npm, and SQLite, with simulated GitHub downloads and launchd in a temporary HOME.
+2. **Release artifacts install, update and roll back.** The launcher tests build real archives and use local tags, pnpm, and SQLite, with simulated GitHub downloads and launchd in a temporary HOME.
 
-`npm run check` covers the unit tests (`packages/host/test/paths.test.ts`); this runs the real processes and the real script. For Discord end to end use `verify-pivot`; this skill needs no Discord, no model and no network.
+`pnpm run check` covers the unit tests (`packages/host/test/paths.test.ts`); this runs the real processes and the real script. For Discord end to end use `verify-pivot`; this skill needs no Discord, no model and no network.
 
 Scripts are in `.agents/skills/verify-environments/scripts/` (run from anywhere; `S=` below):
 

@@ -45,7 +45,7 @@ Read every TLC result, including a counterexample, with the pstack `/statechart`
 
 ## Companion lifecycle models
 
-Run [`verification/ticket-lifecycle/run.sh`](../../../verification/ticket-lifecycle/run.sh) manually. It uses the same pinned TLC and Java setup as the period runner. It is not part of `npm check`.
+Run [`verification/ticket-lifecycle/run.sh`](../../../verification/ticket-lifecycle/run.sh) manually. It uses the same pinned TLC and Java setup as the period runner. It is not part of `pnpm check`.
 
 - `PivotTickets.tla` models up to two Tickets sharing one available Executor with `maxSessions = 1`. Recovery overlaps resumed Durable phases, Main, and the Executor. Liveness assumes weak fairness for internal steps and none for the `RESUME_WAIT_MS` and `STOP_WAIT_MS` timers. The model omits non-ending Reports, retries, task faults (including a failed thread opening), foreign aborts, Recovery stop timeouts, compaction, jobs, and Watchdogs. It allows one live delivery entry per period and treats the Recovery scan and extension stop with lane abort as atomic. The suite does not check liveness for two Tickets and crashes together.
 - `RouterOutbox.tla` models one Thread with Main's reply, a held opening line, Discord nonce and history dedupe, one `/api/deliver` hand-over, and the console resending it with the same ID. It allows three send attempts and two crashes, and omits backoff timing and planned threads whose opening is still pending or failed.

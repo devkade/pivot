@@ -31,7 +31,7 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const parts = {
       how: "Rebuilt the wrapper.",
       changed: { lines: ["+ added.ts"], files: ["added.ts"] },
-      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      commands: [{ command: "pnpm run check", output: ["2065 pass"] }],
       next: {
         question: "Ship it?",
         options: [
@@ -90,7 +90,7 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       lead: "with parts",
       how: "Rebuilt the wrapper.",
       changed: { lines: ["+ added.ts"], files: ["added.ts"] },
-      commands: [{ command: "npm run check", output: ["2065 pass"] }],
+      commands: [{ command: "pnpm run check", output: ["2065 pass"] }],
       next: { question: "Ship it?", options: parts.next.options },
     });
     const records = value.records;

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The codemode experiment's A/B (`.scratch/codemode/issues/01`, acceptance 4): the same four Tickets, the same Executor
 // model, `executors.builtin.codemode` off and then on, scored on completion, turns, tokens, cache-read share and wall time.
-// Never part of `npm test`, and no package.json script runs it.
+// Never part of `pnpm test`, and no package.json script runs it.
 //
 //   node packages/e2e/eval/codemode/run.ts --dry                      offline: a scripted Executor, no model, no network
 //   node packages/e2e/eval/codemode/run.ts --yes [--n 2] [--budget 3] [--turns 30] [--out <dir>]

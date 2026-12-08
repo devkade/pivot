@@ -4,4 +4,4 @@
 # A commit that the last passing check:changed in this worktree already checked, byte for byte, skips it
 # (scripts/checked-tree.ts).
 node scripts/checked-tree.ts --fresh && exit 0
-npm run check:static
+pnpm run check:static

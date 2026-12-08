@@ -16,7 +16,7 @@ const at = (minute: number) => T0 + minute * 60_000;
 const ticketEntries: FakeEntry[] = [
   { id: "t.1", at: at(0), kind: "trigger", text: "빌드를 고쳐 줘" },
   { id: "t.2", at: at(1), kind: "thinking", text: "The build fails in the linker step; read the log first." },
-  { id: "t.3", at: at(2), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm run build" }), callId: "c1" },
+  { id: "t.3", at: at(2), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "pnpm run build" }), callId: "c1" },
   { id: "t.4", at: at(3), kind: "tool_result", tool: "bash", callId: "c1", text: "error: cannot find module 'left-pad'\n".repeat(3), isError: true },
   { id: "t.5", at: at(4), kind: "tool_call", tool: "read", args: JSON.stringify({ path: "package.json" }), callId: "c2" },
   { id: "t.6", at: at(5), kind: "tool_result", tool: "read", callId: "c2", text: '{ "name": "demo" }' },
@@ -31,7 +31,7 @@ const ticketEntries: FakeEntry[] = [
   },
   { id: "t.8", at: at(7), kind: "report", text: "Ready\n\nThe build passes again; the lockfile pins 1.3.0." },
   // A tool still running: the one motion that holds while nothing changes, a spinner.
-  { id: "t.9", at: at(8), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm test" }), callId: "c3" },
+  { id: "t.9", at: at(8), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "pnpm test" }), callId: "c3" },
 ];
 
 const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({

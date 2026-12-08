@@ -34,14 +34,17 @@ jobs:
           # affected.ts diffs against the merge base with the target branch, which a depth-1 checkout does not have.
           # The string '0': a bare 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      # pnpm before setup-node, so the setup step can cache the store through `cache: pnpm`. The version comes from the
+      # root package.json's `packageManager` field, so the machine and CI run the same one.
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # The cheap whole-tree checks run once, on the first shard.
       - if: matrix.shard == 1
-        run: npm run check:static
+        run: pnpm run check:static
       # A pull request runs the unit tests its change reaches; a push runs all of them. Each shard takes its half of the
       # selection. Four files at once: on a 2-CPU runner Node's default is one, and most files wait on processes, timers
       # or disk rather than the CPU (measured in a 2-CPU container: 150 s at 1, 68 s at 4, 141 s at 8).
@@ -68,11 +71,14 @@ jobs:
         with:
           # e2e-affected.ts diffs against the merge base with the target branch, as affected.ts does in the unit job.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      # pnpm before setup-node, so the setup step can cache the store through `cache: pnpm`. The version comes from the
+      # root package.json's `packageManager` field, so the machine and CI run the same one.
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # A pull request runs the e2e suites its change reaches; a push runs all of them.
       - if: github.event_name == 'pull_request'
         run: node scripts/e2e-affected.ts --base origin/${{ github.base_ref }} -- --test-shard=${{ matrix.shard }}/4
