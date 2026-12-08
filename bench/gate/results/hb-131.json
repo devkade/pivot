@@ -1,0 +1,20 @@
+{
+ "name": "hb-131",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/131-journal-cursor-resume-repair",
+ "workdir": "/workspace",
+ "oracle": 0,
+ "oracle_seconds": 69.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-131__oracle",
+  "log": "bench/gate/logs/hb-131__oracle.log",
+  "trial": "gate-jobs/hb-131__oracle/hb-131__AzVHMnF"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

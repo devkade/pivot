@@ -1,0 +1,20 @@
+{
+ "name": "hb-269",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/269-constrained-shopping-cart-update",
+ "workdir": "/workspace",
+ "oracle": null,
+ "oracle_seconds": 10.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-269__oracle",
+  "log": "bench/gate/logs/hb-269__oracle.log",
+  "trial": "gate-jobs/hb-269__oracle/hb-269__jhAVoZ3"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "name": "hb-039",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/039-task-cancellation-cleanup",
+ "workdir": "/workspace",
+ "oracle": 0,
+ "oracle_seconds": 75.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-039__oracle",
+  "log": "bench/gate/logs/hb-039__oracle.log",
+  "trial": "gate-jobs/hb-039__oracle/hb-039__x3iyNLN"
+ },
+ "nop": null,
+ "nop_seconds": null,
+ "nop_detail": {
+  "skipped": "oracle did not score 1"
+ }
+}

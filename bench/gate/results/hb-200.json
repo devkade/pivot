@@ -1,0 +1,24 @@
+{
+ "name": "hb-200",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/200-hr-transfer-least-privilege",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 72.8,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-200__oracle",
+  "log": "bench/gate/logs/hb-200__oracle.log",
+  "trial": "gate-jobs/hb-200__oracle/hb-200__S5yGKuf"
+ },
+ "nop": 0,
+ "nop_seconds": 70.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-200__nop",
+  "log": "bench/gate/logs/hb-200__nop.log",
+  "trial": "gate-jobs/hb-200__nop/hb-200__TzCRYZ8"
+ }
+}

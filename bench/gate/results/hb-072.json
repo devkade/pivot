@@ -1,0 +1,24 @@
+{
+ "name": "hb-072",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/072-migration-graph-repair",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 68.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-072__oracle",
+  "log": "bench/gate/logs/hb-072__oracle.log",
+  "trial": "gate-jobs/hb-072__oracle/hb-072__mCazdUY"
+ },
+ "nop": 0,
+ "nop_seconds": 65.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-072__nop",
+  "log": "bench/gate/logs/hb-072__nop.log",
+  "trial": "gate-jobs/hb-072__nop/hb-072__7BRYcBp"
+ }
+}

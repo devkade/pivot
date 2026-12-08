@@ -1,0 +1,24 @@
+{
+ "name": "hb-009",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/009-safe-archive-extraction",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-009__oracle",
+  "log": "bench/gate/logs/hb-009__oracle.log",
+  "trial": "gate-jobs/hb-009__oracle/hb-009__K4tS4aH"
+ },
+ "nop": 0,
+ "nop_seconds": 65.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-009__nop",
+  "log": "bench/gate/logs/hb-009__nop.log",
+  "trial": "gate-jobs/hb-009__nop/hb-009__i75C7Vx"
+ }
+}

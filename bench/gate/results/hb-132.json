@@ -1,0 +1,24 @@
+{
+ "name": "hb-132",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/132-itinerary-replan-after-second-disruption",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 68.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-132__oracle",
+  "log": "bench/gate/logs/hb-132__oracle.log",
+  "trial": "gate-jobs/hb-132__oracle/hb-132__GGSUubf"
+ },
+ "nop": 0,
+ "nop_seconds": 59.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-132__nop",
+  "log": "bench/gate/logs/hb-132__nop.log",
+  "trial": "gate-jobs/hb-132__nop/hb-132__5CJhqG2"
+ }
+}

@@ -62,6 +62,9 @@ import os
 import subprocess
 from pathlib import Path
 
+Path("/workspace").mkdir(parents=True, exist_ok=True)
+Path("/runtime").mkdir(parents=True, exist_ok=True)
+
 spec = importlib.util.spec_from_file_location("hooks", "/opt/bench/hooks.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -122,6 +125,14 @@ state["_RUN_TRUSTED_HELPER"] = helper
 module.apply_reference(Path("/workspace"), Path("/runtime"), state)
 """
 
+ENTRYPOINT = """\
+#!/bin/bash
+set -euo pipefail
+python3 -B /opt/bench/prepare.py
+rm -f /opt/bench/hooks.py /opt/bench/prepare.py
+exec "$@"
+"""
+
 SOLVE = """\
 #!/bin/bash
 set -euo pipefail
@@ -141,7 +152,7 @@ mkdir -p /logs/verifier
 export PYTHONPATH=/opt/harnessbench
 export PYTHONDONTWRITEBYTECODE=1
 export HARNESSBENCH_TASK_ID={task_id}
-export HARNESSBENCH_REQUIRED_ARTIFACTS={artifacts}
+export HARNESSBENCH_REQUIRED_ARTIFACTS='{artifacts}'
 export HARNESSBENCH_OUTCOME_TEST=tests/test_outcome.py
 export HARNESSBENCH_CASES_JSON="$(cat /hidden/cases.json)"
 id grader >/dev/null 2>&1 || useradd -u 1000 -m grader
@@ -158,8 +169,9 @@ from pathlib import Path
 root = Path("/logs/verifier")
 try:
     result = json.loads((root / "grader.json").read_text(encoding="utf-8"))
-    success = result.get("task_success") is True
-except (OSError, json.JSONDecodeError):
+    # The bench rewards a perfect outcome only: every case, every gate, full weight.
+    success = float(result.get("outcome_score") or 0) >= 1.0 - 1e-9
+except (OSError, json.JSONDecodeError, TypeError, ValueError):
     result, success = {}, False
 (root / "reward.txt").write_text(("1" if success else "0") + "\\n", encoding="utf-8")
 (root / "score.json").write_text(json.dumps(result, indent=1) + "\\n", encoding="utf-8")
@@ -240,7 +252,10 @@ def build_item(task_id: str, source: Path, out: Path, grader_source: Path) -> di
     if hooks and hooks.is_file():
         shutil.copy2(hooks, item / "environment" / "hooks.py")
         (item / "environment" / "prepare.py").write_text(PREPARE, encoding="utf-8")
-        prepare = "COPY hooks.py prepare.py /opt/bench/\nRUN python3 -B /opt/bench/prepare.py && rm -rf /opt/bench/hooks.py /opt/bench/prepare.py\n"
+        prepare = (
+            "COPY hooks.py prepare.py /opt/bench/\n"
+            "RUN python3 -B /opt/bench/prepare.py && rm -rf /opt/bench/hooks.py /opt/bench/prepare.py\n"
+        )
     extra = "".join(f"RUN pip install --no-cache-dir {spec}\n" for spec in extra_pip(meta))
     (item / "environment" / "Dockerfile").write_text(
         DOCKERFILE_ENV.format(base=BASE, tools=GRADER_TOOLS, extra=extra, workdir=workdir, prepare=prepare),
@@ -275,16 +290,24 @@ def build_item(task_id: str, source: Path, out: Path, grader_source: Path) -> di
         TEST.replace("{task_id}", task_id).replace("{artifacts}", artifacts), encoding="utf-8"
     )
 
-    return {"name": f"hb-{task_id}", "kind": "harbor", "src": relative(item), "workdir": workdir}
+    extra_dirs = ["/runtime"] if hooks and hooks.is_file() else []
+    return {
+        "name": f"hb-{task_id}",
+        "kind": "harbor",
+        "src": relative(item),
+        "workdir": workdir,
+        **({"extra_dirs": extra_dirs} if extra_dirs else {}),
+    }
 
 
 def build(source: Path, out: Path, ids: list[str]) -> None:
     selected = json.loads(SELECTED.read_text(encoding="utf-8"))
-    known = {entry["id"]: entry for entry in selected["items"]}
-    if ids and any(task_id not in known for task_id in ids):
-        raise SystemExit(f"not in the selection: {[task_id for task_id in ids if task_id not in known]}")
+    known = [entry["id"] for entry in selected["items"]]
+    missing = [task_id for task_id in ids if not (source / "tasks" / task_id).is_dir()]
+    if missing:
+        raise SystemExit(f"no such task in {source / 'tasks'}: {missing}")
     out.mkdir(parents=True, exist_ok=True)
-    items = [build_item(task_id, source, out, source) for task_id in (ids or list(known))]
+    items = [build_item(task_id, source, out, source) for task_id in (ids or known)]
     (out / "items.json").write_text(json.dumps(items, indent=1) + "\n", encoding="utf-8")
     (out / "spec.json").write_text(
         json.dumps({"name": "harnessbench", "items": items}, indent=1) + "\n", encoding="utf-8"

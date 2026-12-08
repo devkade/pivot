@@ -1,0 +1,24 @@
+{
+ "name": "hb-002",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/002-monorepo-affected-build",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 72.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-002__oracle",
+  "log": "bench/gate/logs/hb-002__oracle.log",
+  "trial": "gate-jobs/hb-002__oracle/hb-002__vcYHBft"
+ },
+ "nop": 0,
+ "nop_seconds": 70.3,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-002__nop",
+  "log": "bench/gate/logs/hb-002__nop.log",
+  "trial": "gate-jobs/hb-002__nop/hb-002__zrC94Vo"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-024",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/024-repo-architecture-map",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-024__oracle",
+  "log": "bench/gate/logs/hb-024__oracle.log",
+  "trial": "gate-jobs/hb-024__oracle/hb-024__WG4tNQe"
+ },
+ "nop": 0,
+ "nop_seconds": 65.9,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-024__nop",
+  "log": "bench/gate/logs/hb-024__nop.log",
+  "trial": "gate-jobs/hb-024__nop/hb-024__CEnTpJD"
+ }
+}

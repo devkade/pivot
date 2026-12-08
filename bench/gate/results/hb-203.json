@@ -1,0 +1,24 @@
+{
+ "name": "hb-203",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/203-cold-chain-excursion-recovery",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 72.7,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-203__oracle",
+  "log": "bench/gate/logs/hb-203__oracle.log",
+  "trial": "gate-jobs/hb-203__oracle/hb-203__NyvanjG"
+ },
+ "nop": 0,
+ "nop_seconds": 70.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-203__nop",
+  "log": "bench/gate/logs/hb-203__nop.log",
+  "trial": "gate-jobs/hb-203__nop/hb-203__54vcRFp"
+ }
+}

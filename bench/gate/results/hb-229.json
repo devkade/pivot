@@ -1,0 +1,24 @@
+{
+ "name": "hb-229",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/229-purchase-order-ack-qty-gate",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 68.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-229__oracle",
+  "log": "bench/gate/logs/hb-229__oracle.log",
+  "trial": "gate-jobs/hb-229__oracle/hb-229__a5HPRag"
+ },
+ "nop": 0,
+ "nop_seconds": 71.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-229__nop",
+  "log": "bench/gate/logs/hb-229__nop.log",
+  "trial": "gate-jobs/hb-229__nop/hb-229__HPPwD9f"
+ }
+}

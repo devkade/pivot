@@ -3,22 +3,22 @@
  "kind": "harbor",
  "src": "data/harness-bench/items/020-conflicting-source-resolution",
  "workdir": "/workspace",
- "oracle": 0,
- "oracle_seconds": 71.6,
+ "oracle": 1,
+ "oracle_seconds": 60.5,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "gate-jobs/hb-020__oracle",
   "log": "bench/gate/logs/hb-020__oracle.log",
-  "trial": "gate-jobs/hb-020__oracle/hb-020__j3UcisV"
+  "trial": "gate-jobs/hb-020__oracle/hb-020__WdQbwQk"
  },
  "nop": 0,
- "nop_seconds": 54.9,
+ "nop_seconds": 59.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "gate-jobs/hb-020__nop",
   "log": "bench/gate/logs/hb-020__nop.log",
-  "trial": "gate-jobs/hb-020__nop/hb-020__xNzcx8g"
+  "trial": "gate-jobs/hb-020__nop/hb-020__74jjCU2"
  }
 }

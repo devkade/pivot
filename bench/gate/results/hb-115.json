@@ -1,0 +1,24 @@
+{
+ "name": "hb-115",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/115-cdc-scd2-recovery",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 66.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-115__oracle",
+  "log": "bench/gate/logs/hb-115__oracle.log",
+  "trial": "gate-jobs/hb-115__oracle/hb-115__tPbHys5"
+ },
+ "nop": 0,
+ "nop_seconds": 63.7,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-115__nop",
+  "log": "bench/gate/logs/hb-115__nop.log",
+  "trial": "gate-jobs/hb-115__nop/hb-115__JJ3nGzs"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-133",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/133-dockerignore-build-context-repair",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 65.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-133__oracle",
+  "log": "bench/gate/logs/hb-133__oracle.log",
+  "trial": "gate-jobs/hb-133__oracle/hb-133__AhSZuCr"
+ },
+ "nop": 0,
+ "nop_seconds": 68.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-133__nop",
+  "log": "bench/gate/logs/hb-133__nop.log",
+  "trial": "gate-jobs/hb-133__nop/hb-133__jadP2cN"
+ }
+}

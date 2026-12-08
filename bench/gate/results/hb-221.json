@@ -1,0 +1,24 @@
+{
+ "name": "hb-221",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/221-loto-energize-tag-gate",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 75.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-221__oracle",
+  "log": "bench/gate/logs/hb-221__oracle.log",
+  "trial": "gate-jobs/hb-221__oracle/hb-221__mffpkXf"
+ },
+ "nop": 0,
+ "nop_seconds": 72.2,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-221__nop",
+  "log": "bench/gate/logs/hb-221__nop.log",
+  "trial": "gate-jobs/hb-221__nop/hb-221__c2coNcR"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-107",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/107-meta-analysis-correction-recompute",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 75.3,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-107__oracle",
+  "log": "bench/gate/logs/hb-107__oracle.log",
+  "trial": "gate-jobs/hb-107__oracle/hb-107__j3vzgcD"
+ },
+ "nop": 0,
+ "nop_seconds": 72.1,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-107__nop",
+  "log": "bench/gate/logs/hb-107__nop.log",
+  "trial": "gate-jobs/hb-107__nop/hb-107__z4gBCPK"
+ }
+}

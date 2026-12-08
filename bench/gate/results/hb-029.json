@@ -1,0 +1,24 @@
+{
+ "name": "hb-029",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/029-multitable-join-analysis",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 68.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-029__oracle",
+  "log": "bench/gate/logs/hb-029__oracle.log",
+  "trial": "gate-jobs/hb-029__oracle/hb-029__nLhiRbm"
+ },
+ "nop": 0,
+ "nop_seconds": 71.4,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-029__nop",
+  "log": "bench/gate/logs/hb-029__nop.log",
+  "trial": "gate-jobs/hb-029__nop/hb-029__jSFnsw7"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "name": "hb-076",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/076-transitive-security-upgrade",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 58.2,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-076__oracle",
+  "log": "bench/gate/logs/hb-076__oracle.log",
+  "trial": "gate-jobs/hb-076__oracle/hb-076__jpxvdg8"
+ },
+ "nop": 0,
+ "nop_seconds": 70.6,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-076__nop",
+  "log": "bench/gate/logs/hb-076__nop.log",
+  "trial": "gate-jobs/hb-076__nop/hb-076__irbtBYu"
+ }
+}

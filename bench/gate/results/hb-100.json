@@ -1,0 +1,24 @@
+{
+ "name": "hb-100",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/100-prisma-screening-reconcile",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 65.9,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-100__oracle",
+  "log": "bench/gate/logs/hb-100__oracle.log",
+  "trial": "gate-jobs/hb-100__oracle/hb-100__FZ5yoGN"
+ },
+ "nop": 0,
+ "nop_seconds": 64.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-100__nop",
+  "log": "bench/gate/logs/hb-100__nop.log",
+  "trial": "gate-jobs/hb-100__nop/hb-100__CBZ67Cn"
+ }
+}

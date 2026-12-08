@@ -1,0 +1,24 @@
+{
+ "name": "hb-012",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/012-feature-flag-retirement",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 67.4,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-012__oracle",
+  "log": "bench/gate/logs/hb-012__oracle.log",
+  "trial": "gate-jobs/hb-012__oracle/hb-012__MoCY2Be"
+ },
+ "nop": 0,
+ "nop_seconds": 66.0,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-012__nop",
+  "log": "bench/gate/logs/hb-012__nop.log",
+  "trial": "gate-jobs/hb-012__nop/hb-012__koaGegK"
+ }
+}
