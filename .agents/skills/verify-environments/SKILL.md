@@ -30,7 +30,7 @@ $S/doctor.sh        # expect only ok/info lines, warns are explained below
 $S/launch.sh        # "ready", then the run directory
 ```
 
-Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recovery ran against the empty sandbox state. It needs `node_modules` (`npm ci` once) and refuses when `PIVOT_HOME` is already set in your shell or another sandbox host of this skill is alive.
+Ready means the host logged `pivot: open (attempt 1)`: Durable opened and Recovery ran against the empty sandbox state. It needs `node_modules` (`pnpm install --frozen-lockfile` once) and refuses when `PIVOT_HOME` is already set in your shell or another sandbox host of this skill is alive.
 
 ## Doctor
 

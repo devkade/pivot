@@ -23,9 +23,13 @@ function run(command: string, args: readonly string[], cwd: string): void {
 
 /** `<path> <branch> [--base <ref>]`, the flag anywhere; undefined when one is missing. */
 export function parseArgs(argv: readonly string[]): { readonly path: string; readonly branch: string; readonly base: string } | undefined {
-  const baseAt = argv.indexOf("--base");
-  const base = baseAt >= 0 ? argv[baseAt + 1] : "origin/dev";
-  const rest = baseAt < 0 ? argv : argv.filter((_, i) => i !== baseAt && i !== baseAt + 1);
+  // pnpm hands a script the `--` a caller wrote (`pnpm run worktree -- <path> <branch>`) where npm dropped it, and this
+  // script has no flag that could take it as a value, so a leading separator only ever means "here come the arguments".
+  const [separator, ...rest0] = argv;
+  const args = separator === "--" ? rest0 : argv;
+  const baseAt = args.indexOf("--base");
+  const base = baseAt >= 0 ? args[baseAt + 1] : "origin/dev";
+  const rest = baseAt < 0 ? args : args.filter((_, i) => i !== baseAt && i !== baseAt + 1);
   const [path, branch] = rest;
   if (rest.length !== 2 || rest.some((arg) => arg.startsWith("-")) || path === undefined || branch === undefined || base === undefined) return undefined;
   return { path, branch, base };

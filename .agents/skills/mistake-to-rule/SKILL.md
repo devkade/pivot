@@ -58,7 +58,7 @@ A check that starts failing on existing code uses the ratchet the other guards u
 
 ## 3. Apply
 
-In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `npm run check:changed -- --base origin/dev` before pushing.
+In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `pnpm run check:changed --base origin/dev` before pushing.
 
 ## 4. Drain (retrospective)
 

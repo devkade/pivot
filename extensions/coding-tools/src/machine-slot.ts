@@ -12,7 +12,7 @@
 // is told who holds it.
 //
 // PIVOT_CHECK_LOCK=off runs the command without the slot (CI, where each job has its own machine). The slot sets
-// PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `npm test`) does not
+// PIVOT_CHECK_LOCK=held for its command, so a command that starts another slotted one (`check` → `pnpm test`) does not
 // wait on itself. PIVOT_CHECK_LOCK_PORT moves the slot (tests); the default is 47317. A run that holds the slot longer
 // than PIVOT_CHECK_LOCK_MAX_SECONDS (default an hour) is stopped, with everything it started, and ends with 124.
 import { spawn, spawnSync } from "node:child_process";
@@ -33,7 +33,7 @@ const ASK_MS = 2000;
 // would never end.
 const FOREIGN_LISTENER_POLLS = 4;
 // The longest one run may hold the slot before its command is stopped. On 2026-12-04 a test that never ended held the
-// check lock for about 27 minutes while every other session's check waited. A full `npm run check` takes a fraction of
+// check lock for about 27 minutes while every other session's check waited. A full `pnpm run check` takes a fraction of
 // this; a release's run of every kill test may need PIVOT_CHECK_LOCK_MAX_SECONDS raised.
 export const DEFAULT_MAX_HOLD_SECONDS = 3600;
 const TERM_GRACE_MS = 2000;
