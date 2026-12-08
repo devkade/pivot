@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +17,9 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONSOLE_DIR = resolve(HERE, "../../../console");
-const VITE = resolve(HERE, "../../../../node_modules/vite/bin/vite.js");
+// Vite is a devDependency of the console package, resolved from the console's own manifest so the build finds it
+// whether npm hoisted it to the repository's node_modules or pnpm linked it beside the package.
+const VITE = join(dirname(createRequire(join(CONSOLE_DIR, "package.json")).resolve("vite/package.json")), "bin/vite.js");
 
 let builtDir: Promise<string> | undefined;
 /** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
