@@ -67,9 +67,10 @@ const TOOL_PINS: Record<string, string> = {
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
-  // The plan card's rules: paths inside the working directory, every criterion with a check, the goal about the brief.
+  // The plan card's rules: paths inside the working directory, every criterion with its check, the goal about the brief,
+  // and a replacement that names the revision it read.
   // New wording, not yet measured on live Tickets (P1 stores cards; nothing judges them until P2).
-  plan: "d070d4798651ff9366d3514c95c6f8a226a40a66125b90354b66b6ca47dfbace",
+  plan: "120fa0c59b7b51f4e01e32c0636ab894c03d496fc7a83e910335f6e491b5a453",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

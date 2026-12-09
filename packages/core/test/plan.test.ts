@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
-import { call, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, openedIn, parseTrigger, say, scripted, SOURCE, startPivot, withPivot } from "./kit.ts";
+import { shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const BRIEF = "Remove the Workspace sidebar and its new-workspace dialog from the console";
@@ -156,5 +159,206 @@ test("a refused card is not stored, and its rule comes back to Main", OPTIONS, a
     assert.equal(answers.length, 1);
     assert.match(answers[0]!, /invalid_input: plan: deliverables\[0\]: \.\.\/outside\.txt leaves the Ticket's working directory/);
     assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan, undefined);
+  });
+});
+
+test("the same write again changes no revision: a retried call after a lost answer is the same card", OPTIONS, async () => {
+  const answers: string[] = [];
+  let ticketId = "";
+  let phase = 0;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      phase = 1;
+      return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    }
+    if (phase === 1) {
+      const opened = openedIn(last);
+      assert.ok(opened !== undefined);
+      ticketId = opened.displayId;
+      phase = 2;
+      return call("plan", { ticketId, ...CARD });
+    }
+    if (phase === 2) {
+      answers.push(last.text);
+      phase = 3;
+      return call("plan", { ticketId, ...CARD });
+    }
+    if (last.role === "toolResult") answers.push(last.text);
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
+    assert.equal(plan?.rev, 1, "the second identical write stored no new revision");
+    assert.match(answers[1] ?? "", /^plan rev 1 unchanged/);
+  });
+});
+
+test("a provider failure after the write keeps the card, and the model writing it again is still rev 1", OPTIONS, async () => {
+  let ticketId = "";
+  let failures = 0;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      ticketId = opened.displayId;
+      return call("plan", { ticketId, ...CARD });
+    }
+    if (last.role === "toolResult" && last.text.startsWith("plan rev")) {
+      if (failures === 0) {
+        failures = 1;
+        return fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 Too Many Requests" });
+      }
+      if (failures === 1) {
+        failures = 2;
+        // The request Durable retries comes back with the same plan result; the model writes the same card again.
+        return call("plan", { ticketId, ...CARD });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
+    assert.equal(plan?.rev, 1, "the committed card survived the failure and the repeat");
+    assert.equal(plan?.state, "proposed");
+  });
+});
+test("a provider failure before the write leaves no card", OPTIONS, async () => {
+  let phase = 0;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      phase = 1;
+      return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    }
+    if (phase === 1) {
+      phase = 2;
+      return fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 Too Many Requests" });
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan, undefined);
+  });
+});
+
+test("a write against a stale revision is refused and leaves the card alone", OPTIONS, async () => {
+  const errors: string[] = [];
+  let stale = false;
+  let ticketId = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      ticketId = opened.displayId;
+      return call("plan", { ticketId, ...CARD });
+    }
+    if (!stale && last.role === "toolResult" && last.text.startsWith("plan rev 1")) {
+      stale = true;
+      return call("plan", { ticketId, rev: 0, ...CARD, goal: "Remove the Workspace dialog" });
+    }
+    if (last.role === "toolResult") errors.push(last.text);
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.match(errors.at(-1) ?? "", /the card is at rev 1; pass rev 1 to replace it/);
+    assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan?.rev, 1);
+  });
+});
+test("the card survives stopping the Ticket and opening the same storage again", OPTIONS, async () => {
+  const storage = shield(new MemoryStorage());
+  let ticketId = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      ticketId = opened.displayId;
+      return call("plan", { ticketId, ...CARD });
+    }
+    return say("done");
+  });
+  const first = await startPivot({ main, executor: createFakeExecutor(), storage });
+  let stored = "";
+  try {
+    const trigger = await first.messenger.emit({ text: BRIEF });
+    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    await first.probe.mainIdle();
+    await first.core.stop({ ticketId: stored });
+  } finally {
+    await first.stop();
+  }
+  assert.notEqual(ticketId, "");
+  assert.notEqual(stored, "");
+  const second = await startPivot({ main: scripted(() => say("awake")), executor: createFakeExecutor(), storage });
+  try {
+    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.status, "stopped");
+    const plan = (await second.core.read({ kind: "ticket", ticketId: stored }))?.plan;
+    assert.equal(plan?.rev, 1);
+    assert.equal(plan?.state, "proposed");
+  } finally {
+    await second.stop();
+  }
+});
+
+test("retrying a failed Ticket keeps its card", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    const opened = openedIn(last);
+    if (opened !== undefined) return call("plan", { ticketId: opened.displayId, ...CARD });
+    return say("done");
+  });
+  const executor = createFakeExecutor();
+  const ticketId = ticketIdOf(SOURCE, "msg-1", 0);
+  executor.script(ticketId, [{ state: "failed", text: "could not remove it" }]);
+  await withPivot({ main, executor }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.status === "failed" ? true : undefined), "the Ticket to fail");
+    assert.equal((await core.read({ kind: "ticket", ticketId }))?.plan?.rev, 1);
+    const retried = await core.retry({ ticketId });
+    assert.equal(retried.result, "retried");
+    const after = await core.read({ kind: "ticket", ticketId });
+    assert.equal(after?.plan?.rev, 1, "the retried Assignment works on the same card");
+  });
+});
+
+test("a replacement that differs but names no revision is refused: two first proposals cannot overwrite each other", OPTIONS, async () => {
+  const errors: string[] = [];
+  let ticketId = "";
+  let replaced = false;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    const opened = openedIn(last);
+    if (opened !== undefined) {
+      ticketId = opened.displayId;
+      return call("plan", { ticketId, ...CARD });
+    }
+    if (!replaced && last.role === "toolResult" && last.text.startsWith("plan rev 1")) {
+      replaced = true;
+      return call("plan", { ticketId, ...CARD, goal: "Remove the Workspace dialog instead" });
+    }
+    if (last.role === "toolResult") errors.push(last.text);
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.match(errors.at(-1) ?? "", /the card is at rev 1; pass rev 1 to replace it/);
+    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
+    assert.equal(plan?.rev, 1);
+    assert.equal(plan?.goal, CARD.goal);
   });
 });

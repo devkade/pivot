@@ -160,13 +160,47 @@ export function validatePlan(input: PlanWriteInput, brief: string): PlanDraft {
 
 export type PlanWriteState = "draft" | "proposed";
 
+/** The state a write aims at: the draft itself, or the approval the mode gives it. */
+export function planTargetState(state: PlanWriteState, approval: PlanApproval): PlanState {
+  return state === "draft" ? "draft" : approval === "off" ? "approved" : "proposed";
+}
+
+// The comparable content of a card: the fields a write replaces, with each check's defaults and each criterion's judged
+// status left out, so the same words compare equal whatever the writer or an earlier judge filled in.
+function comparable(card: PlanDraft): string {
+  const check = (value: PlanCheck): unknown => {
+    if ("cmd" in value) return { cmd: value.cmd, expect: value.expect ?? 0, pattern: value.pattern ?? null };
+    if ("path" in value) return { path: value.path, sha256: value.sha256 ?? null, pr: value.pr ?? null };
+    return { evidence: value.evidence };
+  };
+  return JSON.stringify({
+    goal: card.goal,
+    inputs: card.inputs,
+    deliverables: card.deliverables.map((item) => ({ path: item.path, kind: item.kind, mustExist: item.mustExist })),
+    stop: card.stop,
+    criteria: card.criteria.map((criterion) => ({ id: criterion.id, statement: criterion.statement, kind: criterion.kind, check: check(criterion.check), required: criterion.required })),
+    nonGoals: card.nonGoals,
+    assumptions: card.assumptions,
+    risks: card.risks,
+    verification: card.verification.map((item) => ({ cmd: item.cmd, expect: item.expect })),
+  });
+}
+
+/**
+ * Whether a write would store exactly what the card already says, in the state it already has. A retried call after a
+ * lost answer, or a model writing the same card again after a provider failure, then changes no revision and no ledger.
+ */
+export function samePlan(current: PlanValue | undefined, draft: PlanDraft, target: PlanState, approval: PlanApproval): boolean {
+  return current !== undefined && current.state === target && current.approval === approval && comparable(current) === comparable(draft);
+}
+
 /** The card's next revision and the ledger entry that records the move: the whole of P1's approval chain. */
 export function planMove(
   current: PlanValue | undefined,
   draft: PlanDraft,
   input: { readonly approval: PlanApproval; readonly state: PlanWriteState; readonly at: number; readonly by: "main" | "executor" },
 ): { readonly plan: PlanValue; readonly event: PlanLedgerEntry } {
-  const to: PlanState = input.state === "draft" ? "draft" : input.approval === "off" ? "approved" : "proposed";
+  const to = planTargetState(input.state, input.approval);
   return {
     plan: {
       ...draft,

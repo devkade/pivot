@@ -8,9 +8,9 @@ Write it after `create_ticket` and before the work starts.
 - `stop`: when the work is done, and what must not be done.
 - `criteria`: at least one, each with a `kind` and a `check`:
   - `command`: `check.cmd` (argv, no shell) and the exit code that passes (`check.expect`, default 0), optionally `check.pattern` in the output.
-  - `artifact`: `check.path` inside the working directory, optionally `check.sha256`, or a pull request that must be open (`check.pr`).
+  - `artifact`: `check.path` inside the working directory; optionally `check.sha256` and a pull request that must be open (`check.pr`).
   - `owner`: `check.evidence` — the evidence a person's judgement needs, such as a screenshot, a quoted diff or a run.
   `required: false` records a criterion without blocking completion.
 - `nonGoals`, `assumptions`, `risks`: what the plan leaves out, what you could not confirm, what could go wrong.
 
-An Executor may plan its own Ticket (omit `ticketId`) to ask for a change: the write becomes a new revision and, with approval on, waits for a person. When the ticket shows `plan.rev`, pass it as `rev`; a stale revision is refused.
+An Executor may plan its own Ticket (omit `ticketId`) to ask for a change: the write becomes a new revision and, with approval on, waits for a person. When the card already exists and you replace it, pass the `rev` you read; a stale or missing revision is refused, while a write that changes nothing needs none.
