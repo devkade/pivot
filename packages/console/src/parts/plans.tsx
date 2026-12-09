@@ -35,6 +35,18 @@ export function PlanList() {
             <p className="plan-meta mt-1 font-mono text-xs leading-auto text-faint">
               rev {plan.rev} · {where} · 기준 {plan.criteria.length}
             </p>
+            <details className="plan-details mt-1 text-xs text-mute">
+              <summary className="cursor-pointer font-mono text-xs leading-auto text-faint">카드 내용</summary>
+              <p className="mt-1">산출물: {plan.deliverables.map((item) => item.path).join(", ")}</p>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {plan.criteria.map((criterion) => (
+                  <li key={criterion.id}>
+                    {criterion.id} ({criterion.kind}) {criterion.required === false ? "선택" : "필수"}: {criterion.statement}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">정지: {plan.stop}</p>
+            </details>
             <div className="mt-1 flex gap-1">
               <button type="button" className={`${ACTION} text-ok`} disabled={busy !== undefined} onClick={() => void decide(plan, "approve")}>
                 승인
