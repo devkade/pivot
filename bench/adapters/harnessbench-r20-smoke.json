@@ -1,0 +1,14 @@
+[
+ {
+  "name": "hb-041-capacity-planning",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/041-capacity-planning",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-129-royalty-usage-allocation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/129-royalty-usage-allocation-recovery",
+  "workdir": "/workspace"
+ }
+]

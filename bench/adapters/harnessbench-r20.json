@@ -1,0 +1,122 @@
+[
+ {
+  "name": "hb-041-capacity-planning",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/041-capacity-planning",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-129-royalty-usage-allocation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/129-royalty-usage-allocation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-027-release-note-changelog",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/027-release-note-changelog",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-183-certificate-path-selection-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/183-certificate-path-selection-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-260-batch-presentation-standardization",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/260-batch-presentation-standardization",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-006-digital-record-transfer-staging",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/006-digital-record-transfer-staging",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-037-multiday-project-state",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/037-multiday-project-state",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-118-warehouse-reservation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/118-warehouse-reservation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-101-pki-truststore-rotation-recovery",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/101-pki-truststore-rotation-recovery",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-210-attestation-evidence-chain",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/210-attestation-evidence-chain",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-257-equipment-inspection-word-form",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/257-equipment-inspection-word-form",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-273-safe-skill-archive-packaging",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/273-safe-skill-archive-packaging",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-119-selective-restore-manifest-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/119-selective-restore-manifest-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-029-multitable-join-analysis",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/029-multitable-join-analysis",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-180-oci-platform-manifest-selection",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/180-oci-platform-manifest-selection",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-120-http-cookie-jar-policy-repair",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/120-http-cookie-jar-policy-repair",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-046-ecommerce-support-routing",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/046-ecommerce-support-routing",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-065-policy-update-replan-diff",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/065-policy-update-replan-diff",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-153-github-actions-matrix-rerun",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/153-github-actions-matrix-rerun",
+  "workdir": "/workspace"
+ },
+ {
+  "name": "hb-121-three-way-invoice-match",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/121-three-way-invoice-match",
+  "workdir": "/workspace"
+ }
+]
