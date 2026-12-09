@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 // (a cycle between the two left affected.ts's top-level await unsettled).
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const ALL = "all" as const;
-export type Packages = ReadonlySet<string> | typeof ALL;
+type Packages = ReadonlySet<string> | typeof ALL;
 
 export interface Workspace {
   readonly dir: string;

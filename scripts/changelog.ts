@@ -13,6 +13,9 @@
 // gate exists to hold), so adopting the bracket form would mean either rewriting a tag or making the gate blind to
 // the very heading it was written for. The dash is the shape already released; it stays the one shape.
 
+/** The one message every release gate prints for a tag that is not `v<x.y.z>`. */
+export const notAReleaseTag = (tag: string): string => `"${tag}" is not a release tag: a release is v<x.y.z>`;
+
 export interface Section {
   /** The heading line, whitespace-trimmed: `## 0.1.0 — 2026-11-17`. */
   readonly heading: string;
@@ -33,8 +36,8 @@ export interface Section {
 }
 
 /** A released heading: the version, the em dash (U+2014) and an ISO date, and nothing else on the line. */
-export const RELEASE_HEADING = /^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/;
-export const UNRELEASED_HEADING = /^## Unreleased$/;
+const RELEASE_HEADING = /^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/;
+const UNRELEASED_HEADING = /^## Unreleased$/;
 /** What a release writes, quoted in every message that refuses another shape. */
 export const RELEASE_HEADING_FORM = "## <x.y.z> — <YYYY-MM-DD> (em dash U+2014, one space either side)";
 

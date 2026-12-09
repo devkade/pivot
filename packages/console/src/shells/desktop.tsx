@@ -1,5 +1,6 @@
 import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
@@ -24,7 +25,6 @@ import { BODY_PANEL_ID, TabStrip, tabId } from "./desktop-tabs.tsx";
 const NARROW_QUERY = "(max-width: 1229px)";
 const TB = "tb inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-sm px-1 text-xs text-mute hover:bg-block hover:text-ink aria-pressed:bg-block aria-pressed:text-ink";
 const REGION_TITLE = "m-0 text-xs font-semibold text-mute";
-const CONVERSATION = "center-conversation flex min-h-0 flex-1 flex-col";
 const COMPOSER = "center-composer flex-none";
 
 type FocusRegion = "main" | "sidebar" | "inbox" | "body";
@@ -479,7 +479,7 @@ export function Desktop() {
                     Main은 옆에 있습니다. 목록에서 Ticket을 열면 여기에 표시됩니다.
                   </div>
                   {/* The wrappers keep their layout, but no tab ever mounts parts for Main. */}
-                  <div className={CONVERSATION}>
+                  <div className={CONVERSATION_CLASS}>
                     {tab && <TicketHead view={state.view} />}
                     {tab && <Conversation view={state.view} />}
                   </div>
@@ -517,7 +517,7 @@ export function Desktop() {
             <span>크게 보기</span>
           </button>
         </header>
-        <div className={CONVERSATION}><Conversation view={MAIN} /></div>
+        <div className={CONVERSATION_CLASS}><Conversation view={MAIN} /></div>
         <div className={COMPOSER}><Composer view={MAIN} /><Usage view={MAIN} /></div>
       </aside>
       {/* The Workspace sidebar|body boundary, straddling the column's border: drag it, arrow keys, double-click default. */}

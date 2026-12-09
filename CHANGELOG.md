@@ -7,12 +7,28 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
+  of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
+  key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
+
+- A Ticket's Executor runs pnpm in its own worktree with its own `HOME`: the host reads the store its install came from
+  and hands it to every shell as `pnpm_config_store_dir`, so pnpm no longer reads the worktree as a tree from another
+  store, which aborted an install with no terminal (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`) or warmed a second
+  store of the same packages in a fresh one (41.4 s and 729 MB measured; 17.5 s from the person's store with the fix).
+  `pnpm-store.test.ts` reads the manifest and `bash.test.ts` proves the named store reaches a child and that pnpm answers
+  it rather than a store under the shell's `HOME`.
+
 - An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
   older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
   Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
 ### Changed
+
+- An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
+  and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended
+  Ticket draws no head above the transcript, and the summary appears once, after the last entry
+  (`ended-ticket.e2e.test.ts`, `ticket-stop.e2e.test.ts`, #422).
 
 - The bar above the body runs on to the window's right edge while Main is enlarged, so the frame no longer leaves a
   44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
@@ -27,8 +43,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - npm is no longer the package manager: the repository installs and runs with pnpm 11, pinned in the root
   `package.json`, and `package-lock.json` gives way to a `pnpm-lock.yaml` generated from it. One content-addressed store
   per user makes a worktree's install about ten seconds and 18 MB, and a package imported without being declared now
+  fails the type check instead of resolving by npm's hoisting (`110-release-bump.test.ts`, `pivot.test.ts`). npm
+  installs pnpm itself, once per machine, where `docs/environments.md` says so.
+- The worktree script is gone: a new worktree is `git worktree add <path> -b <branch> origin/dev` followed by
+  `pnpm install --frozen-lockfile` in it, the same install a second checkout uses (5.9 s measured on 2026-12-09).
   fails the type check instead of resolving by npm's hoisting (`worktree.test.ts`, `110-release-bump.test.ts`,
   `pivot.test.ts`). npm installs pnpm itself, once per machine, where `docs/environments.md` says so.
+- Every internal dependency now says `workspace:*` instead of the tree's version, and the pnpm setting that existed only
+  to make the old pins resolve locally is gone. A release raises ten versions and no pins: pnpm links this tree's
+  package at whatever number it carries, so the bump stops rewriting pins and proves the committed lock against the
+  bumped manifests instead, while `pnpm run check:release` refuses a pin written by hand as an exact version
+  (`110-release-bump.test.ts`, `check-release.test.ts`, `new.test.ts`). `fast-check` is pinned to the exact `4.11.0` it
+  already resolved to, and so is the console's `mermaid` at `12.4.1` (`CODING_STANDARD.md`).
 - The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
@@ -291,11 +317,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   reads **최신**, **새 커밋 3개**, **설치 필요**, **빌드 필요** or **확인 못 함** (a detached checkout, a branch with no
   counterpart, git that failed, or a fetch that never reached origin: no guess that everything is current), and its
   popover lists the newest commits, the `Unreleased` changelog lines they added, and what an update would need
-  afterwards (an `npm ci`, the console's build, a restart). It counts from the local refs and fetches `origin` at most
-  once an hour per checkout, never prompts for a password and applies nothing; it also names the two silent failures
-  behind a pull, a `package-lock.json` newer than what `node_modules` was installed from and a console page older than
-  the `packages/console` source it is built from, and says when origin was last reached as well as when it last
-  counted. `update.check: false` turns it off, leaving the header exactly as it was
+  afterwards (a `pnpm install --frozen-lockfile`, the console's build, a restart). It counts from the local refs and
+  fetches `origin` at most once an hour per checkout, never prompts for a password and applies nothing; it also names
+  the two silent failures behind a pull, a `pnpm-lock.yaml` that is not the lock `node_modules` was installed from (the
+  copy pnpm writes at `node_modules/.pnpm/lock.yaml`, compared by content, so identical bytes are settled) and a console
+  page older than the `packages/console` source it is built from, and says when origin was last reached as well as when
+  it last counted. `update.check: false` turns it off, leaving the header exactly as it was
   (`packages/host/test/update-check.test.ts`, `packages/console/test/update.test.ts`,
   `packages/e2e/test/console/update.e2e.test.ts`).
 

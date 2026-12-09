@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { releasedSections } from "./changelog.ts";
+import { notAReleaseTag, releasedSections } from "./changelog.ts";
 import { changelogAt, releaseTags, versionOfTag } from "./release-git.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,7 +53,7 @@ function readChangelog(root: string, options: { readonly version?: string; reado
   const tag = options.tag;
   if (tag !== undefined) {
     const version = options.version ?? versionOfTag(tag);
-    if (version === undefined) return { failure: { source: tag, missingTag: true, failure: `"${tag}" is not a release tag: a release is v<x.y.z>` } };
+    if (version === undefined) return { failure: { source: tag, missingTag: true, failure: notAReleaseTag(tag) } };
     const changelog = changelogAt(root, tag);
     if (changelog === undefined) {
       return { failure: { version, source: tag, missingTag: true, failure: `${tag} carries no CHANGELOG.md in this checkout (git fetch --tags)` } };

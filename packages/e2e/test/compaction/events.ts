@@ -10,9 +10,9 @@ export type CompactionEvent = { readonly pid: number; readonly tag: string } & (
   | { readonly t: "health"; readonly at: "open" | "quiescent"; readonly status: string; readonly detail: string | null }
 );
 
-export type CompactionEventInput = CompactionEvent extends infer E ? (E extends CompactionEvent ? Omit<E, "pid" | "tag"> : never) : never;
+type CompactionEventInput = CompactionEvent extends infer E ? (E extends CompactionEvent ? Omit<E, "pid" | "tag"> : never) : never;
 
-export const compactionEventsPath = (dir: string): string => `${dir}/compaction-events.jsonl`;
+const compactionEventsPath = (dir: string): string => `${dir}/compaction-events.jsonl`;
 
 export function appendCompactionEvent(dir: string, tag: string, event: CompactionEventInput): void {
   appendFileSync(compactionEventsPath(dir), `${JSON.stringify({ pid: process.pid, tag, ...event })}\n`);

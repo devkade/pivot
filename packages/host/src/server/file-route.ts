@@ -19,7 +19,7 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
 };
 
-export type TicketFileKind = "html" | "markdown" | "image" | "text";
+type TicketFileKind = "html" | "markdown" | "image" | "text";
 
 export interface TicketFile {
   readonly path: string;

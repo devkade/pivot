@@ -10,7 +10,7 @@ import { addEcho, echoOf, putEcho } from "./echo.ts";
 import { refreshHealth } from "./lists.ts";
 
 /** How often a running compaction is read again. */
-export const COMPACTION_POLL_MS = 1000;
+const COMPACTION_POLL_MS = 1000;
 
 type CompactAnswer =
   | { readonly result: "started" | "repeat"; readonly compaction: CompactionRequest }
@@ -20,7 +20,7 @@ type CompactAnswer =
 const tokens = (count: number): string => `${count.toLocaleString("ko-KR")} 토큰`;
 
 /** What the line says once a requested compaction ended, and how it reads. */
-export function endedWords(request: CompactionRequest): Pick<CompactEcho, "said" | "tone"> {
+function endedWords(request: CompactionRequest): Pick<CompactEcho, "said" | "tone"> {
   const seconds = request.endedAt === undefined ? undefined : ((request.endedAt - request.startedAt) / 1000).toFixed(1);
   const took = seconds === undefined ? "" : `, ${seconds}초`;
   switch (request.state) {

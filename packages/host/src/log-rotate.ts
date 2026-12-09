@@ -8,7 +8,7 @@ import { copyFile, rename, stat, truncate, unlink } from "node:fs/promises";
 // hand with `>>`. Lines written between the copy and the truncate (microseconds, the same window logrotate's copytruncate
 // has) are lost; only a supervisor that wrote the files itself could close it.
 
-export interface LogRotation {
+interface LogRotation {
   readonly maxBytes: number;
   readonly keep: number;
 }

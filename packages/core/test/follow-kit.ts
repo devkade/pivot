@@ -51,7 +51,7 @@ export interface ExecScript extends Scripted {
   lastRequest(): string[];
 }
 
-export interface ExecOptions {
+interface ExecOptions {
   readonly gates?: Readonly<Record<number, Promise<void>>>;
   readonly first?: "ready" | "dropped";
 }
@@ -167,7 +167,7 @@ async function faultedTickets(storage: Storage): Promise<number> {
   return page.items.filter((task) => task.state.status === "terminal" && task.state.outcome.status === "faulted").length;
 }
 
-export interface FaultLoop {
+interface FaultLoop {
   readonly main: Scripted;
   readonly exec: Scripted;
   readonly executor: ReturnType<typeof profileExecutor>;
@@ -397,7 +397,7 @@ export function assertStartsOncePerOpen(starts: readonly Assignment[]): void {
   for (const [number, count] of seen) assert.ok(count <= 1, `extension.start ran ${count} times for Assignment ${number} in one open`);
 }
 
-export interface FollowWorld {
+interface FollowWorld {
   readonly pivot: Started;
   readonly main: Scripted;
   readonly exec: ExecScript;
@@ -405,7 +405,7 @@ export interface FollowWorld {
   readonly telemetry: ObservedTelemetry;
 }
 
-export type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit">;
+type FollowOptions = ExecOptions & Pick<StartConfig, "onReport" | "resumeWaitMs" | "testHooks" | "restartLimit">;
 
 export async function withFollow(options: FollowOptions, body: (world: FollowWorld) => Promise<void>): Promise<void> {
   const main = mainForFollowUps();

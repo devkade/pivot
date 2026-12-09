@@ -10,6 +10,8 @@ const TEST_ENV_KEYS: readonly string[] = ["PIVOT_CHECK_LOCK_PORT", "PIVOT_CHECK_
 
 export interface ShellEnvConfig {
   readonly agentHome: string;
+  // The pnpm store this tree was installed from (`HostServices.pnpmStoreDir`). Absent: pnpm resolves its own default.
+  readonly pnpmStoreDir?: string;
   readonly extraEnv?: readonly string[];
 }
 
@@ -23,6 +25,12 @@ export function shellEnv(
     if (value !== undefined) env[key] = value;
   }
   env.HOME = config.agentHome;
+  // pnpm reads its store out of HOME unless it is told otherwise, and a tree installed from another store is one it
+  // rebuilds; with no terminal to confirm that, the rebuild aborts (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY). An
+  // Executor's HOME is the agent home while its worktree's packages came from the person's store, so the store is named
+  // here instead and HOME stops deciding it. `pnpm_config_store_dir`, not `npm_config_store_dir`: pnpm 11.8.0 read the
+  // first and ignored the second when both were measured with the agent home as HOME.
+  if (config.pnpmStoreDir !== undefined) env.pnpm_config_store_dir = config.pnpmStoreDir;
   env.PIVOT_AGENT_SESSION = "1";
   return env;
 }

@@ -6,10 +6,10 @@ import type { Theme } from "./types.ts";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** Whether the system now asks for the dark scheme. */
-export const systemIsDark = (media = matchMedia(DARK_QUERY)): boolean => media.matches;
+const systemIsDark = (media = matchMedia(DARK_QUERY)): boolean => media.matches;
 
 /** The scheme the page draws for `theme`. */
-export const resolvedTheme = (theme: Theme, dark: boolean): "light" | "dark" => (theme === "system" ? (dark ? "dark" : "light") : theme);
+const resolvedTheme = (theme: Theme, dark: boolean): "light" | "dark" => (theme === "system" ? (dark ? "dark" : "light") : theme);
 
 /** Applies `theme` to the document, resolving the system choice now. */
 export function applyTheme(theme: Theme): void {

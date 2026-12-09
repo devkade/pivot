@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Mode = "status" | "blockers" | "frontier";
+type Mode = "status" | "blockers" | "frontier";
 
 // The fields `gh issue list --json` returns for one issue.
 export interface GitHubIssue {
@@ -24,7 +24,7 @@ export interface GitHubIssue {
   readonly body: string;
 }
 
-export interface Blocker {
+interface Blocker {
   readonly ref: string;
   readonly found: boolean;
   readonly status?: string;
@@ -43,10 +43,10 @@ export interface Issue {
 
 const TRIAGE = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human"];
 const TERMINAL = new Set(["resolved", "wontfix"]);
-export const isOpen = (issue: Issue): boolean => !TERMINAL.has(issue.status);
+const isOpen = (issue: Issue): boolean => !TERMINAL.has(issue.status);
 // A wontfix or a missing issue can never clear, so an issue that names one is stuck by definition.
-export const isDangling = (blocker: Blocker): boolean => !blocker.found || blocker.status === "wontfix";
-export const isUnblocked = (issue: Issue): boolean => issue.blockedBy.every((blocker) => blocker.found && blocker.status === "resolved");
+const isDangling = (blocker: Blocker): boolean => !blocker.found || blocker.status === "wontfix";
+const isUnblocked = (issue: Issue): boolean => issue.blockedBy.every((blocker) => blocker.found && blocker.status === "resolved");
 export const frontier = (issues: readonly Issue[]): Issue[] => issues.filter((issue) => isOpen(issue) && isUnblocked(issue) && issue.deferred === undefined);
 // Only an open issue's blockers are actionable: a closed issue keeps its blocker line as history.
 export const dangling = (issues: readonly Issue[]): { readonly issue: Issue; readonly blocker: Blocker }[] =>

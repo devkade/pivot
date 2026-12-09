@@ -17,7 +17,7 @@ export type StopEvent = { readonly pid: number; readonly tag: string } & (
 
 export type StopEventInput = StopEvent extends infer E ? (E extends StopEvent ? Omit<E, "pid" | "tag"> : never) : never;
 
-export const stopEventsPath = (dir: string): string => `${dir}/stop-events.jsonl`;
+const stopEventsPath = (dir: string): string => `${dir}/stop-events.jsonl`;
 
 export function appendStopEvent(dir: string, tag: string, event: StopEventInput): void {
   appendFileSync(stopEventsPath(dir), `${JSON.stringify({ pid: process.pid, tag, ...event })}\n`);

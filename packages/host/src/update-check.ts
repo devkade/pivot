@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import type { Dirent } from "node:fs";
-import { open, readdir, rename, rm, stat } from "node:fs/promises";
+import { open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
 /** One `git fetch origin` per checkout per hour, however many Pivots run from it. */
@@ -13,12 +13,12 @@ export const FETCH_EVERY_MS = 60 * 60_000;
 /** How old a state may be before it is counted again from the local refs. A read never costs a fetch by itself. */
 export const CHECK_EVERY_MS = 5 * 60_000;
 /** A lock file this old belonged to a process that died holding it. */
-export const LOCK_STALE_MS = 10 * 60_000;
+const LOCK_STALE_MS = 10 * 60_000;
 /**
  * One git command's own limit, at the boundary. A remote that accepts a connection and then says nothing must not hold
  * `/api/update` open for the life of the process, so git is killed and the read carries its refusal instead of waiting.
  */
-export const GIT_TIMEOUT_MS = 60_000;
+const GIT_TIMEOUT_MS = 60_000;
 
 /** Commits the header chip lists, and the changelog bullets beside them: what a person reads, not the whole range. */
 const COMMITS = 5;
@@ -28,7 +28,12 @@ const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
 // A change here swaps the process (docs/environments.md, "Changes apply while it runs").
 const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
-const DEPS_FILE = /(?:^|\/)(?:package-lock\.json|package\.json)$/;
+// The files a root install reads, and every manifest: the lock, the workspace it resolves, and a `package.json` at any
+// depth. A change to one of them needs `pnpm install` before the tree it produced matches. A lock nested inside the
+// tree is not the workspace's (pnpm reads one lockfile per workspace root), so it needs no install at the root.
+const DEPS_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
+const LOCK_FILE = "pnpm-lock.yaml";
+const INSTALLED_LOCK = "node_modules/.pnpm/lock.yaml";
 const UNRELEASED = /^##\s+unreleased\s*$/i;
 const HEADING = /^##\s/;
 const BULLET = /^[-*]\s+(.*)$/;
@@ -61,7 +66,7 @@ export interface UpdateState {
   /** The `## Unreleased` bullets `CHANGELOG.md` gained in the range: what a person gets, in its own words. */
   readonly notes: readonly string[];
   readonly needs: readonly UpdateNeed[];
-  /** `package-lock.json` is newer than the tree `node_modules` was installed from: `npm ci` is owed. */
+  /** `pnpm-lock.yaml` is not the lock `node_modules` was installed from: `pnpm install` is owed. */
   readonly installOwed: boolean;
   /** The console page is older than the `packages/console` it is built from: a build is owed. */
   readonly buildOwed: boolean;
@@ -266,14 +271,18 @@ async function fetchIfDue(fetchHead: string, lockDir: string, git: Git, now: num
   }
 }
 
-// npm writes node_modules/.package-lock.json when it installs, so a lock file newer than that one was never installed.
-// mtime alone: npm's copy is the installed tree, not the lock, so the two cannot be compared by content, and a rebase
-// that rewrites the lock with the same bytes reads as owed. A wasted `npm ci` is the cheaper mistake.
+// pnpm writes a byte-identical copy of the lock it installed from to node_modules/.pnpm/lock.yaml, so the two copies
+// can be compared by content: identical means this tree was installed from this lock. Content and not mtime is what
+// makes a rebase that rewrites the lock with the same bytes read as settled, and an install cut short before it writes
+// that copy as owed. A copy that exists but cannot be read is owed too, since an install is what repairs it, and a tree
+// with no lock at all is one from before the switch, with nothing to install from. The comparison assumes both files
+// are the lock's one document, which holds unless the workspace names `configDependencies` (a different install engine,
+// whose document pnpm writes into the checkout's lock alone); this repository names none.
 async function installOwedNow(root: string): Promise<boolean> {
-  const lock = await mtimeOf(join(root, "package-lock.json"));
-  if (lock === undefined) return false;
-  const installed = await mtimeOf(join(root, "node_modules", ".package-lock.json"));
-  return installed === undefined || lock > installed;
+  const lock = await readFile(join(root, LOCK_FILE)).catch((error: NodeJS.ErrnoException) => error);
+  if (!Buffer.isBuffer(lock)) return lock.code !== "ENOENT";
+  const installed = await readFile(join(root, INSTALLED_LOCK)).catch(() => undefined);
+  return installed === undefined || !lock.equals(installed);
 }
 
 // The page a checkout serves is built from packages/console. Either the source on disk is newer than the page (a pull
@@ -302,7 +311,7 @@ async function unreleasedNotes(git: Git, remote: string): Promise<readonly strin
   return origin === "" ? [] : addedBullets(local, origin);
 }
 
-export interface UpdateOptions {
+interface UpdateOptions {
   /** The tree to read: a checkout, or an installed release. */
   readonly root: string;
   readonly now?: () => number;

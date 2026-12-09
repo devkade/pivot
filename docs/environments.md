@@ -59,8 +59,22 @@ pnpm install --frozen-lockfile  # 31 s cold, and it fills the store every instal
 ```
 
 pnpm keeps one content-addressed store per user (`~/Library/pnpm/store` on macOS) and links every package out of it, so a
-second checkout, or a worktree from `pnpm run worktree`, installs in about ten seconds and adds around 18 MB of its own.
-An Executor runs with its own `HOME`, so it warms its own store: one cold install per instance rather than per worktree.
+second checkout, or a worktree made with `git worktree add <path> -b <branch> origin/dev` and `pnpm install --frozen-lockfile`, installs in about ten seconds and adds around 18 MB of its own.
+An Executor runs with its own `HOME` (the agent home), which is not the `HOME` the checkout was installed under, and pnpm
+resolves its store from `HOME`: left to itself it would read the tree as one from another store, rebuild it, and with no
+terminal to confirm that, stop with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` — or quietly warm a second store. So the
+host reads the store its own install came from (`node_modules/.modules.yaml`) and hands it to every shell as
+`pnpm_config_store_dir`, so a Ticket's worktree installs from the person's one store with no `HOME` override; the tests
+pin that the store is read from that manifest and reaches the shell (`pnpm-store.test.ts`, `bash.test.ts`). Measured by
+hand, not by a test: with an agent-like `HOME`, a fresh worktree's install named no store, took 41.4 s and filled a
+second 729 MB store; the same install with the store named took 17.5 s from the person's store and added nothing to the
+store under `HOME`, and a tree already installed from another store stopped with
+`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` until the store was named. `pnpm_config_store_dir` rather than
+`npm_config_store_dir`: pnpm 11.8.0 read the first and ignored the second (`bash.test.ts` asks pnpm for its own answer).
+
+`pnpm run <script>` does not prove the tree first: `verify-deps-before-run` is off (pnpm's default, named nowhere in this
+repository) and stays off. An install belonging to the tree is an install a person or the Ticket's own
+`pnpm install --frozen-lockfile` runs, and the store above is what makes it work from any worktree.
 A dependency that ships an install script fails the whole install until it is named in `pnpm-workspace.yaml`'s
 `allowBuilds`, which is the decision table for those scripts and says `false` for all four today
 ([CODING_STANDARD](../CODING_STANDARD.md), Dependencies).
@@ -141,7 +155,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `server.tailscale.allow` | Tailscale logins that may reach Pivot from the tailnet | the machine owner's login | supervisor restart |
 | `server.maxStreams` | Live follow streams at once; over it a follow answers 429 | 32 | automatic swap |
 | `server.maxPending` | Connections the supervisor holds on the public port while a generation swaps or restarts; past it the oldest is answered 503 | 64 | supervisor restart |
-| `update.check` | Compare this checkout with its `origin` and show the console's header chip: the commits it is behind, the `Unreleased` lines they added, what an update would need afterwards, and whether an install from the lock or a console build is owed. It reads only: one `git fetch origin` an hour per checkout, shared with every Pivot running from it through that checkout's `FETCH_HEAD` mtime and a `pivot-update.lock` in the clone's common git directory (git runs without `gc` or maintenance), and nothing is ever applied | true | automatic swap |
+| `update.check` | Compare this checkout with its `origin` and show the console's header chip: the commits it is behind, the `Unreleased` lines they added, what an update would need afterwards, and whether an install or a console build is owed. The install is owed when `pnpm-lock.yaml` and the copy pnpm wrote at `node_modules/.pnpm/lock.yaml` differ in content, and when there is no such copy or the lock cannot be read: identical bytes are the lock `node_modules` was installed from, whatever the two files' dates say. It reads only: one `git fetch origin` an hour per checkout, shared with every Pivot running from it through that checkout's `FETCH_HEAD` mtime and a `pivot-update.lock` in the clone's common git directory (git runs without `gc` or maintenance), and nothing is ever applied | true | automatic swap |
 | `PIVOT_TEST_CONCURRENCY` (environment, not `config.json`) | Test files one `node --test` of the repo's test scripts runs at once, unless the run passes its own `--test-concurrency` | 4 | each run |
 | `PIVOT_TEST_TIMEOUT_MS` (environment, not `config.json`) | Milliseconds one test of the repo's test scripts may run before it is cancelled, unless the test sets its own `timeout` or the run passes `--test-timeout`; with `--test-force-exit`, a file whose test left a handle open still ends | 300000 | each run |
 | `PIVOT_CHECK_LOCK_MAX_SECONDS` (environment, not `config.json`) | Seconds one run may hold the machine's test slot; a run still going then is stopped with everything it started and ends with 124. Raise it for a release's run of every kill test if that takes longer | 3600 | each run |

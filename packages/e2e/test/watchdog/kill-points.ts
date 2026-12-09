@@ -6,7 +6,7 @@ import { releaseOnly } from "../kill-set.ts";
 
 // Section 4.3 of the S7 contract as data. `killAt` is the run phase's kill; `recoverKills` are further kills, one per
 // recover process, before the clean recover. Absent `killAt`: the control run, which only has to reach quiescence.
-export interface WatchdogPoint {
+interface WatchdogPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: Scenario;

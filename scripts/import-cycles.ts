@@ -13,7 +13,7 @@ export interface ImportGraph {
   readonly sites: ReadonlyMap<string, { readonly file: string; readonly line: number }>;
 }
 
-export interface CycleOffender {
+interface CycleOffender {
   readonly file: string;
   readonly line: number;
   readonly reason: string;

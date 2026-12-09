@@ -69,7 +69,7 @@ export function versionAt(root: string, tag: string): string | undefined {
   }
 }
 
-export interface Manifest {
+interface Manifest {
   readonly path: string;
   readonly name?: string;
   readonly version?: string;

@@ -30,6 +30,10 @@ export interface HostServices {
   // The agent's own skills directory (`agent/skills` under the agent home). The host owns the layout, so an entry that
   // lists skills is handed the path instead of deriving one.
   readonly skillsDir: string;
+  // The pnpm store this host's own install came from, read from its `node_modules/.modules.yaml`. A shell that runs pnpm
+  // is handed it as `pnpm_config_store_dir`, because pnpm otherwise resolves the store from the shell's HOME, which is
+  // the agent home while the tree was installed from the person's. Absent: pnpm resolves its own default.
+  readonly pnpmStoreDir?: string;
   // The messenger built for config entry `entryId`; throws when the entry does not exist, is not a messenger, or is
   // not built yet (entries build in settings order; an entry may only ask for one declared earlier in the file).
   messenger(entryId: string): MessengerRef;

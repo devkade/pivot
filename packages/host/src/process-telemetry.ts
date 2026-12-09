@@ -15,7 +15,7 @@ export function fingerprint(text: string): string {
  * What a process runs on, serialized as it was applied (never re-read from disk): the live settings (reload.ts
  * `liveOf`) and the composed prompt layers. Only fingerprints are stored.
  */
-export interface RunsOn {
+interface RunsOn {
   readonly settings: string;
   readonly mainPrompt: string;
   readonly executorPrompt: string;

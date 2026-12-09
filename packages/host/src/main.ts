@@ -11,6 +11,7 @@ import { ConfigError } from "./config-error.ts";
 import { buildModels, openPiModels, type HostModels } from "./models.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { gitWorkspaces } from "./workspace.ts";
+import { pnpmStoreDirOf } from "./pnpm-store.ts";
 import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { logStamp } from "./log-stamp.ts";
@@ -76,13 +77,22 @@ try {
 }
 // Built once per process: Photon's WebAssembly for a large image in `read` (`executors.builtin.images`, on by default),
 // and the skill section's renderer, which re-reads `executors.builtin.skills` before every Executor request.
+// The pnpm store this tree was installed from is read once too: a shell that runs pnpm is told it rather than resolving
+// one from its own HOME (pnpm-store.ts).
 let images: Awaited<ReturnType<typeof createNodePhotonImages>> | undefined;
 try {
   if (config.builtin?.images !== false) images = await createNodePhotonImages();
 } catch (error) {
   logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read sends an image only within the model's limits`);
 }
-const compose = (from: LoadedConfig): Composed => composeFromConfig({ config: from, agentDir: AGENT_DIR, ...(images === undefined ? {} : { images }) });
+const pnpmStoreDir = pnpmStoreDirOf(REPO);
+const compose = (from: LoadedConfig): Composed =>
+  composeFromConfig({
+    config: from,
+    agentDir: AGENT_DIR,
+    ...(images === undefined ? {} : { images }),
+    ...(pnpmStoreDir === undefined ? {} : { pnpmStoreDir }),
+  });
 let composed: Composed;
 let bundles: AgentBundles;
 try {

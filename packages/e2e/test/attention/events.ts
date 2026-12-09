@@ -4,7 +4,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import type { PeriodRead } from "../follow/events.ts";
 
-export interface QuestionRead {
+interface QuestionRead {
   readonly id: string;
   readonly blocking: boolean;
 }
@@ -18,9 +18,9 @@ export type AttentionEvent = { readonly pid: number; readonly tag: string } & (
   | { readonly t: "exec.idle" }
 );
 
-export type AttentionEventInput = AttentionEvent extends infer E ? (E extends AttentionEvent ? Omit<E, "pid" | "tag"> : never) : never;
+type AttentionEventInput = AttentionEvent extends infer E ? (E extends AttentionEvent ? Omit<E, "pid" | "tag"> : never) : never;
 
-export const attentionEventsPath = (dir: string): string => `${dir}/attention-events.jsonl`;
+const attentionEventsPath = (dir: string): string => `${dir}/attention-events.jsonl`;
 
 export function appendAttentionEvent(dir: string, tag: string, event: AttentionEventInput): void {
   appendFileSync(attentionEventsPath(dir), `${JSON.stringify({ pid: process.pid, tag, ...event })}\n`);

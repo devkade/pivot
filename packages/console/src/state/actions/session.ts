@@ -21,7 +21,7 @@ export async function copyLast(ctx: Context, view: View): Promise<void> {
 }
 
 /** The part of /session the page has: counted from the entries it read. */
-export function sessionOf(ctx: Context, view: View, start: EchoStart): SessionEcho {
+function sessionOf(ctx: Context, view: View, start: EchoStart): SessionEcho {
   const conversation = conversationIn(ctx.state, view);
   const entries = sortedEntries(conversation);
   const agent = ctx.state.agents.get(viewKey(view));

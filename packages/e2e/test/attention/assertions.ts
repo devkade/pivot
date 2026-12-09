@@ -38,17 +38,17 @@ export const botTexts = (ctx: Loaded, channelId: string): string[] =>
 
 const count = (texts: readonly string[], match: (text: string) => boolean): number => texts.filter(match).length;
 
-export const relaysOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "relay" ? [e] : []));
+const relaysOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "relay" ? [e] : []));
 const statusesOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "status" ? [e] : []));
 
 // How many user turns of the Executor model's last call carry the answer: the conversation holds it once or never.
-export function answerTurns(ctx: AttentionContext): number {
+function answerTurns(ctx: AttentionContext): number {
   const last = ctx.followEvents.filter((e) => e.t === "exec.users").at(-1);
   assert.ok(last && last.t === "exec.users", "the Executor model was called");
   return last.users.filter((text) => text.includes(ANSWER_TEXT)).length;
 }
 
-export const waitingStatus = (kind: Kind): string => (kind === "ask" ? "attention" : "blocked");
+const waitingStatus = (kind: Kind): string => (kind === "ask" ? "attention" : "blocked");
 const askedText = (kind: Kind): string => questionFor(kind === "ask" ? ASK_QUESTION : BLOCKED_TEXT);
 
 // The statuses the child read, in order, with repeats folded. Each scenario allows exactly these moves; the waiting status

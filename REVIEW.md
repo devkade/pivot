@@ -46,13 +46,7 @@ Recent PRs, refilled by LEARN: risk, files, intent, and what to ask when a PR to
 
 ## 검사 / Checks
 
-Names are `package.json` scripts; `docs/ci.md` says what each runs.
-
-- `pnpm run check:static`: typecheck, lint, `check:deps`, `check:stale-paths`, `check:internal-config`, `check:tests`. No tests. The pre-commit hook runs it.
-- `pnpm run check:changed --base origin/dev`: the static checks plus the unit tests the branch reaches (`node scripts/affected.ts --list --base origin/dev` shows why). Run it for each pull request.
-- `pnpm run check:dev --base origin/dev`: adds the e2e suites the change reaches (`scripts/e2e-affected.json`). Add `--with-console` for a change to the page.
-- `pnpm run check`: every unit test and the merge set of SIGKILL tests. A person runs it once on `dev` after a batch of merges; the review loop runs it on each head it may merge. `PIVOT_KILL_SET=all pnpm run check` before tagging a release.
-- CI minutes can run out: a local `check:changed` result in the PR text is the evidence when GitHub shows no check.
+Names are `package.json` scripts; [docs/ci.md](docs/ci.md) says what each runs and when. For the review loop: `pnpm run check:changed --base origin/dev` on each head it may merge, `pnpm run check` once on `dev` after a batch of merges, and `PIVOT_KILL_SET=all pnpm run check` before tagging a release. CI minutes can run out: a local `check:changed` result in the PR text is the evidence when GitHub shows no check.
 
 ## 위험 경로 / Risky paths
 

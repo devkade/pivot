@@ -5,10 +5,10 @@
 // The tag is `vX.Y.Z` and is in the checkout, then three things are asserted in this order, because each is cheap and
 // each makes the next one meaningful:
 //
-//   1. every `package.json` at that tag — the root and each workspace — says `X.Y.Z`, and every `@pivot/*` pin names
-//      that version (or `*`). This is the promise `scripts/release-bump.sh` makes, checked from the other side: a tag
-//      cut from a tree that was never raised is a release that says two numbers, and a stale pin is a deploy that stops
-//      on a registry 404 after the prod checkout has already moved;
+//   1. every `package.json` at that tag — the root and each workspace — says `X.Y.Z`, and every `@pivot/*` pin links
+//      this tree (`workspace:*`) rather than a registry version. This is the promise `scripts/release-bump.sh` makes,
+//      checked from the other side: a tag cut from a tree that was never raised is a release that says two numbers, and
+//      a pin that names a version is a deploy that stops on a registry 404 once the workspaces stop matching it;
 //   2. CHANGELOG.md at the tag carries `## X.Y.Z — <date>` in the one heading form, with a body under it. `v0.2.0` is
 //      the tag that did not (its notes stayed under `## Unreleased`), and this is the check that would have said so;
 //   3. the sections the *previous* release published are unchanged in this tag: the release commit adds its own
@@ -21,12 +21,12 @@
 // Exit codes: 0 the tag is a release, 1 it is not, 2 the tag is not in this checkout (fetch it).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_HEADING_FORM, compareVersions, headingProblems, releasedProblems, releasedSections } from "./changelog.ts";
+import { RELEASE_HEADING_FORM, compareVersions, headingProblems, notAReleaseTag, releasedProblems, releasedSections } from "./changelog.ts";
 import { changelogAt, fileAt, manifestsAt, releaseTags, tryGit, versionAt, versionOfTag } from "./release-git.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export interface ReleaseCheck {
+interface ReleaseCheck {
   readonly tag?: string;
   readonly problems: readonly string[];
   readonly notes: readonly string[];
@@ -43,7 +43,7 @@ export function checkRelease(root: string = repoRoot, tag?: string): ReleaseChec
   if (chosen === undefined) return { problems: [], notes: [], missingTag: true };
   const version = versionOfTag(chosen);
   if (version === undefined) {
-    return { tag: chosen, problems: [`"${chosen}" is not a release tag: a release is v<x.y.z>`], notes: [], missingTag: false };
+    return { tag: chosen, problems: [notAReleaseTag(chosen)], notes: [], missingTag: false };
   }
   // The gate reads the tag's own tree; a tag this checkout does not carry can answer nothing.
   if (fileAt(root, chosen, "package.json") === undefined) return { tag: chosen, problems: [], notes: [], missingTag: true };
@@ -59,18 +59,31 @@ export function checkRelease(root: string = repoRoot, tag?: string): ReleaseChec
 function versionProblems(root: string, tag: string, version: string, problems: string[], notes: string[]): void {
   const manifests = manifestsAt(root, tag);
   const rootVersion = versionAt(root, tag);
+  const exactPinLinks = exactPinLinksWorkspace(root, tag);
   const before = problems.length;
   if (rootVersion !== version) problems.push(`package.json at ${tag} says ${rootVersion ?? "no version"}, the tag says ${version}`);
   const workspaceNames = new Set(manifests.map((manifest) => manifest.name).filter((name): name is string => name !== undefined));
   for (const manifest of manifests) {
-    if (manifest.path === "package.json") continue;
-    if (manifest.version !== undefined && manifest.version !== version) {
+    const isRoot = manifest.path === "package.json";
+    if (!isRoot && manifest.version !== undefined && manifest.version !== version) {
       problems.push(`${manifest.path} at ${tag} says ${manifest.version}, the tag says ${version}`);
     }
+    // The root carries internal pins too (`@pivot/extension-api` and `@pivot/host` in its devDependencies), so it is
+    // read like every workspace: a pin left behind anywhere is the same 404.
     for (const section of DEP_SECTIONS) {
       for (const [name, pin] of Object.entries(manifest[section] ?? {})) {
-        // `*` is what `pnpm run new` scaffolds: pnpm links the workspace at any version, so it cannot go stale.
-        if (!workspaceNames.has(name) || pin === "*" || pin === version) continue;
+        // An external package's range is a person's decision about that package, not part of a release; a `@pivot/*`
+        // name this tree does not hold is a typo that stops the install, so it is reported rather than skipped.
+        if (!name.startsWith("@pivot/")) continue;
+        if (!workspaceNames.has(name)) {
+          problems.push(`${manifest.path} at ${tag} depends on ${name}, which is not a package in this tree`);
+          continue;
+        }
+        if (isLinkedPin(pin, version) || (exactPinLinks && pin === version)) continue;
+        if (pin === version) {
+          problems.push(`${manifest.path} at ${tag} pins ${name}@${pin}; this pnpm workspace links internal packages with workspace:*`);
+          continue;
+        }
         problems.push(`${manifest.path} at ${tag} pins ${name}@${pin}; the tag's version is ${version}`);
       }
     }
@@ -105,6 +118,28 @@ function changelogProblems(root: string, tag: string, version: string, problems:
   if (previousTag === undefined) notes.push("the first release tag: there is no earlier release to hold unchanged");
   else if (previousChangelog === undefined) notes.push(`${previousTag} carries no CHANGELOG.md: there is no earlier published text to hold`);
   else problems.push(...releasedProblems(previousTag, previousChangelog, changelog));
+}
+
+/**
+ * True when pnpm resolves this pin to a package in this tree and never to the registry: a `workspace:` spec that names
+ * no version, which links the workspace at whatever version it carries, or one that names this tag's own. A bare `*`
+ * or a bare version is a registry range: pnpm asks npm for `@pivot/core@*` and stops, because every workspace package
+ * here is private and unpublished (measured on pnpm 11.8.0 with no `linkWorkspacePackages`).
+ */
+export function isLinkedPin(pin: string, version: string): boolean {
+  const spec = pin.startsWith("workspace:") ? pin.slice("workspace:".length) : undefined;
+  return spec === "*" || spec === "^" || spec === "~" || spec === version;
+}
+
+/**
+ * Whether a bare exact pin resolved to this tree at `tag`. The npm-era tags carried no workspace file, and the tags cut
+ * while `linkWorkspacePackages: true` was set (v0.3.0 and v0.3.1) let a bare version link. The pnpm workspace contract
+ * this tree now uses has the file without that setting, where `@pivot/core@0.3.2` is a registry range, never a link.
+ */
+function exactPinLinksWorkspace(root: string, tag: string): boolean {
+  const workspace = fileAt(root, tag, "pnpm-workspace.yaml");
+  if (workspace === undefined) return true;
+  return /^\s*linkWorkspacePackages:\s*true\s*$/m.test(workspace);
 }
 
 /** The release tag immediately older than `tag`, or undefined when this is the first release. */

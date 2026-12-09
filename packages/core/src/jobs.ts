@@ -4,12 +4,10 @@
 import { execFile } from "node:child_process";
 import { open, readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { JobDoc, JobIndexDoc, type JobOrigin, type JobOwner, type JobProcess, type JobRecordValue, type JobState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketRead, laneIn } from "./ticket-lookup.ts";
 
 /** One job as a reader sees it. */
 interface JobView {
@@ -45,7 +43,7 @@ export async function processStartedAt(pid: number): Promise<string | undefined>
 }
 
 /** Whether the recorded process is still the one that was started: same pid and same start time. */
-export async function groupAlive(process: JobProcess): Promise<boolean> {
+async function groupAlive(process: JobProcess): Promise<boolean> {
   return (await processStartedAt(process.pid)) === process.startedAt;
 }
 
@@ -79,7 +77,7 @@ export async function killGroup(job: JobProcess): Promise<void> {
 }
 
 /** The exit code the wrapper wrote, or undefined while the command still runs. */
-export async function readExitCode(path: string): Promise<number | undefined> {
+async function readExitCode(path: string): Promise<number | undefined> {
   try {
     const parsed = Number.parseInt((await readFile(path, "utf8")).trim(), 10);
     return Number.isInteger(parsed) ? parsed : undefined;
@@ -89,7 +87,7 @@ export async function readExitCode(path: string): Promise<number | undefined> {
 }
 
 /** The two facts a job's end is decided from. Injected only by tests that force the order they are read in. */
-export type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
 
 /** The end of a job that is no longer running, or undefined while it runs. */
 export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {
@@ -247,12 +245,4 @@ export async function killJobsOfTicket(rt: Runtime, ticketId: string): Promise<v
   }, CTX);
   if (pids.length > 0) await rt.failpoint("job.after-kill-commit");
   for (const job of pids) await killGroup(job);
-}
-
-/** The Executor conversation of a Ticket's newest period, or null when it has none (ended, or never started one). */
-export async function laneOfTicket(rt: Runtime, ticketId: string): Promise<ConversationId | null> {
-  // The record is read before the commit: a Harness read inside a commit callback queues on the line the callback holds.
-  const record = await findTicketRead(rt.harness, ticketId);
-  if (!record) return null;
-  return rt.harness.commit(async (tx) => (await laneIn(tx, record)) as ConversationId | null, CTX);
 }

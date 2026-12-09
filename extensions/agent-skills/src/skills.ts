@@ -36,7 +36,7 @@ const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
 const DESCRIPTION_LIMIT = 300;
 const ALL_SHARED = "*";
 
-export interface ParsedSkill {
+interface ParsedSkill {
   readonly name: string;
   readonly description: string;
   // `disable-model-invocation: true`: the skill is for a person to type, so a wildcard does not offer it.
@@ -159,7 +159,7 @@ export function formatSkillsForAssignment(skills: readonly LoadedSkill[]): strin
   ].join("\n");
 }
 
-// For `pnpm run prompts`: names and paths only, never a description's body, so the output stays short.
+// For `pnpm --filter @pivot/host run prompts`: names and paths only, never a description's body, so the output stays short.
 export function describeSkills(loaded: LoadedSkills): string[] {
   const lines = loaded.skills.map((skill) => `${skill.name} (${skill.shared ? "shared" : "agent"}) ${skill.path}`);
   return [...lines, ...loaded.warnings.map((warning) => `warning: ${warning}`)];

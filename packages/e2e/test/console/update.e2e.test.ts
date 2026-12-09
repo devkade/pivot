@@ -81,7 +81,7 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
       ["def5678", "feat(core): group the Inbox by Ticket"],
     ]);
     assert.deepEqual(await page.$$eval(".update-needs li", (rows) => rows.map((row) => row.textContent)), [
-      "npm ci: package-lock.json 또는 package.json이 바뀌었습니다",
+      "pnpm install --frozen-lockfile: pnpm-lock.yaml, pnpm-workspace.yaml 또는 package.json이 바뀌었습니다",
       "콘솔 빌드: packages/console이 바뀌었습니다",
     ]);
     assert.match(String(await page.textContent(".update-checked")), /3분 전 확인/);
@@ -105,7 +105,7 @@ test("desktop: an install and a build owed outrank the count, and up to date say
     owing = await colourOf(owed.page);
     await openPopover(owed.page, ".body-bar");
     assert.deepEqual(await owed.page.$$eval(".update-owed li", (rows) => rows.map((row) => row.textContent)), [
-      "설치가 필요합니다: package-lock.json이 설치된 것보다 새롭습니다",
+      "설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다",
       "콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다",
     ]);
   } finally {

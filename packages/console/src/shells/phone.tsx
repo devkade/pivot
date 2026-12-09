@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
+import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, StopMain, Tailnet, Update, ViewTitle } from "../parts/header.tsx";
@@ -111,7 +112,7 @@ export function Phone() {
             <JobsPane />
           ) : (
             <>
-              <div className="center-conversation flex min-h-0 flex-1 flex-col">
+              <div className={CONVERSATION_CLASS}>
                 <TicketHead view={state.view} />
                 <Conversation view={state.view} />
               </div>

@@ -6,7 +6,7 @@ export const MIN = 60_000;
 export const HOUR = 60 * MIN;
 export const STALL = 1_800_000;
 // Behaviour tests drive tick() by hand; the timer interval is far beyond any advance.
-export const NO_TIMER = 1_000 * HOUR;
+const NO_TIMER = 1_000 * HOUR;
 
 export function ticket(id: string, extra: Partial<TicketSnapshot> = {}): TicketSnapshot {
   const startedAt = extra.startedAt ?? Date.now();

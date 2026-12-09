@@ -155,6 +155,20 @@ describe("composeFromConfig", () => {
     assert.deepEqual(seen.services.map((s) => s.entryId), ["exec", "chat", "dog"]);
   });
 
+  // Every shell that runs pnpm is told the store this host's install came from, so an Executor's HOME (the agent home)
+  // does not send pnpm to a second store and then into rebuilding the tree it was handed.
+  it("hands every entry's services the pnpm store the host read, and nothing when it read none", () => {
+    const { seen, entries, config } = rig();
+    composeFromConfig({ config: config([entries.executor, entries.chat, entries.watchdog]), agentDir: "/agent", pnpmStoreDir: "/m/pnpm/store/v11" });
+    assert.deepEqual(
+      seen.services.map((services) => services.pnpmStoreDir),
+      ["/m/pnpm/store/v11", "/m/pnpm/store/v11", "/m/pnpm/store/v11"],
+    );
+    const without = rig();
+    composeFromConfig({ config: without.config([without.entries.executor, without.entries.chat, without.entries.watchdog]), agentDir: "/agent" });
+    for (const services of without.seen.services) assert.equal("pnpmStoreDir" in services, false);
+  });
+
   it("boots two entries of one package: both connect, each keyed by its own entry id (02)", async () => {
     const { entries, config } = rig();
     const scoped = { ...entries.chat, packageName: "@pivot/extension-chat" };

@@ -9,9 +9,9 @@ import type { UpdateInfo } from "./types.ts";
  * `unknown` is the honest state when nothing could be compared with origin - a detached checkout, a branch with no
  * counterpart, git that failed, or a fetch that never reached it - so "최신" is never claimed on a guess.
  */
-export type UpdateChipState = "current" | "behind" | "install" | "build" | "unknown";
+type UpdateChipState = "current" | "behind" | "install" | "build" | "unknown";
 
-export interface UpdateChip {
+interface UpdateChip {
   readonly state: UpdateChipState;
   /** The few words in the header. */
   readonly label: string;
@@ -33,7 +33,7 @@ export interface UpdateChip {
 }
 
 const NEEDS: Readonly<Record<string, string>> = {
-  deps: "npm ci: package-lock.json 또는 package.json이 바뀌었습니다",
+  deps: "pnpm install --frozen-lockfile: pnpm-lock.yaml, pnpm-workspace.yaml 또는 package.json이 바뀌었습니다",
   console: "콘솔 빌드: packages/console이 바뀌었습니다",
   restart: "프로세스 재시작: core, host, extension이 바뀌었습니다",
 };
@@ -83,7 +83,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     commits: info.commits,
     needs: info.needs.map((need) => NEEDS[need] ?? need),
     owed: [
-      ...(info.installOwed ? ["설치가 필요합니다: package-lock.json이 설치된 것보다 새롭습니다"] : []),
+      ...(info.installOwed ? ["설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다"] : []),
       ...(info.buildOwed ? ["콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다"] : []),
     ],
     ...(info.fetchError === undefined ? {} : { warning: `origin을 가져오지 못했습니다: ${info.fetchError}` }),

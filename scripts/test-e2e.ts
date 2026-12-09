@@ -32,7 +32,7 @@ const VALUED = new Set([
   "--test-coverage-lines",
 ]);
 
-export interface E2EArgs {
+interface E2EArgs {
   /** The node --test flags to pass, or nothing. */
   readonly passthrough: readonly string[];
   /** Set when an argument is not one: the message to print and exit 2 with. */

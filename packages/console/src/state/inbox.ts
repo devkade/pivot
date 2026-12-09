@@ -34,8 +34,6 @@ export interface InboxReportRow {
   readonly read: boolean;
 }
 
-export type InboxRow = InboxQuestionRow | InboxReportRow;
-
 /** One Report the person handled, as the 처리됨 view names it after its Ticket has moved on. */
 export interface InboxHandledRow {
   readonly id: string;
@@ -52,7 +50,7 @@ export interface InboxHandledRow {
   readonly superseded: boolean;
 }
 
-export interface InboxSections {
+interface InboxSections {
   /** Blocking questions: an Executor waits. Longest wait first. */
   readonly stop: readonly InboxQuestionRow[];
   /** Open questions that do not block. Longest wait first. */

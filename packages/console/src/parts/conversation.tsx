@@ -11,6 +11,7 @@ import { openTickets, type ReportRef, type State, viewKey } from "../state/store
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
+import { TicketTail } from "./ticket-head.tsx";
 
 const NEAR_BOTTOM_PX = 80;
 const MONO = "font-mono text-xs leading-auto";
@@ -56,7 +57,8 @@ function anchorOf(scroller: HTMLElement, rows: HTMLElement): ScrollPosition {
 function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition | undefined) {
   if (saved && "anchor" in saved) {
     const row = rows.querySelector(rowSelector(saved.anchor));
-    if (row) {
+    // A summary that ended since the place was saved is not drawn: there is no box to put back, so the end stands.
+    if (row && row.getClientRects().length > 0) {
       scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - saved.offset;
       return;
     }
@@ -83,7 +85,9 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const key = viewKey(view);
   const conversations = conversationsOf(store.state, view).map(viewKey);
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
-  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ...specs);
+  // A Ticket's own view read (its ended summary) can land after its entries: a transcript at its bottom follows the
+  // summary it gained (#422).
+  const { actions, state } = useStore("tickets", "inbox", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -214,6 +218,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
             {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} />)}
             {echoes.tail}
+            {view.kind === "ticket" ? <TicketTail view={view} /> : null}
           </div>
           <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>
             <span className="dot size-2 rounded-full bg-ink" />

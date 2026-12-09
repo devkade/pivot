@@ -4,6 +4,7 @@
 // shared with every other Pivot catalog in parts/surface.tsx.
 import type { ReactNode } from "react";
 import { cx } from "../lib/cx.ts";
+import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
@@ -131,7 +132,7 @@ const REGISTRY: SurfaceRegistry<ReportContext> = {
   },
   Lead({ surface, component, context }) {
     return (
-      <div className="report-text prose [word-break:break-word] leading-[1.6]">
+      <div className={REPORT_TEXT_CLASS}>
         <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
       </div>
     );
@@ -154,7 +155,7 @@ const REGISTRY: SurfaceRegistry<ReportContext> = {
   Evidence({ surface, component }) {
     return (
       <details className="report-evidence">
-        <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+        <summary className={SUMMARY_CLASS}>근거</summary>
         <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
       </details>
     );
@@ -173,10 +174,10 @@ const REGISTRY: SurfaceRegistry<ReportContext> = {
 function Fallback({ text, evidence, markdownKey }: { readonly text: string; readonly evidence?: string; readonly markdownKey: string }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="report-text prose [word-break:break-word] leading-[1.6]"><Markdown text={text} cacheKey={`${markdownKey}:fallback`} /></div>
+      <div className={REPORT_TEXT_CLASS}><Markdown text={text} cacheKey={`${markdownKey}:fallback`} /></div>
       {evidence === undefined ? null : (
         <details className="report-evidence">
-          <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+          <summary className={SUMMARY_CLASS}>근거</summary>
           <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{evidence}</pre>
         </details>
       )}

@@ -1,5 +1,5 @@
 {
-  // Lint only. The code is hand-formatted with long lines; Biome's formatter at 120 columns would rewrite 382 of the 464 linted files, so it stays off.
+  // Lint only. The code is hand-formatted with long lines; Biome's formatter at 120 columns would rewrite 382 of the 464 files linted when the gate landed, so it stays off.
   // `pnpm run lint` runs with --error-on-warnings: an error or a warning fails the check, an info does not.
   "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },

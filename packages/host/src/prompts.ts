@@ -59,7 +59,7 @@ function environmentLayer(facts: EnvironmentFacts): PromptLayer {
   };
 }
 
-export interface LoadedFile {
+interface LoadedFile {
   readonly source: string;
   readonly text: string;
 }

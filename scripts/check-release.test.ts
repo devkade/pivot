@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { previousRelease } from "./check-release.ts";
-import { checkRelease } from "./check-release.ts";
+import { checkRelease, isLinkedPin } from "./check-release.ts";
 import { changelog, fixtureRepo, rootManifest, workspaceManifest, type Fixture } from "./release-fixture.ts";
 import { versionOfTag } from "./release-git.ts";
 
@@ -25,12 +25,12 @@ const CHANGELOG_0_2 = changelog([
   { heading: "## 0.1.0 — 2026-11-17", body: "### Added\n\n- the first release" },
 ]);
 
-/** The tree a release commit leaves: every version raised, the pins with it, the section added above the last. */
+/** The tree a release commit leaves: every version raised, the `@pivot/*` pins pointing into it, the section added above the last. */
 function releaseFiles(version: string, changelogText: string): Record<string, string> {
   return {
     "package.json": rootManifest(version),
     "packages/core/package.json": workspaceManifest("@pivot/core", version),
-    "packages/host/package.json": workspaceManifest("@pivot/host", version, { "@pivot/core": version }),
+    "packages/host/package.json": workspaceManifest("@pivot/host", version, { "@pivot/core": "workspace:*" }),
     "CHANGELOG.md": changelogText,
   };
 }
@@ -70,14 +70,91 @@ test("a workspace raised without the pin that names it fails: the 404 a deploy w
   assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@0\.0\.0; the tag's version is 0\.2\.0/);
 });
 
-test("a `*` pin passes: it resolves to the workspace at any version", () => {
+test("an exact pin still passes at an npm-era tag, which carries no workspace file", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "0.2.0" }),
+  });
+  fixture.tag("v0.2.0");
+  const result = checkRelease(fixture.root, "v0.2.0");
+  assert.deepEqual(result.problems, []);
+});
+
+test("an exact pin still passes at a tag that set linkWorkspacePackages: the v0.3.0 and v0.3.1 shape", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "pnpm-workspace.yaml": "linkWorkspacePackages: true\npackages:\n  - packages/*\n",
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "0.2.0" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.deepEqual(checkRelease(fixture.root, "v0.2.0").problems, []);
+});
+
+test("an exact pin fails once the workspace no longer sets linkWorkspacePackages: the pnpm contract", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "0.2.0" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@0\.2\.0; this pnpm workspace links internal packages with workspace:\*/);
+});
+
+test("a `workspace:` pin that names no version passes at any tag: pnpm links the workspace, so it cannot go stale", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "workspace:*" }),
+  });
+  fixture.tag("v0.2.0");
+  // The workspace sits at a different version than the tag and the release still holds: the pin carries no number.
+  assert.deepEqual(checkRelease(fixture.root, "v0.2.0").problems, []);
+});
+
+test("a `workspace:` pin that names another version fails: it is a stale pin wearing the protocol", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "workspace:0.1.0" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@workspace:0\.1\.0; the tag's version is 0\.2\.0/);
+});
+
+test("a `*` pin fails: pnpm asks the registry for a private package and stops", () => {
+  // Measured on pnpm 11.8.0 with no `linkWorkspacePackages`: `@pivot/core@*` is looked up on npm and the install stops
+  // with ERR_PNPM_NO_OFFLINE_META. Only the `workspace:` protocol links a package this tree holds.
   const fixture = repo();
   fixture.commit("Release v0.2.0", {
     ...releaseFiles("0.2.0", CHANGELOG_0_2),
     "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "*" }),
   });
   fixture.tag("v0.2.0");
-  assert.deepEqual(checkRelease(fixture.root, "v0.2.0").problems, []);
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@\*; the tag's version is 0\.2\.0/);
+});
+
+test("the root's own pins are checked like any workspace's: it carries two of them", () => {
+  const fixture = repo();
+  const root = JSON.parse(rootManifest("0.2.0")) as Record<string, unknown>;
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "package.json": `${JSON.stringify({ ...root, devDependencies: { "@pivot/core": "0.1.0" } }, null, 2)}\n`,
+  });
+  fixture.tag("v0.2.0");
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /package\.json at v0\.2\.0 pins @pivot\/core@0\.1\.0/);
+});
+
+test("a @pivot/* dependency this tree does not hold is reported, not skipped", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/extension-ap": "workspace:*" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /depends on @pivot\/extension-ap, which is not a package in this tree/);
 });
 
 test("a tag whose CHANGELOG has no section for its own version fails: v0.2.0's accident", () => {
@@ -157,6 +234,11 @@ test("the previous release is the next version down, not the tag that happens to
   }
   assert.equal(previousRelease(fixture.root, "v0.10.0"), "v0.9.0");
   assert.equal(previousRelease(fixture.root, "v0.9.0"), undefined, "the first release has no predecessor");
+});
+
+test("isLinkedPin reads the specs pnpm resolves from this tree, and only those", () => {
+  for (const pin of ["workspace:*", "workspace:^", "workspace:~", "workspace:0.2.0"]) assert.equal(isLinkedPin(pin, "0.2.0"), true, pin);
+  for (const pin of ["workspace:0.1.0", "0.1.0", "*", "^0.2.0"]) assert.equal(isLinkedPin(pin, "0.2.0"), false, pin);
 });
 
 test("versionOfTag reads only the release shape", () => {

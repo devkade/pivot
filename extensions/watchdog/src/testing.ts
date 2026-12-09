@@ -60,7 +60,7 @@ export function createDedupingReceive(): {
   };
 }
 
-export type ReaderOp = "health" | "openTickets" | "thread";
+type ReaderOp = "health" | "openTickets" | "thread";
 
 export interface FakeReader extends WatchdogReader {
   tickets: TicketSnapshot[];
