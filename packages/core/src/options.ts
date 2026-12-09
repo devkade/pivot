@@ -115,6 +115,9 @@ export interface PivotCoreOptions {
   // Whether a Ticket's proposed plan card waits for a person (`on`, the default) or is approved by the core once its
   // rules pass (`off`). The card, its criteria, the ledger and the result are the same in both modes.
   planApproval?: PlanApproval;
+  // Whether a Ticket can only open from an approved card. The host turns it on for a deployment; a test harness that
+  // drives the Console core directly leaves it off, and the create gate's own tests turn it on.
+  planRequired?: boolean;
   // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
   // fields and Executor conversations take the common policy. @slice S8
   compaction?: CompactionSettings;

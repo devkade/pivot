@@ -7,12 +7,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
-- Main can store a plan card on a Ticket: goal, inputs, deliverables, stop, non-goals, assumptions, risks, criteria and
-  verification, checked by the core. An artifact criterion names a path inside the Ticket's working directory or a pull
-  request that must be open (a hash needs the path); a path outside the directory, a criterion with no check or artifact
-  and a goal naming another job are refused with the rule sent back to Main; with `planApproval` off a card that passes is
-  approved at once. A write that says exactly what the card already says stores no new revision and no ledger entry, so a retried
-  call after a provider failure leaves one card (`plan.test.ts`).
+- A Ticket opens only from an approved plan card: Main writes the card (goal, inputs, deliverables, stop, non-goals,
+  assumptions, risks, criteria, verification) with `plan`, then names it in `create_ticket`. The core checks the rules —
+  a path outside the Ticket's working directory, a criterion with no check and a goal naming another job are refused with
+  the rule back to Main. With `planApproval` on the card waits for a person in the console; off approves a write as it
+  lands, except a revision that weakens the criteria, which always waits for a person. Main can attach or revise a plan on
+  a running Ticket; an Executor never writes the card, it proposes to Main. A Resume whose message shares no word with
+  the approved card's goal opens no Assignment: the Ticket reads attention until an approved revision promises the
+  message, and criteria are judged per Assignment, not inherited (`plan.test.ts`).
 
 ### Fixed
 

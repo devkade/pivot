@@ -1,4 +1,4 @@
-Hand a piece of work to an Executor Session. Pass the triggerRef of the message that asked for it and a self-contained brief. Repeating the call for the same triggerRef never creates a second ticket.
+Hand a piece of work to an Executor Session. Pass the triggerRef of the message that asked for it, a self-contained brief and the `planId` of its approved plan: a Ticket opens only from an approved card, and the brief must be about the plan's goal. Plan first with the `plan` tool when the card does not exist yet. Repeating the call for the same triggerRef never creates a second ticket.
 
 Creating a ticket posts nothing. Follow the result's next step to announce a new ticket in the same turn. Do not announce an existing ticket again.
 

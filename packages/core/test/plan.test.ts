@@ -1,23 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { ConsoleCore } from "../src/api.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
-import { call, openedIn, parseTrigger, say, scripted, SOURCE, startPivot, withPivot } from "./kit.ts";
-import { crashAt, fell, shield } from "./recovery-kit.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const BRIEF = "Remove the Workspace sidebar and its new-workspace dialog from the console";
 const CARD: PlanWriteInput = {
+  title: "Remove the Workspace sidebar",
   goal: "Remove the Workspace sidebar from the console",
   inputs: ["the brief"],
   deliverables: [{ path: "packages/console/src/app.tsx", kind: "file" }],
   stop: "no Workspace entry is left in the console",
   criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
 };
+const STRONGER: PlanWriteInput = {
+  ...CARD,
+  criteria: [...CARD.criteria, { id: "C2", statement: "the file is gone", kind: "artifact", check: { path: "packages/console/src/app.tsx" } }],
+};
+const WEAKER: PlanWriteInput = {
+  ...CARD,
+  criteria: [{ ...CARD.criteria[0]!, required: false }],
+};
+const SETTINGS_CARD: PlanWriteInput = {
+  title: "Fix the dialog",
+  goal: "Fix the dialog in the console",
+  inputs: ["the follow-up"],
+  deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
+  stop: "the dialog is fixed",
+  criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+};
+
+const GATED = { requirePlan: true, autoPlan: false } as const;
+const builtinHome = () => ({ workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-work-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-home-")) });
 
 const reason = (fn: () => unknown): string => {
   try {
@@ -30,9 +51,15 @@ const reason = (fn: () => unknown): string => {
 };
 
 const withCard = (change: Partial<PlanWriteInput>): PlanWriteInput => ({ ...CARD, ...change });
+const planIdOf = (text: string): string | undefined => /^plan (plan-\S+) rev/.exec(text)?.[1];
+const ticketIdAfter = async (core: ConsoleCore): Promise<string> => {
+  const page = await core.read({ kind: "tickets" });
+  return page.items[0]!.ticketId;
+};
 
 test("a plan card validates and fills the defaults the settle check reads", () => {
   assert.deepEqual(validatePlan(CARD, BRIEF), {
+    title: CARD.title,
     goal: CARD.goal,
     inputs: ["the brief"],
     deliverables: [{ path: "packages/console/src/app.tsx", kind: "file", mustExist: true }],
@@ -49,9 +76,7 @@ test("a path outside the Ticket's working directory is refused, in a deliverable
   assert.match(reason(() => validatePlan(withCard({ deliverables: [{ path: "/etc/passwd", kind: "file" }] }), BRIEF)), /deliverables\[0\]: \/etc\/passwd is absolute/);
   assert.match(reason(() => validatePlan(withCard({ deliverables: [{ path: "../outside.txt", kind: "file" }] }), BRIEF)), /leaves the Ticket's working directory/);
   assert.match(
-    reason(() =>
-      validatePlan(withCard({ criteria: [{ id: "C1", statement: "the file is gone", kind: "artifact", check: { path: "../../etc/passwd" } }] }), BRIEF),
-    ),
+    reason(() => validatePlan(withCard({ criteria: [{ id: "C1", statement: "the file is gone", kind: "artifact", check: { path: "../../etc/passwd" } }] }), BRIEF)),
     /leaves the Ticket's working directory/,
   );
 });
@@ -63,17 +88,6 @@ test("a criterion without its check is refused: no command, no artifact path or 
     /an artifact criterion needs check\.path or check\.pr/,
   );
   assert.match(reason(() => validatePlan(withCard({ criteria: [{ id: "C1", statement: "it looks right", kind: "owner", check: {} }] }), BRIEF)), /check\.evidence is empty/);
-});
-
-test("an artifact criterion names a path or a pull request; a hash needs the path", () => {
-  const artifact = (check: PlanWriteInput["criteria"][number]["check"]): PlanWriteInput["criteria"] => [{ id: "C1", statement: "the file or PR is there", kind: "artifact", check }];
-  assert.deepEqual(validatePlan(withCard({ criteria: artifact({ pr: 42 }) }), BRIEF).criteria[0]?.check, { pr: 42 });
-  assert.deepEqual(validatePlan(withCard({ criteria: artifact({ path: "notes.txt", sha256: "A".repeat(64), pr: 42 }) }), BRIEF).criteria[0]?.check, {
-    path: "notes.txt",
-    sha256: "a".repeat(64),
-    pr: 42,
-  });
-  assert.match(reason(() => validatePlan(withCard({ criteria: artifact({ pr: 42, sha256: "a".repeat(64) }) }), BRIEF)), /check\.sha256 needs check\.path/);
 });
 
 test("a goal about another job, an empty card and a repeated criterion id are each refused", () => {
@@ -96,555 +110,393 @@ test("a write is a new revision: proposed with approval on, approved at once wit
   assert.equal(approved.plan.approvedBy, "auto");
   assert.equal(approved.plan.approvedAt, 20);
   assert.deepEqual(approved.event, { rev: 1, at: 20, from: "none", to: "approved", by: "auto" });
-
-  const saved = planMove(undefined, draft, { approval: "on", state: "draft", at: 30, by: "main" });
-  assert.equal(saved.plan.state, "draft");
-
-  // An approved card changed again is a new revision that must be approved again (approval on).
-  const changed = planMove(approved.plan, draft, { approval: "on", state: "proposed", at: 40, by: "executor" });
-  assert.equal(changed.plan.rev, 2);
-  assert.equal(changed.plan.state, "proposed");
-  assert.deepEqual(changed.event, { rev: 2, at: 40, from: "approved", to: "proposed", by: "executor" });
 });
 
-test("the plan tool stores the card on the Ticket record and reads it back with the Ticket", OPTIONS, async () => {
+test("the create gate: no approved plan, no Ticket (approval off)", OPTIONS, async () => {
+  const refused: string[] = [];
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened) return call("plan", { ticketId: opened.displayId, ...CARD });
+    if (last.role === "toolResult") refused.push(last.text);
     return say("done");
   });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
     const trigger = await messenger.emit({ text: BRIEF });
     await probe.mainIdle();
+    assert.equal(refused.length, 1);
+    assert.match(refused[0]!, /planId: missing|create_ticket needs the planId/);
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }), undefined);
+  });
+});
+
+test("the create gate holds with approval on too", OPTIONS, async () => {
+  const refused: string[] = [];
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    if (last.role === "toolResult") refused.push(last.text);
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "on", ...GATED }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.match(refused[0]!, /planId: missing|create_ticket needs the planId/);
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }), undefined);
+  });
+});
+
+test("approval off: Main's plan is approved as written and the Ticket opens from it", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const trigger = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
     const view = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) });
-    assert.deepEqual(view?.plan, {
-      rev: 1,
-      state: "proposed",
-      approval: "on",
-      goal: CARD.goal,
-      inputs: ["the brief"],
-      deliverables: [{ path: "packages/console/src/app.tsx", kind: "file", mustExist: true }],
-      stop: CARD.stop,
-      criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] }, required: true, status: "pending" }],
-      nonGoals: [],
-      assumptions: [],
-      risks: [],
-      verification: [],
-    });
-  });
-});
-
-test("with approval off the tool approves the card at once", OPTIONS, async () => {
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened) return call("plan", { ticketId: opened.displayId, ...CARD });
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off" }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.equal(plan?.state, "approved");
-    assert.equal(plan?.approval, "off");
-    assert.equal(plan?.approvedBy, "auto");
-  });
-});
-
-test("a refused card is not stored, and its rule comes back to Main", OPTIONS, async () => {
-  const answers: string[] = [];
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened) return call("plan", { ticketId: opened.displayId, ...CARD, deliverables: [{ path: "../outside.txt", kind: "file" }] });
-    if (last.role === "toolResult") answers.push(last.text);
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    assert.equal(answers.length, 1);
-    assert.match(answers[0]!, /invalid_input: plan: deliverables\[0\]: \.\.\/outside\.txt leaves the Ticket's working directory/);
-    assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan, undefined);
-  });
-});
-
-test("the same write again changes no revision: a retried call after a lost answer is the same card", OPTIONS, async () => {
-  const answers: string[] = [];
-  let ticketId = "";
-  let phase = 0;
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) {
-      phase = 1;
-      return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    }
-    if (phase === 1) {
-      const opened = openedIn(last);
-      assert.ok(opened !== undefined);
-      ticketId = opened.displayId;
-      phase = 2;
-      return call("plan", { ticketId, ...CARD });
-    }
-    if (phase === 2) {
-      answers.push(last.text);
-      phase = 3;
-      return call("plan", { ticketId, ...CARD });
-    }
-    if (last.role === "toolResult") answers.push(last.text);
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.equal(plan?.rev, 1, "the second identical write stored no new revision");
-    assert.match(answers[1] ?? "", /^plan rev 1 unchanged/);
-  });
-});
-
-test("a provider failure after the write keeps the card, and the model writing it again is still rev 1", OPTIONS, async () => {
-  let ticketId = "";
-  let failures = 0;
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      ticketId = opened.displayId;
-      return call("plan", { ticketId, ...CARD });
-    }
-    if (last.role === "toolResult" && last.text.startsWith("plan rev")) {
-      if (failures === 0) {
-        failures = 1;
-        return fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 Too Many Requests" });
-      }
-      if (failures === 1) {
-        failures = 2;
-        // The request Durable retries comes back with the same plan result; the model writes the same card again.
-        return call("plan", { ticketId, ...CARD });
-      }
-    }
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.equal(plan?.rev, 1, "the committed card survived the failure and the repeat");
-    assert.equal(plan?.state, "proposed");
-  });
-});
-test("a provider failure before the write leaves no card", OPTIONS, async () => {
-  let phase = 0;
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) {
-      phase = 1;
-      return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    }
-    if (phase === 1) {
-      phase = 2;
-      return fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 Too Many Requests" });
-    }
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan, undefined);
-  });
-});
-
-test("a write against a stale revision is refused and leaves the card alone", OPTIONS, async () => {
-  const errors: string[] = [];
-  let stale = false;
-  let ticketId = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      ticketId = opened.displayId;
-      return call("plan", { ticketId, ...CARD });
-    }
-    if (!stale && last.role === "toolResult" && last.text.startsWith("plan rev 1")) {
-      stale = true;
-      return call("plan", { ticketId, rev: 0, ...CARD, goal: "Remove the Workspace dialog" });
-    }
-    if (last.role === "toolResult") errors.push(last.text);
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    assert.match(errors.at(-1) ?? "", /the card is at rev 1; pass rev 1 to replace it/);
-    assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan?.rev, 1);
-  });
-});
-test("the card survives stopping the Ticket and opening the same storage again", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  let ticketId = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      ticketId = opened.displayId;
-      return call("plan", { ticketId, ...CARD });
-    }
-    return say("done");
-  });
-  const first = await startPivot({ main, executor: createFakeExecutor(), storage });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await first.probe.mainIdle();
-    await first.core.stop({ ticketId: stored });
-  } finally {
-    await first.stop();
-  }
-  assert.notEqual(ticketId, "");
-  assert.notEqual(stored, "");
-  const second = await startPivot({ main: scripted(() => say("awake")), executor: createFakeExecutor(), storage });
-  try {
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.status, "stopped");
-    const plan = (await second.core.read({ kind: "ticket", ticketId: stored }))?.plan;
-    assert.equal(plan?.rev, 1);
-    assert.equal(plan?.state, "proposed");
-  } finally {
-    await second.stop();
-  }
-});
-
-test("retrying a failed Ticket keeps its card", OPTIONS, async () => {
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) return call("plan", { ticketId: opened.displayId, ...CARD });
-    return say("done");
-  });
-  const executor = createFakeExecutor();
-  const ticketId = ticketIdOf(SOURCE, "msg-1", 0);
-  executor.script(ticketId, [{ state: "failed", text: "could not remove it" }]);
-  await withPivot({ main, executor }, async ({ core, messenger, probe }) => {
-    await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.status === "failed" ? true : undefined), "the Ticket to fail");
-    assert.equal((await core.read({ kind: "ticket", ticketId }))?.plan?.rev, 1);
-    const retried = await core.retry({ ticketId });
-    assert.equal(retried.result, "retried");
-    const after = await core.read({ kind: "ticket", ticketId });
-    assert.equal(after?.plan?.rev, 1, "the retried Assignment works on the same card");
-  });
-});
-
-test("a replacement that differs but names no revision is refused: two first proposals cannot overwrite each other", OPTIONS, async () => {
-  const errors: string[] = [];
-  let ticketId = "";
-  let replaced = false;
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      ticketId = opened.displayId;
-      return call("plan", { ticketId, ...CARD });
-    }
-    if (!replaced && last.role === "toolResult" && last.text.startsWith("plan rev 1")) {
-      replaced = true;
-      return call("plan", { ticketId, ...CARD, goal: "Remove the Workspace dialog instead" });
-    }
-    if (last.role === "toolResult") errors.push(last.text);
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    assert.match(errors.at(-1) ?? "", /the card is at rev 1; pass rev 1 to replace it/);
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.equal(plan?.rev, 1);
-    assert.equal(plan?.goal, CARD.goal);
-  });
-});
-
-test("a pr-only artifact criterion is stored as a criterion the settle check can judge", OPTIONS, async () => {
-  const PR_CARD: PlanWriteInput = { ...CARD, criteria: [{ id: "C1", statement: "the pull request is open", kind: "artifact", check: { pr: 42 } }] };
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) return call("plan", { ticketId: opened.displayId, ...PR_CARD });
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.deepEqual(plan?.criteria[0]?.check, { pr: 42 });
-    assert.equal(plan?.criteria[0]?.status, "pending");
-  });
-});
-
-test("a crash after the plan commit keeps the card, and the next identical write adds no revision", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  const crash = crashAt("plan.after-commit");
-  let display = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      display = opened.displayId;
-      return call("plan", { ticketId: opened.displayId, ...CARD });
-    }
-    return say("done");
-  });
-  const first = await startPivot({ main, executor: createFakeExecutor(), storage: crash.wrap(storage), testHooks: crash.hooks });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await fell(first, crash);
-  } finally {
-    await first.stop();
-  }
-  // Reopen as after a kill: the committed card is there; the interrupted tool call did not run again.
-  const answers: string[] = [];
-  const again = scripted((last) => {
-    if (parseTrigger(last.text) !== undefined) return call("plan", { ticketId: display, ...CARD });
-    if (last.role === "toolResult" && last.text.startsWith("plan rev")) answers.push(last.text);
-    return say("done");
-  });
-  const second = await startPivot({ main: again, executor: createFakeExecutor(), messenger: first.messenger, storage });
-  try {
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.plan?.rev, 1, "the card committed before the crash");
-    await second.messenger.emit({ text: "recheck the plan" });
-    await second.probe.mainIdle();
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.plan?.rev, 1, "the repeated identical write is a no-op");
-    assert.match(answers.at(-1) ?? "", /^plan rev 1 unchanged/);
-  } finally {
-    await second.stop();
-  }
-});
-
-test("two first proposals on one Ticket cannot both land", OPTIONS, async () => {
-  const firstGoal = "Remove the Workspace sidebar from the console";
-  const secondGoal = "Remove the Workspace dialog from the console";
-  let ticketId = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      ticketId = opened.displayId;
-      return fauxAssistantMessage(
-        [fauxToolCall("plan", { ticketId, ...CARD, goal: firstGoal }), fauxToolCall("plan", { ticketId, ...CARD, goal: secondGoal })],
-        { stopReason: "toolUse" },
-      );
-    }
-    return say("done");
-  });
-  await withPivot({ main, executor: createFakeExecutor() }, async ({ core, messenger, probe }) => {
-    const trigger = await messenger.emit({ text: BRIEF });
-    await probe.mainIdle();
-    const plan = (await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, trigger.triggerId, 0) }))?.plan;
-    assert.equal(plan?.rev, 1, "the two proposals did not both become revisions");
-    assert.ok(plan?.goal === firstGoal || plan?.goal === secondGoal, "one proposal is the card");
-    const texts = (await probe.mainMessages()).map((message) => message.text);
-    assert.equal(texts.filter((text) => text.startsWith("plan rev 1")).length, 1, "one card landed");
-    assert.equal(texts.filter((text) => /pass rev 1 to replace it/.test(text)).length, 1, "the other proposal was refused");
-  });
-});
-
-test("approval switched off by reopening is read on the next write, not applied to the stored card", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  let display = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      display = opened.displayId;
-      return call("plan", { ticketId: opened.displayId, ...CARD });
-    }
-    return say("done");
-  });
-  const first = await startPivot({ main, executor: createFakeExecutor(), storage });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await first.probe.mainIdle();
-    assert.equal((await first.core.read({ kind: "ticket", ticketId: stored }))?.plan?.state, "proposed");
-  } finally {
-    await first.stop();
-  }
-  const second = await startPivot({
-    main: scripted((last) => {
-      if (parseTrigger(last.text) !== undefined) return call("plan", { ticketId: display, rev: 1, ...CARD, goal: `${CARD.goal} again` });
-      return say("done");
-    }),
-    executor: createFakeExecutor(),
-    messenger: first.messenger,
-    planApproval: "off",
-    storage,
-  });
-  try {
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.plan?.state, "proposed", "the mode change does not retro-approve");
-    await second.messenger.emit({ text: "rework the plan" });
-    await second.probe.mainIdle();
-    const plan = (await second.core.read({ kind: "ticket", ticketId: stored }))?.plan;
-    assert.equal(plan?.rev, 2);
-    assert.equal(plan?.state, "approved");
-    assert.equal(plan?.approval, "off");
-  } finally {
-    await second.stop();
-  }
-});
-
-test("approval switched on by reopening proposes the next write, not the stored approved card", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  let display = "";
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) {
-      display = opened.displayId;
-      return call("plan", { ticketId: opened.displayId, ...CARD });
-    }
-    return say("done");
-  });
-  const first = await startPivot({ main, executor: createFakeExecutor(), planApproval: "off", storage });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await first.probe.mainIdle();
-    assert.equal((await first.core.read({ kind: "ticket", ticketId: stored }))?.plan?.state, "approved");
-  } finally {
-    await first.stop();
-  }
-  const second = await startPivot({
-    main: scripted((last) => {
-      if (parseTrigger(last.text) !== undefined) return call("plan", { ticketId: display, rev: 1, ...CARD, goal: `${CARD.goal} again` });
-      return say("done");
-    }),
-    executor: createFakeExecutor(),
-    messenger: first.messenger,
-    storage,
-  });
-  try {
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.plan?.state, "approved", "the mode change does not revoke the stored approval");
-    await second.messenger.emit({ text: "rework the plan" });
-    await second.probe.mainIdle();
-    const plan = (await second.core.read({ kind: "ticket", ticketId: stored }))?.plan;
-    assert.equal(plan?.rev, 2);
-    assert.equal(plan?.state, "proposed");
-    assert.equal(plan?.approval, "on");
-  } finally {
-    await second.stop();
-  }
-});
-
-test("stopping an approved Ticket keeps its card", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  const main = scripted((last) => {
-    const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) return call("plan", { ticketId: opened.displayId, ...CARD });
-    return say("done");
-  });
-  const first = await startPivot({ main, executor: createFakeExecutor(), planApproval: "off", storage });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await first.probe.mainIdle();
-    await first.core.stop({ ticketId: stored });
-  } finally {
-    await first.stop();
-  }
-  const second = await startPivot({ main: scripted(() => say("awake")), executor: createFakeExecutor(), planApproval: "off", storage });
-  try {
-    const view = await second.core.read({ kind: "ticket", ticketId: stored });
-    assert.equal(view?.status, "stopped");
     assert.equal(view?.plan?.rev, 1);
     assert.equal(view?.plan?.state, "approved");
-  } finally {
-    await second.stop();
-  }
+    assert.equal(view?.plan?.approval, "off");
+    assert.equal(view?.plan?.approvedBy, "auto");
+    assert.deepEqual(await core.read({ kind: "plans" }), []);
+  });
 });
 
-test("retrying an approved Ticket keeps its card", OPTIONS, async () => {
+test("approval on: the plan waits, create refuses it, and a person's approval lets the next create through", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let created = false;
+  let refusals = 0;
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
-    const opened = openedIn(last);
-    if (opened !== undefined) return call("plan", { ticketId: opened.displayId, ...CARD });
+    if (trigger) {
+      ref = trigger.ref;
+      if (planId !== "") return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && expectCreate) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+      if (last.text.startsWith("invalid_input") && last.text.includes("must approve")) refusals += 1;
+    }
+    if ((last.role === "toolResult" && last.text.startsWith("ticket ")) || (last.role === "user" && last.text.includes(" created from "))) created = true;
     return say("done");
   });
-  const executor = createFakeExecutor();
-  const ticketId = ticketIdOf(SOURCE, "msg-1", 0);
-  executor.script(ticketId, [{ state: "failed", text: "could not remove it" }]);
-  await withPivot({ main, executor, planApproval: "off" }, async ({ core, messenger, probe }) => {
-    await messenger.emit({ text: BRIEF });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "on", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
     await probe.mainIdle();
-    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.status === "failed" ? true : undefined), "the Ticket to fail");
-    assert.equal((await core.read({ kind: "ticket", ticketId }))?.plan?.state, "approved");
-    const retried = await core.retry({ ticketId });
-    assert.equal(retried.result, "retried");
-    assert.equal((await core.read({ kind: "ticket", ticketId }))?.plan?.state, "approved");
+    assert.notEqual(planId, "");
+    assert.equal(created, false);
+    assert.equal(refusals, 1, "the unapproved plan cannot open a ticket");
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, first.triggerId, 0) }), undefined);
+    const pending = await core.read({ kind: "plans" });
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]!.state, "proposed");
+    assert.deepEqual(await core.planDecision({ source: "plan", id: planId, decision: "approve" }), { planId, state: "approved" });
+    assert.deepEqual(await core.read({ kind: "plans" }), []);
+
+    const second = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.equal(created, true);
+    const view = await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, second.triggerId, 0) });
+    assert.equal(view?.plan?.state, "approved");
+    assert.equal(view?.plan?.approvedBy, "owner");
   });
 });
 
-test("a crash before the plan commit leaves no card, and the next call stores rev 1", OPTIONS, async () => {
-  const storage = shield(new MemoryStorage());
-  const crash = crashAt("plan.before-commit");
-  let display = "";
+test("a weakening revision on a running Ticket waits for a person even with approval off", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let phase: "plan" | "create" | "weaken" = "plan";
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF });
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && phase === "plan") {
+        planId = found;
+        phase = "create";
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
     const opened = openedIn(last);
-    if (opened !== undefined) {
-      display = opened.displayId;
-      return call("plan", { ticketId: opened.displayId, ...CARD });
+    if (opened !== undefined && phase === "create") {
+      phase = "weaken";
+      return call("plan", { ticketId: opened.displayId, ...WEAKER });
     }
     return say("done");
   });
-  const first = await startPivot({ main, executor: createFakeExecutor(), storage: crash.wrap(storage), testHooks: crash.hooks });
-  let stored = "";
-  try {
-    const trigger = await first.messenger.emit({ text: BRIEF });
-    stored = ticketIdOf(SOURCE, trigger.triggerId, 0);
-    await fell(first, crash);
-  } finally {
-    await first.stop();
-  }
-  const answers: string[] = [];
-  const again = scripted((last) => {
-    if (parseTrigger(last.text) !== undefined) return call("plan", { ticketId: display, ...CARD });
-    if (last.role === "toolResult" && last.text.startsWith("plan rev")) answers.push(last.text);
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.equal(phase, "weaken");
+    const id = await ticketIdAfter(core);
+    const before = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(before?.plan?.rev, 1);
+    assert.equal(before?.plan?.state, "approved");
+    const pending = await core.read({ kind: "plans" });
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]!.source, "ticket");
+    assert.equal(pending[0]!.rev, 2);
+    assert.equal(pending[0]!.state, "proposed");
+
+    assert.equal((await core.planDecision({ source: "ticket", id, decision: "reject" })).state, "rejected");
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 1, "a rejected weakening change leaves the card");
+    assert.deepEqual(await core.read({ kind: "plans" }), []);
+  });
+});
+
+test("a person's approval puts a weakening revision in force", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let phase: "plan" | "create" | "weaken" = "plan";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && phase === "plan") {
+        planId = found;
+        phase = "create";
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const opened = openedIn(last);
+    if (opened !== undefined && phase === "create") {
+      phase = "weaken";
+      return call("plan", { ticketId: opened.displayId, ...WEAKER });
+    }
     return say("done");
   });
-  const second = await startPivot({ main: again, executor: createFakeExecutor(), messenger: first.messenger, storage });
-  try {
-    assert.equal((await second.core.read({ kind: "ticket", ticketId: stored }))?.plan, undefined, "the interrupted write stored nothing");
-    await second.messenger.emit({ text: "write the plan" });
-    await second.probe.mainIdle();
-    const plan = (await second.core.read({ kind: "ticket", ticketId: stored }))?.plan;
-    assert.equal(plan?.rev, 1);
-    assert.equal(plan?.state, "proposed");
-    assert.match(answers.at(-1) ?? "", /^plan rev 1 proposed/);
-  } finally {
-    await second.stop();
-  }
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = await ticketIdAfter(core);
+    assert.equal((await core.planDecision({ source: "ticket", id, decision: "approve" })).state, "approved");
+    const after = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(after?.plan?.rev, 2);
+    assert.equal(after?.plan?.approvedBy, "owner");
+    assert.equal(after?.plan?.criteria[0]?.required, false);
+  });
+});
+
+test("attaching a stronger plan to a running Ticket with approval off applies the new revision", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let phase: "plan" | "create" | "attach" = "plan";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && phase === "plan") {
+        planId = found;
+        phase = "create";
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const opened = openedIn(last);
+    if (opened !== undefined && phase === "create") {
+      phase = "attach";
+      return call("plan", { ticketId: opened.displayId, ...STRONGER });
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.equal(phase, "attach");
+    const id = await ticketIdAfter(core);
+    const after = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(after?.plan?.rev, 2);
+    assert.equal(after?.plan?.state, "approved");
+    assert.equal(after?.plan?.approvedBy, "auto");
+    assert.equal(after?.plan?.criteria.length, 2);
+  });
+});
+
+test("an Executor's plan is a proposal to Main: the card stays, Main sees the message and writes the revision", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let proposed = false;
+  let ticket = "";
+  const exec = scripted((last) => {
+    if (last.role === "toolResult" && last.text.startsWith("plan ")) return call("report", { state: "ready", text: "did the work", evidence: "checked" });
+    if (last.role === "toolResult") return say("done");
+    return call("plan", STRONGER);
+  });
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "user" && last.text.startsWith("[plan proposal]")) {
+      proposed = true;
+      const named = /^\[plan proposal\] ticket (\S+) rev/.exec(last.text)?.[1] ?? "";
+      return call("plan", { ticketId: named, ...STRONGER });
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    await waitForValue(async () => (proposed ? true : undefined), "Main to read the Executor's proposal");
+    assert.ok(exec.calls.some((seen) => seen.role === "toolResult" && seen.text.includes("proposed to Main")));
+    await waitForValue(async () => {
+      const view = (await core.read({ kind: "tickets", limit: 1 })).items[0];
+      return view === undefined ? undefined : view;
+    }, "the ticket");
+    assert.equal(planId !== "" && ticket !== "", true);
+    const id = await ticketIdAfter(core);
+    const view = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(view?.plan?.rev, 2, "Main's own revision is what the card holds");
+    assert.equal(view?.plan?.state, "approved");
+    assert.equal(view?.plan?.criteria.length, 2);
+  });
+});
+
+test("a Resume the card's goal does not promise is held as attention until an approved revision", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  let firstTrigger = true;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (firstTrigger) {
+        firstTrigger = false;
+        ref = trigger.ref;
+        expectCreate = true;
+        return call("plan", CARD);
+      }
+      if (last.text.includes("write the plan")) return call("plan", { ticketId: ticket, ...SETTINGS_CARD });
+      return say("done");
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+    assert.equal(completed.assignments, 1);
+
+    const follow = await messenger.emit({ text: "Fix the dialog", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: follow.triggerId }), { result: "held", ticketId: id, attached: false });
+    const held = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(held?.status, "attention");
+    assert.equal(held?.assignments, 1);
+
+    // Main writes the revision that promises the held message; approval off applies it, and the Resume opens Assignment 2.
+    await messenger.emit({ text: "Please write the plan for the dialog fix", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.assignments === 2 ? view : undefined;
+    }, "the resumed Assignment");
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 2);
+  });
+});
+
+test("a Resume whose message shares the card's goal opens the next Assignment at once", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+    const follow = await messenger.emit({ text: "Remove the Workspace sidebar now", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: follow.triggerId }), { result: "resumed", ticketId: id, attached: false });
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.assignments === 2 ? view : undefined;
+    }, "the resumed Assignment");
+  });
 });

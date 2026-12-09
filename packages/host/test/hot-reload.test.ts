@@ -12,6 +12,7 @@ import type { PivotProbe } from "@pivot/core";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { startPivotHost, workDirEnv, type PivotHost } from "../src/assemble.ts";
+import { planBeforeCreate } from "./kit.ts";
 import { systemTimeZone, type PromptSource } from "../src/config.ts";
 import { startHotReload, type HotReload } from "../src/hot-reload.ts";
 import { liveOf } from "../src/reload.ts";
@@ -88,7 +89,8 @@ async function world(name: string, body: (world: World) => Promise<void>, target
     const trigger = parseTrigger(text);
     return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "do the thing" }) : say("done");
   };
-  mainFaux.setResponses(Array.from({ length: 200 }, () => mainScript));
+  const shimmed = planBeforeCreate(mainScript);
+  mainFaux.setResponses(Array.from({ length: 200 }, () => shimmed));
   execFaux.setResponses(Array.from({ length: 200 }, () => async () => say("working")));
 
   const config = { instance: "t", models: { main: { provider: "faux-main", model: "main-1" }, executor: { provider: "faux-exec", model: "exec-1" } } };
@@ -98,6 +100,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
   const messenger = createFakeMessenger();
   let probe: PivotProbe | undefined;
   const host = await startPivotHost({
+    planApproval: "off",
     openStorage: async () => new MemoryStorage(),
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },

@@ -3,7 +3,7 @@
 import { type Harness, ReadOnlySession, SessionFailed, StorageRequestError } from "@earendil-works/pi-durable";
 import { abortMain } from "./abort-main.ts";
 import { setAgent } from "./agent-settings.ts";
-import type { ConsoleCore, ReadQuery } from "./api.ts";
+import type { ConsoleCore, PlanDecisionInput, ReadQuery } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
 import { deliver } from "./deliver.ts";
 import { readEntries, watchEntries } from "./entries.ts";
@@ -13,6 +13,7 @@ import { killJob, listJobs } from "./jobs.ts";
 import { abortCompaction, compact } from "./manual-compaction.ts";
 import { dismissReceipt } from "./outbox.ts";
 import { progress } from "./progress.ts";
+import { planDecision } from "./plan-approval.ts";
 import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { reply } from "./reply.ts";
@@ -66,6 +67,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     stop: (request) => guarded(() => stop(runtime, request)),
     retry: (request) => guarded(() => retry(runtime, request)),
     read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
+    planDecision: (input: PlanDecisionInput) => guarded(() => planDecision(runtime, input)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
     watchEntries: (input, listener, partialListener, blockListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener)),
     setAgent: (input) => guarded(() => setAgent(runtime, input)),

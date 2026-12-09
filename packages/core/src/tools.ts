@@ -4,17 +4,19 @@ import { createRequestLabelHook } from "./request-labels.ts";
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
-import type { CreateTicketResult, PlanValue } from "./api.ts";
+import type { CreateTicketResult, PlanState, PlanValue } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { PlanLedgerDoc, ThreadDoc, TicketRecordDoc, threadChannelOf } from "./docs.ts";
+import { PlanDoc, PlanIndexDoc, PlanLedgerDoc, ThreadDoc, TicketRecordDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
+import { randomUUID } from "node:crypto";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { createdText, titleOf } from "./messages.ts";
-import { planMove, planTargetState, samePlan, validatePlan } from "./plan.ts";
+import { resumeHeld } from "./hold.ts";
+import { planRecordMove, planSummary, planTargetState, samePlan, samePlanRecord, validatePlan, weakenedBy } from "./plan.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
@@ -125,6 +127,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
+      planId: opt(str({ description: "The approved plan this Ticket opens from, from a plan result; the brief must be about its goal" })),
       title: opt(str({ description: "Short name for the ticket thread and for the person; write it in the person's own language" })),
       slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
@@ -147,6 +150,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           source: parsed.source,
           triggerId: parsed.triggerId,
           brief: args.brief,
+          planId: args.planId,
           ...(args.title === undefined ? {} : { title: args.title }),
           ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
@@ -251,18 +255,18 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  // What the tool's reply needs from a card, read inside its commit: a live record proxy cannot be read once it settles.
-  const summaryOf = (plan: PlanValue) => ({ rev: plan.rev, state: plan.state, criteria: plan.criteria.length, required: plan.criteria.filter((criterion) => criterion.required).length });
-  // The plan card (`plan.ts`): Main writes it for a Ticket it opened, and an Executor may ask for a change to its own.
-  // The core checks the rules and the revision, and the approval mode decides whether the card waits for a person.
+  // The plan card (`plan.ts`): Main writes a standalone plan before any Ticket exists and names it in create_ticket; an
+  // Executor may propose a change to its own Ticket's card, and a weakening change waits for a person in every mode.
   const planTool = defineTool({
     name: "plan",
     description: readPrompt("tools/plan.md"),
     parameters: obj({
-      ticketId: opt(str({ description: "The ticket the plan is for, as the slug-id a card shows or its bare id; an Executor may omit it and plan its own Ticket" })),
-      rev: opt(int({ minimum: 0, description: "The plan.rev of the card you are replacing, from the ticket's plan; omit on the first write and on a write that changes nothing" })),
+      planId: opt(str({ description: "The plan to revise, from an earlier plan result; omit to write a new plan" })),
+      ticketId: opt(str({ description: "Main only: the Ticket whose card this revision writes, attaching a plan to a running Ticket; an Executor proposes to Main instead" })),
+      rev: opt(int({ minimum: 0, description: "The plan.rev of the card you are replacing, from an earlier result; omit on the first write and on a write that changes nothing" })),
       state: opt(oneOf(["draft", "proposed"] as const, { description: "draft saves without proposing; proposed (default) puts the card up for approval" })),
-      goal: str({ description: "The brief as one sentence the work can be judged against; it must use words from the brief" }),
+      title: str({ description: "What the plan is about, in the person's language; the Ticket created from it inherits it" }),
+      goal: str({ description: "The brief as one sentence the work can be judged against" }),
       inputs: arr(str(), { description: "What the plan starts from: the brief, the files, the data" }),
       deliverables: arr(
         obj({
@@ -299,53 +303,118 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     async execute(args, api, context) {
       const runtime = runtimeOf();
       const own = await runtime.ticketOfConversation(api.conversationId);
-      const named = args.ticketId?.trim() ?? "";
-      if (own === undefined && named === "") return text("invalid_input: plan needs the ticketId of the ticket it is for", true);
-      if (own !== undefined && named !== "" && idOf(named) !== own) return text(`invalid_input: this Executor's ticket is ${own}; a plan cannot name another`, true);
-      const ticketId = own ?? idOf(named);
+      const approval = runtime.options.planApproval ?? "on";
       try {
-        const approval = runtime.options.planApproval ?? "on";
-        // The record is read and written under the Ticket's lock, as deliver/stop/retry write it: two writers cannot
-        // both pass the revision check on the same card, and the ledger never loses an entry to a stale read.
-        const moved = await runtime.lock(ticketId, async () => {
-          await runtime.failpoint("plan.before-commit");
-          const committed = await api.commit(async (tx) => {
-            const record = await tx.doc(TicketRecordDoc, ticketId, null);
-            if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${args.ticketId ?? ticketId}`);
-            const task = await tx.task(record.latestTaskId as TaskId);
-            const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
-            const current = record.plan;
-            const rev = current?.rev ?? 0;
-            const draft = validatePlan(args, task === undefined ? "" : inputOf(task).brief);
-            // A retried call whose first commit landed, or a model writing the same card again after a provider failure,
-            // is the same card: no new revision and no ledger entry.
-            if (current !== undefined && samePlan(current, draft, planTargetState(args.state ?? "proposed", approval), approval)) return { summary: summaryOf(current), changed: false };
-            // A write that would replace the card names the revision it read. Without this, two first proposals on one
-            // Ticket (Main's and an Executor's) silently overwrite each other; the write that changes nothing needs none.
-            if (current !== undefined && args.rev !== rev) throw new CoreError("invalid_input", `plan: the card is at rev ${rev}; pass rev ${rev} to replace it`);
-            const next = planMove(current, draft, {
-              approval,
-              state: args.state ?? "proposed",
-              at: runtime.now(),
-              by: own === undefined ? "main" : "executor",
-            });
-            record.plan = next.plan;
-            ledger.ticketId = ticketId;
-            ledger.entries = [...ledger.entries, next.event];
-            return { summary: summaryOf(next.plan), changed: true };
-          }, context);
-          await runtime.failpoint("plan.after-commit");
-          return committed;
-        });
-        if (!moved.changed) return text(`plan rev ${moved.summary.rev} unchanged; the card already says this`);
-        // Approval on records the proposal; P1 has no approval surface yet, so the text does not promise a gate.
+        if (own !== undefined) {
+          // An Executor never writes the contract. Its change is a proposal to Main: the card it would write, recorded beside
+          // the effective card and named in a message Main reads. Main decides whether to write that revision; a weakening
+          // one still needs a person before it applies.
+          const result = await runtime.lock(own, async () => {
+            await runtime.failpoint("plan.before-commit");
+            const committed = await api.commit(async (tx) => {
+              const record = await tx.doc(TicketRecordDoc, own, null);
+              if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${own}`);
+              const task = await tx.task(record.latestTaskId as TaskId);
+              const current = record.plan;
+              if (current === undefined) throw new CoreError("invalid_input", "plan: this Ticket has no approved card");
+              if (args.ticketId !== undefined && args.ticketId.trim() !== own) {
+                throw new CoreError("invalid_input", "plan: an Executor proposes to its own Ticket; leave ticketId out");
+              }
+              const draft = validatePlan(args, task === undefined ? "" : inputOf(task).brief);
+              // A repeated write, or a retried one whose first commit landed, stores nothing new.
+              if (samePlan(current, draft, current.state, current.approval)) return { rev: current.rev, changed: false };
+              const proposal = record.executorPlanProposal;
+              if (proposal !== undefined && samePlan(proposal, draft, proposal.state, proposal.approval)) return { rev: proposal.rev, changed: false };
+              const at = proposal?.rev ?? current.rev;
+              if (args.rev !== undefined && args.rev !== at) throw new CoreError("invalid_input", `plan: the card is at rev ${at}; pass rev ${at} to replace it`);
+              const rev = at + 1;
+              const card: PlanValue = { ...draft, rev, state: "proposed", approval };
+              record.executorPlanProposal = card;
+              // An input, not a write: this message arrives from the Executor's conversation and must wake Main's.
+              await runtime.root.admit(tx, {
+                type: "input",
+                content: proposalToMain(own, card),
+                requestId: `plan-proposal:${own}:${rev}`,
+                whenBusy: "followUp",
+                onAbort: "keep",
+              });
+              return { rev, changed: true };
+            }, context);
+            await runtime.failpoint("plan.after-commit");
+            return committed;
+          });
+          if (!result.changed) return text(`plan rev ${result.rev} unchanged; the card already says this`);
+          return text(`plan rev ${result.rev} proposed to Main; the card stays at rev ${result.rev - 1} until Main writes the revision`);
+        }
+        if (args.ticketId !== undefined && args.ticketId.trim() !== "") {
+          // Main attaching a plan to a Ticket that already runs, or revising its card: the creation contract is the baseline,
+          // so a weakening change waits for a person under either mode, and approval off applies only a stronger write.
+          const ticketId = ticketIdFrom(args.ticketId.trim());
+          const result = await runtime.lock(ticketId, async () => {
+            await runtime.failpoint("plan.before-commit");
+            const committed = await api.commit(async (tx) => {
+              const record = await tx.doc(TicketRecordDoc, ticketId, null);
+              if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${ticketId}`);
+              const task = await tx.task(record.latestTaskId as TaskId);
+              const draft = validatePlan(args, task === undefined ? "" : inputOf(task).brief);
+              const current = record.plan;
+              const proposal = record.planProposal;
+              const to: PlanState = (current !== undefined && weakenedBy(current, draft)) || approval === "on" ? "proposed" : "approved";
+              if (current !== undefined && samePlan(current, draft, to, approval)) return { rev: current.rev, state: current.state, changed: false };
+              if (proposal !== undefined && samePlan(proposal, draft, to, approval)) return { rev: proposal.rev, state: proposal.state, changed: false };
+              const base = proposal?.rev ?? current?.rev ?? 0;
+              if (args.rev !== undefined && args.rev !== base) throw new CoreError("invalid_input", `plan: the card is at rev ${base}; pass rev ${base} to replace it`);
+              const at = runtime.now();
+              const rev = base + 1;
+              const card: PlanValue = { ...draft, rev, state: to, approval, ...(to === "approved" ? { approvedAt: at, approvedBy: "auto" as const } : {}) };
+              if (to === "approved") {
+                record.plan = card;
+                record.planProposal = undefined;
+              } else {
+                record.planProposal = card;
+              }
+              const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
+              ledger.ticketId = ticketId;
+              ledger.entries = [...ledger.entries, { rev, at, from: current?.state ?? "none", to, by: to === "approved" ? "auto" : "main", assignment: record.generations }];
+              return { rev, state: to, changed: true };
+            }, context);
+            await runtime.failpoint("plan.after-commit");
+            return committed;
+          });
+          if (!result.changed) return text(`plan rev ${result.rev} unchanged; the card already says this`);
+          if (result.state === "approved") {
+            await resumeHeld(runtime, ticketId);
+            return text(`plan ${ticketId} rev ${result.rev} approved; the card is in force`);
+          }
+          return text(
+            `plan ${ticketId} rev ${result.rev} proposed; ${approval === "on" ? "approval is on" : "the change weakens the criteria, so a person"} must approve it before it applies`,
+          );
+        }
+        // Main: a plan of its own, before any Ticket exists.
+        const planId = args.planId?.trim() || `plan-${randomUUID().slice(0, 12)}`;
+        const result = await runtime.lock(`plan:${planId}`, () =>
+          api.commit(async (tx) => {
+            const index = await tx.doc(PlanIndexDoc);
+            const doc = await tx.doc(PlanDoc, planId, null);
+            const exists = doc.planId !== "";
+            if (args.planId !== undefined && !exists) throw new CoreError("invalid_input", `plan: no plan ${planId}`);
+            if (!exists) index.planIds = [...index.planIds, planId];
+            const draft = validatePlan(args, "");
+            const target = planTargetState(args.state ?? "proposed", approval);
+            if (exists && samePlanRecord(doc, draft, target, approval)) return { planId, rev: doc.rev, state: doc.state, changed: false };
+            const next = planRecordMove(exists ? doc : undefined, draft, { planId, approval, state: args.state ?? "proposed", at: runtime.now(), by: "main" });
+            Object.assign(doc, next);
+            return { planId, rev: next.rev, state: next.state, changed: true };
+          }, context),
+        );
+        if (!result.changed) return text(`plan ${result.planId} rev ${result.rev} unchanged; the card already says this`);
         const state =
-          moved.summary.state === "approved"
+          result.state === "approved"
             ? "approved (approval is off)"
-            : moved.summary.state === "proposed"
-              ? "proposed; stored, and nothing blocks the Executor until the console offers approval"
-              : "saved as a draft";
-        return text(`plan rev ${moved.summary.rev} ${state}; ${moved.summary.criteria} criteria (${moved.summary.required} required)`);
+            : result.state === "draft"
+              ? "saved as a draft"
+              : "proposed; a person must approve it before create_ticket can open a ticket from it";
+        return text(`plan ${result.planId} rev ${result.rev} ${state}; ${args.criteria.length} criteria`);
       } catch (error) {
         return failure(error);
       }
@@ -538,4 +607,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, planTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };
+}
+
+// Main reads the Executor's proposal as one message: the card's goal and criteria, and how to accept it.
+function proposalToMain(ticketId: string, card: PlanValue): string {
+  return [
+    `[plan proposal] ticket ${ticketId} rev ${card.rev}. The Executor proposes this card revision; the effective card is unchanged.`,
+    planSummary(card),
+    `Review it, then write the revision yourself with plan (ticketId ${ticketId}, rev ${card.rev - 1}); a revision that weakens the criteria needs a person's approval.`,
+  ].join("\n");
 }

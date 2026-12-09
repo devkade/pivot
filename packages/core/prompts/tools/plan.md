@@ -1,6 +1,6 @@
-Plan the Ticket's work as a card the core judges completion by. One call writes the whole card; a later call replaces it with a new revision.
+Plan a Ticket's work as a card the core judges completion by. One call writes the whole card; a later call replaces it with a new revision.
 
-Write it after `create_ticket` and before the work starts.
+Main writes the plan before `create_ticket` and passes its `planId` to it: a Ticket opens only from an approved card. With approval on the card waits for a person; off approves it as written, except a revision that weakens the criteria, which always waits for a person.
 
 - `goal`: the brief in one sentence. It must use words from the brief; the core refuses a plan about another job.
 - `inputs`: what the work starts from — the request, the files, the data.
@@ -13,4 +13,6 @@ Write it after `create_ticket` and before the work starts.
   `required: false` records a criterion without blocking completion.
 - `nonGoals`, `assumptions`, `risks`: what the plan leaves out, what you could not confirm, what could go wrong.
 
-An Executor may plan its own Ticket (omit `ticketId`) to ask for a change: the write becomes a new revision and, with approval on, waits for a person. When the card already exists and you replace it, pass the `rev` you read; a stale or missing revision is refused, while a write that changes nothing needs none.
+To attach a plan to a Ticket that already runs, or revise its card, pass its `ticketId`. The creation card is the baseline: deleting a criterion, making a required one optional, or changing a check weakens it and needs a person; with approval off a stronger revision applies at once. Pass the `rev` you read to replace a card; a write that changes nothing needs none.
+
+An Executor never writes the card: its call is a proposal to Main, which reads the message and writes the revision with `ticketId`. Say what changed and why in the proposal, in the person's language.

@@ -40,7 +40,7 @@ export type TriggerState = {
   // earlier message it quoted); absent when Main added nothing and on every record written before the fields existed.
   // `at`: when the hand-over was committed; the Ticket's own delivery ledger goes with its period, this one is kept.
   // Absent on records written before the field existed.
-  delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
+  delivered: { ticketId: string; result: "delivered" | "resumed" | "held"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
   // The receive span's propagation carrier, for the answer's send-span link (#1). Absent without propagation, on old rows.
   trace?: Record<string, string>;
 };
@@ -357,9 +357,31 @@ type TicketRecordValue = {
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
-  // The Ticket's plan card and its approval state (`plan.ts`). Absent on a Ticket written before plans existed, which
-  // readers take as a card in state `none`: the Ticket completes exactly as it did before.
+  // The Ticket's approved plan card: revision 1 is the creation contract, and every later approved revision is here. Its
+  // judgement reads this card, so a pending proposal can never change what completion is measured against.
   plan?: PlanValue;
+  // A change Main wrote that a person has not decided (approval on, or a weakening change under either mode). The
+  // approval list reads it; approving moves it into `plan`, rejecting drops it.
+  planProposal?: PlanValue;
+  // A change the Executor proposed to Main. It never becomes the card by itself: Main reviews it and writes a revision
+  // through its own `plan` call. Kept apart from `planProposal`, which a person decides.
+  executorPlanProposal?: PlanValue;
+  // A follow-up after the newest Assignment ended that shares no word with the approved card's goal: no Assignment
+  // opened. An approved revision whose goal matches `triggerText` resumes the Ticket (a Resume) with `text`.
+  heldDelivery?: {
+    source: { entry: string };
+    triggerId: string;
+    threadKey: string;
+    // The person's words, matched against the card's goal.
+    triggerText: string;
+    // The Executor's rendered delivery, used when the Ticket resumes.
+    text: string;
+    after: string;
+    lane: number | null;
+    at: number;
+    context?: string;
+    pointsAt?: string;
+  };
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";
@@ -401,6 +423,48 @@ export const PlanLedgerDoc = defineDocFamily<PlanLedgerValue, null>({
   scope: "session",
   family: true,
   initial: () => ({ ticketId: "", entries: [] }),
+  checkpointWhen,
+});
+
+// A plan Main writes before any Ticket exists: the card, the id Main names in create_ticket, and every move it made.
+// Session-scoped and family-keyed by planId, so approval and the create gate read one document, never a Ticket's record.
+export type PlanRecordValue = PlanValue & { readonly planId: string; ledger: PlanLedgerEntry[] };
+
+export const PLAN_KIND = "pivot.plan";
+export const PlanDoc = defineDocFamily<PlanRecordValue, null>({
+  kind: PLAN_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({
+    planId: "",
+    rev: 0,
+    state: "none",
+    approval: "on",
+    title: "",
+    goal: "",
+    inputs: [],
+    deliverables: [],
+    stop: "",
+    criteria: [],
+    nonGoals: [],
+    assumptions: [],
+    risks: [],
+    verification: [],
+    ledger: [],
+  }),
+  checkpointWhen,
+});
+
+// The plans this session wrote, in order: a doc family cannot be listed, so the index is the list the console reads.
+type PlanIndexValue = { planIds: string[] };
+
+export const PLAN_INDEX_KIND = "pivot.plan-index";
+export const PlanIndexDoc = defineDoc<PlanIndexValue>({
+  kind: PLAN_INDEX_KIND,
+  version: 1,
+  scope: "session",
+  initial: () => ({ planIds: [] }),
   checkpointWhen,
 });
 

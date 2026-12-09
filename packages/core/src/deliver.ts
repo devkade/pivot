@@ -4,7 +4,7 @@ import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -13,6 +13,7 @@ import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
 import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { goalMentionsBrief } from "./plan.ts";
 import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn } from "./ticket-lookup.ts";
 
 const RESUME_WAIT_MS = 30_000;
@@ -21,7 +22,7 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 
 type Step =
   | { readonly kind: "wait"; readonly taskId: number }
-  | { readonly kind: "recorded" | "live" | "resumed"; readonly result: DeliverResult };
+  | { readonly kind: "recorded" | "live" | "resumed" | "held"; readonly result: DeliverResult };
 
 function validate(input: DeliverInput): void {
   const ok =
@@ -275,7 +276,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const now = rt.now();
           const text = triggerFromState(trigger);
           const { extra, record } = contextOf(input, pointed);
-          let kind: "live" | "resumed";
+          let kind: "live" | "resumed" | "held";
           let answered: string[] | undefined;
           if (state) {
             let entryText: string;
@@ -301,25 +302,43 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           } else {
             const previous = inputOf(latest);
             const after = ended as ResumedAfter;
-            await createNextPeriod(rt, tx, {
-              latestTaskId: latest.id,
-              previous,
-              lane,
-              resume: {
+            const ticket = await tx.doc(TicketRecordDoc, ticketId, null);
+            if (ticket.plan !== undefined && ticket.plan.state === "approved" && !goalMentionsBrief(ticket.plan.goal, text.text)) {
+              // The message reaches nothing the approved card promises. No Assignment opens: the Ticket waits for a
+              // revision whose goal matches these words, and a person or Main writes it.
+              ticket.heldDelivery = {
                 source: { entry: trigger.source.entry },
                 triggerId: trigger.triggerId,
                 threadKey: primary,
+                triggerText: text.text,
                 text: resumeText(text, after, extra),
                 after,
+                lane,
+                at: now,
                 ...record,
-              },
-            });
-            kind = "resumed";
+              };
+              kind = "held";
+            } else {
+              await createNextPeriod(rt, tx, {
+                latestTaskId: latest.id,
+                previous,
+                lane,
+                resume: {
+                  source: { entry: trigger.source.entry },
+                  triggerId: trigger.triggerId,
+                  threadKey: primary,
+                  text: resumeText(text, after, extra),
+                  after,
+                  ...record,
+                },
+              });
+              kind = "resumed";
+            }
           }
 
           trigger.delivered.push({
             ticketId,
-            result: kind === "live" ? "delivered" : "resumed",
+            result: kind === "live" ? "delivered" : kind === "held" ? "held" : "resumed",
             attached: attach, at: now,
             ...(answered === undefined ? {} : { answers: [...answered] }),
             ...record,
@@ -337,7 +356,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           }
           return {
             kind,
-            result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
+            result: { result: kind === "live" ? "delivered" : kind === "held" ? "held" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
           };
         }, CTX));
 

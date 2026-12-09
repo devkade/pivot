@@ -194,6 +194,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.workspaces ? { workspaces: config.workspaces } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    planRequired: true,
     ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),

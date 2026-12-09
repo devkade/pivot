@@ -4,9 +4,11 @@ import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import {
   OutboxDoc,
+  PlanDoc,
   ReceiptDoc,
   SourceDoc,
   ThreadDoc,
+  TicketRecordDoc,
   TicketThreadsDoc,
   TriggerDoc,
 } from "./docs.ts";
@@ -22,6 +24,51 @@ import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import type { TicketWorkspace } from "./options.ts";
+import type { PlanValue } from "./api.ts";
+import { goalMentionsBrief } from "./plan.ts";
+
+// The gate every new Ticket passes: an approved plan, whose goal is about this brief. With approval off the plan is
+// approved when it is written (approvedBy auto); with it on a person approves it first. There is no plan-less path.
+async function approvedCardFor(rt: Runtime, input: CreateTicketInput): Promise<PlanValue> {
+  const planId = input.planId?.trim() ?? "";
+  if (planId === "") throw new CoreError("invalid_input", "createTicket: create_ticket needs the planId of an approved plan");
+  const plan = await rt.harness.snapshot(PlanDoc, planId, CTX);
+  if (!plan || plan.planId === "") throw new CoreError("invalid_input", `createTicket: no plan ${planId}`);
+  if (plan.state !== "approved") {
+    throw new CoreError("invalid_input", `createTicket: plan ${planId} is ${plan.state}; a person must approve it before a Ticket opens from it`);
+  }
+  if (!goalMentionsBrief(plan.goal, input.brief)) {
+    throw new CoreError("invalid_input", `createTicket: the brief is not about plan ${planId}'s goal; plan this work instead`);
+  }
+  // The card is the contract from here: revision 1, approved by the person (or by the core when approval is off), with
+  // every criterion pending. A later Executor change is a proposal until a person (or an off-mode strengthening) applies it.
+  return {
+    title: plan.title,
+    goal: plan.goal,
+    inputs: [...plan.inputs],
+    deliverables: plan.deliverables.map((item) => ({ ...item })),
+    stop: plan.stop,
+    criteria: plan.criteria.map((criterion) => ({
+      id: criterion.id,
+      statement: criterion.statement,
+      kind: criterion.kind,
+      check: criterion.check,
+      required: criterion.required,
+      status: "pending" as const,
+    })),
+    nonGoals: [...plan.nonGoals],
+    assumptions: [...plan.assumptions],
+    risks: [...plan.risks],
+    verification: plan.verification.map((item) => ({ ...item })),
+    rev: 1,
+    state: "approved",
+    // The Ticket's first card is the plan's own approval, not a second one: with approval off the core approved it, and a
+    // person approved it when it was on.
+    approval: plan.approval,
+    approvedAt: plan.approvedAt ?? rt.now(),
+    approvedBy: plan.approvedBy ?? "owner",
+  };
+}
 
 async function resolveWorkspace(rt: Runtime, asked: NonNullable<CreateTicketInput["workspace"]>, defaultBranch: string): Promise<TicketWorkspace> {
   const workspaces = rt.options.workspaces;
@@ -42,7 +89,7 @@ type Created = { readonly created: boolean; readonly startThread: string; readon
 // just did (the create_ticket tool result carries the same facts into the same turn, which is what Main answers from), and
 // the only message a Ticket's Thread may get on the core's behalf is the held opening line `hasChannel` controls: with no
 // messenger nothing could ever send one, so none is written (pi-durable 1.5.0 needs no new mechanism for this).
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined, openingAfter: string | null | undefined, plan?: { readonly open: boolean }): Promise<Created> {
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined, openingAfter: string | null | undefined, plan?: { readonly open: boolean }, card?: PlanValue): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -75,6 +122,10 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     if (plan.open && thread.opening !== "ready") thread.opening = "pending";
   }
   await createFirstPeriod(rt, tx, ticket);
+  if (card !== undefined) {
+    const record = await tx.doc(TicketRecordDoc, ticket.ticketId, null);
+    record.plan = card;
+  }
 
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;
@@ -160,6 +211,9 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     }
 
     // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
+    // The gate: a deployment requires an approved card. A test harness that drives the core directly (planRequired off)
+    // opens the ticket without one; a planId, when given, is always checked.
+    const card = rt.options.planRequired === true || (input.planId ?? "").trim() !== "" ? await approvedCardFor(rt, input) : undefined;
     const executor = rt.executors.choose(input.executor, "createTicket");
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
     if (!stored?.received) {
@@ -209,7 +263,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           lane: null,
           base: 0,
           resume: null,
-        }, title, channel !== undefined, answerEntry, openingAfter, plan),
+        }, title, channel !== undefined, answerEntry, openingAfter, plan, card),
         CTX,
       ));
     const created = plan !== undefined ? await persist(undefined) : await rt.lock(threadSendLock(startThread), async () =>

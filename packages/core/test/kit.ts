@@ -2,7 +2,7 @@ import { createHost } from "@earendil-works/chord";
 import { mkdir } from "node:fs/promises";
 import { after } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import {
   fauxAssistantMessage,
@@ -325,8 +325,16 @@ export interface StartConfig {
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
-  // `runtime.planApproval`: whether a proposed plan card waits for a person or is auto-approved. Absent: on.
+  // `runtime.planApproval`: whether a proposed plan card waits for a person or is auto-approved. Tests default to off so
+  // the suite's scripted Main need not approve every plan; a test that exercises the approval gate passes "on" (and
+  // `autoPlan: false` when it scripts a create_ticket with no plan on purpose).
   readonly planApproval?: "on" | "off";
+  // The tests' shortcut for the create gate: a scripted Main that calls create_ticket without a planId is given a
+  // synthesized plan first, then the same call with its planId. Only used when `requirePlan` is on; gate tests pass false.
+  readonly autoPlan?: boolean;
+  // Whether create_ticket requires an approved plan in this Pivot. Tests default false, so the many direct core calls need
+  // no scripted plan; the gate's own tests pass true, exactly as a deployment runs.
+  readonly requirePlan?: boolean;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
@@ -406,7 +414,7 @@ export async function startPivot(config: StartConfig) {
   const execFaux = fauxProvider({ provider: "faux-exec", api: config.providerApi ?? "faux-exec", models: [{ id: "exec-1", ...(config.execContextWindow === undefined ? {} : { contextWindow: config.execContextWindow, maxTokens: 512 }) }, { id: "exec-2" }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
-  mainFaux.setResponses(repeat(config.main.factory));
+  mainFaux.setResponses(repeat(config.requirePlan === true && config.autoPlan !== false ? planBeforeCreate(config.main.factory) : config.main.factory));
   execFaux.setResponses(repeat((config.exec ?? failingExecutorScript()).factory));
 
   const agentHome = config.builtin?.agentHome ?? "/tmp/pivot-test-home";
@@ -449,7 +457,8 @@ export async function startPivot(config: StartConfig) {
       : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
-    ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
+    planApproval: config.planApproval ?? "off",
+    planRequired: config.requirePlan === true,
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
@@ -538,3 +547,58 @@ export function whenAssigned(pivot: Started, telemetry: ObservedTelemetry, ticke
 // heard a message (`lastMessageAt`).
 export const subscriptionsOf = (view: { readonly threadKey: string; readonly tickets: readonly string[] } | undefined) =>
   view === undefined ? undefined : { threadKey: view.threadKey, tickets: view.tickets };
+
+
+// A scripted Main that calls create_ticket without a plan is first given a plan, then the same call with its planId: the
+// create gate is real, and every test's Main still reads as one that plans before it opens a ticket. With approval on a
+// test scripts the plan and its approval itself (`autoPlan: false`), since a model cannot approve.
+function planBeforeCreate(factory: FauxResponseFactory): FauxResponseFactory {
+  let pending: JsonObject[] = [];
+  return async (context, options, state, model) => {
+    const seen = conversationOf(context.messages);
+    if (pending.length > 0 && seen.at(-1)?.role === "toolResult") {
+      const plans = seen.filter((message) => message.role === "toolResult" && /^plan plan-\S+ rev /.test(message.text)).slice(-pending.length);
+      if (plans.length === pending.length) {
+        const batch = pending;
+        pending = [];
+        return fauxAssistantMessage(
+          plans.map((plan, index) => {
+            const planId = /^plan (plan-\S+)/.exec(plan.text)?.[1];
+            if (planId === undefined) throw new Error("test kit: the plan result named no planId");
+            return fauxToolCall("create_ticket", { ...batch[index]!, planId });
+          }),
+          { stopReason: "toolUse" },
+        );
+      }
+    }
+    const response = await factory(context, options, state, model);
+    const creates: AssistantMessage["content"][number][] = [];
+    for (const part of response.content) {
+      if (part.type !== "toolCall" || part.name !== "create_ticket") continue;
+      if ("planId" in part.arguments && part.arguments.planId !== undefined) continue;
+      creates.push(part);
+    }
+    if (creates.length === 0) return response;
+    const calls = creates.filter((part) => part.type === "toolCall");
+    pending = calls.map((part) => part.arguments);
+    return fauxAssistantMessage(
+      calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments))),
+      { stopReason: "toolUse" },
+    );
+  };
+}
+
+// The smallest card a create_ticket call can be opened from: its brief as the goal, one deliverable, one command that
+// always passes. The tests assert on the ticket, not on this card, unless they wrote their own.
+function planInputFor(args: JsonObject): JsonObject {
+  const brief = typeof args.brief === "string" ? args.brief : "";
+  const title = typeof args.title === "string" && args.title.trim() !== "" ? args.title : brief.split("\n")[0]!.slice(0, 60);
+  return {
+    title,
+    goal: brief,
+    inputs: [brief],
+    deliverables: [{ path: ".", kind: "dir" }],
+    stop: "the brief is done",
+    criteria: [{ id: "C1", statement: "the checks pass", kind: "command", check: { cmd: ["true"] } }],
+  };
+}

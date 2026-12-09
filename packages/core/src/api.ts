@@ -115,6 +115,12 @@ export interface CreateTicketInput {
    * there. A path that is not in a repository, or a Pivot without workspaces, is `invalid_input`.
    */
   readonly workspace?: { readonly path: string; readonly branch?: string; readonly base?: string };
+  /**
+   * The approved plan this Ticket is opened from, when `planApproval` is on. The plan must exist, be `approved`, and
+   * share a word with `brief`; its card is copied to the Ticket as revision 1 with `approvedBy: owner`. With approval
+   * off the plan is optional and a ticket may open without one.
+   */
+  readonly planId?: string;
 }
 
 /** @slice S1a */
@@ -158,8 +164,11 @@ export interface DeliverInput {
 
 /** @slice S4 */
 export interface DeliverResult {
-  /** `delivered`: the Ticket was open. `resumed`: it had ended (Completed or Dropped) and is open again as the same Ticket. */
-  readonly result: "delivered" | "resumed";
+  /**
+   * `delivered`: the Ticket was open. `resumed`: it had ended and is open again as the same Ticket. `held`: it had ended,
+   * the message shares nothing with the approved card's goal, and no Assignment opened until a revision is approved.
+   */
+  readonly result: "delivered" | "resumed" | "held";
   readonly ticketId: TicketId;
   /** `true`: the Trigger's Thread now follows the Ticket. A repeated call returns the recorded value. */
   readonly attached: boolean;
@@ -385,7 +394,9 @@ export type PlanLedgerEntry = {
   readonly at: number;
   readonly from: PlanState;
   readonly to: PlanState;
-  readonly by: "main" | "executor" | "auto";
+  readonly by: "main" | "executor" | "auto" | "owner";
+  /** The Assignment the move belongs to: criterion status resets per Assignment, the card and its ledger do not. */
+  readonly assignment?: number;
 };
 
 /** The card as stored on the Ticket record. */
@@ -393,6 +404,8 @@ export type PlanValue = {
   readonly rev: number;
   readonly state: PlanState;
   readonly approval: PlanApproval;
+  /** What the card is about, in the person's language; the Ticket created from it inherits it. */
+  readonly title: string;
   readonly goal: string;
   readonly inputs: string[];
   readonly deliverables: PlanDeliverable[];
@@ -405,6 +418,28 @@ export type PlanValue = {
   readonly approvedAt?: number;
   readonly approvedBy?: "auto" | "owner";
 };
+
+/** A plan waiting for a person, as the console's approval list reads it: standalone, or a Ticket's proposed change. */
+export type PlanView = PlanValue & {
+  /** `plan`: a standalone plan Main must have approved before a Ticket opens; `ticket`: a proposed change to a Ticket's card. */
+  readonly source: "plan" | "ticket";
+  /** Present on a Ticket's proposal. */
+  readonly ticketId?: string;
+  /** When the card last changed or was proposed, milliseconds since the Unix epoch. */
+  readonly updatedAt: number;
+};
+
+/** The person's decision on a proposed plan. */
+export interface PlanDecisionInput {
+  readonly source: "plan" | "ticket";
+  readonly id: string;
+  readonly decision: "approve" | "reject";
+}
+
+export interface PlanDecisionResult {
+  readonly planId: string;
+  readonly state: PlanState;
+}
 
 /** @slice S1a */
 export interface TicketView {
@@ -602,7 +637,9 @@ export type ReadQuery =
   /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
   | { readonly kind: "compaction"; readonly conversation: ConversationRef }
   /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
-  | { readonly kind: "inbox" };
+  | { readonly kind: "inbox" }
+  /** Plans waiting for a person's approval, newest write first: the console's approval list. */
+  | { readonly kind: "plans" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -625,7 +662,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                   ? CompactionStatus | undefined
                   : Q extends { readonly kind: "inbox" }
                     ? InboxMarks
-                    : never;
+                    : Q extends { readonly kind: "plans" }
+                      ? readonly PlanView[]
+                      : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 interface JobSummary {
@@ -911,6 +950,12 @@ export interface Core {
   read<Q extends ReadQuery>(query: Q): Promise<ReadResult<Q>>;
 
   /**
+   * A person's decision on a pending plan: a standalone plan waiting at the create gate (`source: "plan"`) or a Ticket's
+   * proposed card change (`source: "ticket"`). Approving applies the revision; rejecting drops it. Neither is a model's call.
+   */
+  planDecision(input: PlanDecisionInput): Promise<PlanDecisionResult>;
+
+  /**
    * Reads a conversation's entries, newest first, one page at a time. No side effects, never creates records, safe to
    * repeat. A Ticket whose Executor conversation does not exist yet (or never will: an Executor that is not an agent)
    * has an empty page. Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
@@ -1028,6 +1073,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox" | "planDecision";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

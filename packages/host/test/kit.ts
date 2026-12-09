@@ -1,5 +1,5 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
-import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { InMemoryTelemetryContext, type SpanOptions, type TelemetryContext, type TelemetrySpan } from "@earendil-works/pi-telemetry";
@@ -57,12 +57,17 @@ export function fauxModels(main: Scripted, exec?: Scripted, options: { readonly 
   const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1", ...thinking }] });
   models.setProvider(mainFaux.provider);
   models.setProvider(execFaux.provider);
-  mainFaux.setResponses(Array.from({ length: 200 }, () => main.factory));
+  // One wrapper instance for every slot: its `pending` is what carries a plan result to the next request.
+  const shimmed = planBeforeCreate(main.factory);
+  mainFaux.setResponses(Array.from({ length: 200 }, () => shimmed));
   execFaux.setResponses(Array.from({ length: 200 }, () => exec?.factory ?? (() => say("unused"))));
   return {
     models,
     mainModel: { provider: "faux-main", modelId: "main-1" },
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    // The host enforces the plan gate; scripted Mains open Tickets through the plan-first wrapper, and these tests are
+    // about something else, so the card is approved as written instead of waiting for a person.
+    planApproval: "off" as const,
   };
 }
 
@@ -142,4 +147,52 @@ export function send(port: number, path: string, options: { readonly method?: st
     if (options.body !== undefined) req.write(options.body);
     req.end();
   });
+}
+
+// A scripted Main that calls create_ticket without a plan is first given one, then the same call with its planId: the
+// host enforces the plan gate, and every scripted Main in these tests still reads as one that plans before it opens a
+// Ticket. The card is the test's smallest: the brief as the goal, one deliverable, one command that always passes.
+export function planBeforeCreate(factory: FauxResponseFactory): FauxResponseFactory {
+  let pending: JsonObject[] = [];
+  return async (context, options, state, model) => {
+    const last = lastOf(context.messages);
+    if (pending.length > 0 && last.role === "toolResult") {
+      const planId = /^plan (plan-\S+) rev /.exec(last.text)?.[1];
+      if (planId !== undefined) {
+        const batch = pending;
+        pending = [];
+        return fauxAssistantMessage(
+          batch.map((args) => fauxToolCall("create_ticket", { ...args, planId })),
+          { stopReason: "toolUse" },
+        );
+      }
+    }
+    const response = await factory(context, options, state, model);
+    const creates: AssistantMessage["content"][number][] = [];
+    for (const part of response.content) {
+      if (part.type !== "toolCall" || part.name !== "create_ticket") continue;
+      if ("planId" in part.arguments && part.arguments.planId !== undefined) continue;
+      creates.push(part);
+    }
+    if (creates.length === 0) return response;
+    const calls = creates.filter((part) => part.type === "toolCall");
+    pending = calls.map((part) => part.arguments);
+    return fauxAssistantMessage(
+      calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments))),
+      { stopReason: "toolUse" },
+    );
+  };
+}
+
+function planInputFor(args: JsonObject): JsonObject {
+  const brief = typeof args.brief === "string" ? args.brief : "";
+  const title = typeof args.title === "string" && args.title.trim() !== "" ? args.title : brief.split("\n")[0]!.slice(0, 60);
+  return {
+    title,
+    goal: brief,
+    inputs: [brief],
+    deliverables: [{ path: ".", kind: "dir" }],
+    stop: "the brief is done",
+    criteria: [{ id: "C1", statement: "the checks pass", kind: "command", check: { cmd: ["true"] } }],
+  };
 }
