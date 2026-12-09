@@ -11,8 +11,10 @@ import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
-import { type ReadFile, ReportPicture, UnreadablePicture } from "./picture.tsx";
+import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
+import { InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
+import type { InterviewAnswer } from "../state/actions/answer.ts";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -57,6 +59,11 @@ interface RowListProps extends CardProps {
   readonly after?: (rowKey: string) => ReactNode;
   /** Reads a file a Report's file picture names; absent, that card says it cannot open one. */
   readonly readFile?: ReadFile;
+  /** The Ticket's open question ids; a missing one is answered, so an Interview card draws it as answered. */
+  readonly openQuestions: (ticketId: string | undefined) => readonly string[] | undefined;
+  /** Sends one Interview card's answers; the card names the retry key, and a repeat is a duplicate in the core. */
+  readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
+  readonly newAnswerId: () => string;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
@@ -227,13 +234,19 @@ function Tag({ label }: { label: string | undefined }) {
 }
 
 /** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly readFile?: ReadFile }) {
+function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInterview, newAnswerId }: RowProps & {
+  readonly readFile?: ReadFile;
+  readonly openQuestions: RowListProps["openQuestions"];
+  readonly answerInterview: RowListProps["answerInterview"];
+  readonly newAnswerId: RowListProps["newAnswerId"];
+}) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
   const text = row.text ?? "";
+  const ticketId = row.reportTicketId;
   return (
-    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={row.reportTicketId} data-report-seq={row.reportSeq} data-report-at={row.reportReceivedAt} title={(text.split("\n")[0] ?? "").trim()}>
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={row.reportSeq} data-report-at={row.reportReceivedAt} title={(text.split("\n")[0] ?? "").trim()}>
       <div className="report-meta flex items-center gap-2">
         <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
           {state === undefined ? "Report" : stateLabel(state)}
@@ -248,7 +261,7 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
           </div>
           {row.reportPicture === undefined
             ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
-            : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
+            : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
           {row.reportEvidence && (
             <details className="report-evidence">
               <summary className={SUMMARY_CLASS}>근거</summary>
@@ -263,9 +276,19 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
           traceKey={row.key ?? row.id}
           text={row.reportBody ?? text}
           evidence={row.reportEvidence}
-          ticketId={row.reportTicketId}
+          ticketId={ticketId}
           readFile={readFile}
           markdownKey={markdownKey}
+        />
+      )}
+      {row.reportInterview === undefined || ticketId === undefined ? null : (
+        <InterviewCard
+          messages={row.reportInterview}
+          open={openQuestions(ticketId)}
+          ticketId={ticketId}
+          readFile={readFile}
+          onAnswer={(answers, clientMessageId) => answerInterview(ticketId, answers, clientMessageId)}
+          newId={newAnswerId}
         />
       )}
     </div>
@@ -341,13 +364,13 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} />;
     default: return <QuietRow key={key} row={row} now={now} />;

@@ -84,6 +84,23 @@ export function checkInterviewInput(value: unknown): InterviewInput {
 }
 
 /**
+ * Whether a draft is a valid answer to an interview, and so whether its Submit should be enabled: at least one question
+ * answered, and every required one. The draft is the surface's `/draft` data model (a choice as `[key]`, a text answer
+ * as a string); the card mirrors this rule, because the page cannot import the core. The stored surface keeps the answer
+ * it was lowered with, so this is the writer a renderer needs, not a mutable binding.
+ */
+export function interviewCanSubmit(questions: readonly { readonly id: string; readonly required: boolean }[], draft: Readonly<Record<string, unknown>>): boolean {
+  let answered = false;
+  for (const { id, required } of questions) {
+    const value = draft[id];
+    const filled = Array.isArray(value) ? value.some((item) => typeof item === "string" && item !== "") : typeof value === "string" && value.trim() !== "";
+    if (filled) answered = true;
+    else if (required) return false;
+  }
+  return answered;
+}
+
+/**
  * One Report's Interview surface. `questions` are the Ticket's open items, one per input question and in the same
  * order: the core opened them in the same commit, so their ids are the surface's question ids.
  */
@@ -173,7 +190,15 @@ export function lowerInterviewSurface(input: {
             questions: Object.fromEntries(content),
           },
           draft,
-          state: { ...state, canSubmit: false },
+          state: {
+            ...state,
+            // The empty draft a lowered interview starts with: false until a person answers, and a renderer takes over
+            // from here with the same rule (`interviewCanSubmit`).
+            canSubmit: interviewCanSubmit(
+              input.questions.map((open, index) => ({ id: open.id, required: input.interview.questions[index]?.required === true })),
+              draft,
+            ),
+          },
         },
       },
     },

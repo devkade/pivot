@@ -56,6 +56,8 @@ export interface FakeEntry {
     readonly ticketId?: string;
     readonly picture?: unknown;
     readonly surface?: unknown;
+    /** The Interview surface the Report asked its questions with, as the core serves it (`{ messages }`). */
+    readonly interview?: unknown;
     readonly seq?: number;
     readonly receivedAt?: number;
   };
@@ -112,8 +114,8 @@ const sameRef = (a: FakeReportRef, b: FakeReportRef): boolean => (a.seq !== unde
 
 export interface ConsoleServer {
   readonly url: string;
-  /** The bodies of every POST /api/say and /api/deliver, in order. */
-  readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
+  /** The bodies of every POST /api/say, /api/deliver and /api/answer, in order. */
+  readonly sent: { readonly route: "say" | "deliver" | "answer"; readonly body: unknown }[];
   /** The Ticket id of every stop the core was asked for, in order. */
   readonly stopped: string[];
   /** One "main" for every abort of Main's run the core was asked for. */
@@ -136,6 +138,8 @@ export interface ConsoleServer {
   dropFollows(): void;
   /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
   readonly say: { hold(): void; release(): void };
+  /** Makes the next answer request fail, as a host or core that is down would; the card keeps the answer and retries. */
+  readonly answer: { failNext(): void; loseNext(): void };
   close(): Promise<void>;
 }
 
@@ -221,6 +225,7 @@ function fakeCore(
   aborted: string[],
   marks: Record<string, FakeMark>,
   gate: SayGate,
+  answerFault: { next: boolean; lose: boolean; seen: Set<string> },
 ): ConsoleCore {
   return {
     abortMain: async () => void aborted.push("main"),
@@ -297,16 +302,41 @@ function fakeCore(
       return { stop: async () => void listeners.delete(watch), closed };
     },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
-    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
-    receive: async (input: unknown, options?: { deliverTo?: string }) => {
+    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one. An answer is deduped
+    // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
+    // the response, which is what a lost answer looks like to the page.
+    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[] }) => {
       if (options?.deliverTo === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
-      sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
+      const answerIds = options?.answers;
+      const triggerId = answerIds !== undefined ? ((input as { readonly triggerId?: string }).triggerId ?? "") : "";
+      const duplicate = answerIds !== undefined && answerFault.seen.has(triggerId);
+      const route = options?.deliverTo === undefined ? "say" : answerIds === undefined ? "deliver" : "answer";
+      if (answerIds !== undefined && answerFault.next) {
+        answerFault.next = false;
+        // The request reached the page's log but the core never took it; a later send is a fresh submission.
+        sent.push({ route, body: { trigger: input, answers: answerIds, failed: true } });
+        throw new CoreError("unavailable", "answer: the core is not answering");
+      }
+      sent.push({ route, body: answerIds === undefined ? input : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
+      if (answerIds !== undefined && !duplicate) {
+        if (triggerId !== "") answerFault.seen.add(triggerId);
+        ticket.questions = ticket.questions?.filter((question) => question.id === undefined || !answerIds.includes(question.id));
+        if (ticket.status === "blocked" || ticket.status === "attention") ticket.status = "working";
+      }
+      if (answerIds !== undefined && answerFault.lose) {
+        answerFault.lose = false;
+        throw new CoreError("unavailable", "answer: the response was lost");
+      }
       const resumed = ticket.status === "completed" || ticket.status === "dropped";
       if (resumed) ticket.status = "working";
-      return { result: "accepted", delivery: resumed ? "resumed" : "delivered" };
+      return {
+        result: duplicate ? "duplicate" : "accepted",
+        delivery: resumed ? "resumed" : "delivered",
+        ...(answerIds === undefined ? {} : { answered: [...answerIds] }),
+      };
     },
     jobs: async () => [],
   } as unknown as ConsoleCore;
@@ -326,9 +356,11 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     Object.entries(fixture.inbox ?? {}).map(([ticketId, mark]) => [ticketId, { seen: null, handled: null, aside: [], ...mark }]),
   );
   const gate = sayGate();
+  // The next answer request fails before recording, or records and loses its response; the card must retry the same id.
+  const answerFault = { next: false, lose: false, seen: new Set<string>() };
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate);
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate, answerFault);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -394,6 +426,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     },
     dropFollows,
     say: { hold: gate.hold, release: gate.release },
+    answer: { failNext: () => void (answerFault.next = true), loseNext: () => void (answerFault.lose = true) },
     close: () => server.close(),
   };
 }

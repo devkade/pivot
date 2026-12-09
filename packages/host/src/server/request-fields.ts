@@ -5,7 +5,7 @@ import type { ConversationRef, CoreErrorCode } from "@pivot/core";
 
 // Every bound of a person's request lives here and nowhere else; past this module the server trusts its types. A
 // webhook's own bounds are the extension API's (WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS).
-export const BOUNDS = { text: 100_000, id: 200, history: 50, tickets: 25, body: 104_096, path: 512 } as const;
+export const BOUNDS = { text: 100_000, id: 200, history: 50, tickets: 25, body: 104_096, path: 512, answers: 8 } as const;
 
 type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
 

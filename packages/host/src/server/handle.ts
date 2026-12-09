@@ -146,6 +146,31 @@ async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, nee
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
 }
 
+// A person's answer to an Interview card: the same hand-over as a delivery, with the answered question ids closed in
+// its commit. The card's text is what the person chose or typed; the core names the questions the Executor should read.
+async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need: Need, now: () => number): Promise<Reply> {
+  const core = need();
+  const before = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
+  const single = request.answers.length === 1 ? request.answers[0] : undefined;
+  const text = single === undefined ? request.answers.map((answer) => `- ${answer.text}`).join("\n") : single.text;
+  const received = await core.receive(
+    {
+      source: { entry: entryId(SOURCE_EXTENSION) },
+      triggerId: request.clientMessageId,
+      threadKeys: [threadKey(before.startThread)],
+      author: { id: SOURCE_EXTENSION },
+      text,
+      addressed: true,
+      receivedAt: now(),
+      raw: {},
+    },
+    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId) },
+  );
+  const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
+}
+
 async function handleAgents(request: Extract<Request, { kind: "agents" }>, deps: HandleDeps, need: Need): Promise<Reply> {
   const catalogue = {
     items: (await deps.models().getAvailable()).map((model) => ({
@@ -304,6 +329,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     case "deliver":
       return handleDeliver(request, need, now);
+
+    case "answer":
+      return handleAnswer(request, need, now);
 
     case "webhook":
       return handleWebhook(request, deps);

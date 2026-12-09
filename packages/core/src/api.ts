@@ -73,6 +73,12 @@ export interface ReceiveOptions {
    * `duplicate`, and Main gets one passive entry naming the Ticket instead of a turn.
    */
   readonly deliverTo?: TicketId;
+  /**
+   * With `deliverTo`: the open questions this Trigger answers, closed in the same commit as its delivery. The console's
+   * answer route uses this so a person's choice reaches the Executor without a Main turn. A repeat passes them again and
+   * closes nothing twice; an id that is not open is `invalid_input`.
+   */
+  readonly answers?: readonly string[];
 }
 
 /** @slice S1a */

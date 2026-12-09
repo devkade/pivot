@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
-import { checkInterviewInput, lowerInterviewSurface, readInterviewSurface } from "../src/interview-surface.ts";
+import { checkInterviewInput, interviewCanSubmit, lowerInterviewSurface, readInterviewSurface } from "../src/interview-surface.ts";
 
 const interview = {
   title: "Merge 전 확인",
@@ -84,6 +84,19 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
   assert.deepEqual(value.draft, { q7: [], "q7.2": "" });
   assert.deepEqual(value.state, { q7: { state: "open" }, "q7.2": { state: "open" }, canSubmit: false });
   assert.deepEqual(readInterviewSurface(surface), surface, "a lowered interview reads back whole");
+});
+
+test("an interview's submit turns true only for a valid draft", () => {
+  const questions = [
+    { id: "q7", required: true },
+    { id: "q7.2", required: false },
+  ];
+  assert.equal(interviewCanSubmit(questions, { q7: [], "q7.2": "" }), false, "the empty draft a surface is lowered with");
+  assert.equal(interviewCanSubmit(questions, { q7: ["b"], "q7.2": "" }), true, "a required choice answered");
+  assert.equal(interviewCanSubmit(questions, { q7: ["b"], "q7.2": "note" }), true, "both answered");
+  assert.equal(interviewCanSubmit(questions, { "q7.2": "note" }), false, "a required question is still open");
+  assert.equal(interviewCanSubmit([{ id: "q7.2", required: false }], { "q7.2": "  " }), false, "whitespace is no answer");
+  assert.equal(interviewCanSubmit([{ id: "q7.2", required: false }], {}), false, "nothing answered");
 });
 
 test("the same interview lowers to byte-identical messages", () => {
