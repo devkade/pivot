@@ -4,21 +4,21 @@
  "src": "data/harness-bench/items/246-interval-capacity-packing",
  "workdir": "/workspace",
  "oracle": 1,
- "oracle_seconds": 60.8,
+ "oracle_seconds": 60.7,
  "oracle_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "gate-jobs/hb-246-interval-capacity-packing__oracle",
   "log": "bench/gate/logs/hb-246-interval-capacity-packing__oracle.log",
-  "trial": "gate-jobs/hb-246-interval-capacity-packing__oracle/hb-246-interval-capacity-packing__QkpxKAN"
+  "trial": "gate-jobs/hb-246-interval-capacity-packing__oracle/hb-246-interval-capacity-packing__TRidwRW"
  },
  "nop": 0,
- "nop_seconds": 63.6,
+ "nop_seconds": 56.7,
  "nop_detail": {
   "rc": 0,
   "verifier_errors": [],
   "job": "gate-jobs/hb-246-interval-capacity-packing__nop",
   "log": "bench/gate/logs/hb-246-interval-capacity-packing__nop.log",
-  "trial": "gate-jobs/hb-246-interval-capacity-packing__nop/hb-246-interval-capacity-packing__5jpdgdu"
+  "trial": "gate-jobs/hb-246-interval-capacity-packing__nop/hb-246-interval-capacity-packing__oyykAQm"
  }
 }
