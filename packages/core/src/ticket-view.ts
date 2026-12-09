@@ -55,7 +55,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
 
   if (isEnded(record)) {
     const result = resultOf(record);
-    const status = recordDoc?.heldDelivery === undefined ? statusOf(endedOf(record), null) : "attention";
+    const status = (recordDoc?.heldDeliveries?.length ?? 0) === 0 ? statusOf(endedOf(record), null) : "attention";
     if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: generations };
     const evidence = result.evidence === null ? {} : { evidence: result.evidence };
     return {

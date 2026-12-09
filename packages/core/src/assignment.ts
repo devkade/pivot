@@ -1,7 +1,8 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { Assignment } from "@pivot/extension-api";
+import type { PlanValue } from "./api.ts";
+import type { Assignment, AssignmentPlan } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
@@ -11,7 +12,27 @@ import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-export function assignmentOf(input: TicketInput): Assignment {
+/** The effective card as the Assignment reads it; a proposal is never part of this view. */
+export function assignmentPlanOf(plan: PlanValue): AssignmentPlan {
+  return {
+    rev: plan.rev,
+    state: plan.state,
+    title: plan.title,
+    goal: plan.goal,
+    deliverables: plan.deliverables.map((item) => ({ path: item.path, kind: item.kind, mustExist: item.mustExist })),
+    stop: plan.stop,
+    criteria: plan.criteria.map((criterion) => ({
+      id: criterion.id,
+      statement: criterion.statement,
+      kind: criterion.kind,
+      required: criterion.required,
+      check: criterion.check as unknown as Readonly<Record<string, unknown>>,
+    })),
+    nonGoals: [...plan.nonGoals],
+  };
+}
+
+export function assignmentOf(input: TicketInput, plan?: PlanValue): Assignment {
   const resume = input.resume;
   const reason = input.retry ? "retry" : resume ? "resume" : "start";
   return {
@@ -20,6 +41,7 @@ export function assignmentOf(input: TicketInput): Assignment {
     reason,
     brief: input.retry?.text ?? resume?.text ?? input.brief,
     ...(reason === "start" ? {} : { firstBrief: input.brief }),
+    ...(plan === undefined ? {} : { plan: assignmentPlanOf(plan) }),
   };
 }
 
@@ -106,8 +128,10 @@ export async function startAssignment(
   }
   try {
     const context = executorContextFor(runtime, input, lane);
+    // The card this Assignment is judged by, read at its start: a revision approved later reaches the next Assignment.
+    const ticket = await runtime.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
     runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
-    await executor.extension.start(assignmentOf(input), context);
+    await executor.extension.start(assignmentOf(input, ticket?.plan), context);
   } catch (error) {
     return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
   }

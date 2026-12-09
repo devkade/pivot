@@ -366,9 +366,10 @@ type TicketRecordValue = {
   // A change the Executor proposed to Main. It never becomes the card by itself: Main reviews it and writes a revision
   // through its own `plan` call. Kept apart from `planProposal`, which a person decides.
   executorPlanProposal?: PlanValue;
-  // A follow-up after the newest Assignment ended that shares no word with the approved card's goal: no Assignment
-  // opened. An approved revision whose goal matches `triggerText` resumes the Ticket (a Resume) with `text`.
-  heldDelivery?: {
+  // Follow-ups that arrived after the newest Assignment ended but shared no word with the approved card's goal: no
+  // Assignment opened for them. Kept in arrival order, each with its trigger's identity; an approved revision whose
+  // goal promises a message resumes the Ticket with that one, and the rest wait for later revisions.
+  heldDeliveries?: {
     source: { entry: string };
     triggerId: string;
     threadKey: string;
@@ -381,7 +382,7 @@ type TicketRecordValue = {
     at: number;
     context?: string;
     pointsAt?: string;
-  };
+  }[];
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";

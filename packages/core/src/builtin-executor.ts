@@ -60,9 +60,30 @@ export function builtinExecutorExtensions(): Extension[] {
   return [builtinExecutorExtension()];
 }
 
+// The card this Assignment is measured against, in the Executor's own input: revision, state, goal, deliverables, stop and
+// every criterion with its check and judged status. It is read-only here; a revision is Main's to write.
+function planView(plan: Assignment["plan"]): string {
+  if (plan === undefined) return "";
+  const lines = [
+    `Your plan (rev ${plan.rev} ${plan.state}; what completion is measured against):`,
+    `title: ${plan.title}`,
+    `goal: ${plan.goal}`,
+    `deliverables: ${plan.deliverables.map((item) => `${item.path} (${item.kind}${item.mustExist ? "" : ", optional"})`).join(", ")}`,
+    `stop: ${plan.stop}`,
+    "criteria:",
+  ];
+  for (const criterion of plan.criteria) {
+    lines.push(`- ${criterion.id} (${criterion.kind}, ${criterion.required ? "required" : "optional"}): ${criterion.statement}`);
+    lines.push(`  check: ${JSON.stringify(criterion.check)}`);
+  }
+  if (plan.nonGoals.length > 0) lines.push(`non-goals: ${plan.nonGoals.join("; ")}`);
+  return lines.join("\n");
+}
+
 function assignmentInput(assignment: Assignment, briefLost: boolean): string {
   const brief = briefLost && assignment.firstBrief !== undefined ? briefAgainText(assignment.firstBrief, assignment.brief) : assignment.brief;
-  return `${brief}\n\n${SELF_CHECK_TEXT}`;
+  const plan = planView(assignment.plan);
+  return `${brief}\n\n${plan === "" ? "" : `${plan}\n\n`}${SELF_CHECK_TEXT}`;
 }
 
 /** What the core tells its own Executor that no ExecutorContext carries. */

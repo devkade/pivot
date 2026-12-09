@@ -231,7 +231,9 @@ test("approval on: the plan waits, create refuses it, and a person's approval le
 test("a weakening revision on a running Ticket waits for a person even with approval off", OPTIONS, async () => {
   let ref = "";
   let planId = "";
-  let phase: "plan" | "create" | "weaken" = "plan";
+  let refusal = "";
+  let openedId = "";
+  let phase: "plan" | "create" | "noRev" | "weaken" = "plan";
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) {
@@ -248,8 +250,14 @@ test("a weakening revision on a running Ticket waits for a person even with appr
     }
     const opened = openedIn(last);
     if (opened !== undefined && phase === "create") {
+      openedId = opened.displayId;
+      phase = "noRev";
+      return call("plan", { ticketId: openedId, ...WEAKER });
+    }
+    if (last.role === "toolResult" && last.text.startsWith("invalid_input") && phase === "noRev") {
+      refusal = last.text;
       phase = "weaken";
-      return call("plan", { ticketId: opened.displayId, ...WEAKER });
+      return call("plan", { ticketId: openedId, rev: 1, ...WEAKER });
     }
     return say("done");
   });
@@ -257,6 +265,7 @@ test("a weakening revision on a running Ticket waits for a person even with appr
     await messenger.emit({ text: BRIEF });
     await probe.mainIdle();
     assert.equal(phase, "weaken");
+    assert.match(refusal, /plan: the card is at rev 1; pass rev 1 to replace it/, "a ticket card replacement names its rev");
     const id = await ticketIdAfter(core);
     const before = await core.read({ kind: "ticket", ticketId: id });
     assert.equal(before?.plan?.rev, 1);
@@ -294,7 +303,7 @@ test("a person's approval puts a weakening revision in force", OPTIONS, async ()
     const opened = openedIn(last);
     if (opened !== undefined && phase === "create") {
       phase = "weaken";
-      return call("plan", { ticketId: opened.displayId, ...WEAKER });
+      return call("plan", { ticketId: opened.displayId, rev: 1, ...WEAKER });
     }
     return say("done");
   });
@@ -331,7 +340,7 @@ test("attaching a stronger plan to a running Ticket with approval off applies th
     const opened = openedIn(last);
     if (opened !== undefined && phase === "create") {
       phase = "attach";
-      return call("plan", { ticketId: opened.displayId, ...STRONGER });
+      return call("plan", { ticketId: opened.displayId, rev: 1, ...STRONGER });
     }
     return say("done");
   });
@@ -369,7 +378,7 @@ test("an Executor's plan is a proposal to Main: the card stays, Main sees the me
     if (last.role === "user" && last.text.startsWith("[plan proposal]")) {
       proposed = true;
       const named = /^\[plan proposal\] ticket (\S+) rev/.exec(last.text)?.[1] ?? "";
-      return call("plan", { ticketId: named, ...STRONGER });
+      return call("plan", { ticketId: named, rev: 1, ...STRONGER });
     }
     if (last.role === "toolResult" && expectCreate) {
       const found = planIdOf(last.text);
@@ -417,7 +426,7 @@ test("a Resume the card's goal does not promise is held as attention until an ap
         expectCreate = true;
         return call("plan", CARD);
       }
-      if (last.text.includes("write the plan")) return call("plan", { ticketId: ticket, ...SETTINGS_CARD });
+      if (last.text.includes("write the plan")) return call("plan", { ticketId: ticket, rev: 1, ...SETTINGS_CARD });
       return say("done");
     }
     if (last.role === "toolResult" && expectCreate) {
@@ -457,6 +466,7 @@ test("a Resume the card's goal does not promise is held as attention until an ap
       const view = await core.read({ kind: "ticket", ticketId: id });
       return view?.assignments === 2 ? view : undefined;
     }, "the resumed Assignment");
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("Your plan (rev 2 approved")) ? true : undefined), "the resumed Assignment to read rev 2");
     assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 2);
   });
 });
@@ -537,5 +547,170 @@ test("an Executor's proposal never becomes the card on its own", OPTIONS, async 
     assert.equal(view?.plan?.rev, 1, "the creation card is still the only one");
     assert.equal(view?.plan?.state, "approved");
     assert.equal(view?.planProposal, undefined, "an Executor's proposal is not Main's pending revision");
+  });
+});
+
+
+test("a standalone plan replacement names the rev it read; the same card needs none", OPTIONS, async () => {
+  let planId = "";
+  let phase: "first" | "noRev" | "withRev" | "same" = "first";
+  const errors: string[] = [];
+  const results: string[] = [];
+  const changed: PlanWriteInput = { ...CARD, title: "Remove the sidebar and its dialog" };
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("plan", CARD);
+    if (last.role === "toolResult") {
+      results.push(last.text);
+      const found = planIdOf(last.text);
+      if (found !== undefined && planId === "" && phase === "first") {
+        planId = found;
+        phase = "noRev";
+        return call("plan", { planId, ...changed });
+      }
+      if (last.text.startsWith("invalid_input")) {
+        errors.push(last.text);
+        if (phase === "noRev") {
+          phase = "withRev";
+          return call("plan", { planId, rev: 1, ...changed });
+        }
+      }
+      if (phase === "withRev" && last.text.includes("rev 2")) {
+        phase = "same";
+        return call("plan", { planId, ...changed });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.equal(errors.length, 1, "a changing replacement without its rev is refused");
+    assert.match(errors[0]!, /plan: the card is at rev 1; pass rev 1 to replace it/);
+    assert.ok(results.some((text) => text.startsWith(`plan ${planId} rev 2 approved`)), "the named revision replaces it");
+    assert.ok(results.some((text) => text === `plan ${planId} rev 2 unchanged; the card already says this`), "the same card needs no rev");
+  });
+});
+
+test("held deliveries are queued: a second unrelated follow-up is kept, and the oldest match resumes first", OPTIONS, async () => {
+  const DIALOG: PlanWriteInput = {
+    title: "Fix the dialog",
+    goal: "Fix the dialog color",
+    inputs: ["the follow-up"],
+    deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
+    stop: "the dialog is fixed",
+    criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+  };
+  const DIALOG2: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed and reviewed" };
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  let firstTrigger = true;
+  let revision = 0;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (firstTrigger) {
+        firstTrigger = false;
+        ref = trigger.ref;
+        expectCreate = true;
+        return call("plan", CARD);
+      }
+      if (last.text.includes("write the plan")) {
+        revision += 1;
+        return call("plan", { ticketId: ticket, rev: revision, ...(revision === 1 ? DIALOG : DIALOG2) });
+      }
+      return say("done");
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+
+    const a = await messenger.emit({ text: "Fix the dialog layout", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: a.triggerId }), { result: "held", ticketId: id, attached: false });
+    const b = await messenger.emit({ text: "Fix the dialog color scheme", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: b.triggerId }), { result: "held", ticketId: id, attached: false });
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.status, "attention");
+
+    // One revision promises both messages; the oldest held one (layout) resumes, the newer (color) keeps its place.
+    await messenger.emit({ text: "Please write the plan for the dialog", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.assignments === 2 ? view : undefined;
+    }, "the first held Resume");
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("Fix the dialog layout")) ? true : undefined), "the oldest held message to be delivered");
+
+    // The second Assignment ends; the newer held message is still waiting, so the Ticket reads attention.
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "attention" && view.assignments === 2 ? view : undefined;
+    }, "the second held message to keep the Ticket on attention");
+    assert.ok(exec.calls.every((seen) => !seen.text.includes("color scheme")), "the newer message did not run yet");
+
+    // A changed revision with the same goal resumes the message that is left.
+    await messenger.emit({ text: "Please write the plan for the dialog again", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.assignments === 3 ? view : undefined;
+    }, "the second held Resume");
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("color scheme")) ? true : undefined), "the newer held message to be delivered");
+  });
+});
+
+test("the Executor reads the effective card at its Assignment start, checks included", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : say("started")));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    await waitForValue(async () => (exec.calls.length > 0 ? true : undefined), "the Assignment to reach the Executor");
+    const input = exec.calls[0]!.text;
+    assert.match(input, /Your plan \(rev 1 approved; what completion is measured against\):/);
+    assert.ok(input.includes("goal: Remove the Workspace sidebar from the console"));
+    assert.ok(input.includes('check: {"cmd":["pnpm","run","check:static"]}'), "the criterion's check arguments reach the Executor");
   });
 });

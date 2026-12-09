@@ -63,6 +63,7 @@ export type {
 } from "./extension.ts";
 export type {
   Assignment,
+  AssignmentPlan,
   AssignmentReason,
   InterviewInput,
   InterviewQuestion,

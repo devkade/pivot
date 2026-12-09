@@ -363,7 +363,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
               if (current !== undefined && samePlan(current, draft, to, approval)) return { rev: current.rev, state: current.state, changed: false };
               if (proposal !== undefined && samePlan(proposal, draft, to, approval)) return { rev: proposal.rev, state: proposal.state, changed: false };
               const base = proposal?.rev ?? current?.rev ?? 0;
-              if (args.rev !== undefined && args.rev !== base) throw new CoreError("invalid_input", `plan: the card is at rev ${base}; pass rev ${base} to replace it`);
+              if (base > 0 && args.rev !== base) throw new CoreError("invalid_input", `plan: the card is at rev ${base}; pass rev ${base} to replace it`);
               const at = runtime.now();
               const rev = base + 1;
               const card: PlanValue = { ...draft, rev, state: to, approval, ...(to === "approved" ? { approvedAt: at, approvedBy: "auto" as const } : {}) };
@@ -402,6 +402,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             const draft = validatePlan(args, "");
             const target = planTargetState(args.state ?? "proposed", approval);
             if (exists && samePlanRecord(doc, draft, target, approval)) return { planId, rev: doc.rev, state: doc.state, changed: false };
+            // A changing replacement names the revision it read; a write that stores nothing needs none.
+            if (exists && args.rev !== doc.rev) throw new CoreError("invalid_input", `plan: the card is at rev ${doc.rev}; pass rev ${doc.rev} to replace it`);
             const next = planRecordMove(exists ? doc : undefined, draft, { planId, approval, state: args.state ?? "proposed", at: runtime.now(), by: "main" });
             Object.assign(doc, next);
             return { planId, rev: next.rev, state: next.state, changed: true };

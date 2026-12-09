@@ -12,6 +12,27 @@ export interface Assignment {
   // The Ticket's first brief, present on a later Assignment (retry, resume). An Executor whose conversation no longer
   // reads it (`ExecutorConversation.reads`, after a compaction) sends it again: the brief above says only what is new.
   readonly firstBrief?: string;
+  // The effective plan card at the moment this Assignment started: what it is judged by, criteria and their checks
+  // included. Read-only; a revision approved later reaches the next Assignment, never this one.
+  readonly plan?: AssignmentPlan;
+}
+
+/** The plan card as an Assignment reads it: the effective revision only, never a pending proposal. */
+export interface AssignmentPlan {
+  readonly rev: number;
+  readonly state: string;
+  readonly title: string;
+  readonly goal: string;
+  readonly deliverables: readonly { readonly path: string; readonly kind: string; readonly mustExist: boolean }[];
+  readonly stop: string;
+  readonly criteria: readonly {
+    readonly id: string;
+    readonly statement: string;
+    readonly kind: string;
+    readonly required: boolean;
+    readonly check: Readonly<Record<string, unknown>>;
+  }[];
+  readonly nonGoals: readonly string[];
 }
 
 // The labels and units a chart's axes carry; all are text the chart draws, never code.

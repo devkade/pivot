@@ -306,17 +306,20 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             if (ticket.plan !== undefined && ticket.plan.state === "approved" && !goalMentionsBrief(ticket.plan.goal, text.text)) {
               // The message reaches nothing the approved card promises. No Assignment opens: the Ticket waits for a
               // revision whose goal matches these words, and a person or Main writes it.
-              ticket.heldDelivery = {
-                source: { entry: trigger.source.entry },
-                triggerId: trigger.triggerId,
-                threadKey: primary,
-                triggerText: text.text,
-                text: resumeText(text, after, extra),
-                after,
-                lane,
-                at: now,
-                ...record,
-              };
+              ticket.heldDeliveries = [
+                ...(ticket.heldDeliveries ?? []),
+                {
+                  source: { entry: trigger.source.entry },
+                  triggerId: trigger.triggerId,
+                  threadKey: primary,
+                  triggerText: text.text,
+                  text: resumeText(text, after, extra),
+                  after,
+                  lane,
+                  at: now,
+                  ...record,
+                },
+              ];
               kind = "held";
             } else {
               await createNextPeriod(rt, tx, {
