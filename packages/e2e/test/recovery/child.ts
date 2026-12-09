@@ -25,7 +25,7 @@ import { appendCompactionEvent, type CompactionResult } from "../compaction/even
 import { parseCards } from "../follow/cards.ts";
 import { appendFollowEvent, type FollowResult } from "../follow/events.ts";
 import { appendStopEvent, type StopEventInput, type StopResult } from "../stop/events.ts";
-import { fauxModels, observedTelemetry, parseReport, parseTrigger, scripted, type Msg } from "../kit.ts";
+import { fauxModels, observedTelemetry, parseReport, parseTrigger, planBeforeCreate, scripted, type Msg } from "../kit.ts";
 import { appendEvent, callsPath, discordPath, readEvents, resultPath, type ChildResult, type EventInput, type TicketResult } from "./events.ts";
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "./discord-persistent.ts";
 import {
@@ -232,9 +232,15 @@ function compactModels() {
   const execFaux = fauxProvider({ provider: "faux-exec", api: "faux-exec", models: [{ id: "exec-1" }] });
   registry.setProvider(mainFaux.provider);
   registry.setProvider(execFaux.provider);
-  mainFaux.setResponses(Array.from({ length: 300 }, () => main.factory));
+  const shimmed = planBeforeCreate(main.factory);
+  mainFaux.setResponses(Array.from({ length: 300 }, () => shimmed));
   execFaux.setResponses(Array.from({ length: 300 }, () => exec.factory));
-  return { models: registry, mainModel: { provider: "faux-main", modelId: "main-1" }, executorModel: { provider: "faux-exec", modelId: "exec-1" } };
+  return {
+    models: registry,
+    mainModel: { provider: "faux-main", modelId: "main-1" },
+    executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    planApproval: "off" as const,
+  };
 }
 const models = scenario.compact ? compactModels() : fauxModels(main, exec).config;
 
