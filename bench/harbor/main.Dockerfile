@@ -7,7 +7,8 @@ RUN apt-get update \
 WORKDIR /opt/pivot
 COPY . .
 RUN npm install -g pnpm@11.8.0 --no-audit --no-fund
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile \
+ && ln -s /opt/pivot/packages/host/node_modules/@earendil-works /opt/pivot/node_modules/@earendil-works
 # The host names a facet after its entry's package, and a facet name must be a package name, not a path: the bench's
 # bash entry and the D-forced arm's gate are linked in as packages.
 RUN mkdir -p node_modules/@pivot-bench && ln -s ../../bench/runner node_modules/@pivot-bench/bash-entry \
