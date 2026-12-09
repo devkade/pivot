@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { useStore, useTick } from "../lib/hooks.ts";
 import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
 import { listWords } from "../state/status.ts";
@@ -109,7 +110,7 @@ export function TicketList({ mainItem = true }: { readonly mainItem?: boolean } 
       ) : (
         <>
           <button type="button" className={`${sectionClass} nav-section-toggle flex w-full items-center gap-1 text-left`} aria-expanded={open} onClick={() => actions.setFinishedOpen(!open)}>
-            <span className={cx("chevron inline-block flex-none text-xs leading-auto text-mute transition-transform duration-120 ease-[ease]", open && "open transform-[rotate(90deg)]")}>›</span>
+            <span className={cx(CHEVRON_CLASS, open && "open transform-[rotate(90deg)]")}>›</span>
             <span>{`종료 (${count.toLocaleString("ko-KR")})`}</span>
           </button>
           {open && finished.map((ticket) => ticketItem(ticket, "finished"))}

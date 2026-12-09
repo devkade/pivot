@@ -5,6 +5,7 @@
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
+import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
 import { JOBS, MAIN } from "../state/store.ts";
 import { modKey } from "./shortcuts.ts";
@@ -90,13 +91,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
 
   // Tab stays inside the dialog: the background is inert, and the first and last controls wrap.
   function onTab(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Tab") return;
-    const nodes = [...(sheet.current?.querySelectorAll<HTMLElement>("input, button:not([disabled]), [href]") ?? [])].filter((node) => node.offsetParent !== null);
-    if (nodes.length === 0) return;
-    const index = nodes.indexOf(document.activeElement as HTMLElement);
-    const next = event.shiftKey ? (index <= 0 ? nodes.length - 1 : index - 1) : index === nodes.length - 1 || index === -1 ? 0 : index + 1;
-    event.preventDefault();
-    nodes[next]?.focus();
+    trapTab(event, sheet.current);
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {

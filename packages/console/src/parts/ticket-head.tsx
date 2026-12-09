@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
+import { SUMMARY_CLASS } from "../lib/classes.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
 import { formatCost, TICKET_SECTION } from "../state/model.ts";
 import { type EndedSummary, endedSummary, readKey } from "../state/outcome.ts";
@@ -86,7 +87,7 @@ export function TicketSummary({ finished, error, shown, word }: { readonly finis
         <Markdown text={contents.outcome} cacheKey={`ticket-outcome:${shown?.endedAt ?? 0}:${contents.outcome.length}`} />
       </div>
       <details className="ticket-evidence" hidden={contents.evidenceHidden}>
-        <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+        <summary className={SUMMARY_CLASS}>근거</summary>
         <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{contents.evidence}</pre>
       </details>
     </div>

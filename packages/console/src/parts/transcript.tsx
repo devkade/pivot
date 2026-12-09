@@ -4,6 +4,7 @@
 
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
@@ -67,7 +68,7 @@ function Status({ status }: { status: keyof typeof ICONS }) {
 }
 
 function Chevron({ open, inDetails }: { open?: boolean; inDetails?: boolean }) {
-  return <span className={cx("chevron inline-block flex-none text-xs leading-auto text-mute transition-transform duration-120 ease-[ease]", open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
+  return <span className={cx(CHEVRON_CLASS, open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
 }
 
 /** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
@@ -242,13 +243,13 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
       </div>
       {row.reportSurface === undefined && row.reportSurfaceUnreadable !== true ? (
         <>
-          <div className="report-text prose [word-break:break-word] leading-[1.6]">
+          <div className={REPORT_TEXT_CLASS}>
             <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
           </div>
           {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
           {row.reportEvidence && (
             <details className="report-evidence">
-              <summary className="flex min-h-(--target) cursor-pointer items-center text-xs text-mute">근거</summary>
+              <summary className={SUMMARY_CLASS}>근거</summary>
               <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{row.reportEvidence}</pre>
             </details>
           )}
