@@ -98,6 +98,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           }
           // Where this period's Executor works, kept across periods so the page can read a file a Report names.
           if (profile) record.workingDir = place?.start.cwd ?? profile.workDir;
+          // The card this Assignment is judged by, fixed here: a revision approved later reaches the next Assignment.
+          if (record.plan !== undefined) state.planAtStart = record.plan;
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
             const resumed = resumeChangeFor(rt.registry, profile, executor.model);

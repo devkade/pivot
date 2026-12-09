@@ -491,6 +491,8 @@ export interface TicketView {
   readonly plan?: PlanValue;
   /** Main's revision waiting for a person; the effective card above stays what completion is measured against. */
   readonly planProposal?: PlanValue;
+  /** Each Assignment's ready-Report verdict on the card revision it started with, keyed by the Assignment number. */
+  readonly planJudgements?: Readonly<Record<string, { readonly rev: number; readonly at: number; readonly results: Readonly<Record<string, PlanCriterionStatus>> }>>;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */

@@ -51,6 +51,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
     ...(recordDoc?.plan === undefined ? {} : { plan: recordDoc.plan }),
     ...(recordDoc?.planProposal === undefined ? {} : { planProposal: recordDoc.planProposal }),
+    ...(recordDoc?.planJudgements === undefined ? {} : { planJudgements: recordDoc.planJudgements }),
   };
 
   if (isEnded(record)) {

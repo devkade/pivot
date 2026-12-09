@@ -9,15 +9,16 @@ import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, normalize, sep } from "node:path";
 import type { PlanCheck, PlanCriterionStatus } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { PlanLedgerDoc, TicketRecordDoc } from "./docs.ts";
+import { PlanLedgerDoc, TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import type { Runtime } from "./runtime-context.ts";
+import type { TaskId } from "@earendil-works/pi-durable";
 
 // A judged command is bounded: an acceptance check that hangs is not evidence, and the Reporter waits for this.
 const COMMAND_LIMIT_MS = 10 * 60_000;
 // Enough of a command's output to say what it printed; the status is the exit code, not this text.
 const OUTPUT_MAX = 2_000;
 
-type Judged = { readonly status: PlanCriterionStatus; readonly detail?: string };
+export type Judged = { readonly status: PlanCriterionStatus; readonly detail?: string };
 
 type Run = { readonly code: number; readonly output: string } | { readonly error: string };
 
@@ -26,7 +27,7 @@ function limitText(text: string): string {
 }
 
 // argv as given, no shell: the criterion is a command and its exit code, not a line a shell could reinterpret.
-function runCommand(cmd: readonly string[], cwd: string): Promise<Run> {
+function runCommand(cmd: readonly string[], cwd: string, limitMs: number): Promise<Run> {
   const { promise, resolve } = Promise.withResolvers<Run>();
   const [program, ...args] = cmd;
   if (program === undefined) {
@@ -35,7 +36,7 @@ function runCommand(cmd: readonly string[], cwd: string): Promise<Run> {
   }
   const child = spawn(program, args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
-  const timer = setTimeout(() => child.kill("SIGKILL"), COMMAND_LIMIT_MS);
+  const timer = setTimeout(() => child.kill("SIGKILL"), limitMs);
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
   child.once("error", (error) => {
@@ -61,10 +62,10 @@ function sha256(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-async function judgeCheck(check: PlanCheck, workingDir: string | undefined): Promise<Judged> {
+export async function judgeCheck(check: PlanCheck, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
   if ("cmd" in check) {
     if (workingDir === undefined || workingDir === "") return { status: "pending", detail: "no working directory to run in" };
-    const run = await runCommand(check.cmd, workingDir);
+    const run = await runCommand(check.cmd, workingDir, limitMs);
     if ("error" in run) return { status: "pending", detail: run.error };
     const expected = check.expect ?? 0;
     if (run.code !== expected) return { status: "unmet", detail: `exit ${run.code}, expected ${expected}` };
@@ -73,7 +74,7 @@ async function judgeCheck(check: PlanCheck, workingDir: string | undefined): Pro
   }
   if ("evidence" in check) return { status: "pending", detail: "an owner criterion waits for a person" };
   if (check.pr !== undefined) {
-    const run = await runCommand(["gh", "pr", "view", String(check.pr), "--json", "state", "--jq", ".state"], workingDir ?? process.cwd());
+    const run = await runCommand(["gh", "pr", "view", String(check.pr), "--json", "state", "--jq", ".state"], workingDir ?? process.cwd(), limitMs);
     if ("error" in run) return { status: "pending", detail: run.error };
     const state = run.output.trim();
     if (run.code !== 0) return { status: "unmet", detail: state === "" ? `gh exited ${run.code}` : state };
@@ -103,19 +104,29 @@ async function judgeCheck(check: PlanCheck, workingDir: string | undefined): Pro
 export async function judgePlan(rt: Runtime, ticketId: string): Promise<void> {
   const snapshot = await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX);
   if (snapshot === undefined) return;
-  const plan = snapshot.plan;
+  // The revision this Assignment started with, not whatever card is in force when the ready Report arrives.
+  const state = await rt.harness.snapshot(TicketStateDoc, snapshot.latestTaskId as TaskId, CTX);
+  const plan = state?.planAtStart ?? snapshot.plan;
   if (plan === undefined) return;
   const machine = plan.criteria.filter((criterion) => criterion.kind !== "owner");
   if (machine.length === 0) return;
   const results: Record<string, PlanCriterionStatus> = {};
   for (const criterion of machine) results[criterion.id] = (await judgeCheck(criterion.check, snapshot.workingDir)).status;
   const assignment = snapshot.generations;
+  const at = rt.now();
   await rt.lock(ticketId, () =>
     rt.harness.commit(async (tx) => {
       const record = await tx.doc(TicketRecordDoc, ticketId, null);
+      if (record.generations !== assignment) return;
+      // The verdict belongs to this Assignment and this revision, whatever the card says later.
+      record.planJudgements = { ...record.planJudgements, [assignment]: { rev: plan.rev, at, results: { ...results } } };
       const current = record.plan;
-      // A Resume or a revision that landed while the checks ran owns the card now; this judgement would be about another one.
-      if (current === undefined || current.rev !== plan.rev || record.generations !== assignment) return;
+      const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
+      ledger.ticketId = ticketId;
+      ledger.entries = [...ledger.entries, { rev: plan.rev, at, from: current?.state ?? "none", to: current?.state ?? "none", by: "auto", assignment, criteria: { ...results } }];
+      // A revision a person or the mode approved while the Assignment ran owns the card now; its criteria are judged by
+      // the next Assignment's ready Report, so no stale status is written onto it.
+      if (current === undefined || current.rev !== plan.rev) return;
       record.plan = {
         ...current,
         criteria: current.criteria.map((criterion) => {
@@ -123,12 +134,6 @@ export async function judgePlan(rt: Runtime, ticketId: string): Promise<void> {
           return status === undefined ? criterion : { ...criterion, status };
         }),
       };
-      const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
-      ledger.ticketId = ticketId;
-      ledger.entries = [
-        ...ledger.entries,
-        { rev: current.rev, at: rt.now(), from: current.state, to: current.state, by: "auto", assignment, criteria: { ...results } },
-      ];
     }, CTX),
   );
 }

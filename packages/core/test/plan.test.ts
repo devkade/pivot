@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
-import type { ConsoleCore } from "../src/api.ts";
+import type { ConsoleCore, PlanCheck } from "../src/api.ts";
+import { judgeCheck } from "../src/plan-judge.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
@@ -1091,3 +1092,147 @@ test("a ready Report judges the machine-checkable criteria and leaves an owner c
   });
 });
 
+
+test("a ready Report is judged against the card its Assignment started with, not a revision approved while it ran", OPTIONS, async () => {
+  const workRoot = mkdtempSync(join(tmpdir(), "pivot-plan-binding-"));
+  const home = { workRoot, agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-binding-home-")) };
+  const reportGate = deferred();
+  const exec = scripted(async (last) => {
+    if (last.role === "toolResult") return say("done");
+    await reportGate.promise;
+    return call("report", { state: "ready", text: "done", evidence: "checked" });
+  });
+  const first: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
+  };
+  const second: PlanWriteInput = {
+    ...CARD,
+    criteria: [...first.criteria, { id: "C2", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.includes("add a criterion")) return call("plan", { ticketId: ticket, rev: 1, ...second });
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", first);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const started = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, started.triggerId, 0);
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.assignments === 1 ? true : undefined), "the Assignment to start");
+    // A stronger revision lands while the Assignment runs; it reaches the next Assignment, not this one's judgement.
+    await messenger.emit({ text: "add a criterion while the Assignment runs", inThread: (await core.read({ kind: "ticket", ticketId: id }))!.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev === 2 ? true : undefined), "the revision to apply");
+    reportGate.resolve();
+    const judged = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.planJudgements?.["1"] === undefined ? undefined : view;
+    }, "the Assignment's own judgement");
+    assert.equal(judged.plan?.rev, 2);
+    assert.deepEqual(judged.plan?.criteria.map((criterion) => criterion.status), ["pending", "pending"], "the newer card was not judged by the old Assignment");
+    assert.deepEqual(judged.planJudgements?.["1"], { rev: 1, at: judged.planJudgements?.["1"]?.at, results: { C1: "met" } });
+  });
+});
+
+test("a command criterion that cannot run stays pending with its reason, never failed", async () => {
+  const noDir = await judgeCheck({ cmd: ["true"] }, undefined);
+  assert.equal(noDir.status, "pending");
+  assert.match(noDir.detail ?? "", /working directory/);
+  const missing = await judgeCheck({ cmd: ["pivot-command-that-does-not-exist"] }, tmpdir());
+  assert.equal(missing.status, "pending");
+  assert.notEqual(missing.detail, undefined);
+  const savedPath = process.env.PATH;
+  process.env.PATH = "/pivot-no-tools-here";
+  try {
+    const noGh = await judgeCheck({ pr: 1 } as PlanCheck, tmpdir());
+    assert.equal(noGh.status, "pending");
+    assert.notEqual(noGh.detail, undefined);
+  } finally {
+    process.env.PATH = savedPath;
+  }
+  const killed = await judgeCheck({ cmd: ["sleep", "5"] }, tmpdir(), 50);
+  assert.equal(killed.status, "pending");
+  assert.match(killed.detail ?? "", /killed/);
+});
+
+test("a proposed card change does not affect the ready Report's judgement", OPTIONS, async () => {
+  const workRoot = mkdtempSync(join(tmpdir(), "pivot-plan-proposal-"));
+  const home = { workRoot, agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-proposal-home-")) };
+  const reportGate = deferred();
+  const exec = scripted(async (last) => {
+    if (last.role === "toolResult") return say("done");
+    await reportGate.promise;
+    return call("report", { state: "ready", text: "done", evidence: "checked" });
+  });
+  const effective: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
+  };
+  // A changed command is a weakening, so approval off still only proposes it.
+  const weaker: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.includes("weaken it")) return call("plan", { ticketId: ticket, rev: 1, ...weaker });
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", effective);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const started = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, started.triggerId, 0);
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.assignments === 1 ? true : undefined), "the Assignment to start");
+    await messenger.emit({ text: "weaken it while the Assignment runs", inThread: (await core.read({ kind: "ticket", ticketId: id }))!.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.planProposal?.rev === 2 ? true : undefined), "the weaker revision to wait for a person");
+    reportGate.resolve();
+    const judged = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.planJudgements?.["1"] === undefined ? undefined : view;
+    }, "the judgement of the effective card");
+    assert.equal(judged.plan?.rev, 1, "the proposal never became the card");
+    assert.deepEqual(judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]), [["C1", "met"]], "the effective card was judged");
+    assert.equal(judged.planProposal?.state, "proposed");
+    assert.deepEqual(judged.planProposal?.criteria.map((criterion) => criterion.status), ["pending"], "the proposal took no status");
+  });
+});
