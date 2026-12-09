@@ -15,6 +15,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
+import { judgePlan } from "./plan-judge.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
@@ -186,6 +187,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // that recorded nothing sends nothing. A Report the commit ignored because the result was already recorded still sends
   // it: the key holds one value, so a second delivery is a duplicate the period wakes on once.
   if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
+  // A ready Report is the moment the card's machine-checkable criteria are judged. The judgement runs beside the Report,
+  // not in it: a command can take minutes, and the Assignment's settle must not wait on a check. P2a records the
+  // statuses; it does not yet let an unmet one stop the completion.
+  if (committed.kind === "accepted" && input.state === "ready") void judgePlan(rt, input.ticketId).catch(rt.reportExtension);
   return { result: committed.kind, stage: committed.stage };
 }
 

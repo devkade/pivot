@@ -5,7 +5,7 @@ import type { ConsoleCore } from "../src/api.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, deferred, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
@@ -1019,3 +1019,75 @@ test("a rejected revision's number is never reused: the next revision is allocat
     assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 3);
   });
 });
+
+test("a ready Report judges the machine-checkable criteria and leaves an owner criterion pending", OPTIONS, async () => {
+  const workRoot = mkdtempSync(join(tmpdir(), "pivot-plan-judge-"));
+  const home = { workRoot, agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-judge-home-")) };
+  const reportGate = deferred();
+  let ticket = "";
+  const exec = scripted(async (last) => {
+    if (last.role === "toolResult") return say("done");
+    await reportGate.promise;
+    return call("report", { state: "ready", text: "done", evidence: "checked" });
+  });
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [
+      { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
+      { id: "C2", statement: "false fails", kind: "command", check: { cmd: ["false"] } },
+      { id: "C3", statement: "the note is there", kind: "artifact", check: { path: "notes.txt" } },
+      { id: "C4", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+    ],
+  };
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", card);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.assignments === 1 ? view : undefined;
+    }, "the Assignment to start");
+    // The Executor reads the effective card itself, checks included: no test-only proposal injection.
+    await waitForValue(async () => (exec.calls[0]?.text.includes("Your plan (rev 1 approved") ? true : undefined), "the plan in the Assignment input");
+    assert.ok(exec.calls[0]!.text.includes('"path":"notes.txt"'), "a criterion's check reaches the Executor");
+    mkdirSync(join(workRoot, id), { recursive: true });
+    writeFileSync(join(workRoot, id, "notes.txt"), "the note\n");
+    reportGate.resolve();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+    const judged = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      const statuses = view?.plan?.criteria.map((criterion) => criterion.status) ?? [];
+      return statuses.includes("met") && statuses.includes("unmet") ? view : undefined;
+    }, "the judgement");
+    assert.deepEqual(
+      judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]),
+      [["C1", "met"], ["C2", "unmet"], ["C3", "met"], ["C4", "pending"]],
+    );
+  });
+});
+

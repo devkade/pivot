@@ -397,6 +397,8 @@ export type PlanLedgerEntry = {
   readonly by: "main" | "executor" | "auto" | "owner";
   /** The Assignment the move belongs to: criterion status resets per Assignment, the card and its ledger do not. */
   readonly assignment?: number;
+  /** A judgement entry's criterion statuses by id (P2a); absent on a card move. */
+  readonly criteria?: Readonly<Record<string, PlanCriterionStatus>>;
 };
 
 /** The card as stored on the Ticket record. */
