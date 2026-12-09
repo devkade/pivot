@@ -60,7 +60,21 @@ pnpm install --frozen-lockfile  # 31 s cold, and it fills the store every instal
 
 pnpm keeps one content-addressed store per user (`~/Library/pnpm/store` on macOS) and links every package out of it, so a
 second checkout, or a worktree made with `git worktree add <path> -b <branch> origin/dev` and `pnpm install --frozen-lockfile`, installs in about ten seconds and adds around 18 MB of its own.
-An Executor runs with its own `HOME`, so it warms its own store: one cold install per instance rather than per worktree.
+An Executor runs with its own `HOME` (the agent home), which is not the `HOME` the checkout was installed under, and pnpm
+resolves its store from `HOME`: left to itself it would read the tree as one from another store, rebuild it, and with no
+terminal to confirm that, stop with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` — or quietly warm a second store. So the
+host reads the store its own install came from (`node_modules/.modules.yaml`) and hands it to every shell as
+`pnpm_config_store_dir`, so a Ticket's worktree installs from the person's one store with no `HOME` override; the tests
+pin that the store is read from that manifest and reaches the shell (`pnpm-store.test.ts`, `bash.test.ts`). Measured by
+hand, not by a test: with an agent-like `HOME`, a fresh worktree's install named no store, took 41.4 s and filled a
+second 729 MB store; the same install with the store named took 17.5 s from the person's store and added nothing to the
+store under `HOME`, and a tree already installed from another store stopped with
+`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` until the store was named. `pnpm_config_store_dir` rather than
+`npm_config_store_dir`: pnpm 11.8.0 read the first and ignored the second (`bash.test.ts` asks pnpm for its own answer).
+
+`pnpm run <script>` does not prove the tree first: `verify-deps-before-run` is off (pnpm's default, named nowhere in this
+repository) and stays off. An install belonging to the tree is an install a person or the Ticket's own
+`pnpm install --frozen-lockfile` runs, and the store above is what makes it work from any worktree.
 A dependency that ships an install script fails the whole install until it is named in `pnpm-workspace.yaml`'s
 `allowBuilds`, which is the decision table for those scripts and says `false` for all four today
 ([CODING_STANDARD](../CODING_STANDARD.md), Dependencies).

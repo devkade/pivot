@@ -34,6 +34,9 @@ export interface ComposeInput {
   };
   readonly agentDir: string;
   readonly clock?: Clock;
+  // The pnpm store this host's own install came from (pnpm-store.ts). Every entry's services carry it, so a shell that
+  // runs pnpm is told the store instead of resolving one from its own HOME. Absent: pnpm resolves its own default.
+  readonly pnpmStoreDir?: string;
   // The image processor the host builds once per process (main.ts) and hands every entry's services, for `read`. Left
   // out (a test, an eval): an image within the model's limits passes through as it is, a larger one is refused.
   readonly images?: ImageProcessor;
@@ -130,6 +133,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     entryId: entryId(entry.entryId),
     agentDir: input.agentDir,
     agentHome: agentHomeOf(input.agentDir),
+    ...(input.pnpmStoreDir === undefined ? {} : { pnpmStoreDir: input.pnpmStoreDir }),
     skillsDir: executorSkillsDirOf(input.agentDir),
     clock: input.clock ?? systemClock,
     ...(input.images === undefined ? {} : { images: input.images }),

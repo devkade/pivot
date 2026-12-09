@@ -57,7 +57,17 @@ type CodingToolSettings = Static<typeof codingToolSettings>;
 /** Where a deployment's job files live. `<instance>` keeps prod and dev apart, since both share `$TMPDIR` as one user. */
 export const jobsDirOf = (instance: string): string => join(tmpdir(), `pivot-${instance}`, "jobs");
 
-function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: string, instance: string, images: ImageProcessor | undefined): { readonly extension: Extension } {
+// Only the bash tool runs commands, and only it takes the shell environment. codemode is handed no environment of its
+// own: a script in it calls `tools.bash(...)`, which is this same tool, so the store reaches its shells too.
+
+function toolFor(
+  tool: CodingTool,
+  settings: CodingToolSettings,
+  agentHome: string,
+  pnpmStoreDir: string | undefined,
+  instance: string,
+  images: ImageProcessor | undefined,
+): { readonly extension: Extension } {
   if (tool === "codemode") {
     const budget = settings.inlineBudget === undefined ? 0 : Number(settings.inlineBudget);
     return {
@@ -69,7 +79,11 @@ function toolFor(tool: CodingTool, settings: CodingToolSettings, agentHome: stri
     };
   }
   if (tool === "bash") {
-    const env = shellEnv(process.env, { agentHome, ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }) });
+    const env = shellEnv(process.env, {
+      agentHome,
+      ...(pnpmStoreDir === undefined ? {} : { pnpmStoreDir }),
+      ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }),
+    });
     const shell = { inheritEnv: false, env };
     const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
     const backgroundSeconds = settings.backgroundSeconds ?? BACKGROUND_SECONDS;
@@ -92,7 +106,7 @@ export const pivotExtension = definePivotExtensionDefinition<CodingToolSettings>
     if (named === undefined || !(CODING_TOOLS as readonly string[]).includes(named)) {
       throw new TypeError(`@pivot/coding-tools: entry "${services.entryId}" names no tool; set settings.tool to one of ${CODING_TOOLS.join(", ")}`);
     }
-    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.instance, services.images);
+    const { extension } = toolFor(named as CodingTool, settings, services.agentHome, services.pnpmStoreDir, services.instance, services.images);
     const agent: AgentAPI = { kind: "agent", scope: (settings.scope ?? "both") as AgentAPI["scope"], durable: extension };
     return { agent };
   },

@@ -11,6 +11,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
 
+- A Ticket's Executor runs pnpm in its own worktree with its own `HOME`: the host reads the store its install came from
+  and hands it to every shell as `pnpm_config_store_dir`, so pnpm no longer reads the worktree as a tree from another
+  store, which aborted an install with no terminal (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`) or warmed a second
+  store of the same packages in a fresh one (41.4 s and 729 MB measured; 17.5 s from the person's store with the fix).
+  `pnpm-store.test.ts` reads the manifest and `bash.test.ts` proves the named store reaches a child and that pnpm answers
+  it rather than a store under the shell's `HOME`.
+
 - An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
   older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
   Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
