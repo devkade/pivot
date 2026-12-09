@@ -40,6 +40,9 @@ function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: rea
       onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
       cards: options.cards ?? new Map(),
       onCard: (id, open) => options.onCard?.(id, open),
+      openQuestions: () => undefined,
+      answerInterview: async () => undefined,
+      newAnswerId: () => "test-answer",
     }),
   );
   return { rows: built.rows, root };

@@ -424,6 +424,46 @@ test("say refuses a missing Ticket; about another source's Ticket it reaches Mai
   });
 });
 
+test("answer hands one message to the Ticket and closes every question id the card named", async () => {
+  const calls: { readonly input: { readonly threadKeys: readonly string[]; readonly text: string }; readonly options: { readonly deliverTo?: string; readonly answers?: readonly string[] } }[] = [];
+  const core = {
+    ...fakeCore(),
+    read: async (query: { kind: string; ticketId?: string }) => {
+      if (query.kind === "ticket" && query.ticketId === "T1") return { startThread: "user:t-T1", start: { source: { entry: "user" } } };
+      if (query.kind === "health") return [];
+      return undefined;
+    },
+    receive: async (input: { threadKeys: readonly string[]; text: string }, options?: { deliverTo?: string; answers?: readonly string[] }) => {
+      calls.push({ input, options: options ?? {} });
+      return { result: "accepted", delivery: "delivered" };
+    },
+  } as unknown as ConsoleCore;
+  await withServer({ core: () => core }, async (server) => {
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const post = (path: string, body: unknown) => send(server.port, path, { method: "POST", headers: loopback(server, origin), body: JSON.stringify(body) });
+
+    const answered = await post("/api/answer", {
+      ticketId: "T1",
+      answers: [
+        { questionId: "q1", text: "release/0.4" },
+        { questionId: "q2", text: "a note" },
+      ],
+      clientMessageId: "a1",
+    });
+    assert.equal(answered.status, 200);
+    assert.equal(calls.length, 1, "one request, one hand-over");
+    assert.equal(calls[0]!.options.deliverTo, "T1");
+    assert.deepEqual(calls[0]!.options.answers, ["q1", "q2"], "both questions close in the delivery's commit");
+    assert.equal(calls[0]!.input.text, "- release/0.4\n- a note", "a multi-question answer keeps one line per answer");
+    assert.deepEqual(calls[0]!.input.threadKeys, ["user:t-T1"]);
+
+    const missing = await post("/api/answer", { ticketId: "nope", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "a2" });
+    assert.equal(missing.status, 404);
+    assert.equal((missing.json() as { error: string }).error, "unknown_ticket");
+    assert.equal(calls.length, 1, "an unknown Ticket writes nothing");
+  });
+});
+
 test("no core open: every request that needs one answers unavailable, and access still answers", async () => {
   await withServer({ core: () => undefined }, async (server) => {
     const health = await send(server.port, "/api/health", { headers: loopback(server) });

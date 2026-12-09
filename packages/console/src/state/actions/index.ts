@@ -6,6 +6,7 @@
 import { MAIN } from "../store.ts";
 import type { View } from "../types.ts";
 import { agentActions } from "./agent.ts";
+import { answerActions } from "./answer.ts";
 import { baselineBuild, refreshBuild } from "./build.ts";
 import { compactionActions } from "./compaction.ts";
 import { announce, setConnected } from "./connection.ts";
@@ -81,6 +82,7 @@ export function createActions(deps: ActionDeps) {
     ...uiActions(ctx),
     ...conversationActions(ctx),
     ...memoryActions(ctx),
+    ...answerActions(ctx),
     ...agentActions(ctx),
     ...compactionActions(ctx),
   };

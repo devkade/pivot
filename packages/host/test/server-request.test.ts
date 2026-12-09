@@ -32,6 +32,20 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(post("/api/say", { text: "hi", clientMessageId: "m1" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1" } });
 
   assert.deepEqual(get("/api/jobs"), { ok: true, request: { kind: "jobs" } });
+  assert.deepEqual(post("/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "main" }], clientMessageId: "a1" }), {
+    ok: true,
+    request: { kind: "answer", ticketId: "t-1", answers: [{ questionId: "q1", text: "main" }], clientMessageId: "a1" },
+  });
+  for (const body of [
+    {},
+    { ticketId: "t-1", answers: [], clientMessageId: "a1" },
+    { ticketId: "t-1", answers: [{ questionId: "q1" }], clientMessageId: "a1" },
+    { ticketId: "t-1", answers: Array.from({ length: BOUNDS.answers + 1 }, () => ({ questionId: "q1", text: "x" })), clientMessageId: "a1" },
+    { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "" },
+  ]) {
+    const refused = post("/api/answer", body);
+    assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 80));
+  }
   assert.deepEqual(post("/api/jobs/j1/kill", {}), { ok: true, request: { kind: "kill-job", jobId: "j1" } });
   assert.deepEqual(post("/api/receipts/r_1/dismiss", {}), { ok: true, request: { kind: "dismiss-receipt", messageId: "r_1" } });
   const longDismiss = post(`/api/receipts/${"r".repeat(BOUNDS.id + 1)}/dismiss`, {});

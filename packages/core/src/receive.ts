@@ -255,7 +255,12 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           // Also on a duplicate: the Disposition is stored by one commit and the hand-over runs after it, so a crash in
           // between leaves a Trigger with a Ticket's Disposition and no delivery. `deliver` records what it handed to
           // which Ticket, so this call completes a missing hand-over and leaves a completed one alone.
-          const handed = await deliver(rt, { ticketId: handoverTicketId, source: trigger.source, triggerId: trigger.triggerId });
+          const handed = await deliver(rt, {
+            ticketId: handoverTicketId,
+            source: trigger.source,
+            triggerId: trigger.triggerId,
+            ...(options.answers === undefined ? {} : { answers: options.answers }),
+          });
           finalResult = { ...finalResult, delivery: handed.result };
         } catch (error) {
           if (!(error instanceof CoreError)) throw error;

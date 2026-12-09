@@ -51,6 +51,8 @@ export type Request =
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
   | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
+  // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
+  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
   | {
       readonly kind: "configure";
       readonly conversation: ConversationRef;
@@ -101,6 +103,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "stop-ticket": true,
   say: true,
   deliver: true,
+  answer: true,
   configure: true,
   webhook: true,
 };
@@ -136,6 +139,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "stop-ticket": "person",
   say: "person",
   deliver: "person",
+  answer: "person",
   configure: "person",
   webhook: "push",
 };
@@ -185,6 +189,20 @@ function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
   const list = Array.isArray(raw) ? raw : [raw];
   if (list.some((value) => typeof value !== "string")) throw new RequestError("invalid_input", "status must be a Ticket status or a list of them");
   return list as TicketStatus[];
+}
+
+// One question answered on the Interview card: its id and what the person chose or typed. The route hands them to the
+// core as one delivery, so the ids close in the same commit and the Executor sees one message.
+function answersField(args: Args): readonly { readonly questionId: string; readonly text: string }[] {
+  const value = args.answers;
+  if (!Array.isArray(value) || value.length === 0 || value.length > BOUNDS.answers) {
+    throw new RequestError("invalid_input", `answers must be 1 to ${BOUNDS.answers} answers`);
+  }
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) throw new RequestError("invalid_input", "an answer must be {questionId, text}");
+    const answer = item as Args;
+    return { questionId: textField(answer, "questionId", BOUNDS.id), text: textField(answer, "text", BOUNDS.text) };
+  });
 }
 
 type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
@@ -388,6 +406,14 @@ export function parseRequest(raw: RawRequest): Parsed {
           kind: "deliver",
           ticketId: textField(body, "ticketId", BOUNDS.id),
           text: textField(body, "text", BOUNDS.text),
+          clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
+        };
+      }
+      if (path === "/api/answer") {
+        return {
+          kind: "answer",
+          ticketId: textField(body, "ticketId", BOUNDS.id),
+          answers: answersField(body),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
         };
       }
