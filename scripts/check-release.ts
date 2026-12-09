@@ -21,7 +21,7 @@
 // Exit codes: 0 the tag is a release, 1 it is not, 2 the tag is not in this checkout (fetch it).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_HEADING_FORM, compareVersions, headingProblems, releasedProblems, releasedSections } from "./changelog.ts";
+import { RELEASE_HEADING_FORM, compareVersions, headingProblems, notAReleaseTag, releasedProblems, releasedSections } from "./changelog.ts";
 import { changelogAt, fileAt, manifestsAt, releaseTags, tryGit, versionAt, versionOfTag } from "./release-git.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -43,7 +43,7 @@ export function checkRelease(root: string = repoRoot, tag?: string): ReleaseChec
   if (chosen === undefined) return { problems: [], notes: [], missingTag: true };
   const version = versionOfTag(chosen);
   if (version === undefined) {
-    return { tag: chosen, problems: [`"${chosen}" is not a release tag: a release is v<x.y.z>`], notes: [], missingTag: false };
+    return { tag: chosen, problems: [notAReleaseTag(chosen)], notes: [], missingTag: false };
   }
   // The gate reads the tag's own tree; a tag this checkout does not carry can answer nothing.
   if (fileAt(root, chosen, "package.json") === undefined) return { tag: chosen, problems: [], notes: [], missingTag: true };

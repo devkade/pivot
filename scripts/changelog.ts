@@ -13,6 +13,9 @@
 // gate exists to hold), so adopting the bracket form would mean either rewriting a tag or making the gate blind to
 // the very heading it was written for. The dash is the shape already released; it stays the one shape.
 
+/** The one message every release gate prints for a tag that is not `v<x.y.z>`. */
+export const notAReleaseTag = (tag: string): string => `"${tag}" is not a release tag: a release is v<x.y.z>`;
+
 export interface Section {
   /** The heading line, whitespace-trimmed: `## 0.1.0 — 2026-11-17`. */
   readonly heading: string;
