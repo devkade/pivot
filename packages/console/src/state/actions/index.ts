@@ -14,6 +14,7 @@ import { conversationActions, memoryActions } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
 import { frameActions, uiActions } from "./frame.ts";
 import { inboxActions } from "./inbox.ts";
+import { planActions } from "./plans.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
@@ -78,6 +79,7 @@ export function createActions(deps: ActionDeps) {
     ...serverActions(ctx),
     ...frameActions(ctx),
     ...inboxActions(ctx),
+    ...planActions(ctx),
     ...uiActions(ctx),
     ...conversationActions(ctx),
     ...memoryActions(ctx),

@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../parts/icons.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { InboxList } from "../parts/inbox.tsx";
+import { PlanList } from "../parts/plans.tsx";
 import { inboxRows, inboxSections } from "../state/inbox.ts";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
@@ -384,6 +385,8 @@ export function Desktop() {
         </nav>
         {/* The owner's v24p decision: a Ticket's session entry lives here, under the Workspace list, not in the Inbox pane. */}
         <div className="side-tickets flex min-h-0 flex-1 flex-col border-t border-hair pt-1">
+          {/* Plans wait above the list: a decision is needed before a Ticket can open or a card change applies. */}
+          <PlanList />
           <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>
           <TicketList mainItem={false} />
         </div>

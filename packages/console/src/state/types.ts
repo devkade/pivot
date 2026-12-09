@@ -161,6 +161,23 @@ export interface TicketDetail extends Ticket {
 /** The read of one Ticket on its own: the view, or the reason it failed. */
 export type TicketRead = TicketDetail | { readonly error: string };
 
+/** A plan card waiting for a person: GET /api/plans, the list the approval panel draws. */
+export interface PlanCard {
+  readonly rev: number;
+  readonly state: string;
+  readonly approval: string;
+  readonly title: string;
+  readonly goal: string;
+  readonly inputs: readonly string[];
+  readonly deliverables: readonly { readonly path: string; readonly kind: string; readonly mustExist?: boolean }[];
+  readonly stop: string;
+  readonly criteria: readonly { readonly id: string; readonly statement: string; readonly kind: string; readonly required?: boolean }[];
+  readonly source: "plan" | "ticket";
+  readonly planId?: string;
+  readonly ticketId?: string;
+  readonly updatedAt: number;
+}
+
 export interface Page<T> {
   readonly items: readonly T[];
   readonly next?: string;

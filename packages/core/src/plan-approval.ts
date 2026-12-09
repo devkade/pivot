@@ -54,7 +54,7 @@ export async function pendingPlans(rt: Runtime): Promise<readonly PlanView[]> {
       const plan = await tx.doc(PlanDoc, planId, null);
       if (plan.planId === "" || plan.state !== "proposed") continue;
       const at = plan.ledger.at(-1)?.at ?? 0;
-      views.push({ ...cardOf(plan), source: "plan", updatedAt: at });
+      views.push({ ...cardOf(plan), source: "plan", planId, updatedAt: at });
     }
     const tickets = await tx.doc(TicketIndexDoc);
     for (const ticketId of tickets.ticketIds) {

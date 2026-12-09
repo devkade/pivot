@@ -215,6 +215,12 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "inbox":
       return json(await need().read({ kind: "inbox" }));
 
+    case "plans":
+      return json(await need().read({ kind: "plans" }));
+
+    case "plan-decision":
+      return json(await need().planDecision({ source: request.source, id: request.id, decision: request.decision }));
+
     case "inbox-write":
       return json(await need().inbox(request.action));
 

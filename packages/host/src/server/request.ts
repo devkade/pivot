@@ -23,6 +23,9 @@ export type Request =
   | { readonly kind: "update" }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
+  // Plan cards waiting for a person: standalone plans at the create gate and a Ticket's proposed revision.
+  | { readonly kind: "plans" }
+  | { readonly kind: "plan-decision"; readonly source: "plan" | "ticket"; readonly id: string; readonly decision: "approve" | "reject" }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
   | { readonly kind: "inbox" }
   | { readonly kind: "inbox-write"; readonly action: InboxAction }
@@ -80,6 +83,8 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   update: false,
   health: false,
   tickets: false,
+  plans: false,
+  "plan-decision": true,
   inbox: false,
   "inbox-write": true,
   ticket: false,
@@ -115,6 +120,8 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   update: "person",
   health: "person",
   tickets: "person",
+  plans: "person",
+  "plan-decision": "person",
   inbox: "person",
   "inbox-write": "person",
   ticket: "person",
@@ -340,6 +347,7 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (path === "/api/tasks") return { kind: "tasks" };
       if (path === "/api/jobs") return { kind: "jobs" };
       if (path === "/api/inbox") return { kind: "inbox" };
+      if (path === "/api/plans") return { kind: "plans" };
       if (path === "/api/tickets") {
         const statuses = statusesOf(query.getAll("status").length === 0 ? undefined : query.getAll("status"));
         const cursor = optional("cursor");
@@ -373,6 +381,13 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (path === "/api/abort") {
         if (body.target !== "main") throw new RequestError("invalid_input", 'target must be "main"');
         return { kind: "abort", target: "main" };
+      }
+      if (path === "/api/plans/decision") {
+        const source = body.source;
+        if (source !== "plan" && source !== "ticket") throw new RequestError("invalid_input", 'source must be "plan" or "ticket"');
+        const decision = body.decision;
+        if (decision !== "approve" && decision !== "reject") throw new RequestError("invalid_input", 'decision must be "approve" or "reject"');
+        return { kind: "plan-decision", source, id: textField(body, "id", BOUNDS.id), decision };
       }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);

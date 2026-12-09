@@ -1,7 +1,7 @@
 // What the page reads from the host besides a conversation: the Ticket list, the Health board, the access, one Ticket.
 
 import { collectPages, joinReads, SECTION_STATUSES } from "../model.ts";
-import type { Access, HealthRow, InboxMarks, Page, Ticket, TicketRead, UpdateInfo, View } from "../types.ts";
+import type { Access, HealthRow, InboxMarks, Page, PlanCard, Ticket, TicketRead, UpdateInfo, View } from "../types.ts";
 import { message, type Context } from "./context.ts";
 
 // The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
@@ -42,6 +42,7 @@ export async function refreshTickets(ctx: Context): Promise<void> {
   store.emit("tickets");
   // The marks are durable in the core and may have moved on another device; every Ticket read brings them along.
   void refreshInbox(ctx);
+  void refreshPlans(ctx);
 }
 
 /** The Inbox's marks: what a person opened, handled and set aside, kept in the core. A failed read keeps the last marks. */
@@ -57,6 +58,20 @@ export async function refreshInbox(ctx: Context): Promise<void> {
     state.inboxRead = { ...state.inboxRead, failed: true };
   }
   store.emit("inbox-marks");
+}
+
+/** The plan cards waiting for a person (GET /api/plans): a standalone plan at the create gate or a Ticket revision. */
+export async function refreshPlans(ctx: Context): Promise<void> {
+  const { state, store } = ctx;
+  try {
+    const plans = await ctx.client.request<readonly PlanCard[]>("/api/plans");
+    if (!Array.isArray(plans)) throw new Error("no plan list");
+    state.plans = plans;
+    state.plansRead = { failed: false, readAt: ctx.now() };
+  } catch {
+    state.plansRead = { ...state.plansRead, failed: true };
+  }
+  store.emit("plans");
 }
 
 /** "더 보기" under the finished section: one more page of it, read with the rest of the list. */

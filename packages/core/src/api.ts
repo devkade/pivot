@@ -423,6 +423,8 @@ export type PlanValue = {
 export type PlanView = PlanValue & {
   /** `plan`: a standalone plan Main must have approved before a Ticket opens; `ticket`: a proposed change to a Ticket's card. */
   readonly source: "plan" | "ticket";
+  /** The standalone plan's id, for the decision; present with `source: "plan"`. */
+  readonly planId?: string;
   /** Present on a Ticket's proposal. */
   readonly ticketId?: string;
   /** When the card last changed or was proposed, milliseconds since the Unix epoch. */

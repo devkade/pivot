@@ -215,6 +215,7 @@ test("approval on: the plan waits, create refuses it, and a person's approval le
     const pending = await core.read({ kind: "plans" });
     assert.equal(pending.length, 1);
     assert.equal(pending[0]!.state, "proposed");
+    assert.equal(pending[0]!.planId, planId);
     assert.deepEqual(await core.planDecision({ source: "plan", id: planId, decision: "approve" }), { planId, state: "approved" });
     assert.deepEqual(await core.read({ kind: "plans" }), []);
 

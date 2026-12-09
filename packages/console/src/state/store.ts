@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, PlanCard, ScrollPosition, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
@@ -110,6 +110,9 @@ export interface State {
   inbox: InboxMarks;
   // Whether the latest read of the marks failed, and when the marks shown were read: a failed read keeps them.
   inboxRead: { failed: boolean; readAt: number | undefined };
+  // GET /api/plans: the plan cards waiting for a person, and whether the latest read failed (the last list is kept).
+  plans: readonly PlanCard[];
+  plansRead: { failed: boolean; readAt: number | undefined };
   // The Inbox's second view: the handled Reports, newest first, kept till the person presses 처리됨 again.
   handledOpen: boolean;
   // The Report a person opened from the Inbox and has not answered yet: a message to Main from here about it counts as
@@ -184,6 +187,8 @@ export function initialState(saved: SavedChoices = {}): State {
     listHidden: saved.listHidden === true,
     inbox: { marks: {}, asOf: 0 },
     inboxRead: { failed: false, readAt: undefined },
+    plans: [],
+    plansRead: { failed: false, readAt: undefined },
     handledOpen: false,
     replyTarget: undefined,
     reportFocus: undefined,
@@ -211,7 +216,7 @@ export function initialState(saved: SavedChoices = {}): State {
  * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `diagram`, `status`, `echo` (viewKey).
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "view" | "tabs" | "tickets" | "ticket" | "plans" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
   | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "picture" | "status" | "echo";
 
 export interface Store {
