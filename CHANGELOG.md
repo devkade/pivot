@@ -11,6 +11,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
   Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
+- An update chip reads `pnpm-lock.yaml` against the lock pnpm installed, so a dependency change says an install is owed
+  and names `pnpm install --frozen-lockfile` instead of `npm ci` (`update-check.test.ts`, `update.test.ts`).
 
 ### Changed
 

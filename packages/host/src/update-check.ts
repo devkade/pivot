@@ -28,7 +28,7 @@ const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
 // A change here swaps the process (docs/environments.md, "Changes apply while it runs").
 const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
-const DEPS_FILE = /(?:^|\/)(?:package-lock\.json|package\.json)$/;
+const DEPS_FILE = /(?:^|\/)(?:pnpm-lock\.yaml|package\.json)$/;
 const UNRELEASED = /^##\s+unreleased\s*$/i;
 const HEADING = /^##\s/;
 const BULLET = /^[-*]\s+(.*)$/;
@@ -61,7 +61,7 @@ export interface UpdateState {
   /** The `## Unreleased` bullets `CHANGELOG.md` gained in the range: what a person gets, in its own words. */
   readonly notes: readonly string[];
   readonly needs: readonly UpdateNeed[];
-  /** `package-lock.json` is newer than the tree `node_modules` was installed from: `npm ci` is owed. */
+  /** `pnpm-lock.yaml` is newer than the lock `node_modules` was installed from: `pnpm install --frozen-lockfile` is owed. */
   readonly installOwed: boolean;
   /** The console page is older than the `packages/console` it is built from: a build is owed. */
   readonly buildOwed: boolean;
@@ -266,13 +266,13 @@ async function fetchIfDue(fetchHead: string, lockDir: string, git: Git, now: num
   }
 }
 
-// npm writes node_modules/.package-lock.json when it installs, so a lock file newer than that one was never installed.
-// mtime alone: npm's copy is the installed tree, not the lock, so the two cannot be compared by content, and a rebase
-// that rewrites the lock with the same bytes reads as owed. A wasted `npm ci` is the cheaper mistake.
+// pnpm writes node_modules/.pnpm/lock.yaml when it installs, so a lock file newer than that copy was never installed.
+// mtime alone: pnpm's copy is the installed tree, not the lock, so the two cannot be compared by content, and a rebase
+// that rewrites the lock with the same bytes reads as owed. A wasted `pnpm install --frozen-lockfile` is the cheaper mistake.
 async function installOwedNow(root: string): Promise<boolean> {
-  const lock = await mtimeOf(join(root, "package-lock.json"));
+  const lock = await mtimeOf(join(root, "pnpm-lock.yaml"));
   if (lock === undefined) return false;
-  const installed = await mtimeOf(join(root, "node_modules", ".package-lock.json"));
+  const installed = await mtimeOf(join(root, "node_modules", ".pnpm", "lock.yaml"));
   return installed === undefined || lock > installed;
 }
 
