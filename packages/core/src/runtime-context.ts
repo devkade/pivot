@@ -49,5 +49,10 @@ export interface Runtime {
   homeChannel(): string | undefined;
   readonly executors: ExecutorSet;
   lock<T>(key: string, body: () => Promise<T>): Promise<T>;
+  /**
+   * Runs a job beside the session under a managed lifetime: a graceful close waits for it, so a judgement that is
+   * mid-command settles its verdict instead of being cut off and read as interrupted on the next boot.
+   */
+  background(job: Promise<void>): void;
   ticketOfConversation(id: ConversationId): Promise<string | undefined>;
 }

@@ -25,7 +25,7 @@ import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { noticeFaulted, reconcileHeld, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
-import { reconcileJudgements } from "./plan-judge.ts";
+import { reconcileJudgements } from "./plan-judge-request.ts";
 import { reconcileExecutors } from "./executor-sessions.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { migrateIdentity } from "./migrate-identity.ts";
@@ -233,6 +233,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const tails = new Map<string, Promise<void>>();
     const conversationTickets = new Map<number, string>();
 
+    const background = new Set<Promise<void>>();
+    const settleBackground = async (): Promise<void> => {
+      while (background.size > 0) await Promise.allSettled([...background]);
+    };
     const runtime: Runtime = {
       harness,
       root,
@@ -249,6 +253,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       driven: new Set<string>(),
       started: new Set<number>(),
+      background(job) {
+        const tracked: Promise<void> = job
+          .catch((error: unknown) => runtime.reportExtension(error))
+          .finally(() => background.delete(tracked));
+        background.add(tracked);
+      },
       reportExtension(error) {
         try {
           options.onReport?.({ kind: "extension_error", error });
@@ -427,6 +437,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           await restarting;
           await stopSweeper();
           await stopExtensions();
+          // A managed job (a judgement's command) settles before the harness closes, so its verdict is not lost.
+          await settleBackground();
           try {
             await harness.close(CTX);
           } catch (error) {

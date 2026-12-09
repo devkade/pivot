@@ -15,7 +15,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
-import { processJudgements } from "./plan-judge.ts";
+import { processJudgements } from "./plan-judge-request.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
@@ -211,7 +211,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // statuses; it does not yet let an unmet one stop the completion.
   // The judgement is a durable request recorded in the commit; its runner runs beside the Report, and Recovery picks up
   // one a crash left unclaimed. A claim whose process died is not re-run (reconcileJudgements).
-  if (committed.kind === "accepted" && input.state === "ready") void processJudgements(rt, input.ticketId).catch(rt.reportExtension);
+  if (committed.kind === "accepted" && input.state === "ready") rt.background(processJudgements(rt, input.ticketId));
   return { result: committed.kind, stage: committed.stage };
 }
 
