@@ -38,6 +38,8 @@ interface InterviewContext {
   readonly onChoose: (questionId: string, option: { readonly key: string; readonly label: string }) => void;
   readonly onText: (questionId: string, text: string) => void;
   readonly onSubmit: () => void;
+  /** Resends the exact request that failed, never the draft as it stands now. */
+  readonly onRetry: () => void;
 }
 
 function textOf(surface: Surface, component: SurfaceComponent, prop: string): string {
@@ -248,7 +250,7 @@ function Submit({ surface, component, context }: ComponentProps<InterviewContext
       {typeof context.phase === "object" ? (
         <span className="interview-failed flex flex-wrap items-center gap-2 text-xs text-error">
           <span>보내지 못했습니다: {context.phase.failed}</span>
-          <button type="button" className="rounded-sm border border-error px-2 py-0.5 text-xs text-error phone:min-h-(--target)" onClick={context.onSubmit}>다시 보내기</button>
+          <button type="button" className="rounded-sm border border-error px-2 py-0.5 text-xs text-error phone:min-h-(--target)" onClick={context.onRetry}>다시 보내기</button>
         </span>
       ) : null}
     </div>
@@ -261,7 +263,7 @@ const REGISTRY: SurfaceRegistry<InterviewContext> = { Interview, Question, Optio
 const FALLBACK_NOTE = "구조화된 부분을 표시할 수 없습니다.";
 
 /** The interview surface, or the whole-surface note when its catalog or a component is not one this page knows. */
-export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit, formRef }: {
+export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit, onRetry, formRef }: {
   readonly messages: SurfaceMessages | undefined;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
@@ -272,6 +274,7 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
   readonly onChoose: (questionId: string, option: { readonly key: string; readonly label: string }) => void;
   readonly onText: (questionId: string, text: string) => void;
   readonly onSubmit: () => void;
+  readonly onRetry: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
   const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
@@ -304,7 +307,7 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
         messages={messages}
         catalogId={INTERVIEW_CATALOG}
         registry={REGISTRY}
-        context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit }}
+        context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit, onRetry }}
         fallback={<p className="m-0 text-xs text-faint">{FALLBACK_NOTE}</p>}
       />
     </form>
@@ -332,15 +335,13 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
   const formRef = useRef<HTMLFormElement>(null);
   const openSet = open === undefined ? undefined : new Set(open);
   const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
-  const answers = (surface === undefined ? [] : openQuestions(surface, openSet, answered))
+  const questions = surface === undefined ? [] : openQuestions(surface, openSet, answered);
+  const answers = questions
     .map((component) => ({ questionId: asText(component.questionId), text: answerText(draft[asText(component.questionId)]) }))
     .filter((answer) => answer.text !== "");
-  const submit = () => {
-    if (phase === "sending" || phase === "sent" || answers.length === 0) return;
-    const key = JSON.stringify(answers);
-    // Recorded before the request: a response that never arrives still names the same trigger on retry.
-    const request = attempt.current?.key === key ? attempt.current : { key, id: newId(), answers };
-    attempt.current = request;
+  // The same rule the Submit button draws: a required open question left empty keeps any send off.
+  const canSend = surface !== undefined && questions.length > 0 && missingReason(questions, surface, draft) === undefined && answers.length > 0;
+  const send = (request: { readonly key: string; readonly id: string; readonly answers: readonly InterviewAnswer[] }) => {
     setPhase("sending");
     onAnswer(request.answers, request.id).then(
       () => {
@@ -362,6 +363,25 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
       (error: unknown) => setPhase({ failed: message(error) }),
     );
   };
+  const submit = () => {
+    if (phase === "sending" || phase === "sent" || !canSend) return;
+    const key = JSON.stringify(answers);
+    // Recorded before the request: a response that never arrives still names the same trigger on retry.
+    const request = attempt.current?.key === key ? attempt.current : { key, id: newId(), answers };
+    attempt.current = request;
+    send(request);
+  };
+  // A retry is the failed request itself, never the draft as it stands now: editing clears the failure (below), so a
+  // changed draft goes through the normal submit and its required-question guard instead.
+  const retry = () => {
+    const failed = attempt.current;
+    if (typeof phase !== "object" || failed === undefined) return;
+    send(failed);
+  };
+  const edit = (change: (current: InterviewDraft) => InterviewDraft) => {
+    setDraft(change);
+    setPhase((current) => (typeof current === "object" ? "editing" : current));
+  };
   return (
     <InterviewForm
       messages={messages}
@@ -371,9 +391,10 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
       phase={phase}
       ticketId={ticketId}
       readFile={readFile}
-      onChoose={(questionId, choice) => setDraft((current) => ({ ...current, [questionId]: { choice, text: "" } }))}
-      onText={(questionId, text) => setDraft((current) => ({ ...current, [questionId]: { text } }))}
+      onChoose={(questionId, choice) => edit((current) => ({ ...current, [questionId]: { choice, text: "" } }))}
+      onText={(questionId, text) => edit((current) => ({ ...current, [questionId]: { text } }))}
       onSubmit={submit}
+      onRetry={retry}
       formRef={formRef}
     />
   );

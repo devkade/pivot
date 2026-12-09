@@ -128,6 +128,26 @@ const mixed = surface(
   ],
 );
 
+const edited = surface(
+  "interview:T1:6",
+  { q12: { text: "어느 쪽으로 갈까요?", options: [{ key: "keep", label: "그대로", result: "유지" }, { key: "change", label: "바꿔서", result: "다시" }] } },
+  [
+    { id: "root", component: "Interview", children: ["q12", "submit"] },
+    {
+      id: "q12",
+      component: "Question",
+      questionId: "q12",
+      kind: "choice",
+      text: { "@path": "/content/questions/q12/text" },
+      options: { "@path": "/content/questions/q12/options" },
+      selection: { "@path": "/draft/q12" },
+      state: { "@path": "/state/q12/state" },
+      required: true,
+    },
+    { id: "submit", component: "Submit", label: "답변 보내기", enabled: { "@path": "/state/canSubmit" } },
+  ],
+);
+
 const broken = surface(
   "interview:T1:4",
   { q7: { text: "어느 브랜치로 머지할까요?" } },
@@ -165,11 +185,12 @@ for (const { viewport, name } of viewports) {
             { id: "q8", text: "릴리스 노트에 남길 한 줄은?", blocking: true, askedAt: AT },
             { id: "q9", text: "배포할까요?", blocking: true, askedAt: AT },
             { id: "q11", text: "남길 메모는?", blocking: false, askedAt: AT },
+            { id: "q12", text: "어느 쪽으로 갈까요?", blocking: true, askedAt: AT },
           ],
         },
       ],
       entries: {
-        T1: [report("r1", "Choice.", choice, AT), report("r2", "Free.", free, AT + 1), report("r3", "Waiting.", waiting, AT + 2), report("r4", "Broken.", broken, AT + 3), report("r5", "Mixed.", mixed, AT + 4)],
+        T1: [report("r1", "Choice.", choice, AT), report("r2", "Free.", free, AT + 1), report("r3", "Waiting.", waiting, AT + 2), report("r4", "Broken.", broken, AT + 3), report("r5", "Mixed.", mixed, AT + 4), report("r6", "Edited.", edited, AT + 5)],
       },
     });
     try {
@@ -248,6 +269,27 @@ for (const { viewport, name } of viewports) {
         const mixedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { answers: readonly string[]; trigger: { text: string } };
         assert.deepEqual(mixedBody.answers, ["q11"], "only the open question is answered");
         assert.equal(mixedBody.trigger.text, "메모");
+
+        // Editing a failed draft turns the retry into a fresh submit: the failed request is never resent, and the new
+        // answer names a new trigger id.
+        const sixth = `${TICKET} .row.report[data-row-key="r6"]`;
+        await page.waitForSelector(`${sixth} .interview-form`);
+        server.answer.failNext();
+        await page.locator(`${sixth} input[type="radio"][value="keep"]`).click();
+        await page.locator(`${sixth} button[type="submit"]`).click();
+        await page.waitForSelector(`${sixth} .interview-failed`);
+        const failedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { failed?: boolean; trigger: { triggerId: string; text: string } };
+        assert.equal(failedBody.failed, true);
+        assert.equal(failedBody.trigger.text, "그대로", "the failed request carried the first choice");
+
+        await page.locator(`${sixth} input[type="radio"][value="change"]`).click();
+        assert.equal(await page.locator(`${sixth} .interview-failed`).count(), 0, "editing clears the failure and its retry");
+        await page.locator(`${sixth} button[type="submit"]`).click();
+        await page.waitForSelector(`${sixth} [data-interview-state="sent"]`);
+        const editedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { failed?: boolean; trigger: { triggerId: string; text: string } };
+        assert.equal(editedBody.failed, undefined);
+        assert.equal(editedBody.trigger.text, "바꿔서", "the edited draft is what is sent");
+        assert.notEqual(editedBody.trigger.triggerId, failedBody.trigger.triggerId, "a changed draft is a new submission, not the old retry");
 
         // A surface outside the catalog falls back whole, with the existing note and none of its questions.
         const fourth = `${TICKET} .row.report[data-row-key="r4"]`;

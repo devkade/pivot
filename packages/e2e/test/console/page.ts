@@ -310,13 +310,15 @@ function fakeCore(
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
       const answerIds = options?.answers;
-      if (answerIds !== undefined && answerFault.next) {
-        answerFault.next = false;
-        throw new CoreError("unavailable", "answer: the core is not answering");
-      }
-      const triggerId = options?.deliverTo !== undefined && answerIds !== undefined ? ((input as { readonly triggerId?: string }).triggerId ?? "") : "";
+      const triggerId = answerIds !== undefined ? ((input as { readonly triggerId?: string }).triggerId ?? "") : "";
       const duplicate = answerIds !== undefined && answerFault.seen.has(triggerId);
       const route = options?.deliverTo === undefined ? "say" : answerIds === undefined ? "deliver" : "answer";
+      if (answerIds !== undefined && answerFault.next) {
+        answerFault.next = false;
+        // The request reached the page's log but the core never took it; a later send is a fresh submission.
+        sent.push({ route, body: { trigger: input, answers: answerIds, failed: true } });
+        throw new CoreError("unavailable", "answer: the core is not answering");
+      }
       sent.push({ route, body: answerIds === undefined ? input : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
       if (answerIds !== undefined && !duplicate) {

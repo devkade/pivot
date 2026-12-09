@@ -85,6 +85,7 @@ const render = (overrides: Partial<Parameters<typeof part.InterviewForm>[0]> = {
       onChoose: () => undefined,
       onText: () => undefined,
       onSubmit: () => undefined,
+      onRetry: () => undefined,
       ...overrides,
     }),
   );
@@ -128,9 +129,20 @@ test("a required question left open keeps submit disabled and names it", () => {
 });
 
 test("a failed send keeps the answer, says so and offers retry", () => {
-  const root = render({ phase: { failed: "the core is not answering" }, draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
+  let retried = 0;
+  let submitted = 0;
+  const root = render({
+    phase: { failed: "the core is not answering" },
+    draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } },
+    onRetry: () => void (retried += 1),
+    onSubmit: () => void (submitted += 1),
+  });
   assert.match(root.textContent, /보내지 못했습니다: the core is not answering/);
-  assert.equal(walk(root).filter((node) => node.tagName === "button" && node.textContent === "다시 보내기").length, 1);
+  const retry = walk(root).find((node) => node.tagName === "button" && node.textContent === "다시 보내기");
+  assert.ok(retry !== undefined);
+  retry.click();
+  assert.equal(retried, 1, "retry resends the failed request");
+  assert.equal(submitted, 0, "retry is not a fresh submit of the draft");
   assert.equal(walk(root).find((node) => node.tagName === "input" && node.props.value === "b")?.props.checked, true, "the choice is still shown");
 });
 
