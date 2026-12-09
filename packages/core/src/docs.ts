@@ -227,13 +227,8 @@ export type StoredReport = {
   // The show-me parts as the Executor sent them, kept so a repeat is recognised without lowering a new surface. Absent
   // on a Report with no parts.
   parts?: JsonObject;
-  // The Report's A2UI surface, stored after lowering. A reader that finds none lowers `text`/`evidence`/`picture` itself,
-  // so a record written before surfaces existed still draws. Absent on those records.
-  surface?: JsonObject;
   // The interview as the Executor sent it, kept for the same repeat check as `parts`.
   interview?: JsonObject;
-  // The Interview surface the core lowered from `interview`. Separate from `surface`: its own id, catalog and questions.
-  interviewSurface?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;

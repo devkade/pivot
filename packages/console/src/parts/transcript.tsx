@@ -268,7 +268,7 @@ function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInter
           )}
         </>
       ) : (
-        <ReportSurface messages={row.reportSurface} text={row.reportBody ?? text} evidence={row.reportEvidence} ticketId={ticketId} readFile={readFile} markdownKey={markdownKey} />
+        <ReportSurface messages={row.reportSurface} text={row.reportBody} evidence={row.reportEvidence} ticketId={ticketId} readFile={readFile} markdownKey={markdownKey} />
       )}
       {row.reportInterview === undefined || ticketId === undefined ? null : (
         <InterviewCard

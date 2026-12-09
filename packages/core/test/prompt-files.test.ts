@@ -63,7 +63,11 @@ const TOOL_PINS: Record<string, string> = {
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
   // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
   // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
-  report: "ba263b18cbda40701879c0e8c8b0ee5072fe0fe18c0e27c029bb818885c9edd3",
+  // 19: the prose no longer restates the field shapes the JSON Schema descriptions carry (picture kinds, part order,
+  // question kinds, next/free-text rules); it keeps the rules a schema cannot state (the working-folder path, the plan's
+  // table row, one picture, the summary). The tool falls from 20,277 to 19,244 characters, measured as its description
+  // plus the parts, picture and interview schemas (#443).
+  report: "154851e6aeba23b2d382a3f691b8873a0a726cae0312828b74472291d9f7657d",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",

@@ -7,7 +7,7 @@ import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
-import { asStrings, asText, isRecord, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
+import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
 import type { Picture, SurfaceComponent, SurfaceMessages } from "../state/types.ts";
 
 const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
@@ -186,22 +186,34 @@ function Fallback({ text, evidence, markdownKey }: { readonly text: string; read
   );
 }
 
+/** The lead and evidence a stored surface binds, for a whole-surface fallback that carries no plain copy of its own. */
+function boundPlain(messages: SurfaceMessages | undefined): { readonly text: string; readonly evidence?: string } {
+  const data = messages?.find((message) => message.updateDataModel !== undefined)?.updateDataModel;
+  const content = data === undefined ? undefined : valueAt(data.value ?? {}, "/content");
+  const evidence = isRecord(content) ? content.evidence : undefined;
+  return {
+    text: isRecord(content) ? asText(content.lead) : "",
+    ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
+  };
+}
+
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
 export function ReportSurface({ messages, text, evidence, ticketId, readFile, markdownKey = "" }: {
   readonly messages: SurfaceMessages | undefined;
-  readonly text: string;
+  readonly text?: string;
   readonly evidence?: string;
   readonly ticketId?: string;
   readonly readFile?: ReadFile;
   readonly markdownKey?: string;
 }) {
+  const bound = boundPlain(messages);
   return (
     <SurfaceFrame
       messages={messages}
       catalogId={REPORT_CATALOG}
       registry={REGISTRY}
       context={{ ticketId, readFile, markdownKey }}
-      fallback={<Fallback text={text} evidence={evidence} markdownKey={markdownKey} />}
+      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
     />
   );
 }

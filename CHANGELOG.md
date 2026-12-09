@@ -25,6 +25,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
+  longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
+  plain Report from its summary, evidence and picture as it did, and a Report with parts draws its surface as before.
+  A Report row also stops carrying the lead, evidence and picture beside the surface that binds them. The report tool's
+  description stops restating field rules its JSON Schema carries, so the text and schema an Executor reads fell from
+  20,277 to 19,244 characters (#443).
+
 - An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
   and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended
   Ticket draws no head above the transcript, and the summary appears once, after the last entry

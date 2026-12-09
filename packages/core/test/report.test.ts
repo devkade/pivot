@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError } from "../src/index.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout } from "./kit.ts";
+import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
 
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();
   await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
-    const { core, messenger } = pivot;
+    const { core, messenger, storage } = pivot;
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
     await whenAssigned(pivot, telemetry, ticketId);
@@ -99,6 +99,18 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     assert.equal(records.ticketId, ticketId);
     assert.equal(records.state, "progress");
     assert.equal(typeof records.at, "number");
+
+    // The stored record, not the served one: `reportOf` lowers a surface from a plain record at read time, so only the
+    // Durable entry can say what a Report actually stored.
+    const [mainConversation] = (await storage.scanConversations({}, 1, undefined, ctx)).items;
+    assert.ok(mainConversation !== undefined);
+    const stored = (await storage.scanEntries({ conversationId: mainConversation.id }, 200, undefined, ctx)).items;
+    const storedData = (text: string) =>
+      stored.find((entry) => entry.kind === "pivot.report" && (entry.data as { text?: unknown } | undefined)?.text === text)?.data as { surface?: unknown } | undefined;
+    assert.equal(storedData("halfway")?.surface, undefined, "a progress Report with no parts stores no surface");
+    assert.equal(storedData("with a picture")?.surface, undefined, "a picture alone draws from the plain record");
+    assert.notEqual(storedData("with parts")?.surface, undefined, "a Report with parts still stores its surface");
+    assert.notEqual(storedData("with an interview")?.surface, undefined, "an interview keeps its Report surface beside its own");
 
     const withInterview = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with an interview");
     const interviewMessages = withInterview?.report?.interview?.messages;
