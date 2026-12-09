@@ -10,12 +10,12 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
-import { pivotExtension, shellEnv } from "../src/index.ts";
+import { pivotExtension, shellEnv, type ShellEnvConfig } from "../src/index.ts";
 
-function bashExtension(options: { readonly agentHome: string; readonly extraEnv?: readonly string[] }) {
+function bashExtension(options: { readonly agentHome: string; readonly pnpmStoreDir?: string; readonly extraEnv?: readonly string[] }) {
   const apis = pivotExtension.create(
     { tool: "bash", scope: "executor", ...(options.extraEnv === undefined ? {} : { extraEnv: [...options.extraEnv] }) },
-    createFakeHostServices({ agentHome: options.agentHome }),
+    createFakeHostServices({ agentHome: options.agentHome, ...(options.pnpmStoreDir === undefined ? {} : { pnpmStoreDir: options.pnpmStoreDir }) }),
   );
   return apis.agent!.durable;
 }
@@ -49,6 +49,19 @@ test("shellEnv keeps only the allowlist plus extraEnv and forces HOME", () => {
     PIVOT_TEST_CONCURRENCY: "2",
     PIVOT_AGENT_SESSION: "1",
   });
+});
+
+// pnpm resolves its store from HOME unless it is told otherwise, and an Executor's HOME is the agent home while the
+// worktree's packages come from the person's store: the tree then belongs to another store, which pnpm rebuilds (with no
+// terminal, ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY). The host names the store instead of letting HOME decide it.
+test("shellEnv names the pnpm store the host read, so the shell's HOME does not decide it", () => {
+  const named = { agentHome: "/agent", pnpmStoreDir: "/store/v11" } as ShellEnvConfig;
+  assert.equal(shellEnv({ PATH: "/bin" }, named).pnpm_config_store_dir, "/store/v11");
+});
+
+// R-02: with no store to name, the environment is the one it was before this setting existed.
+test("with no store to name the environment keeps exactly its allowlist, HOME and nothing else", () => {
+  assert.equal("pnpm_config_store_dir" in shellEnv({ PATH: "/bin", npm_config_store_dir: "/x" }, { agentHome: "/agent" }), false);
 });
 
 test("a faux session's bash call runs env without the planted secret", async () => {
@@ -89,6 +102,42 @@ test("a faux session's bash call runs env without the planted secret", async () 
     assert.ok(!output.includes(SECRET), "planted value absent");
   } finally {
     delete process.env.PIVOT_TEST_SECRET;
+    await harness.close(ctx);
+  }
+});
+
+test("a command's child process sees the pnpm store the host named", async () => {
+  const work = await mkdtemp(join(tmpdir(), "pivot-store-"));
+  const store = join(work, "store", "v11");
+  const ctx = BACKGROUND_CONTEXT;
+  const toolOutputs: string[] = [];
+  const models = createModels();
+  const faux = fauxProvider({});
+  models.setProvider(faux.provider);
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("bash", { command: "node -p \"process.env.pnpm_config_store_dir ?? 'unset'\"" })], { stopReason: "toolUse" }),
+    (context) => {
+      for (const message of context.messages) {
+        if (message.role !== "toolResult") continue;
+        for (const part of message.content) if (part.type === "text") toolOutputs.push(part.text);
+      }
+      return fauxAssistantMessage([fauxText("done")]);
+    },
+  ]);
+  const extension = bashExtension({ agentHome: work, pnpmStoreDir: store });
+  const registry = createRegistry();
+  registry.install(extension);
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models, registry, env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? work }) },
+    ctx,
+  );
+  try {
+    const root = await harness.root(ctx, { agent: { model: { provider: "faux", modelId: "faux-1" }, extensions: [extension], cwd: work } });
+    harness.resume();
+    await (await root.submit({ type: "input", content: "read the store" }, ctx)).wait(ctx);
+    assert.match(toolOutputs.join("\n"), new RegExp(store), "the child read pnpm_config_store_dir");
+  } finally {
     await harness.close(ctx);
   }
 });
