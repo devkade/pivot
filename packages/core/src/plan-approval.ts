@@ -86,9 +86,12 @@ export async function writeTicketCard(
   const to: PlanState = (current !== undefined && weakenedBy(current, draft)) || write.approval === "on" ? "proposed" : "approved";
   if (current !== undefined && samePlan(current, draft, to, write.approval)) return { rev: current.rev, state: current.state, changed: false };
   if (proposal !== undefined && samePlan(proposal, draft, to, write.approval)) return { rev: proposal.rev, state: proposal.state, changed: false };
-  const base = proposal?.rev ?? current?.rev ?? 0;
-  if (base > 0 && write.args.rev !== base) throw new CoreError("invalid_input", `plan: the card is at rev ${base}; pass rev ${base} to replace it`);
-  const rev = base + 1;
+  // The expected rev is the identity of what the screen shows (the current proposal, else the card); a rejected proposal
+  // is gone from the record but its number is spent, so allocation starts after the highest rev the ledger ever named.
+  const expected = proposal?.rev ?? current?.rev ?? 0;
+  if (expected > 0 && write.args.rev !== expected) throw new CoreError("invalid_input", `plan: the card is at rev ${expected}; pass rev ${expected} to replace it`);
+  const assigned = ledger.entries.reduce((highest, entry) => Math.max(highest, entry.rev), 0);
+  const rev = Math.max(expected, assigned) + 1;
   const card: PlanValue = {
     ...draft,
     rev,

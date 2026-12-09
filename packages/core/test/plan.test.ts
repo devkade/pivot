@@ -974,3 +974,48 @@ test("a person's decision names the revision the screen showed; a moved or decid
     assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 2);
   });
 });
+
+test("a rejected revision's number is never reused: the next revision is allocated after the ledger", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.includes("weaken it")) return call("plan", { ticketId: ticket, rev: 1, ...WEAKER });
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = await ticketIdAfter(core);
+    const thread = (await core.read({ kind: "ticket", ticketId: id }))!.startThread;
+    await messenger.emit({ text: "weaken it", inThread: thread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.planProposal?.rev === 2 ? true : undefined), "the first proposal");
+    assert.equal((await core.planDecision({ source: "ticket", id, rev: 2, decision: "reject" })).state, "rejected");
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.planProposal, undefined);
+    // The rejected revision 2 is gone from the record; the next write is revision 3, not 2 again.
+    await messenger.emit({ text: "weaken it again", inThread: thread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.planProposal?.rev === 3 ? true : undefined), "the second proposal to take a fresh revision");
+    await assert.rejects(core.planDecision({ source: "ticket", id, rev: 2, decision: "approve" }), (error: unknown) => error instanceof CoreError && /the proposal is at rev 3; the decision named rev 2/.test(error.message));
+    assert.equal((await core.planDecision({ source: "ticket", id, rev: 3, decision: "approve" })).state, "approved");
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 3);
+  });
+});
