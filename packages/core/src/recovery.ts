@@ -2,9 +2,10 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import { startAssignment } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
+import { resumeHeld } from "./hold.ts";
 import { faultText, titleOf } from "./messages.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
@@ -79,6 +80,21 @@ export function recoverAssignments(rt: Runtime, records: readonly TicketRecord[]
 
 // One note per faulted period, for ever: the request id dedupes it. A period a Resume has replaced is not noted: the
 // Ticket is open again. One commit each, because a second admission in a commit would follow the first one's table write.
+// A held Resume whose approved card covers it starts here when nothing else did: approval consumes as part of its own
+// transaction, so this catches a message that arrived held after the last approval, and whatever an older build left.
+export async function reconcileHeld(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
+  const held = await rt.harness.commit(async (tx) => {
+    const found: string[] = [];
+    for (const record of records) {
+      const ticketId = inputOf(record).ticketId;
+      const doc = await tx.doc(TicketRecordDoc, ticketId, null);
+      if ((doc.heldDeliveries ?? []).length > 0) found.push(ticketId);
+    }
+    return found;
+  }, CTX);
+  for (const ticketId of held) await resumeHeld(rt, ticketId);
+}
+
 export async function noticeFaulted(rt: Runtime): Promise<void> {
   const snapshots = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const newest = new Map<string, number>();

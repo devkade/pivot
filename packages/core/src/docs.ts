@@ -340,7 +340,7 @@ export const InboxMarksDoc = defineDoc<InboxMarksState>({
 // It holds the facts that outlive a generation. `generations` is the Assignment counter (S6): a faulted generation has no
 // result to count, so the count cannot be re-derived from records, and a monotonic counter is what keeps numbers from
 // repeating. `lane` is the Executor conversation, which a generation reuses instead of reaching the earlier tasks for it.
-type TicketRecordValue = {
+export type TicketRecordValue = {
   // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
   ticketId: string;
   // The newest generation's task; 0 before the first one is created.

@@ -1,10 +1,15 @@
-import type { PlanDecisionInput, PlanDecisionResult, PlanValue, PlanView } from "./api.ts";
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
+import type { PlanApproval, PlanDecisionInput, PlanDecisionResult, PlanState, PlanValue, PlanView } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { PlanDoc, PlanIndexDoc, PlanLedgerDoc, TicketIndexDoc, TicketRecordDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { resumeHeld } from "./hold.ts";
-import { decidedPlan } from "./plan.ts";
+import { consumeHeldIn } from "./hold.ts";
+import { decidedPlan, planRecordMove, planTargetState, samePlan, samePlanRecord, validatePlan, weakenedBy, type PlanWriteInput } from "./plan.ts";
 import type { Runtime } from "./runtime-context.ts";
+import { inputOf } from "./ticket-lookup.ts";
+
+/** The plan tool's arguments: the card fields plus the revision and the standalone state a write may name. */
+export type PlanToolArgs = PlanWriteInput & { readonly rev?: number | undefined; readonly state?: "draft" | "proposed" | undefined };
 
 const checked = (input: PlanDecisionInput): PlanDecisionInput => {
   if ((input.source !== "plan" && input.source !== "ticket") || input.decision !== "approve" && input.decision !== "reject" || typeof input.id !== "string" || input.id.trim() === "") {
@@ -14,35 +19,130 @@ const checked = (input: PlanDecisionInput): PlanDecisionInput => {
 };
 
 /**
+ * The plan tool's write, either way. A standalone plan exists so create_ticket can name it; a Ticket's revision is the
+ * card Main attaches to a running Ticket. Both decide through plan.ts and store one revision; neither reads the record
+ * twice, and the Ticket write consumes the held Resumes its approved card covers in the same transaction.
+ */
+export async function writeStandalonePlan(
+  tx: Tx,
+  input: { readonly planId: string; readonly planIdGiven: boolean; readonly args: PlanToolArgs; readonly approval: PlanApproval; readonly at: number },
+): Promise<{ readonly planId: string; readonly rev: number; readonly state: PlanState; readonly changed: boolean }> {
+  const index = await tx.doc(PlanIndexDoc);
+  const doc = await tx.doc(PlanDoc, input.planId, null);
+  const exists = doc.planId !== "";
+  if (input.planIdGiven && !exists) throw new CoreError("invalid_input", `plan: no plan ${input.planId}`);
+  if (!exists) index.planIds = [...index.planIds, input.planId];
+  const draft = validatePlan(input.args, "");
+  const target = planTargetState(input.args.state ?? "proposed", input.approval);
+  if (exists && samePlanRecord(doc, draft, target, input.approval)) {
+    return { planId: input.planId, rev: doc.rev, state: doc.state, changed: false };
+  }
+  // A changing replacement names the revision it read; a write that stores nothing needs none.
+  if (exists && input.args.rev !== doc.rev) throw new CoreError("invalid_input", `plan: the card is at rev ${doc.rev}; pass rev ${doc.rev} to replace it`);
+  const next = planRecordMove(exists ? doc : undefined, draft, {
+    planId: input.planId,
+    approval: input.approval,
+    state: input.args.state ?? "proposed",
+    at: input.at,
+    by: "main",
+  });
+  Object.assign(doc, next);
+  return { planId: input.planId, rev: next.rev, state: next.state, changed: true };
+}
+
+export type TicketCardWrite = {
+  readonly args: PlanToolArgs;
+  readonly approval: PlanApproval;
+  readonly at: number;
+};
+
+/**
+ * The one place a Ticket's card is confirmed, whether Main wrote it with the plan tool or the workspace approved it
+ * automatically. A weakening revision, or any revision with approval on, is proposed and waits for a person; an applying
+ * one becomes the card and, in the same commit, consumes the oldest held Resume it promises — never while the current
+ * Assignment is still open, and never over a stopped Ticket.
+ */
+export async function writeTicketCard(
+  rt: Runtime,
+  tx: Tx,
+  ticketId: string,
+  write: TicketCardWrite,
+): Promise<{ readonly rev: number; readonly state: PlanState; readonly changed: boolean }> {
+  const record = await tx.doc(TicketRecordDoc, ticketId, null);
+  if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${ticketId}`);
+  const task = await tx.task(record.latestTaskId as TaskId);
+  const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
+  const draft = validatePlan(write.args, task === undefined ? "" : inputOf(task).brief);
+  const current = record.plan;
+  const proposal = record.planProposal;
+  const to: PlanState = (current !== undefined && weakenedBy(current, draft)) || write.approval === "on" ? "proposed" : "approved";
+  if (current !== undefined && samePlan(current, draft, to, write.approval)) return { rev: current.rev, state: current.state, changed: false };
+  if (proposal !== undefined && samePlan(proposal, draft, to, write.approval)) return { rev: proposal.rev, state: proposal.state, changed: false };
+  const base = proposal?.rev ?? current?.rev ?? 0;
+  if (base > 0 && write.args.rev !== base) throw new CoreError("invalid_input", `plan: the card is at rev ${base}; pass rev ${base} to replace it`);
+  const rev = base + 1;
+  const card: PlanValue = {
+    ...draft,
+    rev,
+    state: to,
+    approval: write.approval,
+    ...(to === "approved" ? { approvedAt: write.at, approvedBy: "auto" as const } : {}),
+  };
+  if (to === "approved") {
+    record.plan = card;
+    record.planProposal = undefined;
+  } else {
+    record.planProposal = card;
+  }
+  ledger.ticketId = ticketId;
+  ledger.entries = [...ledger.entries, { rev, at: write.at, from: current?.state ?? "none", to, by: to === "approved" ? "auto" : "main", assignment: record.generations }];
+  if (to === "approved") await consumeHeldIn(rt, tx, record, task);
+  return { rev, state: to, changed: true };
+}
+
+/**
+ * A person's decision, from the console or the planDecision API. It only moves a proposal that already exists; an
+ * approval puts that revision in force, drops the proposal, and consumes the held Resume it promises in the same commit.
+ */
+export async function decidePlan(
+  rt: Runtime,
+  tx: Tx,
+  input: { readonly source: "plan" | "ticket"; readonly id: string; readonly decision: "approve" | "reject"; readonly at: number },
+): Promise<{ readonly planId: string; readonly state: PlanState }> {
+  if (input.source === "plan") {
+    const doc = await tx.doc(PlanDoc, input.id, null);
+    if (doc.planId === "") throw new CoreError("invalid_input", `planDecision: no plan ${input.id}`);
+    const next = decidedPlan(doc, input.decision, input.at);
+    Object.assign(doc, next);
+    return { planId: input.id, state: next.state };
+  }
+  const record = await tx.doc(TicketRecordDoc, input.id, null);
+  if (record.ticketId === "" || record.planProposal === undefined) throw new CoreError("invalid_input", `planDecision: ticket ${input.id} has no proposed card`);
+  const proposal = decidedPlan(record.planProposal, input.decision, input.at);
+  // Reads first: the current period decides whether a held Resume can start now, so load it before any write.
+  const latest = input.decision === "approve" && record.latestTaskId !== 0 ? await tx.task(record.latestTaskId as TaskId) : undefined;
+  const ledger = await tx.doc(PlanLedgerDoc, input.id, null);
+  if (input.decision === "approve") record.plan = proposal;
+  record.planProposal = undefined;
+  ledger.ticketId = input.id;
+  ledger.entries = [...ledger.entries, { rev: proposal.rev, at: input.at, from: "proposed", to: proposal.state, by: "owner", assignment: record.generations }];
+  if (input.decision === "approve") await consumeHeldIn(rt, tx, record, latest);
+  return { planId: input.id, state: proposal.state };
+}
+
+/**
  * A person's decision on a pending plan: a standalone plan waiting at the create gate, or a Ticket's proposed card change.
  * Approving a Ticket proposal puts that revision in force and drops the proposal; rejecting drops it. Both are the same
  * person action the console's approval list sends, and neither changes the revision number of the card itself.
  */
 export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise<PlanDecisionResult> {
   const input = checked(raw);
-  const result = await rt.lock(`plan:${input.id}`, () =>
-    rt.harness.commit(async (tx) => {
-      if (input.source === "plan") {
-        const doc = await tx.doc(PlanDoc, input.id, null);
-        if (doc.planId === "") throw new CoreError("invalid_input", `planDecision: no plan ${input.id}`);
-        const next = decidedPlan(doc, input.decision, rt.now());
-        Object.assign(doc, next);
-        return { planId: input.id, state: next.state };
-      }
-      const record = await tx.doc(TicketRecordDoc, input.id, null);
-      if (record.ticketId === "" || record.planProposal === undefined) throw new CoreError("invalid_input", `planDecision: ticket ${input.id} has no proposed card`);
-      const proposal = decidedPlan(record.planProposal, input.decision, rt.now());
-      if (input.decision === "approve") record.plan = proposal;
-      record.planProposal = undefined;
-      const ledger = await tx.doc(PlanLedgerDoc, input.id, null);
-      ledger.ticketId = input.id;
-      ledger.entries = [...ledger.entries, { rev: proposal.rev, at: rt.now(), from: "proposed", to: proposal.state, by: "owner", assignment: record.generations }];
-      return { planId: input.id, state: proposal.state };
-    }, CTX),
-  );
-  // Approving a revision may be what a held Resume waited for; a goal that still does not match leaves it held.
-  if (input.source === "ticket" && result.state === "approved") await resumeHeld(rt, input.id);
-  return result;
+  return rt.lock(`plan:${input.id}`, async () => {
+    await rt.failpoint("planDecision.before-commit");
+    const result = await rt.harness.commit((tx) => decidePlan(rt, tx, { ...input, at: rt.now() }), CTX);
+    await rt.failpoint("planDecision.after-commit");
+    return result;
+  });
 }
 
 /** Plans waiting for a person: standalone proposals (the create gate) and Ticket card proposals, newest change first. */

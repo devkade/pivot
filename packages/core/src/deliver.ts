@@ -14,7 +14,7 @@ import { createNextPeriod } from "./period.ts";
 import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { goalMentionsBrief } from "./plan.ts";
-import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn } from "./ticket-lookup.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, resumableAfter } from "./ticket-lookup.ts";
 
 const RESUME_WAIT_MS = 30_000;
 
@@ -236,7 +236,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const latest = await findTicketIn(tx, ticketId);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
-          const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
+          const lane = resumableAfter(ended) ? await laneIn(tx, latest) : null;
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);
           if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");

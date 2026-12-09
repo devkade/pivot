@@ -3,6 +3,7 @@ import type { TicketStage } from "./api.ts";
 import { TicketIndexDoc, TicketRecordDoc, type EndingState } from "./docs.ts";
 import type { Harness } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
+import type { ResumedAfter } from "./messages.ts";
 import { endedAs, type Ended, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
 export type TicketRecord = NonNullable<Awaited<ReturnType<Tx["task"]>>>;
@@ -83,6 +84,12 @@ export function isEnded(record: TicketRecord): boolean {
 
 export function isFaulted(record: TicketRecord): boolean {
   return record.state.status === "terminal" && record.state.outcome.status === "faulted";
+}
+
+// The one lifecycle rule every caller that would start another period shares: a period that ended can be followed,
+// unless it was stopped, which ends the Ticket for good; an open period owns the Ticket until it ends, so its queue waits.
+export function resumableAfter(ended: Ended | undefined): ended is ResumedAfter {
+  return ended !== undefined && ended !== "stopped";
 }
 
 // The result an ended period completed with; undefined for an open, stopped or faulted one.

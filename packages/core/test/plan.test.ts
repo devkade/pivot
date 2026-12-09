@@ -8,7 +8,9 @@ import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { call, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { call, deferred, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
+import { crashAt, shield } from "./recovery-kit.ts";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
 const OPTIONS = { timeout: 30_000 };
 const BRIEF = "Remove the Workspace sidebar and its new-workspace dialog from the console";
@@ -678,6 +680,210 @@ test("held deliveries are queued: a second unrelated follow-up is kept, and the 
       return view?.assignments === 3 ? view : undefined;
     }, "the second held Resume");
     await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("color scheme")) ? true : undefined), "the newer held message to be delivered");
+  });
+});
+
+test("an approval while the Assignment is open keeps the held message until that Assignment ends", OPTIONS, async () => {
+  const DIALOG: PlanWriteInput = {
+    title: "Fix the dialog",
+    goal: "Fix the dialog",
+    inputs: ["the follow-ups"],
+    deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
+    stop: "the dialog is fixed",
+    criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+  };
+  const second: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed and reviewed" };
+  const third: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed, reviewed and merged" };
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  let revision = 0;
+  const hold = deferred();
+  const exec = scripted(async (last) => {
+    if (last.role === "toolResult") return say("done");
+    // The first resumed Assignment stays open until the test releases it; the second held message must not preempt it.
+    if (last.text.includes("Fix the dialog layout")) await hold.promise;
+    return call("report", { state: "ready", text: "done", evidence: "checked" });
+  });
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.includes("write the plan")) {
+        revision += 1;
+        return call("plan", { ticketId: ticket, rev: revision, ...(revision === 1 ? DIALOG : revision === 2 ? second : third) });
+      }
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+
+    const a = await messenger.emit({ text: "Fix the dialog layout", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: a.triggerId }), { result: "held", ticketId: id, attached: false });
+    const b = await messenger.emit({ text: "Fix the dialog color scheme", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: b.triggerId }), { result: "held", ticketId: id, attached: false });
+
+    // One revision promises both messages and opens Assignment 2; the Executor keeps it open.
+    await messenger.emit({ text: "Please write the plan", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.assignments === 2 ? true : undefined), "the resumed Assignment");
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("Fix the dialog layout")) ? true : undefined), "the held message to reach the open Assignment");
+
+    // A second approval while that Assignment is open must not start a third period; the color message keeps its place.
+    await messenger.emit({ text: "Please write the plan again", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev === 3 ? true : undefined), "the revision to apply");
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.assignments, 2, "no period was opened over the open Assignment");
+    assert.ok(exec.calls.every((seen) => !seen.text.includes("color scheme")), "the held message did not preempt the open Assignment");
+
+    // That Assignment ends; the held color message still waits for a revision that changes the card.
+    hold.resolve();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "attention" && view.assignments === 2 ? view : undefined;
+    }, "the Ticket to settle back to attention with the message held");
+    await messenger.emit({ text: "Please write the plan once more", inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId: id }))?.assignments === 3 ? true : undefined), "the held message to resume after the Assignment ended");
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("color scheme")) ? true : undefined), "the second held message to be delivered");
+  });
+});
+
+test("the approval and the held Resume it opens are one commit: a kill right after it leaves Assignment 2 started", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  let ticket = "";
+  let firstTrigger = true;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (last.text.includes("write the plan")) return call("plan", { ticketId: ticket, rev: 1, ...SETTINGS_CARD });
+      if (firstTrigger) {
+        firstTrigger = false;
+        ref = trigger.ref;
+        expectCreate = true;
+        return call("plan", CARD);
+      }
+      return say("done");
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    const parsed = openedIn(last);
+    if (parsed !== undefined && ticket === "") ticket = parsed.displayId;
+    return say("done");
+  });
+  const config = { main, exec, builtin: builtinHome(), planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("plan.after-commit", 1);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+    const follow = await messenger.emit({ text: "Fix the dialog", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId: id, source: SOURCE, triggerId: follow.triggerId }), { result: "held", ticketId: id, attached: false });
+    // Main's revision is approved by the mode itself; the kill lands right after that commit.
+    await messenger.emit({ text: "Please write the plan", inThread: completed.startThread });
+    await probe.mainIdle().catch(() => undefined);
+    await crash.hit;
+  });
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const id = await ticketIdAfter(core);
+    const view = await waitForValue(async () => {
+      const seen = await core.read({ kind: "ticket", ticketId: id });
+      return seen?.assignments === 2 ? seen : undefined;
+    }, "Assignment 2 committed with the approval");
+    assert.equal(view.plan?.rev, 2);
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("Fix the dialog")) ? true : undefined), "the held message to run after the restart");
+  });
+});
+
+test("a person's approval consumes the held Resume in its commit: a kill right after it leaves Assignment 2 started", OPTIONS, async () => {
+  let planId = "";
+  let ticketId = "";
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      const write = /write the plan for (\S+)/.exec(last.text);
+      if (write) return call("plan", { ticketId: write[1]!, rev: 1, ...SETTINGS_CARD });
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && planId === "") planId = found;
+    }
+    return say("done");
+  });
+  const config = { main, exec, builtin: builtinHome(), planApproval: "on", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("planDecision.after-commit", 2);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    assert.notEqual(planId, "");
+    // A person approves the standalone plan at the create gate, then the Ticket opens from it.
+    await core.planDecision({ source: "plan", id: planId, decision: "approve" });
+    const created = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: BRIEF, planId });
+    ticketId = created.ticketId;
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId });
+      return view?.status === "completed" ? view : undefined;
+    }, "the ticket to complete");
+    const follow = await messenger.emit({ text: "Fix the dialog", inThread: completed.startThread });
+    await probe.mainIdle();
+    assert.deepEqual(await core.deliver({ ticketId, source: SOURCE, triggerId: follow.triggerId }), { result: "held", ticketId, attached: false });
+    // Main proposes the revision; approval is on, so a person decides it, and the kill lands right after that commit.
+    await messenger.emit({ text: `Please write the plan for ${ticketId}`, inThread: completed.startThread });
+    await probe.mainIdle();
+    await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.planProposal?.rev === 2 ? true : undefined), "the revision to wait for a person");
+    await core.planDecision({ source: "ticket", id: ticketId, decision: "approve" }).catch(() => undefined);
+    await crash.hit;
+  });
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const view = await waitForValue(async () => {
+      const seen = await core.read({ kind: "ticket", ticketId });
+      return seen?.assignments === 2 ? seen : undefined;
+    }, "Assignment 2 committed with the person's approval");
+    assert.equal(view.plan?.rev, 2);
+    assert.equal(view.planProposal, undefined);
+    await waitForValue(async () => (exec.calls.some((seen) => seen.text.includes("Fix the dialog")) ? true : undefined), "the held message to run after the restart");
   });
 });
 
