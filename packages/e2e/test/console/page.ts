@@ -139,7 +139,7 @@ export interface ConsoleServer {
   /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
   readonly say: { hold(): void; release(): void };
   /** Makes the next answer request fail, as a host or core that is down would; the card keeps the answer and retries. */
-  readonly answer: { failNext(): void };
+  readonly answer: { failNext(): void; loseNext(): void };
   close(): Promise<void>;
 }
 
@@ -225,7 +225,7 @@ function fakeCore(
   aborted: string[],
   marks: Record<string, FakeMark>,
   gate: SayGate,
-  answerFault: { next: boolean },
+  answerFault: { next: boolean; lose: boolean; seen: Set<string> },
 ): ConsoleCore {
   return {
     abortMain: async () => void aborted.push("main"),
@@ -302,26 +302,39 @@ function fakeCore(
       return { stop: async () => void listeners.delete(watch), closed };
     },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
-    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
+    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one. An answer is deduped
+    // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
+    // the response, which is what a lost answer looks like to the page.
     receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[] }) => {
       if (options?.deliverTo === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
-      if (options?.answers !== undefined && answerFault.next) {
+      const answerIds = options?.answers;
+      if (answerIds !== undefined && answerFault.next) {
         answerFault.next = false;
         throw new CoreError("unavailable", "answer: the core is not answering");
       }
-      const route = options?.deliverTo === undefined ? "say" : options?.answers === undefined ? "deliver" : "answer";
-      sent.push({ route, body: options?.answers === undefined ? input : { trigger: input, answers: options.answers } });
+      const triggerId = options?.deliverTo !== undefined && answerIds !== undefined ? ((input as { readonly triggerId?: string }).triggerId ?? "") : "";
+      const duplicate = answerIds !== undefined && answerFault.seen.has(triggerId);
+      const route = options?.deliverTo === undefined ? "say" : answerIds === undefined ? "deliver" : "answer";
+      sent.push({ route, body: answerIds === undefined ? input : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
-      const answerIds = options?.answers ?? [];
-      if (answerIds.length > 0) {
+      if (answerIds !== undefined && !duplicate) {
+        if (triggerId !== "") answerFault.seen.add(triggerId);
         ticket.questions = ticket.questions?.filter((question) => question.id === undefined || !answerIds.includes(question.id));
         if (ticket.status === "blocked" || ticket.status === "attention") ticket.status = "working";
       }
+      if (answerIds !== undefined && answerFault.lose) {
+        answerFault.lose = false;
+        throw new CoreError("unavailable", "answer: the response was lost");
+      }
       const resumed = ticket.status === "completed" || ticket.status === "dropped";
       if (resumed) ticket.status = "working";
-      return { result: "accepted", delivery: resumed ? "resumed" : "delivered", ...(options?.answers === undefined ? {} : { answered: [...options.answers] }) };
+      return {
+        result: duplicate ? "duplicate" : "accepted",
+        delivery: resumed ? "resumed" : "delivered",
+        ...(answerIds === undefined ? {} : { answered: [...answerIds] }),
+      };
     },
     jobs: async () => [],
   } as unknown as ConsoleCore;
@@ -341,8 +354,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     Object.entries(fixture.inbox ?? {}).map(([ticketId, mark]) => [ticketId, { seen: null, handled: null, aside: [], ...mark }]),
   );
   const gate = sayGate();
-  // The next answer request fails, once, as a core that is briefly unavailable would.
-  const answerFault = { next: false };
+  // The next answer request fails before recording, or records and loses its response; the card must retry the same id.
+  const answerFault = { next: false, lose: false, seen: new Set<string>() };
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
   const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate, answerFault);
@@ -411,7 +424,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     },
     dropFollows,
     say: { hold: gate.hold, release: gate.release },
-    answer: { failNext: () => void (answerFault.next = true) },
+    answer: { failNext: () => void (answerFault.next = true), loseNext: () => void (answerFault.lose = true) },
     close: () => server.close(),
   };
 }

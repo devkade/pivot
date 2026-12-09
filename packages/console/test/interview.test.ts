@@ -80,6 +80,7 @@ const render = (overrides: Partial<Parameters<typeof part.InterviewForm>[0]> = {
       messages: full,
       draft: {},
       open: new Set(["q7", "q7.2"]),
+      answered: new Set<string>(),
       phase: "editing",
       onChoose: () => undefined,
       onText: () => undefined,
@@ -143,7 +144,26 @@ test("a sent card says answered and closes every control", () => {
 test("a question the Ticket no longer lists draws as answered, not as a control", () => {
   const root = render({ open: new Set() });
   assert.equal(walk(root).filter((node) => node.props.type === "radio").length, 0, "no option control once answered");
-  assert.equal(tagged(root, "interview-chip").filter((node) => node.textContent === "답변함").length, 2);
+  assert.equal(tagged(root, "interview-chip").filter((node) => node.textContent === "답변함").length, 3, "the header and both questions read answered");
+});
+
+test("only the questions still open decide submit and the answers, so a closed required one never blocks", () => {
+  // q7 is required but was answered elsewhere; only the optional text question is open.
+  const onlyOpenText = render({ open: new Set(["q7.2"]) });
+  assert.match(onlyOpenText.textContent, /답을 고르거나 입력해 주세요/, "the open question still needs an answer");
+  assert.doesNotMatch(onlyOpenText.textContent, /필수 질문에 답해 주세요: 어느 브랜치로/, "the closed required question does not block");
+  assert.equal(submitButton(onlyOpenText).props.disabled, true);
+
+  const ready = render({ open: new Set(["q7.2"]), draft: { "q7.2": { text: "a note" } } });
+  assert.equal(submitButton(ready).props.disabled, false, "the open question answered is enough");
+  assert.match(ready.textContent, /답변함/, "the closed required question reads answered");
+});
+
+test("a question this card already sent is answered, and the rest stay editable", () => {
+  const root = render({ open: new Set(["q7", "q7.2"]), answered: new Set(["q7"]), draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
+  assert.equal(walk(root).filter((node) => node.props.type === "radio").length, 0, "the sent question has no control");
+  assert.equal(walk(root).filter((node) => node.tagName === "textarea").length, 1, "the remaining question is still editable");
+  assert.equal(walk(root).filter((node) => node.tagName === "button" && node.props.type === "submit").length, 1, "submit stays available for the rest");
 });
 
 test("a surface outside the interview catalog falls back whole with the existing note", () => {

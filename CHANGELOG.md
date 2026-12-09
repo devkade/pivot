@@ -114,11 +114,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - A Report's Interview now has a screen: the card under the report draws its questions, every option with its predicted
   result and the recommendation mark, and a free-text field, and one submit answers the named questions without a chat
-  message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; an empty or
-  incomplete draft keeps submit off with the reason, a failed send keeps the choice and retries the same request, and a
-  question the Ticket has already closed reads answered. A surface outside the interview catalog drops the whole card
-  with the existing note (`interview.test.ts`, `interview.e2e.test.ts`, `interview-surface.test.ts`,
-  `server-request.test.ts`, `server-http.test.ts`, #441).
+  message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; only the
+  questions still open decide submit, so a question answered on another card reads answered and never blocks this one,
+  and a send that closes only some leaves the rest editable. A failed or lost response keeps the choice and retries the
+  same request id, which the core records once, and a surface outside the interview catalog drops the whole card with
+  the existing note (`interview.test.ts`, `interview.e2e.test.ts`, `interview-surface.test.ts`, `server-request.test.ts`,
+  `server-http.test.ts`, #441).
 
 - The console's desktop columns can be resized: drag the Workspace sidebar's, the Inbox list's or Main's boundary, move
   it 24 px at a time with ← →, or double-click for the default width. Each width is kept between visits, a drag stops at

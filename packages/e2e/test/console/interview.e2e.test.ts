@@ -98,6 +98,36 @@ const waiting = surface(
   ],
 );
 
+const mixed = surface(
+  "interview:T1:5",
+  {
+    q7: {
+      text: "어느 브랜치로 머지할까요?",
+      options: [
+        { key: "a", label: "main", result: "즉시 배포" },
+        { key: "b", label: "release/0.4", result: "안정 버전 유지", recommended: true },
+      ],
+    },
+    q11: { text: "남길 메모는?" },
+  },
+  [
+    { id: "root", component: "Interview", children: ["q7", "q11", "submit"] },
+    {
+      id: "q7",
+      component: "Question",
+      questionId: "q7",
+      kind: "choice",
+      text: { "@path": "/content/questions/q7/text" },
+      options: { "@path": "/content/questions/q7/options" },
+      selection: { "@path": "/draft/q7" },
+      state: { "@path": "/state/q7/state" },
+      required: true,
+    },
+    { id: "q11", component: "Question", questionId: "q11", kind: "text", text: { "@path": "/content/questions/q11/text" }, value: { "@path": "/draft/q11" }, state: { "@path": "/state/q11/state" } },
+    { id: "submit", component: "Submit", label: "답변 보내기", enabled: { "@path": "/state/canSubmit" } },
+  ],
+);
+
 const broken = surface(
   "interview:T1:4",
   { q7: { text: "어느 브랜치로 머지할까요?" } },
@@ -134,11 +164,12 @@ for (const { viewport, name } of viewports) {
             { id: "q7", text: "어느 브랜치로 머지할까요?", blocking: true, askedAt: AT },
             { id: "q8", text: "릴리스 노트에 남길 한 줄은?", blocking: true, askedAt: AT },
             { id: "q9", text: "배포할까요?", blocking: true, askedAt: AT },
+            { id: "q11", text: "남길 메모는?", blocking: false, askedAt: AT },
           ],
         },
       ],
       entries: {
-        T1: [report("r1", "Choice.", choice, AT), report("r2", "Free.", free, AT + 1), report("r3", "Waiting.", waiting, AT + 2), report("r4", "Broken.", broken, AT + 3)],
+        T1: [report("r1", "Choice.", choice, AT), report("r2", "Free.", free, AT + 1), report("r3", "Waiting.", waiting, AT + 2), report("r4", "Broken.", broken, AT + 3), report("r5", "Mixed.", mixed, AT + 4)],
       },
     });
     try {
@@ -185,18 +216,38 @@ for (const { viewport, name } of viewports) {
         assert.equal(await page.locator(`${third} button[type="submit"]`).isDisabled(), true);
         assert.match((await page.textContent(third)) ?? "", /필수 질문에 답해 주세요: 배포할까요\?/);
 
-        // A failed send keeps the choice and retries the same request; only the retry reaches the core.
+        // A lost response keeps the choice and retries the same request id; the core's dedupe records one answer.
         const before = server.sent.filter((each) => each.route === "answer").length;
-        server.answer.failNext();
+        server.answer.loseNext();
         await page.locator(`${third} input[type="radio"][value="y"]`).click();
         await page.locator(`${third} button[type="submit"]`).click();
         await page.waitForSelector(`${third} .interview-failed`);
         assert.match((await page.textContent(third)) ?? "", /보내지 못했습니다/);
         assert.equal(await page.locator(`${third} [data-interview-option="y"]`).getAttribute("data-selected"), "1", "the choice is still shown");
-        assert.equal(server.sent.filter((each) => each.route === "answer").length, before, "the failed send recorded nothing");
         await page.locator(`${third} .interview-failed button`).click();
         await page.waitForSelector(`${third} [data-interview-state="sent"]`);
-        assert.equal(server.sent.filter((each) => each.route === "answer").length, before + 1, "the retry sends once");
+        const attempts = server.sent
+          .filter((each) => each.route === "answer")
+          .slice(before)
+          .map((each) => each.body as { trigger: { triggerId: string }; duplicate?: boolean });
+        assert.equal(attempts.length, 2, "the retry is a second request");
+        assert.equal(attempts[0]!.trigger.triggerId, attempts[1]!.trigger.triggerId, "the retry reuses the submission id recorded before the send");
+        assert.equal(attempts[0]!.duplicate, undefined, "the lost response recorded the answer");
+        assert.equal(attempts[1]!.duplicate, true, "the retry is a duplicate, not a second answer");
+
+        // A required question closed elsewhere does not block this card; the question still open stays editable.
+        const fifth = `${TICKET} .row.report[data-row-key="r5"]`;
+        await page.waitForSelector(`${fifth} .interview-form`);
+        const mixedText = (await page.textContent(fifth)) ?? "";
+        assert.match(mixedText, /답변함/, "q7, answered by the first card, reads answered here");
+        assert.doesNotMatch(mixedText, /필수 질문에 답해 주세요: 어느 브랜치로/, "a closed required question never blocks");
+        assert.equal(await page.locator(`${fifth} button[type="submit"]`).isDisabled(), true, "the open question still needs an answer");
+        await page.locator(`${fifth} input.interview-text`).fill("메모");
+        await page.locator(`${fifth} button[type="submit"]`).click();
+        await page.waitForSelector(`${fifth} [data-interview-state="sent"]`);
+        const mixedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { answers: readonly string[]; trigger: { text: string } };
+        assert.deepEqual(mixedBody.answers, ["q11"], "only the open question is answered");
+        assert.equal(mixedBody.trigger.text, "메모");
 
         // A surface outside the catalog falls back whole, with the existing note and none of its questions.
         const fourth = `${TICKET} .row.report[data-row-key="r4"]`;

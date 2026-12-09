@@ -28,8 +28,10 @@ export type InterviewPhase = "editing" | "sending" | "sent" | { readonly failed:
 
 interface InterviewContext {
   readonly draft: InterviewDraft;
-  /** The Ticket's open question ids; a question missing here was answered, and draws as answered. */
+  /** The Ticket's open question ids; a question missing here was answered elsewhere, and draws as answered. */
   readonly open: ReadonlySet<string> | undefined;
+  /** The questions this card's own successful sends closed. */
+  readonly answered: ReadonlySet<string>;
   readonly phase: InterviewPhase;
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
@@ -49,13 +51,24 @@ const answerText = (entry: InterviewDraftEntry | undefined): string => {
 };
 
 /**
- * The interview's rule, mirrored from the core's `interviewCanSubmit` (the page cannot import the core): at least one
- * answer, and every required question answered. The reason is what the disabled Submit says.
+ * The questions this card can still answer: open in the Ticket and not closed by an answer it already sent. A question
+ * closed elsewhere stays closed here, whether or not this card holds a draft for it.
  */
-function missingReason(surface: Surface, draft: InterviewDraft): string | undefined {
+function openQuestions(surface: Surface, open: ReadonlySet<string> | undefined, answered: ReadonlySet<string>): SurfaceComponent[] {
+  return [...surface.components.values()].filter((component) => {
+    if (component.component !== "Question") return false;
+    const id = asText(component.questionId);
+    return !answered.has(id) && (open === undefined || open.has(id));
+  });
+}
+
+/**
+ * The interview's rule, mirrored from the core's `interviewCanSubmit` (the page cannot import the core): at least one
+ * answer, and every required question still open answered. The reason is what the disabled Submit says.
+ */
+function missingReason(questions: readonly SurfaceComponent[], surface: Surface, draft: InterviewDraft): string | undefined {
   let answered = false;
-  for (const component of surface.components.values()) {
-    if (component.component !== "Question") continue;
+  for (const component of questions) {
     const id = asText(component.questionId);
     if (answerText(draft[id]) !== "") {
       answered = true;
@@ -145,7 +158,7 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
   const kind = asText(component.kind) === "choice" ? "choice" : "text";
   const text = textOf(surface, component, "text");
   const required = component.required === true;
-  const closed = context.open !== undefined && !context.open.has(id);
+  const closed = context.answered.has(id) || (context.open !== undefined && !context.open.has(id));
   return (
     <section className="interview-question flex flex-col gap-1" data-interview-question={id}>
       <p className="m-0 flex flex-wrap items-baseline gap-2 text-sm text-ink">
@@ -199,7 +212,9 @@ const PHASE_CHIP: Readonly<Record<string, string>> = { editing: "답변 대기",
 function Interview({ surface, component, render, context }: ComponentProps<InterviewContext>) {
   const title = textOf(surface, component, "title");
   const children = resolve(surface, component.children);
-  const phase = typeof context.phase === "string" ? context.phase : "failed";
+  // Nothing left open reads answered, even before the Ticket's list comes back.
+  const waiting = openQuestions(surface, context.open, context.answered).length;
+  const phase = waiting === 0 ? "sent" : typeof context.phase === "string" ? context.phase : "failed";
   return (
     <section className="interview-card flex flex-col gap-2" data-interview-state={phase}>
       <header className="interview-head flex items-baseline gap-2">
@@ -213,8 +228,9 @@ function Interview({ surface, component, render, context }: ComponentProps<Inter
 
 /** The submit the core bound to `/state/canSubmit`: the stored false is its starting point, the draft decides from here. */
 function Submit({ surface, component, context }: ComponentProps<InterviewContext>) {
-  const reason = missingReason(surface, context.draft);
-  const disabled = context.phase === "sending" || context.phase === "sent" || reason !== undefined;
+  const questions = openQuestions(surface, context.open, context.answered);
+  const reason = questions.length === 0 ? undefined : missingReason(questions, surface, context.draft);
+  const disabled = context.phase === "sending" || context.phase === "sent" || questions.length === 0 || reason !== undefined;
   const stored = textOf(surface, component, "label");
   const label = context.phase === "sending" ? "보내는 중…" : stored === "" ? "답변 보내기" : stored;
   const id = useId();
@@ -245,10 +261,11 @@ const REGISTRY: SurfaceRegistry<InterviewContext> = { Interview, Question, Optio
 const FALLBACK_NOTE = "구조화된 부분을 표시할 수 없습니다.";
 
 /** The interview surface, or the whole-surface note when its catalog or a component is not one this page knows. */
-export function InterviewForm({ messages, draft, open, phase, ticketId, readFile, onChoose, onText, onSubmit, formRef }: {
+export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit, formRef }: {
   readonly messages: SurfaceMessages | undefined;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
+  readonly answered: ReadonlySet<string>;
   readonly phase: InterviewPhase;
   readonly ticketId?: string | undefined;
   readonly readFile?: ReadFile | undefined;
@@ -258,7 +275,8 @@ export function InterviewForm({ messages, draft, open, phase, ticketId, readFile
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
   const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
-  const canSubmit = surface !== undefined && missingReason(surface, draft) === undefined;
+  const questions = surface === undefined ? [] : openQuestions(surface, open, answered);
+  const canSubmit = surface !== undefined && questions.length > 0 && missingReason(questions, surface, draft) === undefined;
   const send = () => {
     if (phase === "editing" || typeof phase === "object") onSubmit();
   };
@@ -286,7 +304,7 @@ export function InterviewForm({ messages, draft, open, phase, ticketId, readFile
         messages={messages}
         catalogId={INTERVIEW_CATALOG}
         registry={REGISTRY}
-        context={{ draft, open, phase, ticketId, readFile, onChoose, onText, onSubmit }}
+        context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit }}
         fallback={<p className="m-0 text-xs text-faint">{FALLBACK_NOTE}</p>}
       />
     </form>
@@ -294,9 +312,10 @@ export function InterviewForm({ messages, draft, open, phase, ticketId, readFile
 }
 
 /**
- * The card a Report row draws: the draft a person writes, the send, and the one retry key per distinct answer set. On a
- * success focus returns to the form and the chip says 답변함; on a failure the choice stays and 다시 보내기 resends the
- * same request, so a lost response is a duplicate in the core, never a second answer.
+ * The card a Report row draws: the draft a person writes, the send, and the one retry key per distinct answer set. The
+ * request is named and its answers snapshotted *before* it leaves, so a lost response retries the same request rather
+ * than a second answer. On a success only the questions it sent close; any still open stay editable, and the chip reads
+ * 답변함 only when nothing is left. On a failure the choice stays and 다시 보내기 resends the same request.
  */
 export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, newId }: {
   readonly messages: SurfaceMessages | undefined;
@@ -307,23 +326,37 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
   readonly newId: () => string;
 }) {
   const [draft, setDraft] = useState<InterviewDraft>({});
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<InterviewPhase>("editing");
-  const attempt = useRef<{ readonly key: string; readonly id: string } | undefined>(undefined);
+  const attempt = useRef<{ readonly key: string; readonly id: string; readonly answers: readonly InterviewAnswer[] } | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
-  const answers = Object.entries(draft)
-    .map(([questionId, entry]) => ({ questionId, text: answerText(entry) }))
+  const openSet = open === undefined ? undefined : new Set(open);
+  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
+  const answers = (surface === undefined ? [] : openQuestions(surface, openSet, answered))
+    .map((component) => ({ questionId: asText(component.questionId), text: answerText(draft[asText(component.questionId)]) }))
     .filter((answer) => answer.text !== "");
   const submit = () => {
-    if (phase === "sending" || phase === "sent") return;
+    if (phase === "sending" || phase === "sent" || answers.length === 0) return;
     const key = JSON.stringify(answers);
-    const clientMessageId = attempt.current?.key === key ? attempt.current.id : newId();
+    // Recorded before the request: a response that never arrives still names the same trigger on retry.
+    const request = attempt.current?.key === key ? attempt.current : { key, id: newId(), answers };
+    attempt.current = request;
     setPhase("sending");
-    onAnswer(answers, clientMessageId).then(
+    onAnswer(request.answers, request.id).then(
       () => {
-        attempt.current = { key, id: clientMessageId };
-        // A sent answer leaves no draft behind: a typed field clears, the picked option stays marked as what was sent.
-        setDraft((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) => [id, { ...(entry.choice === undefined ? {} : { choice: entry.choice }), text: "" }])));
-        setPhase("sent");
+        const sent = new Set([...answered, ...request.answers.map((answer) => answer.questionId)]);
+        setAnswered(sent);
+        // A sent answer leaves no typed draft behind; the picked option stays as what was sent.
+        setDraft((current) =>
+          Object.fromEntries(
+            Object.entries(current).map(([id, entry]) => [
+              id,
+              { ...(entry.choice === undefined ? {} : { choice: entry.choice }), text: request.answers.some((answer) => answer.questionId === id) ? "" : entry.text },
+            ]),
+          ),
+        );
+        const remaining = surface === undefined ? 0 : openQuestions(surface, openSet, sent).length;
+        setPhase(remaining === 0 ? "sent" : "editing");
         formRef.current?.focus();
       },
       (error: unknown) => setPhase({ failed: message(error) }),
@@ -333,7 +366,8 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
     <InterviewForm
       messages={messages}
       draft={draft}
-      open={open === undefined ? undefined : new Set(open)}
+      open={openSet}
+      answered={answered}
       phase={phase}
       ticketId={ticketId}
       readFile={readFile}
