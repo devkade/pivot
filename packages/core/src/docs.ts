@@ -304,6 +304,10 @@ export type TicketStateValue = {
   // Ready reports this Assignment returned for an unmet required criterion. `planRetryLimit` bounds it; past the bound
   // the report's unmet criteria go to the Inbox and this resets. Absent until the first returned report.
   criteriaReturns?: number;
+  // The sequence of the newest Ready attempt a card judgement rejected. The same Report text may come again after that
+  // attempt (the Executor fixed the work and reports the same summary): a rejected attempt is not an accepted Report
+  // and must be judged again, never taken for a repeat.
+  lastRejectedSeq?: number;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

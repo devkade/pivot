@@ -4,10 +4,12 @@
 // Ticket record's newest values (a later Assignment must not judge an earlier one), and a claim a dead process left
 // running is recorded interrupted rather than re-run.
 
+import type { TaskId } from "@earendil-works/pi-durable";
 import type { PlanCriterionResult, PlanCriterionStatus, PlanJudgement } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { PlanLedgerDoc, TicketRecordDoc } from "./docs.ts";
+import { PlanLedgerDoc, TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { judgeCriterion } from "./plan-check-evaluate.ts";
+import { finishAttempt } from "./plan-verdict.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { inputOf, type TicketRecord } from "./ticket-lookup.ts";
 
@@ -104,10 +106,23 @@ export async function reconcileJudgements(rt: Runtime, records: readonly TicketR
         }, CTX),
       );
     }
-    if (entries.some((judgement) => judgement.status === "requested")) {
+    // A settled verdict whose completion never committed (a crash between the verdict and the result) finishes from
+    // storage; a requested one runs first and its completion follows the same chain, so a dead Report call is completed
+    // once, by this pass, instead of leaving the period open with a met card.
+    const settled = (await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX))?.planJudgements ?? {};
+    const state = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
+    if (state !== undefined && state.result === null) {
+      for (const judgement of Object.values(settled)) {
+        if ((judgement.status === "done" || judgement.status === "interrupted") && judgement.seq !== undefined && state.latestReport?.seq === judgement.seq) {
+          rt.background(finishAttempt(rt, ticketId, judgement.assignment).then(() => undefined));
+        }
+      }
+    }
+    for (const judgement of Object.values(settled)) {
+      if (judgement.status !== "requested") continue;
       // Start the runner under a managed lifetime, never waiting for it: a slow check must not delay the open, and a
-      // graceful close still settles it.
-      rt.background(processJudgements(rt, ticketId));
+      // graceful close still settles it. The completion continuation is part of the same lifetime (P2b).
+      rt.background(processJudgements(rt, ticketId).then(() => finishAttempt(rt, ticketId, judgement.assignment)).then(() => undefined));
     }
   }
 }

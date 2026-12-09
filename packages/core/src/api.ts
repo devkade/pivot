@@ -424,6 +424,9 @@ export type PlanJudgement = {
   readonly workingDir?: string;
   readonly results?: Record<string, PlanCriterionResult>;
   readonly detail?: string;
+  // The Report attempt this request judges (`latestReport.seq`): the completion it decides names exactly this attempt,
+  // so a newer Ready (a new sequence and a new request) can never be completed by an older verdict.
+  readonly seq?: number;
 };
 
 /** One transition of a plan card, kept in the Ticket's append-only plan ledger. `by` is who made it or `auto`. */

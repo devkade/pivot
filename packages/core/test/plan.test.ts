@@ -1035,7 +1035,9 @@ test("an unmet required criterion rejects the ready Report and returns its id an
   // again after the Executor was told why.
   const exec = scripted((last) => {
     if (last.role === "toolResult") {
-      if (last.text.includes("report rejected")) return call("report", { state: "ready", text: "done again", evidence: "checked again" });
+      // The same summary and evidence as the rejected attempt: a rejected Ready is not an accepted Report, so this must
+      // be judged again rather than ignored as a repeat.
+      if (last.text.includes("report rejected")) return call("report", { state: "ready", text: "done", evidence: "checked" });
       return say("done");
     }
     return call("report", { state: "ready", text: "done", evidence: "checked" });
@@ -1087,6 +1089,35 @@ test("an unmet required criterion rejects the ready Report and returns its id an
     }, "the ticket to complete");
     assert.deepEqual(completed.outcome?.unchecked, [{ id: "C3", text: "a person checks", detail: "an owner criterion waits for a person" }]);
     assert.deepEqual(completed.planJudgements?.["1"]?.results?.C2, { status: "met" });
+  });
+});
+
+test("a rejected Ready leaves a person's open question open", OPTIONS, async () => {
+  const home = { workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-open-question-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-open-question-home-")) };
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  // A blocking question first; the Ready that fails must not withdraw it (only an accepted ending Report closes the
+  // period's questions).
+  const exec = scripted((last) => {
+    if (last.role === "toolResult") {
+      if (last.text.includes("report rejected")) return say("done");
+      return call("report", { state: "ready", text: "done", evidence: "checked" });
+    }
+    return call("report", { state: "blocked", text: "which color?", question: "Which color should the dialog be?" });
+  });
+  const main = sideScripts(card).main;
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const refused = await waitForValue(async () => exec.calls.map((message) => message.text).find((text) => text.includes("report rejected")), "the rejection to reach the Executor");
+    assert.match(refused, /C1 \(false fails\): exit 1, expected 0/);
+    const view = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(view?.stage, "open");
+    assert.equal(view?.questions.length, 1, "the person's unanswered question stayed open");
+    assert.equal(view?.questions[0]?.text, "Which color should the dialog be?");
   });
 });
 
@@ -1384,6 +1415,40 @@ test("a judgement request a crash left unclaimed runs once after the restart", O
     assert.deepEqual(view.planJudgements?.["1"]?.results, { C1: { status: "met" } });
     assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x", "the command ran exactly once");
   });
+});
+
+test("a completion a crash left unfinished finishes once, with its relay, on reopen", OPTIONS, async () => {
+  const home = builtinHome();
+  const passing: PlanWriteInput = { ...CARD, criteria: [{ id: "C1", statement: "records the run", kind: "command", check: { cmd: ["sh", "-c", "printf x >> ran.txt"] } }] };
+  const { main, exec } = sideScripts(passing);
+  const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("report.after-request", 1);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle().catch(() => undefined);
+    await crash.hit;
+  });
+  const callsBefore = exec.calls.length;
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const id = await ticketIdAfter(core);
+    // The crash left the request recorded and the Report stored, with no result: the boot reconcile runs the request and
+    // the completion continuation records the result and relays it, from storage, exactly once.
+    const done = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.outcome !== undefined ? view : undefined;
+    }, "the recovered completion");
+    assert.equal(done.stage, "completed");
+    assert.deepEqual(done.planJudgements?.["1"]?.results, { C1: { status: "met" } });
+    const relayed = await waitForValue(async () => {
+      const seen = main.calls.filter((message) => message.text.includes("[report ticket") && message.text.includes("state: ready"));
+      return seen.length === 1 ? seen : undefined;
+    }, "the completion relay to reach Main once");
+    assert.equal(relayed.length, 1);
+    assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x", "the criterion ran exactly once");
+  });
+  // The cut-off Executor turn may be resubmitted once (exec.after-submit's rule); the completion is what must not repeat.
+  assert.ok(exec.calls.length - callsBefore <= 1, `the Executor ran ${exec.calls.length - callsBefore} extra calls`);
 });
 
 test("a judgement a crash interrupted is recorded with its reason and never re-runs its command", OPTIONS, async () => {
