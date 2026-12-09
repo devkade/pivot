@@ -178,6 +178,41 @@ test("an ended Ticket whose transcript is taller than the window still opens on 
   }
 });
 
+test("a reader partway through a long summary keeps that place when leaving the Ticket and coming back", async () => {
+  const report = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} of the final report.`).join("\n\n");
+  const long = await startConsole({
+    tickets: [{ ticketId: "TR", title: "A long report", status: "completed", startedAt: STARTED, updatedAt: STARTED + 30 * MINUTE, assignments: 1, outcome: { state: "ready", text: report, endedAt: STARTED + 30 * MINUTE } }],
+    entries: { main: answers("main", [undefined]), TR: answers("report", [0.1]) },
+  });
+  const { context, page } = await openConsole(browser, `${long.url}#/ticket/TR`, DESKTOP);
+  const summaryOffset = () =>
+    page.evaluate(() => {
+      const conv = document.querySelector('.conv[data-view="ticket:TR"]')!;
+      const scroller = conv.querySelector(".conv-scroller")!;
+      return document.querySelector(".ticket-summary")!.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+  try {
+    await page.waitForSelector(".ticket-summary .ticket-outcome");
+    // Read from inside the report, with its top above the screen and its rest below it.
+    await page.evaluate(() => {
+      const conv = document.querySelector('.conv[data-view="ticket:TR"]')!;
+      const scroller = conv.querySelector(".conv-scroller")!;
+      scroller.scrollTop += document.querySelector(".ticket-summary")!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 200;
+    });
+    const before = await summaryOffset();
+    assert.ok(before < -100, `the reading position is inside the summary (${before})`);
+    await page.goto(`${long.url}#/main`);
+    await page.waitForSelector('.conv[data-view="main"]');
+    await page.goto(`${long.url}#/ticket/TR`);
+    await page.waitForSelector(".ticket-summary .ticket-outcome");
+    const after = await summaryOffset();
+    assert.ok(Math.abs(after - before) < 3, `the summary is where it was left (${before} → ${after})`);
+  } finally {
+    await context.close();
+    await long.close();
+  }
+});
+
 test("a Ticket in flight that ends brings its summary into view at the end of a long transcript", async () => {
   const long = Array.from({ length: 60 }, (_, i) => ({ id: `live.${i}`, at: STARTED + i * MINUTE, kind: i % 2 === 0 ? "user" : "assistant", text: `line ${i}` }));
   const live = await startConsole({

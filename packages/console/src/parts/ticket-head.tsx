@@ -73,7 +73,7 @@ export function TicketSummary({ finished, error, shown, word }: { readonly finis
   const title = shown === undefined ? undefined : `${dateTime.format(new Date(shown.endedAt))} 종료${shown.partial ? " · 비용은 불러온 기록만 더한 값입니다" : ""}`;
   const state = shown?.word ?? word;
   return (
-    <div className="ticket-summary flex flex-col gap-2 pt-4 pb-1" hidden={!finished || (shown === undefined && error === undefined)}>
+    <div className="ticket-summary flex flex-col gap-2 pt-4 pb-1" data-row-key="ticket-summary" hidden={!finished || (shown === undefined && error === undefined)}>
       <div className="ticket-summary-line flex flex-wrap items-center gap-2">
         <span className="chip ticket-status rounded-sm border border-solid border-soft bg-paper px-2 font-mono text-xs leading-auto text-mute" hidden={state === undefined}>
           {state ?? ""}
