@@ -6,7 +6,7 @@
 
 import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
-import type { PlanCriterion, PlanCriterionResult, ReportResult } from "./api.ts";
+import type { PlanCriterion, PlanCriterionResult, PlanJudgement, ReportResult } from "./api.ts";
 import { applyReport, statusOf, type ReportEffect } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type StoredReport, type TicketStateValue } from "./docs.ts";
@@ -57,15 +57,22 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
   const stored = state?.latestReport;
   // A newer Ready replaced this attempt while it was judged: its own request decides that period.
   if (stored === undefined || stored === null || stored.seq === undefined || stored.seq !== request.seq) return { result: "ignored", stage: "open" };
+  if (state !== undefined && state.result !== null) return { result: "ignored", stage: "open" };
   const attempt = attemptOf(ticketId, stored);
   const results = request.results ?? {};
   const { unmet, unchecked } = verdictOf(request.criteria, results);
-  if (unmet.length > 0) return await returnUnmet(rt, ticketId, request, unmet, results);
+  if (unmet.length > 0) {
+    // A rejection already applied to this attempt is reported as it stands: a reopen reschedules the same settled verdict,
+    // and must not consume another return or open the Inbox question again.
+    return state?.lastRejectedSeq === request.seq ? rejectedOf(request, results, state.attention) : await returnUnmet(rt, ticketId, request, unmet, results);
+  }
   const settled = await rt.harness.commit(async (tx) => {
     const found = await findTicketIn(tx, ticketId);
     if (!found || isEnded(found) || checkpointOf(found)?.phase !== "settle") return undefined;
     const state = await tx.doc(TicketStateDoc, found.id as TaskId);
-    if (state.result !== null) return undefined;
+    // The same stop invariant the Report's own commit holds: a Stop decided while the checks ran wins, and nothing reaches
+    // the Main Session for this period.
+    if (state.stopping === true || state.result !== null) return undefined;
     const current = state.latestReport;
     if (current?.seq === undefined || current.seq !== request.seq) return undefined;
     const now = rt.now();
@@ -98,20 +105,34 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
   return { result: "accepted", stage: "completed" };
 }
 
+// The rejection as this attempt already stands: the failed criteria with their reasons, and whether the attempt opened
+// the Inbox question (`q<seq>`, open or answered) or merely returned.
+function rejectedOf(request: PlanJudgement, results: Readonly<Record<string, PlanCriterionResult>>, attention: TicketStateValue["attention"]): Extract<ReportResult, { result: "rejected" }> {
+  const declared = request.criteria.map((criterion) => ({ id: criterion.id, text: criterion.statement, detail: results[criterion.id]?.detail ?? "unmet" })).filter((item) => results[item.id]?.status === "unmet");
+  const id = request.seq === undefined ? undefined : `q${request.seq}`;
+  const escalated = id !== undefined && ((attention?.open ?? []).some((item) => item.id === id) || (attention?.closed ?? []).some((item) => item.id === id));
+  return { result: "rejected", stage: "open", unmet: declared, retry: escalated ? "escalated" : "returned", ...(escalated && id !== undefined ? { question: id } : {}) };
+}
+
 // A Ready the card's required criteria stopped: the period stays open. Within the Assignment's `planRetryLimit` the
 // reasons go back to the Executor; past it they open a blocking question (the Inbox) and the counter starts over. The
 // attempt is marked rejected so the same summary may be reported again after the work changes, and none of the period's
 // open questions are touched.
-async function returnUnmet(rt: Runtime, ticketId: string, request: { readonly seq?: number }, unmet: readonly PlanCriterion[], results: Readonly<Record<string, PlanCriterionResult>>): Promise<ReportResult> {
+async function returnUnmet(rt: Runtime, ticketId: string, request: PlanJudgement, unmet: readonly PlanCriterion[], results: Readonly<Record<string, PlanCriterionResult>>): Promise<ReportResult> {
   const limit = rt.options.planRetryLimit ?? 1;
   const declared = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, detail: results[criterion.id]?.detail ?? "unmet" }));
   const outcome = await rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
     if (!record || isEnded(record) || checkpointOf(record)?.phase !== "settle") return undefined;
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
-    if (state.result !== null) return undefined;
+    // A Stop decided while the checks ran wins here too, and a rejection this attempt already has is not applied twice.
+    if (state.stopping === true || state.result !== null) return undefined;
     const current = state.latestReport;
     if (request.seq === undefined || current?.seq !== request.seq) return undefined;
+    if (state.lastRejectedSeq === request.seq) {
+      const prior = rejectedOf(request, results, state.attention);
+      return { retry: prior.retry, ...(prior.question === undefined ? {} : { question: prior.question }) };
+    }
     state.lastRejectedSeq = request.seq;
     const returns = (state.criteriaReturns ?? 0) + 1;
     if (returns <= limit) {

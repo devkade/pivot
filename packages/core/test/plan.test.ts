@@ -1167,6 +1167,72 @@ test("a ready Report that fails again after its one return goes to the Inbox", O
   });
 });
 
+test("a reopen does not apply the same rejection twice", OPTIONS, async () => {
+  const home = builtinHome();
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  const { main, exec } = sideScripts(card);
+  const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  let id = "";
+  await withPivot({ ...config, storage: shield(base) }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    id = ticketIdOf(SOURCE, first.triggerId, 0);
+    await probe.mainIdle();
+    await waitForValue(async () => exec.calls.map((message) => message.text).find((text) => text.includes("report rejected")), "the first rejection");
+    const open = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(open?.stage, "open");
+    assert.deepEqual(open?.questions, []);
+  });
+  // The reopen reschedules the settled verdict's continuation. The rejection this attempt already has must stand: no
+  // second return consumed, no Inbox question opened.
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    // The reconcile's continuation is a background pass; give its commit time to land before reading.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const reopened = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(reopened?.stage, "open");
+    assert.deepEqual(reopened?.questions, [], "the reopen opened no Inbox question");
+    assert.notEqual(reopened?.status, "blocked");
+    // The one return this Assignment had is spent: the next failing attempt escalates.
+    const again = await core.report({ ticketId: id, state: "ready", text: "done again", evidence: "checked" });
+    assert.equal(again.result, "rejected");
+    assert.equal((again as { retry?: string }).retry, "escalated");
+    const blocked = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(blocked?.status, "blocked");
+    assert.equal(blocked?.questions.length, 1);
+  });
+});
+
+test("a Stop decided while the checks run wins over the completion", OPTIONS, async () => {
+  const home = builtinHome();
+  const slow: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "records after a pause", kind: "command", check: { cmd: ["sh", "-c", "sleep 0.4"] } }],
+  };
+  const { main } = sideScripts(slow);
+  // The Executor's run ends on an idle Report (a reported state), so the built-in self-check finds nothing to fail; the
+  // test's own Ready is what the Stop races.
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "idle", text: "waiting" })));
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    await probe.mainIdle();
+    await waitForValue(async () => (exec.calls.length > 0 ? true : undefined), "the Assignment to reach the Executor");
+    const reported = core.report({ ticketId: id, state: "ready", text: "done", evidence: "checked" });
+    // The criterion is still sleeping when the Stop is recorded: its accept commit must see `stopping` and record nothing.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal((await core.stop({ ticketId: id })).result, "stopped");
+    const verdict = await reported;
+    assert.equal(verdict.result, "ignored");
+    const view = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(view?.status, "stopped");
+    assert.deepEqual(view?.questions, []);
+    assert.equal(main.calls.filter((message) => message.text.includes("[report ticket") && message.text.includes("state: ready")).length, 0, "nothing reached Main for the stopped period");
+  });
+});
+
 test("a waived criterion never blocks the completion", () => {
   const results = { C1: { status: "waived" as const }, C2: { status: "met" as const } };
   const { unmet, unchecked } = verdictOf(
