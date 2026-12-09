@@ -3,7 +3,7 @@ import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
@@ -15,7 +15,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
-import { judgePlan } from "./plan-judge.ts";
+import { processJudgements } from "./plan-judge.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
@@ -66,6 +66,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const record = await findTicketIn(tx, input.ticketId);
     if (!record) throw new CoreError("unknown_ticket", `report: no Ticket ${input.ticketId}`);
     if (isEnded(record)) return { kind: "ignored", stage: stageOf(record, null) };
+    // The Ticket's own record, read before this commit's first write: the judgement request lands on it.
+    const recordDoc = await tx.doc(TicketRecordDoc, input.ticketId, null);
 
     const checkpoint = checkpointOf(record);
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
@@ -135,6 +137,23 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(input.note === true ? { note: true } : {}),
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
+    // A ready Report durably asks for the card judgement of the revision this Assignment started with: a restart finds
+    // the request, and nothing here waits on the checks.
+    if (input.state === "ready" && state.planAtStart !== undefined) {
+      const card = state.planAtStart;
+      recordDoc.planJudgements = {
+        ...recordDoc.planJudgements,
+        [String(recordDoc.generations)]: {
+          assignment: recordDoc.generations,
+          rev: card.rev,
+          taskId: recordDoc.latestTaskId,
+          at: now,
+          status: "requested",
+          criteria: card.criteria.map((criterion) => ({ ...criterion })),
+          ...(recordDoc.workingDir === undefined ? {} : { workingDir: recordDoc.workingDir }),
+        },
+      };
+    }
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -190,7 +209,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // A ready Report is the moment the card's machine-checkable criteria are judged. The judgement runs beside the Report,
   // not in it: a command can take minutes, and the Assignment's settle must not wait on a check. P2a records the
   // statuses; it does not yet let an unmet one stop the completion.
-  if (committed.kind === "accepted" && input.state === "ready") void judgePlan(rt, input.ticketId).catch(rt.reportExtension);
+  // The judgement is a durable request recorded in the commit; its runner runs beside the Report, and Recovery picks up
+  // one a crash left unclaimed. A claim whose process died is not re-run (reconcileJudgements).
+  if (committed.kind === "accepted" && input.state === "ready") void processJudgements(rt, input.ticketId).catch(rt.reportExtension);
   return { result: committed.kind, stage: committed.stage };
 }
 

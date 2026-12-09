@@ -388,6 +388,31 @@ export type PlanDeliverable = { readonly path: string; readonly kind: "file" | "
 /** A command the core may run besides the criteria (a verification pass); `expect` is its exit code. */
 export type PlanVerification = { readonly cmd: string[]; readonly expect: number };
 
+/** One criterion's verdict from an Assignment's ready-Report judgement; the detail says why a pending one could not run. */
+export type PlanCriterionResult = { readonly status: PlanCriterionStatus; readonly detail?: string };
+
+/**
+ * How far an Assignment's judgement got: `requested` (durable, waiting for its runner), `running` (claimed; a process
+ * that dies here does not re-run the commands, the attempt is `interrupted`), `done`, or `interrupted`.
+ */
+export type PlanJudgementStatus = "requested" | "running" | "done" | "interrupted";
+
+/**
+ * One Assignment's judgement of the card revision it started with, kept apart from the card's own statuses: the request
+ * records the fixed criteria and their working directory, and the result is the verdict history for that Assignment.
+ */
+export type PlanJudgement = {
+  readonly assignment: number;
+  readonly rev: number;
+  readonly taskId: number;
+  readonly at: number;
+  readonly status: PlanJudgementStatus;
+  readonly criteria: PlanCriterion[];
+  readonly workingDir?: string;
+  readonly results?: Record<string, PlanCriterionResult>;
+  readonly detail?: string;
+};
+
 /** One transition of a plan card, kept in the Ticket's append-only plan ledger. `by` is who made it or `auto`. */
 export type PlanLedgerEntry = {
   readonly rev: number;
@@ -491,8 +516,8 @@ export interface TicketView {
   readonly plan?: PlanValue;
   /** Main's revision waiting for a person; the effective card above stays what completion is measured against. */
   readonly planProposal?: PlanValue;
-  /** Each Assignment's ready-Report verdict on the card revision it started with, keyed by the Assignment number. */
-  readonly planJudgements?: Readonly<Record<string, { readonly rev: number; readonly at: number; readonly results: Readonly<Record<string, PlanCriterionStatus>> }>>;
+  /** Each Assignment's ready-Report judgement of the card revision it started with, keyed by the Assignment number. */
+  readonly planJudgements?: Readonly<Record<string, PlanJudgement>>;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */

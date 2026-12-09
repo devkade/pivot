@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
 import type { ConsoleCore, PlanCheck } from "../src/api.ts";
-import { judgeCheck } from "../src/plan-judge.ts";
+import { judgeCheck, streamMatcher } from "../src/plan-judge.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, deferred, openedIn, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
@@ -1146,11 +1147,12 @@ test("a ready Report is judged against the card its Assignment started with, not
     reportGate.resolve();
     const judged = await waitForValue(async () => {
       const view = await core.read({ kind: "ticket", ticketId: id });
-      return view?.planJudgements?.["1"] === undefined ? undefined : view;
+      return view?.planJudgements?.["1"]?.status === "done" ? view : undefined;
     }, "the Assignment's own judgement");
     assert.equal(judged.plan?.rev, 2);
     assert.deepEqual(judged.plan?.criteria.map((criterion) => criterion.status), ["pending", "pending"], "the newer card was not judged by the old Assignment");
-    assert.deepEqual(judged.planJudgements?.["1"], { rev: 1, at: judged.planJudgements?.["1"]?.at, results: { C1: "met" } });
+    assert.equal(judged.planJudgements?.["1"]?.rev, 1);
+    assert.deepEqual(judged.planJudgements?.["1"]?.results, { C1: { status: "met" } });
   });
 });
 
@@ -1228,11 +1230,125 @@ test("a proposed card change does not affect the ready Report's judgement", OPTI
     reportGate.resolve();
     const judged = await waitForValue(async () => {
       const view = await core.read({ kind: "ticket", ticketId: id });
-      return view?.planJudgements?.["1"] === undefined ? undefined : view;
+      return view?.planJudgements?.["1"]?.status === "done" ? view : undefined;
     }, "the judgement of the effective card");
     assert.equal(judged.plan?.rev, 1, "the proposal never became the card");
     assert.deepEqual(judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]), [["C1", "met"]], "the effective card was judged");
     assert.equal(judged.planProposal?.state, "proposed");
     assert.deepEqual(judged.planProposal?.criteria.map((criterion) => criterion.status), ["pending"], "the proposal took no status");
+  });
+});
+
+test("an artifact criterion evaluates every declared condition and a pending one is not a pass", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-judge-conditions-"));
+  writeFileSync(join(dir, "note.txt"), "the note\n");
+  const hash = createHash("sha256").update("the note\n").digest("hex");
+  assert.equal((await judgeCheck({ path: "note.txt" }, dir)).status, "met");
+  assert.equal((await judgeCheck({ path: "missing.txt" }, dir)).status, "unmet");
+  assert.equal((await judgeCheck({ path: "note.txt", sha256: hash }, dir)).status, "met");
+  assert.equal((await judgeCheck({ path: "note.txt", sha256: "0".repeat(64) }, dir)).status, "unmet");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const stand = (state: string): void => writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf ${state}\n`, { mode: 0o755 });
+  const saved = process.env.PATH;
+  try {
+    stand("OPEN");
+    process.env.PATH = bin;
+    assert.equal((await judgeCheck({ pr: 7 }, dir)).status, "met");
+    assert.equal((await judgeCheck({ path: "note.txt", pr: 7 }, dir)).status, "met", "both conditions met");
+    // A failing condition is not excused by one that meets.
+    assert.equal((await judgeCheck({ path: "missing.txt", pr: 7 }, dir)).status, "unmet");
+    stand("CLOSED");
+    assert.equal((await judgeCheck({ path: "note.txt", pr: 7 }, dir)).status, "unmet");
+    // A condition that cannot be checked keeps the whole criterion pending, never a pass.
+    process.env.PATH = join(dir, "no-tools");
+    assert.equal((await judgeCheck({ path: "note.txt", pr: 7 }, dir)).status, "pending");
+    assert.equal((await judgeCheck({ pr: 7 }, dir)).status, "pending");
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+test("a command criterion matches the pattern over the stream, not the truncated preview", async () => {
+  const matcher = streamMatcher("NEEDLE");
+  matcher.push("xxNEED");
+  assert.equal(matcher.matched(), false);
+  matcher.push("LExx");
+  assert.equal(matcher.matched(), true, "a marker split across chunks is found");
+  const verbose = await judgeCheck({ cmd: ["node", "-e", "process.stdout.write('x'.repeat(5000) + 'MARK')"], pattern: "MARK" }, tmpdir());
+  assert.equal(verbose.status, "met", "a marker printed after the preview still counts");
+});
+
+const SIDE_EFFECT = (): PlanWriteInput => ({
+  ...CARD,
+  criteria: [{ id: "C1", statement: "records the run", kind: "command", check: { cmd: ["sh", "-c", "printf x >> ran.txt"] } }],
+});
+
+function sideScripts(card: PlanWriteInput) {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const exec = scripted((last) => (last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", card);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    return say("done");
+  });
+  return { main, exec };
+}
+
+test("a judgement request a crash left unclaimed runs once after the restart", OPTIONS, async () => {
+  const home = builtinHome();
+  const { main, exec } = sideScripts(SIDE_EFFECT());
+  const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("report.after-commit", 1);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle().catch(() => undefined);
+    await crash.hit;
+  });
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const id = await ticketIdAfter(core);
+    const view = await waitForValue(async () => {
+      const seen = await core.read({ kind: "ticket", ticketId: id });
+      return seen?.planJudgements?.["1"]?.status === "done" ? seen : undefined;
+    }, "the recovered judgement");
+    assert.deepEqual(view.planJudgements?.["1"]?.results, { C1: { status: "met" } });
+    assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x", "the command ran exactly once");
+  });
+});
+
+test("a judgement a crash interrupted is recorded with its reason and never re-runs its command", OPTIONS, async () => {
+  const home = builtinHome();
+  const { main, exec } = sideScripts(SIDE_EFFECT());
+  const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("judge.after-run", 1);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle().catch(() => undefined);
+    await crash.hit;
+  });
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const id = await ticketIdAfter(core);
+    const view = await waitForValue(async () => {
+      const seen = await core.read({ kind: "ticket", ticketId: id });
+      return seen?.planJudgements?.["1"]?.status === "interrupted" ? seen : undefined;
+    }, "the interrupted judgement");
+    assert.match(view.planJudgements?.["1"]?.detail ?? "", /not repeated/);
+    assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x", "the side-effecting command did not run again");
   });
 });

@@ -1,7 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId, ReportState } from "@pivot/extension-api";
-import type { InboxHow, InboxReportRef, PlanCriterionStatus, PlanLedgerEntry, PlanValue } from "./api.ts";
+import type { InboxHow, InboxReportRef, PlanJudgement, PlanLedgerEntry, PlanValue } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -369,9 +369,9 @@ export type TicketRecordValue = {
   // A change the Executor proposed to Main. It never becomes the card by itself: Main reviews it and writes a revision
   // through its own `plan` call. Kept apart from `planProposal`, which a person decides.
   executorPlanProposal?: PlanValue;
-  // The ready Report's verdict per Assignment, keyed by the Assignment number: the criteria of the card that Assignment
-  // started with, kept apart from the card so a later revision neither inherits nor loses it.
-  planJudgements?: Record<string, { rev: number; at: number; results: Record<string, PlanCriterionStatus> }>;
+  // Each Assignment's ready-Report judgement, keyed by the Assignment number: its request (the fixed criteria and the
+  // working directory) and the verdict, kept apart from the card so a later revision neither inherits nor loses it.
+  planJudgements?: Record<string, PlanJudgement>;
   // Follow-ups that arrived after the newest Assignment ended but shared no word with the approved card's goal: no
   // Assignment opened for them. Kept in arrival order, each with its trigger's identity; an approved revision whose
   // goal promises a message resumes the Ticket with that one, and the rest wait for later revisions.

@@ -104,11 +104,11 @@ test("a ready Report judges the card's command criterion and records the verdict
       const ticketId = page.items[0]?.ticketId;
       if (ticketId === undefined) return undefined;
       const view = await core.read({ kind: "ticket", ticketId });
-      return view?.planJudgements?.["1"] === undefined ? undefined : view;
+      return view?.planJudgements?.["1"]?.status === "done" ? view : undefined;
     }, "the ready Report's judgement");
     assert.equal(judged.plan?.state, "approved");
     assert.deepEqual(judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]), [["C1", "met"]]);
-    assert.deepEqual(judged.planJudgements?.["1"]?.results, { C1: "met" });
+    assert.deepEqual(judged.planJudgements?.["1"]?.results, { C1: { status: "met" } });
     assert.equal(judged.planJudgements?.["1"]?.rev, judged.plan?.rev);
   } finally {
     await host.close();

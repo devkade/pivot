@@ -32,6 +32,7 @@ export const FAILPOINTS = [
   "outbox.after-attempt-commit",
   "outbox.after-send",
   "outbox.after-status-commit",
+  "judge.after-run",
   "recovery.before-assignments",
   "recovery.before-start",
   "recovery.after-assignments",

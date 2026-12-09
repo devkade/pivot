@@ -21,7 +21,7 @@ import {
 // stop-between-commit-and-hand-over case is in receive-deliver-to.test.ts.
 // The plan points fire only in a story whose Main writes a card after create_ticket, or whose person decides one;
 // plan.test.ts crashes at each and the SIGKILL K-P1 point kills a real child at plan.after-commit.
-const PLAN_POINTS: readonly FailpointName[] = ["plan.before-commit", "plan.after-commit", "planDecision.before-commit", "planDecision.after-commit"];
+const PLAN_POINTS: readonly FailpointName[] = ["plan.before-commit", "plan.after-commit", "planDecision.before-commit", "planDecision.after-commit", "judge.after-run"];
 const POINTS = FAILPOINTS.filter((name) => !name.startsWith("recovery.") && name !== "receive.after-handover-commit" && !PLAN_POINTS.includes(name));
 
 for (const point of POINTS) {
@@ -113,7 +113,9 @@ for (const chain of [CASCADE_CHAIN, CASCADE_SWAPPED]) {
         await fell(pivot, crash);
       } catch (error) {
         await crash.hit;
-        assert.equal((error as Error).message, "storage lost (injected crash)", `startPivot rejected for a reason other than the injected crash at ${point}`);
+        // The recovery pass after the crash may reach its next commit first and report the failed session around the same
+        // injected storage error; either shape proves the kill landed at this point.
+        assert.match((error as Error).message, /storage lost \(injected crash\)|Session failed after a storage error/, `startPivot rejected for a reason other than the injected crash at ${point}`);
       }
     }
 

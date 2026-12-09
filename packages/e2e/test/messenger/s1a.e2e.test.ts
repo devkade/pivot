@@ -296,6 +296,16 @@ test("S1a step 12: a failed storage session reopens, and replaying the Trigger m
     await withTimeout(failed.promise, "the session to end failed");
     armed = false;
     await withTimeout(reopened.promise, "the reopen");
+    // The reopen's catch-up delivers the second message; wait for that turn so the replay's count is measured after it.
+    await withTimeout(
+      (async () => {
+        for (;;) {
+          if (main.calls.some((seen) => seen.text.includes("second message"))) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      })(),
+      "the catch-up of the second message",
+    );
 
     const mainCalls = main.calls.length;
     await discord.replay(ask);
