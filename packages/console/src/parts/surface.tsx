@@ -69,7 +69,7 @@ function countNodes(value: unknown): number {
 }
 
 /** Why a stored surface does not read. The frame draws the whole-surface fallback and traces this reason. */
-export type SurfaceRefusal =
+type SurfaceRefusal =
   | { readonly reason: "messages" }
   | { readonly reason: "bytes"; readonly bytes: number }
   | { readonly reason: "catalog"; readonly found: string }
@@ -80,7 +80,7 @@ export type SurfaceRefusal =
   | { readonly reason: "graph" };
 
 /** A stored surface read, or why it did not: both name the surface and the catalog for the fallback's trace. */
-export type SurfaceReading =
+type SurfaceReading =
   | { readonly ok: true; readonly surface: Surface; readonly surfaceId: string; readonly catalogId: string }
   | { readonly ok: false; readonly refusal: SurfaceRefusal; readonly surfaceId: string; readonly catalogId: string };
 
@@ -120,7 +120,7 @@ function traceFallback(reading: Extract<SurfaceReading, { readonly ok: false }>)
  * The stored surface read, or why the frame draws its fallback: three messages, the one catalog this page knows, known
  * components, every binding resolved, and the root reaching each child inside the core's limits.
  */
-export function readSurfaceMessages(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): SurfaceReading {
+function inspectSurfaceMessages(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): SurfaceReading {
   const created = messages?.find((message) => message.createSurface !== undefined)?.createSurface;
   const surfaceId = created?.surfaceId ?? "unknown";
   const stored = created?.catalogId ?? catalogId;
@@ -172,6 +172,20 @@ export function readSurfaceMessages(messages: SurfaceMessages | undefined, catal
   };
   if (!visit("root", 1)) return refuse({ reason: "graph" });
   return { ok: true, surface: { data: dataValue, components }, surfaceId, catalogId: stored };
+}
+
+// A stored surface never changes: the server re-sends the same message array and a row redraws on every store change,
+// so one reading is kept per array. The catalog and the registry names are part of the key, because one frame may draw
+// more than one catalog and a test may read the same messages against another registry.
+const READINGS = new WeakMap<SurfaceMessages, { readonly catalogId: string; readonly known: string; readonly reading: SurfaceReading }>();
+
+function readSurfaceMessages(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): SurfaceReading {
+  const knownKey = known.join("\u0000");
+  const cached = messages === undefined ? undefined : READINGS.get(messages);
+  if (cached !== undefined && cached.catalogId === catalogId && cached.known === knownKey) return cached.reading;
+  const reading = inspectSurfaceMessages(messages, catalogId, known);
+  if (messages !== undefined) READINGS.set(messages, { catalogId, known: knownKey, reading });
+  return reading;
 }
 
 /** The surface a stored message list carries, or `undefined` when it is not one this page can draw. */
