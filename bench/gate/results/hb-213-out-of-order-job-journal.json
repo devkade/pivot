@@ -1,0 +1,24 @@
+{
+ "name": "hb-213-out-of-order-job-journal",
+ "kind": "harbor",
+ "src": "data/harness-bench/items/213-out-of-order-job-journal",
+ "workdir": "/workspace",
+ "oracle": 1,
+ "oracle_seconds": 55.5,
+ "oracle_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-213-out-of-order-job-journal__oracle",
+  "log": "bench/gate/logs/hb-213-out-of-order-job-journal__oracle.log",
+  "trial": "gate-jobs/hb-213-out-of-order-job-journal__oracle/hb-213-out-of-order-job-journal__YPKUmsy"
+ },
+ "nop": 0,
+ "nop_seconds": 53.5,
+ "nop_detail": {
+  "rc": 0,
+  "verifier_errors": [],
+  "job": "gate-jobs/hb-213-out-of-order-job-journal__nop",
+  "log": "bench/gate/logs/hb-213-out-of-order-job-journal__nop.log",
+  "trial": "gate-jobs/hb-213-out-of-order-job-journal__nop/hb-213-out-of-order-job-journal__byMYqa9"
+ }
+}

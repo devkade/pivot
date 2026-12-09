@@ -238,5 +238,11 @@
   "kind": "harbor",
   "src": "data/harness-bench/items/121-three-way-invoice-match",
   "workdir": "/workspace"
+ },
+ {
+  "name": "hb-213-out-of-order-job-journal",
+  "kind": "harbor",
+  "src": "data/harness-bench/items/213-out-of-order-job-journal",
+  "workdir": "/workspace"
  }
 ]
