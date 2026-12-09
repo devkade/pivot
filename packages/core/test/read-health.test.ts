@@ -33,6 +33,31 @@ test("RH2: the board mirrors the messenger when it reports degraded and down; th
   });
 });
 
+test("RH4: two reports for one part key come out as one entry, and the worse status wins", TEST_OPTIONS, async () => {
+  await withReads({}, async ({ pivot }) => {
+    const connection = `${pivot.messenger.name}/connection`;
+    // A surface built from two halves (a TriggerAPI and a ChannelAPI) can report the same part twice: one row per key.
+    const cases = [
+      { first: "ok", second: "degraded", kept: { status: "degraded", updatedAt: T0 + 1 } },
+      { first: "degraded", second: "down", kept: { status: "down", updatedAt: T0 + 1 } },
+      { first: "down", second: "degraded", kept: { status: "down", updatedAt: T0 } },
+      { first: "down", second: "ok", kept: { status: "down", updatedAt: T0 } },
+    ] as const;
+    for (const { first, second, kept } of cases) {
+      Object.assign(pivot.messenger, {
+        health: (): HealthEntry[] => [
+          { key: "connection", status: first, detail: first, updatedAt: T0 },
+          { key: "connection", status: second, detail: second, updatedAt: T0 + 1 },
+        ],
+      });
+      const board = await pivot.core.read({ kind: "health" });
+      const rows = board.filter((entry) => entry.key === connection);
+      assert.equal(rows.length, 1, "one row for the one part");
+      assert.deepEqual(rows[0], { key: connection, ...kept, detail: kept.status }, "the worse report is the one kept, with its own detail");
+    }
+  });
+});
+
 test("RH3: mainCompactionEntry maps no state and no failure to ok, a failure to degraded with its trigger", () => {
   const ok = { key: "core/main-compaction", status: "ok", updatedAt: T0 };
   assert.deepEqual({ ...mainCompactionEntry(undefined, T0), detail: undefined }, { ...ok, detail: undefined });
