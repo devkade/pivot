@@ -501,3 +501,41 @@ test("a Resume whose message shares the card's goal opens the next Assignment at
     }, "the resumed Assignment");
   });
 });
+
+test("an Executor's proposal never becomes the card on its own", OPTIONS, async () => {
+  let ref = "";
+  let planId = "";
+  let expectCreate = false;
+  const exec = scripted((last) => {
+    if (last.role === "toolResult" && last.text.startsWith("plan ")) return call("report", { state: "ready", text: "proposed", evidence: "checked" });
+    if (last.role === "toolResult") return say("done");
+    return call("plan", STRONGER);
+  });
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      ref = trigger.ref;
+      expectCreate = true;
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult" && expectCreate) {
+      const found = planIdOf(last.text);
+      if (found !== undefined) {
+        planId = found;
+        expectCreate = false;
+        return call("create_ticket", { triggerRef: ref, brief: BRIEF, planId });
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, exec, builtin: builtinHome(), planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    await waitForValue(async () => (exec.calls.some((seen) => seen.role === "toolResult" && seen.text.includes("proposed to Main")) ? true : undefined), "the proposal");
+    const id = (await core.read({ kind: "tickets", limit: 1 })).items[0]!.ticketId;
+    const view = await core.read({ kind: "ticket", ticketId: id });
+    assert.equal(view?.plan?.rev, 1, "the creation card is still the only one");
+    assert.equal(view?.plan?.state, "approved");
+    assert.equal(view?.planProposal, undefined, "an Executor's proposal is not Main's pending revision");
+  });
+});
