@@ -67,8 +67,9 @@ export const KILL_POINTS: readonly KillPoint[] = [
   },
   { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
   { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
-  // P1: the card commit landed, then the process died inside the plan tool before its result. Recovery must find the
-  // same revision, not a second one.
+  // P1: the card revision's commit landed, then the process died inside the plan tool before its result. Recovery must
+  // find the same revision, not a second one. The e2e kit opens the Ticket with its own approved card (planApproval off,
+  // the fixture's mode), so the effective card stays rev 1 while the scenario's card waits as the proposal.
   {
     id: "K-P1",
     row: "CP-P1",
@@ -79,8 +80,8 @@ export const KILL_POINTS: readonly KillPoint[] = [
       assert.ok(plans.length >= 1, "a recover phase read the stored card");
       for (const plan of plans) {
         assert.equal(plan.rev, 1, "the card committed before the SIGKILL is still rev 1");
-        assert.equal(plan.state, "proposed");
-        assert.equal(plan.approval, "on");
+        assert.equal(plan.state, "approved");
+        assert.equal(plan.approval, "off");
       }
     },
   },

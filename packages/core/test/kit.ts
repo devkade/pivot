@@ -573,16 +573,24 @@ function planBeforeCreate(factory: FauxResponseFactory): FauxResponseFactory {
     }
     const response = await factory(context, options, state, model);
     const creates: AssistantMessage["content"][number][] = [];
+    const others: AssistantMessage["content"][number][] = [];
     for (const part of response.content) {
-      if (part.type !== "toolCall" || part.name !== "create_ticket") continue;
-      if ("planId" in part.arguments && part.arguments.planId !== undefined) continue;
+      if (part.type !== "toolCall" || part.name !== "create_ticket") {
+        others.push(part);
+        continue;
+      }
+      if ("planId" in part.arguments && part.arguments.planId !== undefined) {
+        others.push(part);
+        continue;
+      }
       creates.push(part);
     }
     if (creates.length === 0) return response;
     const calls = creates.filter((part) => part.type === "toolCall");
     pending = calls.map((part) => part.arguments);
+    // The turn's other calls stay in it: only the creates wait for the card they are given.
     return fauxAssistantMessage(
-      calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments))),
+      [...others, ...calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments)))],
       { stopReason: "toolUse" },
     );
   };

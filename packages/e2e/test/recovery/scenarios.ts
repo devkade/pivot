@@ -140,6 +140,7 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
 // P1: the card Main writes for the hello.txt ask. Artifact-only, so the stored criterion is the one a settle check will
 // judge in P2; nothing judges it yet.
 const PLAN_CARD = {
+  title: "Write hello.txt",
   goal: "Write hello.txt containing hi",
   inputs: ["the ask"],
   deliverables: [{ path: "hello.txt", kind: "file" }],
@@ -163,7 +164,8 @@ export function planMainRouter(messages: readonly Msg[]): AssistantMessage {
   if (last.role === "toolResult" && planTicket !== undefined && last.text.startsWith("message ")) {
     const ticketId = planTicket;
     planTicket = undefined;
-    return call("plan", { ticketId, ...PLAN_CARD });
+    // The e2e kit's plan shim already opened the Ticket from its own card (rev 1); this is the card the scenario writes.
+    return call("plan", { ticketId, rev: 1, ...PLAN_CARD });
   }
   return mainRouter(messages);
 }

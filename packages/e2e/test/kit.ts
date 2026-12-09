@@ -135,30 +135,40 @@ export function planBeforeCreate(factory: FauxResponseFactory): FauxResponseFact
   let pending: JsonObject[] = [];
   return async (context, options, state, model) => {
     const last = context.messages.findLast((message) => (message.role as string) !== "system");
-    const lastText = last === undefined ? "" : textOf(last);
     if (pending.length > 0 && last?.role === "toolResult") {
-      const planId = /^plan (plan-\S+) rev /.exec(lastText)?.[1];
-      if (planId !== undefined) {
+      // Each pending create is answered by its own plan's result, in order: two creates in one turn must not share a card.
+      const plans = context.messages.filter((message) => message.role === "toolResult" && /^plan plan-\S+ rev /.test(textOf(message))).slice(-pending.length);
+      if (plans.length === pending.length) {
         const batch = pending;
         pending = [];
         return fauxAssistantMessage(
-          batch.map((args) => fauxToolCall("create_ticket", { ...args, planId })),
+          batch.map((args, index) => {
+            const planId = /^plan (plan-\S+)/.exec(textOf(plans[index]!))![1]!;
+            return fauxToolCall("create_ticket", { ...args, planId });
+          }),
           { stopReason: "toolUse" },
         );
       }
     }
     const response = await factory(context, options, state, model);
     const creates: AssistantMessage["content"][number][] = [];
+    const others: AssistantMessage["content"][number][] = [];
     for (const part of response.content) {
-      if (part.type !== "toolCall" || part.name !== "create_ticket") continue;
-      if ("planId" in part.arguments && part.arguments.planId !== undefined) continue;
+      if (part.type !== "toolCall" || part.name !== "create_ticket") {
+        others.push(part);
+        continue;
+      }
+      if ("planId" in part.arguments && part.arguments.planId !== undefined) {
+        others.push(part);
+        continue;
+      }
       creates.push(part);
     }
     if (creates.length === 0) return response;
     const calls = creates.filter((part) => part.type === "toolCall");
     pending = calls.map((part) => part.arguments);
     return fauxAssistantMessage(
-      calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments))),
+      [...others, ...calls.map((part) => fauxToolCall("plan", planInputFor(part.arguments)))],
       { stopReason: "toolUse" },
     );
   };
