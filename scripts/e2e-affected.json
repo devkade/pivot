@@ -38,6 +38,17 @@
     },
     {
       "paths": [
+        "packages/core/src/plan.ts",
+        "packages/core/src/plan-approval.ts",
+        "packages/core/src/plan-judge.ts"
+      ],
+      "suites": [
+        "plan"
+      ],
+      "reason": "the suite that opens a Ticket from a card and waits for its ready-Report judgement"
+    },
+    {
+      "paths": [
         "packages/e2e/test/stop/**"
       ],
       "suites": [
