@@ -2,7 +2,7 @@
 // data model, and drop the whole surface when anything is outside the catalog. A catalog supplies a component registry;
 // the frame never draws a component itself, so a new surface adds a registry, not a second renderer.
 import type { ReactNode } from "react";
-import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceValue } from "../state/types.ts";
+import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceUnreadable, SurfaceValue } from "../state/types.ts";
 
 // The caps the core enforces on one stored surface, copied because the page bundles no core code: any surface over one
 // is tampered or older data. `report-catalog.test.ts` fails when these drift from the core's `SURFACE_LIMITS`.
@@ -108,12 +108,13 @@ const describe = (refusal: SurfaceRefusal): string => {
 const TRACED = new Set<string>();
 
 /** One line in the browser console: the trace a fallback leaves outside the page. */
-function traceFallback(reading: Extract<SurfaceReading, { readonly ok: false }>): void {
-  const reason = describe(reading.refusal);
-  const key = `${reading.surfaceId}\u0000${reading.catalogId}\u0000${reason}`;
+function traceFallback(trace: { readonly report?: string; readonly surfaceId: string; readonly catalogId: string; readonly reason: string }): void {
+  // The Report the row draws is the identity: two unreadable Reports whose stored ids could not be read are still two
+  // traces, and a redraw of one Report is one.
+  const key = `${trace.report ?? trace.surfaceId}\u0000${trace.catalogId}\u0000${trace.reason}`;
   if (TRACED.has(key)) return;
   TRACED.add(key);
-  console.warn(`[pivot console] surface fallback surface=${reading.surfaceId} catalog=${reading.catalogId} reason=${reason}`);
+  console.warn(`[pivot console] surface fallback surface=${trace.surfaceId} catalog=${trace.catalogId} reason=${trace.reason}${trace.report === undefined ? "" : ` report=${trace.report}`}`);
 }
 
 /**
@@ -201,10 +202,18 @@ export function SurfaceFrame<T>(props: {
   readonly registry: SurfaceRegistry<T>;
   readonly context: T;
   readonly fallback: ReactNode;
+  /** The core already refused the stored surface: its id and why. The frozen payload is never read or drawn. */
+  readonly unreadable?: SurfaceUnreadable;
+  /** The Report's own key, so the trace names one Report when the stored surface id is gone. */
+  readonly traceKey?: string;
 }): ReactNode {
+  if (props.unreadable !== undefined) {
+    traceFallback({ surfaceId: props.unreadable.surfaceId ?? "unknown", catalogId: props.catalogId, reason: props.unreadable.reason, ...(props.traceKey === undefined ? {} : { report: props.traceKey }) });
+    return props.fallback;
+  }
   const reading = readSurfaceMessages(props.messages, props.catalogId, Object.keys(props.registry));
   if (!reading.ok) {
-    traceFallback(reading);
+    traceFallback({ surfaceId: reading.surfaceId, catalogId: reading.catalogId, reason: describe(reading.refusal), ...(props.traceKey === undefined ? {} : { report: props.traceKey }) });
     return props.fallback;
   }
   const surface = reading.surface;

@@ -11,7 +11,7 @@ import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
-import { type ReadFile, ReportPicture } from "./picture.tsx";
+import { type ReadFile, ReportPicture, UnreadablePicture } from "./picture.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
@@ -241,12 +241,14 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      {row.reportSurface === undefined && row.reportSurfaceUnreadable !== true ? (
+      {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
         <>
           <div className={REPORT_TEXT_CLASS}>
             <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
           </div>
-          {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
+          {row.reportPicture === undefined
+            ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
+            : <ReportPicture picture={row.reportPicture} ticketId={row.reportTicketId} readFile={readFile} />}
           {row.reportEvidence && (
             <details className="report-evidence">
               <summary className={SUMMARY_CLASS}>근거</summary>
@@ -255,7 +257,16 @@ function ReportRow({ row, now, markdownKey, readFile }: RowProps & { readonly re
           )}
         </>
       ) : (
-        <ReportSurface messages={row.reportSurface} text={row.reportBody ?? text} evidence={row.reportEvidence} ticketId={row.reportTicketId} readFile={readFile} markdownKey={markdownKey} />
+        <ReportSurface
+          messages={row.reportSurface}
+          unreadable={row.reportSurfaceUnreadable}
+          traceKey={row.key ?? row.id}
+          text={row.reportBody ?? text}
+          evidence={row.reportEvidence}
+          ticketId={row.reportTicketId}
+          readFile={readFile}
+          markdownKey={markdownKey}
+        />
       )}
     </div>
   );

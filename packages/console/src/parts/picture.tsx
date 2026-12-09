@@ -461,6 +461,15 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
   );
 }
 
+/** The note a picture outside the nine draws: the card names its kind instead of rendering nothing. */
+export function UnreadablePicture({ type }: { readonly type: string }) {
+  return (
+    <Figure kind="unknown">
+      <p className="m-0 text-xs text-faint">{`표시할 수 없는 그림입니다 (${type}).`}</p>
+    </Figure>
+  );
+}
+
 /** The picture a Report carries, drawn by its kind; a type outside the nine is named rather than dropped. */
 export function ReportPicture({ picture, ticketId, readFile }: { readonly picture: Picture; readonly ticketId?: string; readonly readFile?: ReadFile }) {
   // The stored type, before the union narrows: the default branch is the one place it can be outside the nine.
@@ -488,10 +497,6 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
       return <FilePicture picture={picture} ticketId={ticketId} readFile={readFile} />;
     default:
       // Older or tampered storage can carry a type outside the nine the core validates: name it, never vanish.
-      return (
-        <Figure kind="unknown">
-          <p className="m-0 text-xs text-faint">{`표시할 수 없는 그림입니다 (${type}).`}</p>
-        </Figure>
-      );
+      return <UnreadablePicture type={type} />;
   }
 }

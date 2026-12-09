@@ -1,6 +1,7 @@
 // The Report macro: the lead and every part the core lowered in #165's order, the display-only next choices, and the
 // whole-surface fallback when a component or a path is outside the report catalog.
 import assert from "node:assert/strict";
+import { reportOf } from "@pivot/core";
 import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
@@ -112,6 +113,36 @@ test("a fallback leaves one trace naming the surface id, the catalog and the rea
   assert.match(warnings[0] ?? "", /surface=report:T1:1/);
   assert.match(warnings[0] ?? "", /catalog=https:\/\/example\.org\/pivot\/catalogs\/report\/v1/);
   assert.match(warnings[0] ?? "", /reason=component:Ghost/);
+});
+
+test("a stored surface the core refused is traced with its id and the Report that fell back", () => {
+  // The real read boundary: the core refuses the stored surface and serves only its id and reason.
+  const refused = {
+    messages: [
+      { version: "1.0", createSurface: { surfaceId: "report:T2:9", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+      { version: "1.0", updateComponents: { surfaceId: "report:T2:9", components: [{ id: "root", component: "Mystery" }] } },
+      { version: "1.0", updateDataModel: { surfaceId: "report:T2:9", path: "/", value: { content: {} } } },
+    ],
+  };
+  const served = reportOf({ ticketId: "T2", state: "ready", text: "fallback summary", evidence: "fallback evidence", seq: 9, at: 1, surface: refused }).report;
+  const messages = served?.surface?.messages;
+  assert.equal(served?.surface, undefined, "the refused payload never reaches the page");
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => {
+    warnings.push(parts.map((part) => String(part)).join(" "));
+  };
+  try {
+    const root = draw(createElement(part.ReportSurface, { messages, unreadable: served?.surfaceUnreadable, traceKey: "9.1", text: served?.text ?? "", evidence: served?.evidence }));
+    assert.match(root.textContent, /fallback summary/);
+    assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /surface=report:T2:9/);
+  assert.match(warnings[0] ?? "", /reason=invalid/);
+  assert.match(warnings[0] ?? "", /report=9\.1/);
 });
 
 test("a missing surface falls back to the summary and evidence with a note", () => {

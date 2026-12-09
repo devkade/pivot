@@ -8,7 +8,7 @@ import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
-import type { Picture, SurfaceComponent, SurfaceMessages } from "../state/types.ts";
+import type { Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
 const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
 
@@ -206,8 +206,12 @@ function Fallback({ text, evidence, markdownKey }: { readonly text: string; read
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
-export function ReportSurface({ messages, text, evidence, ticketId, readFile, markdownKey = "" }: {
+export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "" }: {
   readonly messages: SurfaceMessages | undefined;
+  /** The core refused the stored surface: its id and why, never its payload. */
+  readonly unreadable?: SurfaceUnreadable;
+  /** The Report's own key, so the fallback trace names one Report and not a shared surface id. */
+  readonly traceKey?: string;
   readonly text: string;
   readonly evidence?: string;
   readonly ticketId?: string;
@@ -217,6 +221,8 @@ export function ReportSurface({ messages, text, evidence, ticketId, readFile, ma
   return (
     <SurfaceFrame
       messages={messages}
+      unreadable={unreadable}
+      traceKey={traceKey}
       catalogId={REPORT_CATALOG}
       registry={REPORT_REGISTRY}
       context={{ ticketId, readFile, markdownKey }}

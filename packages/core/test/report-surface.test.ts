@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
-import { checkReportParts, lowerReportSurface, readReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
+import { checkReportParts, lowerReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
+import { checkSurface } from "../src/surface-schema.ts";
 
 const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
 
@@ -94,9 +95,9 @@ test("a lowered surface is three v1.0 messages in the fixed order", () => {
 
 test("a stored surface reads back only when it is the one Report surface", () => {
   const surface = lowerReportSurface({ ticketId: "T1", seq: 4, text: "done", evidence: null, parts: undefined, picture });
-  assert.equal(readReportSurface(surface)?.messages.length, 3);
-  assert.equal(readReportSurface({ messages: [] }), undefined);
-  assert.equal(readReportSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }), undefined);
+  assert.equal(checkSurface(surface, "report")?.messages.length, 3);
+  assert.equal(checkSurface({ messages: [] }, "report"), undefined);
+  assert.equal(checkSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }, "report"), undefined);
 });
 
 test("every picture kind lowers to the same one Picture part", () => {

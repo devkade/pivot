@@ -1,6 +1,7 @@
 // A Report's A2UI surface in the built page against the real host: every Report component in the core's order, an
 // option's preview, and the whole-surface fallback when a component is outside this page's catalog.
 import assert from "node:assert/strict";
+import { reportOf } from "@pivot/core";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -60,12 +61,8 @@ const full = {
   ],
 };
 
-// A stored surface that no longer reads is dropped by the core, which sends this flag instead. The page must draw the
-// whole-surface fallback, never a regenerated surface.
-const unreadable = { surfaceUnreadable: true } as const;
-
-// A surface the page cannot read (a component outside its registry): the row falls back and the browser console gets
-// one trace naming the surface, the catalog and the reason.
+// A stored surface the core refuses (a component outside the report catalog): the core serves its id and the reason
+// instead of the payload, the row falls back, and the browser console gets one trace naming the Report.
 const ghost = {
   messages: [
     { version: "1.0", createSurface: { surfaceId: "report:T1:3", catalogId: CATALOG } },
@@ -82,6 +79,16 @@ const ghost = {
     { version: "1.0", updateDataModel: { surfaceId: "report:T1:3", path: "/", value: { content: { lead: "unreadable" } } } },
   ],
 };
+
+// Every entry is served through the core's own stored-entry reader (`reportOf`), so what the page receives is what a
+// real host would send for the stored data.
+const served = (id: string, seq: number, text: string, data: Record<string, unknown>) => ({
+  id,
+  at: AT,
+  kind: "report",
+  text,
+  ...reportOf({ ticketId: "T1", state: "ready", text, seq, at: AT, ...data }),
+});
 
 async function shot(page: Page, name: string, row: string): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
@@ -103,9 +110,10 @@ for (const { viewport, name } of viewports) {
       tickets: [{ ticketId: "T1", title: "Draw the surface", status: "working", updatedAt: AT }],
       entries: {
         T1: [
-          { id: "r1", at: AT, kind: "report", text: "Report: surface.", report: { state: "ready", text: "The build passes.", evidence: "the whole test log", ticketId: "T1", surface: full } },
-          { id: "r2", at: AT + 1, kind: "report", text: "Report: unreadable.", report: { state: "ready", text: "An unreadable surface keeps this summary.", ticketId: "T1", ...unreadable } },
-          { id: "r3", at: AT + 2, kind: "report", text: "Report: ghost.", report: { state: "ready", text: "A surface the page cannot read keeps this summary.", ticketId: "T1", surface: ghost } },
+          served("r1", 1, "Report: surface.", { text: "The build passes.", evidence: "the whole test log", surface: full }),
+          served("r2", 2, "Report: unreadable.", { text: "An unreadable surface keeps this summary.", surface: { messages: [] } }),
+          served("r3", 3, "Report: ghost.", { text: "A surface the core cannot read keeps this summary.", surface: ghost }),
+          served("r4", 4, "Report: holo.", { text: "A legacy Report with an unreadable picture.", evidence: "the whole test log", picture: { type: "holo", lines: [] } }),
         ],
       },
     });
@@ -131,8 +139,8 @@ for (const { viewport, name } of viewports) {
         assert.match(fallbackText, /구조화된 부분을 표시할 수 없습니다/);
         assert.equal(await page.locator(`${fallback} .report-surface`).count(), 0, "an unreadable surface is not half-drawn");
 
-        // The page's own refusal leaves a trace outside the page: reload so the console listener below sees a first
-        // draw of the surface this page cannot read.
+        // The core's refusal leaves a trace outside the page once per Report, naming the stored id and the reason:
+        // reload so the console listener below sees the first draw.
         const warnings: string[] = [];
         const listener = (message: { type(): string; text(): string }): void => {
           if (message.type() === "warning") warnings.push(message.text());
@@ -143,10 +151,19 @@ for (const { viewport, name } of viewports) {
         await page.waitForSelector(ghostRow);
         assert.match((await page.textContent(ghostRow)) ?? "", /구조화된 부분을 표시할 수 없습니다/);
         assert.ok(
-          warnings.some((line) => line.includes("surface=report:T1:3") && line.includes("reason=component:Ghost")),
+          warnings.some((line) => line.includes("surface=report:T1:3") && line.includes("reason=invalid") && line.includes("report=r3")),
           `the fallback is traced in the console: ${warnings.join("; ")}`,
         );
+        assert.ok(
+          warnings.some((line) => line.includes("surface=unknown") && line.includes("reason=invalid") && line.includes("report=r2")),
+          `a refused surface with no readable id is traced by its Report: ${warnings.join("; ")}`,
+        );
         page.off("console", listener);
+
+        // A legacy Report with a picture kind the core refuses still names it in the page.
+        const holoRow = `${TICKET} .row.report[data-row-key="r4"]`;
+        await page.waitForSelector(holoRow);
+        assert.match((await page.textContent(holoRow)) ?? "", /표시할 수 없는 그림입니다 \(holo\)/);
         await shot(page, `report-surface-${name}`, row);
       } finally {
         await context.close();
