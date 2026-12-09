@@ -159,16 +159,66 @@ interface ParsedDetail {
   readonly outcome?: { readonly state: string; readonly at: string; readonly text: string };
   readonly questions: readonly (ListedQuestion & { readonly askedAt: string })[];
   readonly moreQuestions: number;
+  readonly plan?: ParsedPlan;
+  readonly planProposal?: ParsedPlan;
+}
+
+// The card lines `view-text.ts` writes: a plan/plan proposal header, then its indented fields and one line per criterion.
+export interface ParsedPlan {
+  readonly ticketId: string;
+  readonly rev: number;
+  readonly state: string;
+  readonly approvedBy?: string;
+  readonly title: string;
+  readonly goal: string;
+  readonly deliverables: string;
+  readonly criteria: readonly { readonly id: string; readonly kind: string; readonly required: boolean; readonly status: string; readonly statement: string }[];
 }
 
 const DETAIL_QUESTION = /^question: (\S+) \((blocking|non-blocking)\) asked (\S+): (.*)$/;
+const DETAIL_PLAN = /^(plan|plan proposal): (\S+) rev (\d+) (\w+)(?: by (\w+))?$/;
+const DETAIL_PLAN_FIELD = /^ {2}(title|goal|deliverables): (.*)$/;
+const DETAIL_PLAN_CRITERION = /^ {2}criterion (\S+) \((command|artifact|owner), (required|optional)\): (\w+); (.*)$/;
 
 export function parseTicketDetail(text: string): ParsedDetail {
   const lines = text.split("\n");
   const head = ITEM.exec(lines[0] ?? "");
   if (!head) throw new Error(`unrecognised detail header: ${lines[0]}`);
   const detail: Record<string, unknown> = { ticketId: ticketIdFrom(head[1]!), status: head[2], title: head[3], questions: [], moreQuestions: 0 };
+  // The plan block being read, if the line belongs to one; its fields and criteria append to it.
+  let card:
+    | { ticketId: string; rev: number; state: string; approvedBy?: string; title: string; goal: string; deliverables: string; criteria: ParsedPlan["criteria"][number][] }
+    | undefined;
   for (const line of lines.slice(1)) {
+    const planHead = DETAIL_PLAN.exec(line);
+    if (planHead) {
+      card = {
+        ticketId: planHead[2]!,
+        rev: Number(planHead[3]),
+        state: planHead[4]!,
+        ...(planHead[5] === undefined ? {} : { approvedBy: planHead[5] }),
+        title: "",
+        goal: "",
+        deliverables: "",
+        criteria: [],
+      };
+      detail[planHead[1] === "plan" ? "plan" : "planProposal"] = card;
+      continue;
+    }
+    if (card !== undefined) {
+      const field = DETAIL_PLAN_FIELD.exec(line);
+      if (field) {
+        if (field[1] === "title") card.title = field[2]!;
+        else if (field[1] === "goal") card.goal = field[2]!;
+        else card.deliverables = field[2]!;
+        continue;
+      }
+      const criterion = DETAIL_PLAN_CRITERION.exec(line);
+      if (criterion) {
+        card.criteria.push({ id: criterion[1]!, kind: criterion[2]!, required: criterion[3] === "required", status: criterion[4]!, statement: criterion[5]! });
+        continue;
+      }
+    }
     const stage = /^stage: (\S+)$/.exec(line);
     const threads = /^threads: (.*)$/.exec(line);
     const times = /^started: (\S+); updated: (\S+); assignments: (\d+)$/.exec(line);

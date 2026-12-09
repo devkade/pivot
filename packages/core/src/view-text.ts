@@ -140,6 +140,25 @@ export function formatPage(page: TicketPage, timeZone: string = DEFAULT_TIME_ZON
   return lines.join("\n");
 }
 
+// Main reads a Ticket's contract from the same text a person does: the card it wrote (or the proposal waiting on it), its
+// criteria and each one's judged status. The effective card is what completion is measured against, so it comes first.
+function planLines(label: "plan" | "plan proposal", view: TicketView): string[] {
+  const card = label === "plan" ? view.plan : view.planProposal;
+  if (card === undefined) return [];
+  const lines = [
+    `${label}: ${view.ticketId} rev ${card.rev} ${card.state}${card.approvedBy === undefined ? "" : ` by ${card.approvedBy}`}`,
+    `  title: ${clip(card.title, CARD_TEXT_MAX)}`,
+    `  goal: ${clip(card.goal, CARD_TEXT_MAX)}`,
+    `  deliverables: ${card.deliverables.map((item) => `${item.path} (${item.kind}${item.mustExist ? "" : ", optional"})`).join(", ")}`,
+  ];
+  for (const criterion of card.criteria) {
+    lines.push(
+      `  criterion ${criterion.id} (${criterion.kind}, ${criterion.required ? "required" : "optional"}): ${criterion.status}; ${clip(criterion.statement, CARD_TEXT_MAX)}`,
+    );
+  }
+  return lines;
+}
+
 /**
  * The detail text of `read_tickets`: one Ticket, its own texts whole, one line per field. Main asked for this one Ticket, and it already
  * read each report whole when it arrived, so a cut here would only hide what it saw before. What is bounded: the number
@@ -153,6 +172,7 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
     `started: ${isoOf(view.startedAt, timeZone)}; updated: ${isoOf(view.updatedAt, timeZone)}; assignments: ${view.assignments}`,
     `brief: ${flat(view.brief)}`,
   ];
+  if (view.plan !== undefined) head.push(...planLines("plan", view), ...planLines("plan proposal", view));
   if (showsActivity(view)) head.push(`activity: ${activityText(view.activity, now)}`);
   if (view.latestReport) {
     head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt, timeZone)}: ${flat(view.latestReport.text)}`);

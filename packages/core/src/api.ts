@@ -483,6 +483,8 @@ export interface TicketView {
   readonly workingDir?: string;
   /** The plan card and its approval state; absent on a Ticket written before plans existed (which reads as `none`). */
   readonly plan?: PlanValue;
+  /** Main's revision waiting for a person; the effective card above stays what completion is measured against. */
+  readonly planProposal?: PlanValue;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */

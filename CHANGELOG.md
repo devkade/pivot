@@ -15,7 +15,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   a running Ticket; an Executor never writes the card, it proposes to Main. A Resume whose message shares no word with
   the approved card's goal opens no Assignment: the Ticket reads attention until an approved revision promises the
   message, and criteria are judged per Assignment, not inherited (`plan.test.ts`). The console lists the cards waiting
-  for a person above the Ticket list, with one 승인 or 거절 each (`GET/POST /api/plans`).
+  for a person above the Ticket list, with one 승인 or 거절 each (`GET/POST /api/plans`), and `read_tickets` prints the
+  card and any waiting proposal with each criterion's judged status, so Main can read back the contract it wrote.
 
 ### Fixed
 

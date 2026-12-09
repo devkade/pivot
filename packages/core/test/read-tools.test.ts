@@ -265,3 +265,66 @@ test("TL9: read_tickets shows the Ticket's own texts whole: a report, evidence a
   for (const mark of ["brief", "report", "evidence", "outcome", "question"]) assert.ok(text.includes(`end-of-${mark}`), `${mark} reaches Main whole`);
   assert.equal(text.split("\n").length, 9, "each field keeps its own line: a newline inside a text does not start a new one");
 });
+
+test("TL10: the plain text carries the plan card, its criteria and the waiting proposal", () => {
+  const card = {
+    rev: 2,
+    state: "approved",
+    approval: "off",
+    approvedBy: "owner",
+    title: "Remove the sidebar",
+    goal: "Remove the Workspace sidebar from the console",
+    inputs: ["the brief"],
+    deliverables: [{ path: "packages/console/src/app.tsx", kind: "file", mustExist: true }],
+    stop: "no Workspace entry is left",
+    criteria: [
+      { id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["true"] }, required: true, status: "met" },
+      { id: "C2", statement: "a screenshot", kind: "owner", check: { evidence: "png" }, required: false, status: "pending" },
+    ],
+    nonGoals: [],
+    assumptions: [],
+    risks: [],
+    verification: [],
+  };
+  const view = {
+    ticketId: "350a66e0c3d485f6",
+    displayId: "remove-sidebar-350a66e0c3d485f6",
+    status: "working",
+    title: "Remove the sidebar",
+    stage: "open",
+    startThread: undefined,
+    threads: [],
+    startedAt: T0,
+    updatedAt: T0,
+    assignments: 1,
+    brief: "Remove the Workspace sidebar",
+    questions: [],
+  };
+  const withCard = formatTicket({ ...view, plan: card } as never, T0);
+  const parsedCard = parseTicketDetail(withCard).plan;
+  assert.deepEqual(
+    parsedCard && { ticket: parsedCard.ticketId, rev: parsedCard.rev, state: parsedCard.state, by: parsedCard.approvedBy },
+    { ticket: "350a66e0c3d485f6", rev: 2, state: "approved", by: "owner" },
+  );
+  assert.deepEqual(
+    parsedCard?.criteria.map((item) => [item.id, item.kind, item.required, item.status]),
+    [["C1", "command", true, "met"], ["C2", "owner", false, "pending"]],
+  );
+  assert.ok(withCard.includes("plan: 350a66e0c3d485f6 rev 2 approved by owner"));
+  assert.ok(withCard.includes("  criterion C1 (command, required): met; the static checks pass"));
+  assert.ok(withCard.includes("  criterion C2 (owner, optional): pending; a screenshot"));
+  assert.ok(withCard.includes("  deliverables: packages/console/src/app.tsx (file)"));
+  assert.ok(!withCard.includes("plan proposal:"));
+
+  const proposed = { ...card, rev: 3, state: "proposed", approvedBy: undefined };
+  const withProposal = formatTicket({ ...view, plan: card, planProposal: proposed } as never, T0);
+  const parsed = parseTicketDetail(withProposal);
+  assert.equal(parsed.plan?.rev, 2);
+  assert.equal(parsed.planProposal?.rev, 3);
+  assert.equal(parsed.planProposal?.state, "proposed");
+  assert.ok(withProposal.includes("plan proposal: 350a66e0c3d485f6 rev 3 proposed"));
+  assert.ok(withProposal.includes("plan: 350a66e0c3d485f6 rev 2 approved by owner"), "the effective card stays first");
+
+  const plain = formatTicket({ ...view } as never, T0);
+  assert.ok(!plain.includes("plan:"), "a Ticket without a card reads no plan lines");
+});
