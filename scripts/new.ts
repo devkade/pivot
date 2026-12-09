@@ -171,7 +171,9 @@ export function scaffold(kind: string, rest: readonly string[], options: Scaffol
 }
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [kind, ...rest] = process.argv.slice(2);
+  // pnpm passes a caller's `--` to the script, and the documented form writes one (`pnpm run new -- e2e <suite>`).
+  const argv = process.argv.slice(2);
+  const [kind, ...rest] = argv[0] === "--" ? argv.slice(1) : argv;
   try {
     for (const path of scaffold(kind ?? "", rest, { root: process.cwd() })) console.log(`wrote ${path}`);
     console.log("\nnext: `pnpm install`, add the settings entry, then `pnpm --filter @pivot/host run check-config`");
