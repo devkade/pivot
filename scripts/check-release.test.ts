@@ -70,7 +70,7 @@ test("a workspace raised without the pin that names it fails: the 404 a deploy w
   assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@0\.0\.0; the tag's version is 0\.2\.0/);
 });
 
-test("an exact pin still passes when it names the tag's version: the shape v0.3.0 and v0.3.1 shipped", () => {
+test("an exact pin still passes at an npm-era tag, which carries no workspace file", () => {
   const fixture = repo();
   fixture.commit("Release v0.2.0", {
     ...releaseFiles("0.2.0", CHANGELOG_0_2),
@@ -79,6 +79,28 @@ test("an exact pin still passes when it names the tag's version: the shape v0.3.
   fixture.tag("v0.2.0");
   const result = checkRelease(fixture.root, "v0.2.0");
   assert.deepEqual(result.problems, []);
+});
+
+test("an exact pin still passes at a tag that set linkWorkspacePackages: the v0.3.0 and v0.3.1 shape", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "pnpm-workspace.yaml": "linkWorkspacePackages: true\npackages:\n  - packages/*\n",
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "0.2.0" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.deepEqual(checkRelease(fixture.root, "v0.2.0").problems, []);
+});
+
+test("an exact pin fails once the workspace no longer sets linkWorkspacePackages: the pnpm contract", () => {
+  const fixture = repo();
+  fixture.commit("Release v0.2.0", {
+    ...releaseFiles("0.2.0", CHANGELOG_0_2),
+    "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+    "packages/host/package.json": workspaceManifest("@pivot/host", "0.2.0", { "@pivot/core": "0.2.0" }),
+  });
+  fixture.tag("v0.2.0");
+  assert.match(checkRelease(fixture.root, "v0.2.0").problems.join("\n"), /pins @pivot\/core@0\.2\.0; this pnpm workspace links internal packages with workspace:\*/);
 });
 
 test("a `workspace:` pin that names no version passes at any tag: pnpm links the workspace, so it cannot go stale", () => {
