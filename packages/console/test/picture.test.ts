@@ -75,6 +75,12 @@ test("a mermaid picture shows its source until the renderer has an SVG", () => {
   assert.equal(tagged(root, "picture-mermaid").length, 1);
 });
 
+test("a picture type outside the nine is named instead of vanishing", () => {
+  const root = render({ type: "holo", lines: [] } as unknown as Picture);
+  assert.match(root.textContent, /holo/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다/);
+});
+
 test("a file picture says it cannot read one when the page has no reader", () => {
   const root = render({ type: "file", path: "out/report.html", kind: "html" });
   assert.match(root.textContent, /out\/report\.html/);

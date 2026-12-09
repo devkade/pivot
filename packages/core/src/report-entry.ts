@@ -8,18 +8,16 @@ import { readReportSurface, tryLowerReportSurface } from "./report-surface.ts";
 // meant for Main, not for the person reading the Report, so the page reads only the entry's own fields.
 
 /** A Report written before surfaces existed: lower its text, evidence and picture at read time. */
-function legacySurface(data: { readonly ticketId: unknown; readonly seq: unknown; readonly at: unknown; readonly state: string; readonly text: string; readonly evidence: unknown; readonly picture: unknown }): ReportSurface | undefined {
+function legacySurface(data: { readonly ticketId: unknown; readonly seq: unknown; readonly text: string; readonly evidence: unknown; readonly picture: unknown }): ReportSurface | undefined {
   if (typeof data.ticketId !== "string" || data.ticketId === "") return undefined;
   try {
     return tryLowerReportSurface({
       ticketId: data.ticketId,
       seq: typeof data.seq === "number" ? data.seq : 0,
-      state: data.state,
       text: data.text,
       evidence: typeof data.evidence === "string" && data.evidence !== "" ? data.evidence : null,
       parts: undefined,
       picture: readReportPicture(data.picture) ?? undefined,
-      at: typeof data.at === "number" ? data.at : 0,
     });
   } catch {
     return undefined;
@@ -48,7 +46,7 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
   const asked = readInterviewSurface(interview);
   const hasSurface = surface !== undefined;
   const stored = hasSurface ? readReportSurface(surface) : undefined;
-  const lowered = hasSurface ? undefined : legacySurface({ ticketId, seq, at, state, text, evidence, picture });
+  const lowered = hasSurface ? undefined : legacySurface({ ticketId, seq, text, evidence, picture });
   return {
     report: {
       state,

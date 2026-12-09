@@ -120,53 +120,72 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
   );
 }
 
-const REGISTRY: SurfaceRegistry<ReportContext> = {
-  Report({ surface, component, render }) {
-    const children = resolve(surface, component.children);
-    if (!Array.isArray(children)) return null;
-    return (
-      <div className="report-surface flex flex-col gap-2">
-        {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
-      </div>
-    );
+/** The report catalog's components and the props each draws. `report-catalog.test.ts` compares both lists with core's. */
+export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
+  Report: {
+    props: ["children"],
+    draw({ surface, component, render }) {
+      const children = resolve(surface, component.children);
+      if (!Array.isArray(children)) return null;
+      return (
+        <div className="report-surface flex flex-col gap-2">
+          {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
+        </div>
+      );
+    },
   },
-  Lead({ surface, component, context }) {
-    return (
-      <div className={REPORT_TEXT_CLASS}>
-        <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
-      </div>
-    );
+  Lead: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <div className={REPORT_TEXT_CLASS}>
+          <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
+        </div>
+      );
+    },
   },
-  How({ surface, component, context }) {
-    return (
-      <Section title="방법">
-        <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-      </Section>
-    );
+  How: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <Section title="방법">
+          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
+        </Section>
+      );
+    },
   },
-  Changed,
-  Picture({ surface, component, context }) {
-    const picture = resolve(surface, component.picture);
-    if (!isRecord(picture) || typeof picture.type !== "string") return null;
-    // The core validated this shape; the picture renderer draws only the kinds it knows and hides an unknown one.
-    return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
+  Changed: { props: ["lines", "files"], draw: Changed },
+  Picture: {
+    props: ["picture"],
+    draw({ surface, component, context }) {
+      const picture = resolve(surface, component.picture);
+      if (!isRecord(picture) || typeof picture.type !== "string") return null;
+      // The core validated this shape; an unknown picture type is named by the renderer rather than dropped.
+      return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
+    },
   },
-  Commands,
-  Evidence({ surface, component }) {
-    return (
-      <details className="report-evidence">
-        <summary className={SUMMARY_CLASS}>근거</summary>
-        <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
-      </details>
-    );
+  Commands: { props: ["items"], draw: Commands },
+  Evidence: {
+    props: ["text"],
+    draw({ surface, component }) {
+      return (
+        <details className="report-evidence">
+          <summary className={SUMMARY_CLASS}>근거</summary>
+          <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
+        </details>
+      );
+    },
   },
-  Next,
-  Differences({ surface, component, context }) {
-    return (
-      <Section title="브리프와 차이">
-        <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-      </Section>
-    );
+  Next: { props: ["question", "options"], draw: Next },
+  Differences: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <Section title="브리프와 차이">
+          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
+        </Section>
+      );
+    },
   },
 };
 
@@ -199,7 +218,7 @@ export function ReportSurface({ messages, text, evidence, ticketId, readFile, ma
     <SurfaceFrame
       messages={messages}
       catalogId={REPORT_CATALOG}
-      registry={REGISTRY}
+      registry={REPORT_REGISTRY}
       context={{ ticketId, readFile, markdownKey }}
       fallback={<Fallback text={text} evidence={evidence} markdownKey={markdownKey} />}
     />

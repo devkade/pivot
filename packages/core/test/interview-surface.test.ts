@@ -27,8 +27,6 @@ const lower = () =>
   lowerInterviewSurface({
     ticketId: "T1",
     seq: 7,
-    state: "blocked",
-    at: 1_790_000_000_000,
     interview: checkInterviewInput(interview),
     questions: [
       { id: "q7", blocking: true },
@@ -85,7 +83,6 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
   });
   assert.deepEqual(value.draft, { q7: [], "q7.2": "" });
   assert.deepEqual(value.state, { q7: { state: "open" }, "q7.2": { state: "open" }, canSubmit: false });
-  assert.deepEqual(value.records, { ticketId: "T1", state: "blocked", askedAt: 1_790_000_000_000, readAt: 1_790_000_000_000 });
   assert.deepEqual(readInterviewSurface(surface), surface, "a lowered interview reads back whole");
 });
 
@@ -121,8 +118,6 @@ test("a lowered interview with mismatched open questions is refused", () => {
       lowerInterviewSurface({
         ticketId: "T1",
         seq: 7,
-        state: "progress",
-        at: 1,
         interview: checkInterviewInput({ questions: [{ text: "One?" }] }),
         questions: [{ id: "q7", blocking: false }, { id: "q7.2", blocking: false }],
       }),

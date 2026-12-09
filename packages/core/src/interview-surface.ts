@@ -90,8 +90,6 @@ export function checkInterviewInput(value: unknown): InterviewInput {
 export function lowerInterviewSurface(input: {
   readonly ticketId: string;
   readonly seq: number;
-  readonly state: string;
-  readonly at: number;
   readonly interview: InterviewInput;
   readonly questions: readonly { readonly id: string; readonly blocking: boolean }[];
 }): ReportSurface {
@@ -174,7 +172,6 @@ export function lowerInterviewSurface(input: {
             ...(input.interview.title === undefined ? {} : { title: input.interview.title }),
             questions: Object.fromEntries(content),
           },
-          records: { ticketId: input.ticketId, state: input.state, askedAt: input.at, readAt: input.at },
           draft,
           state: { ...state, canSubmit: false },
         },

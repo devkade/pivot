@@ -13,7 +13,7 @@ after(closeLoader);
 const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
   { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
   { version: "1.0", updateComponents: { surfaceId: "report:T1:1", components } },
-  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content, records: { ticketId: "T1", state: "ready", at: 1 } } } },
+  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content } } },
 ];
 
 const full = surface(
@@ -38,8 +38,8 @@ const full = surface(
     next: {
       question: "Ship it?",
       options: [
-        { key: "a", label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
-        { key: "b", label: "Hold", result: "waits" },
+        { label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
+        { label: "Hold", result: "waits" },
       ],
     },
     differences: "None.",
@@ -86,6 +86,32 @@ test("a surface with a dangling binding falls back whole", () => {
   const root = render(dangling);
   assert.match(root.textContent, /fallback summary/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
+test("a fallback leaves one trace naming the surface id, the catalog and the reason", () => {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => {
+    warnings.push(parts.map((part) => String(part)).join(" "));
+  };
+  try {
+    const broken = surface(
+      [
+        { id: "root", component: "Report", children: ["lead", "ghost"] },
+        { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+        { id: "ghost", component: "Ghost", text: "not in this catalog" },
+      ],
+      { lead: "The build passes." },
+    );
+    assert.match(render(broken).textContent, /구조화된 부분을 표시할 수 없습니다/);
+    render(broken);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warnings.length, 1, "one trace per surface and reason, however often the row redraws");
+  assert.match(warnings[0] ?? "", /surface=report:T1:1/);
+  assert.match(warnings[0] ?? "", /catalog=https:\/\/example\.org\/pivot\/catalogs\/report\/v1/);
+  assert.match(warnings[0] ?? "", /reason=component:Ghost/);
 });
 
 test("a missing surface falls back to the summary and evidence with a note", () => {

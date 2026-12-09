@@ -461,8 +461,10 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
   );
 }
 
-/** The picture a Report carries, drawn by its kind; an unknown kind is the caller's to drop before it gets here. */
+/** The picture a Report carries, drawn by its kind; a type outside the nine is named rather than dropped. */
 export function ReportPicture({ picture, ticketId, readFile }: { readonly picture: Picture; readonly ticketId?: string; readonly readFile?: ReadFile }) {
+  // The stored type, before the union narrows: the default branch is the one place it can be outside the nine.
+  const type: string = picture.type;
   switch (picture.type) {
     case "tree":
     case "diff":
@@ -484,5 +486,12 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
       );
     case "file":
       return <FilePicture picture={picture} ticketId={ticketId} readFile={readFile} />;
+    default:
+      // Older or tampered storage can carry a type outside the nine the core validates: name it, never vanish.
+      return (
+        <Figure kind="unknown">
+          <p className="m-0 text-xs text-faint">{`표시할 수 없는 그림입니다 (${type}).`}</p>
+        </Figure>
+      );
   }
 }

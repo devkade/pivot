@@ -56,6 +56,19 @@ test("an unknown component, a wrong catalog, a broken graph or a dangling bindin
   assert.equal(part.readSurface(cycle, CATALOG, KNOWN), undefined);
 });
 
+test("a data model the core would refuse drops the whole surface: a non-root path, a bare value or a cap", () => {
+  const withModel = (path: string | undefined, value: SurfaceValue): SurfaceMessages => [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: CATALOG } },
+    { version: "1.0", updateComponents: { surfaceId: "report:T1:1", components: [{ id: "root", component: "Report", children: [] }] } },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path, value } },
+  ];
+  assert.equal(part.readSurface(withModel("/content", { content: {} }), CATALOG, KNOWN), undefined, "the core writes one pointer at the root");
+  assert.equal(part.readSurface(withModel("/", "text"), CATALOG, KNOWN), undefined, "a data model that is not an object");
+  const wide = Object.fromEntries(Array.from({ length: 2_001 }, (_, index) => [`n${index}`, index]));
+  assert.equal(part.readSurface(withModel("/", { content: wide }), CATALOG, KNOWN), undefined, "more than 2,000 data nodes");
+  assert.equal(part.readSurface(withModel("/", { content: { lead: "x".repeat(70_000) } }), CATALOG, KNOWN), undefined, "over 64 KiB");
+});
+
 test("a surface without its three messages or over the component limit drops whole", () => {
   assert.equal(part.readSurface(undefined, CATALOG, KNOWN), undefined);
   assert.equal(part.readSurface(full.slice(0, 2), CATALOG, KNOWN), undefined);

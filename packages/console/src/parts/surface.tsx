@@ -4,8 +4,9 @@
 import type { ReactNode } from "react";
 import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceValue } from "../state/types.ts";
 
-const MAX_COMPONENTS = 128;
-const MAX_DEPTH = 8;
+// The caps the core enforces on one stored surface, copied because the page bundles no core code: any surface over one
+// is tampered or older data. `report-catalog.test.ts` fails when these drift from the core's `SURFACE_LIMITS`.
+export const SURFACE_LIMITS = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000 } as const;
 
 export interface Surface {
   readonly data: SurfaceValue;
@@ -20,8 +21,18 @@ export interface ComponentProps<T> {
   readonly render: (id: string) => ReactNode;
 }
 
+/**
+ * One catalog component: the props the core's catalog declares for it, and the draw function. The props are declared
+ * here so `report-catalog.test.ts` can compare them with the core's list; a prop the core sends and this entry does not
+ * name fails the test, rather than reaching a page that silently ignores it.
+ */
+export interface SurfaceComponentDraw<T> {
+  readonly props: readonly string[];
+  readonly draw: (props: ComponentProps<T>) => ReactNode;
+}
+
 /** A catalog's components, by the name the core wrote. The frame falls back whole on a name not in this map. */
-export type SurfaceRegistry<T> = Readonly<Record<string, (props: ComponentProps<T>) => ReactNode>>;
+export type SurfaceRegistry<T> = Readonly<Record<string, SurfaceComponentDraw<T>>>;
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isPath = (value: unknown): value is SurfacePath => isRecord(value) && typeof value["@path"] === "string";
@@ -50,43 +61,123 @@ export function resolve(surface: Surface, value: unknown): unknown {
   return value;
 }
 
+/** Every node in the data model, by the core's counting rule: one per object or array plus its members. */
+function countNodes(value: unknown): number {
+  if (Array.isArray(value)) return 1 + value.reduce<number>((total, item) => total + countNodes(item), 0);
+  if (isRecord(value)) return 1 + Object.values(value).reduce<number>((total, item) => total + countNodes(item), 0);
+  return 1;
+}
+
+/** Why a stored surface does not read. The frame draws the whole-surface fallback and traces this reason. */
+export type SurfaceRefusal =
+  | { readonly reason: "messages" }
+  | { readonly reason: "bytes"; readonly bytes: number }
+  | { readonly reason: "catalog"; readonly found: string }
+  | { readonly reason: "dataModel"; readonly detail: string }
+  | { readonly reason: "components"; readonly count: number }
+  | { readonly reason: "component"; readonly name: string }
+  | { readonly reason: "binding"; readonly component: string; readonly path: string }
+  | { readonly reason: "graph" };
+
+/** A stored surface read, or why it did not: both name the surface and the catalog for the fallback's trace. */
+export type SurfaceReading =
+  | { readonly ok: true; readonly surface: Surface; readonly surfaceId: string; readonly catalogId: string }
+  | { readonly ok: false; readonly refusal: SurfaceRefusal; readonly surfaceId: string; readonly catalogId: string };
+
+const describe = (refusal: SurfaceRefusal): string => {
+  switch (refusal.reason) {
+    case "messages":
+    case "graph":
+      return refusal.reason;
+    case "bytes":
+      return `bytes:${refusal.bytes}`;
+    case "catalog":
+      return `catalog:${refusal.found}`;
+    case "dataModel":
+      return `data-model:${refusal.detail}`;
+    case "components":
+      return `components:${refusal.count}`;
+    case "component":
+      return `component:${refusal.name}`;
+    case "binding":
+      return `binding:${refusal.component}${refusal.path}`;
+  }
+};
+
+// A row redraws on every store change. One trace per surface and reason is the signal; a warning per frame is noise.
+const TRACED = new Set<string>();
+
+/** One line in the browser console: the trace a fallback leaves outside the page. */
+function traceFallback(reading: Extract<SurfaceReading, { readonly ok: false }>): void {
+  const reason = describe(reading.refusal);
+  const key = `${reading.surfaceId}\u0000${reading.catalogId}\u0000${reason}`;
+  if (TRACED.has(key)) return;
+  TRACED.add(key);
+  console.warn(`[pivot console] surface fallback surface=${reading.surfaceId} catalog=${reading.catalogId} reason=${reason}`);
+}
+
 /**
- * The surface a stored message list carries, or `undefined` when it is not the one catalog this page knows: three
- * messages, matching ids, known components, every binding resolved, and the root reaching each child inside the limits.
+ * The stored surface read, or why the frame draws its fallback: three messages, the one catalog this page knows, known
+ * components, every binding resolved, and the root reaching each child inside the core's limits.
  */
-export function readSurface(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): Surface | undefined {
-  if (messages === undefined || messages.length !== 3) return undefined;
-  const create = messages.find((message) => message.createSurface !== undefined)?.createSurface;
+export function readSurfaceMessages(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): SurfaceReading {
+  const created = messages?.find((message) => message.createSurface !== undefined)?.createSurface;
+  const surfaceId = created?.surfaceId ?? "unknown";
+  const stored = created?.catalogId ?? catalogId;
+  const refuse = (refusal: SurfaceRefusal): SurfaceReading => ({ ok: false, refusal, surfaceId, catalogId: stored });
+  if (messages === undefined || messages.length !== 3) return refuse({ reason: "messages" });
+  const bytes = new TextEncoder().encode(JSON.stringify({ messages })).length;
+  if (bytes > SURFACE_LIMITS.bytes) return refuse({ reason: "bytes", bytes });
   const update = messages.find((message) => message.updateComponents !== undefined)?.updateComponents;
   const data = messages.find((message) => message.updateDataModel !== undefined)?.updateDataModel;
-  if (create === undefined || update === undefined || data === undefined) return undefined;
-  if (create.catalogId !== catalogId || update.surfaceId !== create.surfaceId || data.surfaceId !== create.surfaceId) return undefined;
+  if (created === undefined || update === undefined || data === undefined) return refuse({ reason: "messages" });
+  if (created.catalogId !== catalogId) return refuse({ reason: "catalog", found: created.catalogId });
+  if (update.surfaceId !== created.surfaceId || data.surfaceId !== created.surfaceId) return refuse({ reason: "messages" });
+  // The core writes one absolute pointer at the root. A relative path or a non-object model is not a surface either
+  // validator can use, so the page refuses it here instead of reading `value` and drawing from a different rule.
+  if (data.path !== "/") return refuse({ reason: "dataModel", detail: "path" });
+  if (!isRecord(data.value)) return refuse({ reason: "dataModel", detail: "value" });
+  const dataValue = data.value;
+  const nodes = countNodes(dataValue);
+  if (nodes > SURFACE_LIMITS.dataNodes) return refuse({ reason: "dataModel", detail: `nodes:${nodes}` });
+
   const components = new Map<string, SurfaceComponent>();
   for (const component of update.components) {
-    if (components.has(component.id) || !known.includes(component.component)) return undefined;
+    if (components.has(component.id)) return refuse({ reason: "graph" });
+    if (!known.includes(component.component)) return refuse({ reason: "component", name: component.component });
     components.set(component.id, component);
   }
-  if (components.size === 0 || components.size > MAX_COMPONENTS || !components.has("root")) return undefined;
+  if (components.size === 0 || components.size > SURFACE_LIMITS.components) return refuse({ reason: "components", count: components.size });
+  if (!components.has("root")) return refuse({ reason: "graph" });
   // Every binding the core wrote must resolve. A surface with a dangling path is not half-drawn: it is dropped whole.
   for (const component of components.values()) {
     for (const value of Object.values(component)) {
-      if (isPath(value) && valueAt(data.value ?? {}, value["@path"]) === undefined) return undefined;
+      if (isPath(value) && valueAt(dataValue, value["@path"]) === undefined) {
+        return refuse({ reason: "binding", component: component.id, path: value["@path"] });
+      }
     }
   }
   // The root must reach every component it names; a missing child is the whole surface's problem, not one section's.
+  // Depths start at 1, the way the core counts them, so a graph the core would refuse is not accepted here.
   const seen = new Set<string>();
   const visit = (id: string, depth: number): boolean => {
-    if (depth > MAX_DEPTH || seen.has(id)) return false;
+    if (depth > SURFACE_LIMITS.depth || seen.has(id)) return false;
     const component = components.get(id);
     if (component === undefined) return false;
     seen.add(id);
-    const children = resolve({ data: data.value ?? {}, components }, component.children);
+    const children = resolve({ data: dataValue, components }, component.children);
     if (children === undefined) return true;
     if (!Array.isArray(children) || children.some((child) => typeof child !== "string")) return false;
     return children.every((child) => visit(child, depth + 1));
   };
-  if (!visit("root", 0)) return undefined;
-  return { data: data.value ?? {}, components };
+  if (!visit("root", 1)) return refuse({ reason: "graph" });
+  return { ok: true, surface: { data: dataValue, components }, surfaceId, catalogId: stored };
+}
+
+/** The surface a stored message list carries, or `undefined` when it is not one this page can draw. */
+export function readSurface(messages: SurfaceMessages | undefined, catalogId: string, known: readonly string[]): Surface | undefined {
+  const reading = readSurfaceMessages(messages, catalogId, known);
+  return reading.ok ? reading.surface : undefined;
 }
 
 /** Draws one surface through its catalog, or the fallback as a whole when the stored messages do not read. */
@@ -97,14 +188,17 @@ export function SurfaceFrame<T>(props: {
   readonly context: T;
   readonly fallback: ReactNode;
 }): ReactNode {
-  const surface = readSurface(props.messages, props.catalogId, Object.keys(props.registry));
-  const root = surface?.components.get("root");
-  if (surface === undefined || root === undefined) return props.fallback;
+  const reading = readSurfaceMessages(props.messages, props.catalogId, Object.keys(props.registry));
+  if (!reading.ok) {
+    traceFallback(reading);
+    return props.fallback;
+  }
+  const surface = reading.surface;
   const render = (id: string): ReactNode => {
     const component = surface.components.get(id);
     if (component === undefined) return null;
-    const draw = props.registry[component.component];
-    return draw === undefined ? null : draw({ surface, component, context: props.context, render });
+    const entry = props.registry[component.component];
+    return entry === undefined ? null : entry.draw({ surface, component, context: props.context, render });
   };
   return render("root");
 }

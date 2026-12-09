@@ -16,15 +16,16 @@ export const SURFACE_LIMITS: SurfaceLimits = {
 export const SURFACE_ID = /^[A-Za-z0-9:_-]{1,64}$/;
 const COMPONENT_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
-type SurfaceCatalogName = "report" | "interview";
+export type SurfaceCatalogName = "report" | "interview";
 
-type Catalog = {
+/** One catalog's contract: its wire id, its root component, and the props each component declares. */
+export type SurfaceCatalogContract = {
   readonly id: SurfaceCatalogId;
   readonly root: string;
   readonly props: Readonly<Record<string, readonly string[]>>;
 };
 
-const REPORT: Catalog = {
+const REPORT: SurfaceCatalogContract = {
   id: SURFACE_CATALOGS.report,
   root: "Report",
   props: {
@@ -40,7 +41,7 @@ const REPORT: Catalog = {
   },
 };
 
-const INTERVIEW: Catalog = {
+const INTERVIEW: SurfaceCatalogContract = {
   id: SURFACE_CATALOGS.interview,
   root: "Interview",
   props: {
@@ -54,7 +55,9 @@ const INTERVIEW: Catalog = {
 };
 
 // The board catalog (`pivot.board.v1`) is declared in the wire types for #166; its component contract lands with that phase.
-const CATALOGS: Readonly<Record<SurfaceCatalogName, Catalog>> = { report: REPORT, interview: INTERVIEW };
+// Exported because the page's registry is a second statement of the same contract: `packages/console/test/report-catalog.test.ts`
+// compares the two and fails when a component or a prop exists on one side only.
+export const SURFACE_CATALOG_CONTRACTS: Readonly<Record<SurfaceCatalogName, SurfaceCatalogContract>> = { report: REPORT, interview: INTERVIEW };
 
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => {
   const actual = Object.keys(value);
@@ -144,7 +147,7 @@ const INVALID = { reason: "invalid" } as const;
  * while a surface that does not match the catalog can only come from broken data.
  */
 export function inspectSurface(value: unknown, name: SurfaceCatalogName): SurfaceInspection {
-  const catalog = CATALOGS[name];
+  const catalog = SURFACE_CATALOG_CONTRACTS[name];
   if (!isRecord(value) || !onlyKeys(value, ["messages"])) return INVALID;
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > SURFACE_LIMITS.bytes) return LIMITS;
   const messages = value.messages;

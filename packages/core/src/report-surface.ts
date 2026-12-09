@@ -47,12 +47,10 @@ export function checkReportParts(value: unknown, picture: ReportPicture | undefi
 type ReportLoweringInput = {
   readonly ticketId: string;
   readonly seq: number;
-  readonly state: string;
   readonly text: string;
   readonly evidence: string | null;
   readonly parts: ReportParts | undefined;
   readonly picture: ReportPicture | undefined;
-  readonly at: number;
 };
 
 /** One Report's surface: the lead and evidence are always bound; a part that the Report did not carry is not a component. */
@@ -72,8 +70,8 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   if (parts?.next !== undefined) {
     content.next = {
       question: parts.next.question,
+      // The display card draws a label, a result and one recommendation; the option's key stays a parts-only field.
       options: parts.next.options.map((option) => ({
-        key: option.key,
         label: option.label,
         result: option.result,
         ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
@@ -106,10 +104,7 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
       updateDataModel: {
         surfaceId,
         path: "/",
-        value: {
-          content,
-          records: { ticketId: input.ticketId, state: input.state, at: input.at },
-        },
+        value: { content },
       },
     },
   ];

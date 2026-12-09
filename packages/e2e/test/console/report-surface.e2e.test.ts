@@ -29,8 +29,8 @@ const content = {
   next: {
     question: "Ship it?",
     options: [
-      { key: "a", label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
-      { key: "b", label: "Hold", result: "waits" },
+      { label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
+      { label: "Hold", result: "waits" },
     ],
   },
   differences: "None.",
@@ -56,13 +56,32 @@ const full = {
         ],
       },
     },
-    { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content, records: { ticketId: "T1", state: "ready", at: AT } } } },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content } } },
   ],
 };
 
 // A stored surface that no longer reads is dropped by the core, which sends this flag instead. The page must draw the
 // whole-surface fallback, never a regenerated surface.
 const unreadable = { surfaceUnreadable: true } as const;
+
+// A surface the page cannot read (a component outside its registry): the row falls back and the browser console gets
+// one trace naming the surface, the catalog and the reason.
+const ghost = {
+  messages: [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:3", catalogId: CATALOG } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "report:T1:3",
+        components: [
+          { id: "root", component: "Report", children: ["ghost"] },
+          { id: "ghost", component: "Ghost", text: { "@path": "/content/lead" } },
+        ],
+      },
+    },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:3", path: "/", value: { content: { lead: "unreadable" } } } },
+  ],
+};
 
 async function shot(page: Page, name: string, row: string): Promise<void> {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
@@ -86,6 +105,7 @@ for (const { viewport, name } of viewports) {
         T1: [
           { id: "r1", at: AT, kind: "report", text: "Report: surface.", report: { state: "ready", text: "The build passes.", evidence: "the whole test log", ticketId: "T1", surface: full } },
           { id: "r2", at: AT + 1, kind: "report", text: "Report: unreadable.", report: { state: "ready", text: "An unreadable surface keeps this summary.", ticketId: "T1", ...unreadable } },
+          { id: "r3", at: AT + 2, kind: "report", text: "Report: ghost.", report: { state: "ready", text: "A surface the page cannot read keeps this summary.", ticketId: "T1", surface: ghost } },
         ],
       },
     });
@@ -110,6 +130,23 @@ for (const { viewport, name } of viewports) {
         assert.match(fallbackText, /An unreadable surface keeps this summary\./);
         assert.match(fallbackText, /구조화된 부분을 표시할 수 없습니다/);
         assert.equal(await page.locator(`${fallback} .report-surface`).count(), 0, "an unreadable surface is not half-drawn");
+
+        // The page's own refusal leaves a trace outside the page: reload so the console listener below sees a first
+        // draw of the surface this page cannot read.
+        const warnings: string[] = [];
+        const listener = (message: { type(): string; text(): string }): void => {
+          if (message.type() === "warning") warnings.push(message.text());
+        };
+        page.on("console", listener);
+        await page.reload();
+        const ghostRow = `${TICKET} .row.report[data-row-key="r3"]`;
+        await page.waitForSelector(ghostRow);
+        assert.match((await page.textContent(ghostRow)) ?? "", /구조화된 부분을 표시할 수 없습니다/);
+        assert.ok(
+          warnings.some((line) => line.includes("surface=report:T1:3") && line.includes("reason=component:Ghost")),
+          `the fallback is traced in the console: ${warnings.join("; ")}`,
+        );
+        page.off("console", listener);
         await shot(page, `report-surface-${name}`, row);
       } finally {
         await context.close();

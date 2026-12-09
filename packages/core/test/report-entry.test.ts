@@ -6,7 +6,7 @@ import { lowerReportSurface, surfaceJson } from "../src/report-surface.ts";
 const picture = { type: "tree", lines: ["+ added.ts"] } as const;
 
 const stored = surfaceJson(
-  lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: "ran it", parts: { how: "rebuilt it" }, picture: undefined, at: 1 }),
+  lowerReportSurface({ ticketId: "T1", seq: 1, text: "done", evidence: "ran it", parts: { how: "rebuilt it" }, picture: undefined }),
 );
 
 const data = (fields: Record<string, unknown>) => ({ ticketId: "T1", state: "ready", text: "done", evidence: "ran it", seq: 1, at: 1, ...fields });

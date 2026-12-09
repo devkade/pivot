@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A Report whose surface the page cannot read no longer falls back silently: the browser console gets one line naming the
+  surface id, the catalog and the reason, and a stored picture kind the page does not know is named in the card instead
+  of vanishing. The core also stops writing the unused `records` object into every surface, and core's report catalog and
+  the page's registry now fail a test when a component or a prop exists on one side only
+  (`report-surface.test.ts`, `surface.test.ts`, `report-catalog.test.ts`, `report-surface.e2e.test.ts`, #442).
+
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
