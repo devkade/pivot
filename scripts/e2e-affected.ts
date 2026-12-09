@@ -22,7 +22,7 @@ export interface Rule {
   readonly reason: string;
 }
 
-export type Selection = typeof ALL | ReadonlySet<string>;
+type Selection = typeof ALL | ReadonlySet<string>;
 
 export function loadRules(root = repoRoot): Rule[] {
   return (JSON.parse(readFileSync(join(root, "scripts/e2e-affected.json"), "utf8")) as { rules: Rule[] }).rules;
@@ -66,7 +66,7 @@ export function suiteFiles(suite: string, root = repoRoot): string[] {
   return listTs(dir, root).filter((f) => f.endsWith(".test.ts"));
 }
 
-export interface Verdict {
+interface Verdict {
   readonly path: string;
   readonly tests: typeof ALL | readonly string[];
   readonly why: string;
@@ -94,7 +94,7 @@ export function select(verdicts: readonly Verdict[]): Selection {
 // The console suite drives the page in a real browser and is the heaviest and most load-sensitive e2e suite. A
 // per-change run leaves it out unless asked (`--with-console` or PIVOT_E2E_CONSOLE=1) or unless the change edits the
 // suite itself; the full run after merges (`pnpm run check`, `pnpm run test:e2e`, CI on a push) always includes it.
-export const CONSOLE_SUITE = "console";
+const CONSOLE_SUITE = "console";
 
 export function consoleWanted(args: readonly string[], env: NodeJS.ProcessEnv = process.env, changed: readonly string[] = []): boolean {
   const suite = `${posix.join(TEST_DIR, CONSOLE_SUITE)}/`;

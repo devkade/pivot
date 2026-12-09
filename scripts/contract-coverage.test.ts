@@ -12,13 +12,13 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const CONTRACT_TEST = join("test", "contract.test.ts");
 const contractName = (point: string): string => `run${point[0]!.toUpperCase()}${point.slice(1)}Contract`;
 
-export interface Provided {
+interface Provided {
   readonly dir: string;
   readonly points: readonly string[];
 }
 
 // An attach point counts as covered only when the package's own contract test runs that point's suite.
-export function missingCoverage(root: string, provided: readonly Provided[]): readonly string[] {
+function missingCoverage(root: string, provided: readonly Provided[]): readonly string[] {
   const missing: string[] = [];
   for (const { dir, points } of provided) {
     let text: string;

@@ -15,7 +15,7 @@ import { splitTestArgs, testRunnerArgs } from "./split-test-args.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["packages/e2e"]);
 
-export interface UnitArea {
+interface UnitArea {
   readonly dir: string;
   readonly files: readonly string[];
 }

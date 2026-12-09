@@ -66,7 +66,7 @@ function assignmentInput(assignment: Assignment, briefLost: boolean): string {
 }
 
 /** What the core tells its own Executor that no ExecutorContext carries. */
-export interface BuiltinExecutorCore {
+interface BuiltinExecutorCore {
   /** Whether a background job of the Ticket is running: the self-check's "waiting, not done" (builtin-self-check.ts). */
   readonly jobRunning: (ticketId: string) => Promise<boolean>;
   /** Resolves after `ms`, or at once when `signal` aborts (the loop was stopped or replaced). Absent: wall-clock time, which is what a running core wants; a test passes its own. */

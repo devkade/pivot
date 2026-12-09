@@ -30,7 +30,7 @@ import type { BuiltinExecutorOptions, PivotCoreOptions, PivotEvent, PivotProbe, 
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
-export const TEST_EXECUTOR_ID = "test";
+const TEST_EXECUTOR_ID = "test";
 export const SOURCE = { entry: entryId("fake-messenger") };
 
 export type Last = { readonly role: string; readonly text: string };
@@ -71,7 +71,7 @@ export function parseCreateResult(text: string): { displayId: string; thread: st
 // The `[ticket … created …]` entry the core writes right after create_ticket returns: Main's own record of that call,
 // which lands in the same request just after the tool result. A scripted Main that routes on the last message reads it
 // as the step that follows the tool result.
-export function parseCreatedEntry(text: string): { displayId: string; thread: string } | undefined {
+function parseCreatedEntry(text: string): { displayId: string; thread: string } | undefined {
   const match = /^\[ticket (\S+) created from \S+; its thread is (\S+)\]/.exec(text);
   return match ? { displayId: match[1]!, thread: match[2]! } : undefined;
 }
@@ -146,7 +146,7 @@ export function scripted(router: (last: Last, index: number, options: { readonly
   };
 }
 
-export interface QuiesceOptions {
+interface QuiesceOptions {
   // How often to re-check, in ms.
   readonly pollMs?: number;
   readonly deadlineMs?: number;

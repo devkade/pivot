@@ -9,7 +9,7 @@ const parser = new Marked();
 parser.setOptions({ gfm: true, breaks: true });
 
 /** One top-level Markdown block: a paragraph, heading, list, table, fence, quote or raw HTML. */
-export interface MarkdownBlock {
+interface MarkdownBlock {
   /** The block's own source text, exactly as it stands in the part. */
   readonly text: string;
   /** False for the last block while the part is still being written. */

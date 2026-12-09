@@ -20,11 +20,11 @@ export { shellEnv } from "./shell-env.ts";
 export type { ShellEnvConfig } from "./shell-env.ts";
 
 export const CODING_TOOLS = ["bash", "read", "write", "edit", "codemode"] as const;
-export type CodingTool = (typeof CODING_TOOLS)[number];
+type CodingTool = (typeof CODING_TOOLS)[number];
 
 // codemode (`.scratch/codemode/issues/01`): the model writes a script that calls the session's own tools, and only the
 // script's result comes back.
-export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
+const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 
 // How long one shell command may hold its call before it moves to the background, in either role (60 s). On
 // 2026-11-16 Main ran `find` over the home directory, which never returned, and a person's message and four Reports
@@ -32,7 +32,7 @@ export const CODEMODE_MEMORY_LIMIT_BYTES = 512 * 1024 * 1024;
 // threshold a person thinks of in wall-clock terms, so a duration is allowed here (AGENTS.md); it never ends a command.
 export const BACKGROUND_SECONDS = 60;
 
-export const codingToolSettings = obj({
+const codingToolSettings = obj({
   tool: opt(
     oneOf(CODING_TOOLS, {
       description: `Which coding tool this entry contributes: ${CODING_TOOLS.join(", ")}. Default: the entry's own id after \`tool-\`, so \`tool-read\` needs nothing here.`,
@@ -52,7 +52,7 @@ export const codingToolSettings = obj({
     }),
   ),
 });
-export type CodingToolSettings = Static<typeof codingToolSettings>;
+type CodingToolSettings = Static<typeof codingToolSettings>;
 
 /** Where a deployment's job files live. `<instance>` keeps prod and dev apart, since both share `$TMPDIR` as one user. */
 export const jobsDirOf = (instance: string): string => join(tmpdir(), `pivot-${instance}`, "jobs");

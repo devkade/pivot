@@ -83,7 +83,7 @@ export function menuOptions(menu: Menu): readonly Command[] | undefined {
 /** What choosing `command` puts in the draft: a space after a name that takes words, so they can follow. */
 export const choiceText = (command: Command): string => `/${command.name}${command.args === undefined ? "" : " "}`;
 
-export interface MenuStep {
+interface MenuStep {
   readonly menu: Menu;
   /** A command was chosen: put its text in the draft, and run it when `run` (Enter on one that takes nothing). */
   readonly choose?: { readonly command: Command; readonly run: boolean };

@@ -23,14 +23,14 @@ export const ASK = "person-test request text that must never reach a log line";
 export const RESULT = "person-test result text that must never reach a log line";
 export const CHATTER = "person-test chatter that must never reach a log line";
 
-export interface EventLog {
+interface EventLog {
   readonly events: PivotEvent[];
   readonly lines: string[];
   push(event: PivotEvent): void;
   waitFor(predicate: (event: PivotEvent) => boolean, what: string): Promise<PivotEvent>;
 }
 
-export function eventLog(): EventLog {
+function eventLog(): EventLog {
   const events: PivotEvent[] = [];
   const lines: string[] = [];
   const waiters: { predicate: (event: PivotEvent) => boolean; resolve: (event: PivotEvent) => void }[] = [];

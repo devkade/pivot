@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 export const PAGE_FILES = ["app.js", "app.css", "index.html"] as const;
 
-export interface StagedPage {
+interface StagedPage {
   readonly ok: boolean;
   /** The directory the page was built into; absent when the build did not start. */
   readonly dir?: string;

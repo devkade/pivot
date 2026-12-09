@@ -10,7 +10,7 @@ import type { Author, Receive, ReplyTarget, Trigger } from "../trigger.ts";
 import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
 // The limit the fake platform carries: what a real Channel would declare. Tests that need a small one pass their own.
-export const FAKE_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-units" };
+const FAKE_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-units" };
 
 export interface FakeMessengerOptions {
   readonly name?: string;

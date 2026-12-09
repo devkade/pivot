@@ -66,7 +66,7 @@ export function holdAt(name: FailpointName, hit = 1): Hold {
   };
 }
 
-export type StopHooks = Omit<PivotTestHooks, "onOpen">;
+type StopHooks = Omit<PivotTestHooks, "onOpen">;
 
 export const hooksOf = (...holds: readonly Hold[]): StopHooks => ({
   async failpoint(name, count) {
@@ -76,7 +76,7 @@ export const hooksOf = (...holds: readonly Hold[]): StopHooks => ({
 
 export type Plan = (last: Last, index: number) => AssistantMessage;
 
-export const readyPlan: Plan = (last) =>
+const readyPlan: Plan = (last) =>
   last.role === "toolResult"
     ? say("finished")
     : last.text.includes(FOLLOW_MARKER)
@@ -109,7 +109,7 @@ export interface GatedExec extends Scripted {
   whenReturned(count: number): Promise<void>;
 }
 
-export interface GatedOptions {
+interface GatedOptions {
   readonly gates?: Readonly<Record<number, Promise<void>>>;
   readonly from?: { readonly index: number; readonly until: Promise<void> };
   readonly plan?: Plan;
@@ -232,7 +232,7 @@ export function stopExecutor(): StopExecutor {
   };
 }
 
-export interface StopStart {
+interface StopStart {
   readonly main: Scripted;
   readonly exec: Scripted;
   readonly executor: ExecutorExtension;
@@ -393,7 +393,7 @@ export async function resumedTicket(world: StopWorld) {
   return { ticketId, startThread, trigger };
 }
 
-export type CrashVariant = "open" | "resume" | "failed" | "faulted";
+type CrashVariant = "open" | "resume" | "failed" | "faulted";
 
 export interface Crashed {
   readonly storage: Storage;
@@ -416,16 +416,16 @@ export interface StopRecovered extends Crashed {
   readonly telemetry: ObservedTelemetry;
 }
 
-export interface CrashPlay {
+interface CrashPlay {
   readonly point: FailpointName;
   readonly hit: number;
   readonly variant: CrashVariant;
   readonly verb: "stop" | "retry";
 }
 
-export const FAULT_LIMIT = 2;
+const FAULT_LIMIT = 2;
 
-export interface FaultedTicket {
+interface FaultedTicket {
   readonly main: Scripted;
   readonly exec: GatedExec;
   readonly executor: StopExecutor;
@@ -592,7 +592,7 @@ export async function assertPeriods(world: { readonly pivot: Started }, ticketId
 
 // Cumulative, caller-named counts a quiet reopen must move by zero (review finding 2: per-open faux call counts
 // restart at 0, so only cumulative sources, including extension starts and stops, are comparable across opens).
-export function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
+function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
   return {
     mainCalls: recovered.main.calls.length,
     execCalls: recovered.exec.calls.length,

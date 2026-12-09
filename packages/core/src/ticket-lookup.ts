@@ -57,7 +57,7 @@ export async function findTicketIn(tx: Tx, ticketId: string): Promise<TicketReco
   return (await ticketPairIn(tx, ticketId))?.record;
 }
 
-export async function ticketPairIn(tx: Tx, ticketId: string): Promise<TicketPair | undefined> {
+async function ticketPairIn(tx: Tx, ticketId: string): Promise<TicketPair | undefined> {
   const doc = await tx.doc(TicketRecordDoc, ticketId, null);
   if (doc.latestTaskId === 0) return undefined;
   const record = (await tx.task(doc.latestTaskId as TaskId)) as TicketRecord | undefined;

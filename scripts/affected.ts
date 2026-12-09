@@ -106,10 +106,10 @@ export const PERIOD_FILES: readonly string[] = [
 // The crash and Recovery tests live in their own directory. They take most of core's time, so
 // they run only when the period can have changed: one of PERIOD_FILES, the extension API they build on, the kits they
 // share, or the directory itself.
-export const RECOVERY_AREA = "packages/core/test/recovery/";
+const RECOVERY_AREA = "packages/core/test/recovery/";
 const RECOVERY_KITS = ["packages/core/test/recovery-kit.ts", "packages/core/test/stop-kit.ts", "packages/core/test/stop-main-kit.ts"];
 
-export function recoveryReached(path: string): boolean {
+function recoveryReached(path: string): boolean {
   if (PERIOD_FILES.includes(path) || RECOVERY_KITS.includes(path)) return true;
   return path.startsWith("packages/extension-api/") || path.startsWith(RECOVERY_AREA);
 }
@@ -129,7 +129,7 @@ export const LAUNCHER_FILES: readonly string[] = [
   "packages/host/launchd/",
 ];
 
-export function launcherReached(path: string): boolean {
+function launcherReached(path: string): boolean {
   return LAUNCHER_FILES.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
 }
 

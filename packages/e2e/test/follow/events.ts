@@ -12,9 +12,9 @@ export type FollowEvent = { readonly pid: number; readonly tag: string } & (
   | { readonly t: "exec.users"; readonly n: number; readonly users: readonly string[] }
 );
 
-export type FollowEventInput = FollowEvent extends infer E ? (E extends FollowEvent ? Omit<E, "pid" | "tag"> : never) : never;
+type FollowEventInput = FollowEvent extends infer E ? (E extends FollowEvent ? Omit<E, "pid" | "tag"> : never) : never;
 
-export const followEventsPath = (dir: string): string => `${dir}/follow-events.jsonl`;
+const followEventsPath = (dir: string): string => `${dir}/follow-events.jsonl`;
 
 export function appendFollowEvent(dir: string, tag: string, event: FollowEventInput): void {
   appendFileSync(followEventsPath(dir), `${JSON.stringify({ pid: process.pid, tag, ...event })}\n`);

@@ -553,7 +553,7 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                     : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
-export interface JobSummary {
+interface JobSummary {
   /** `j1`, `j2`, ... unique within one Pivot home. */
   readonly id: string;
   readonly command: string;

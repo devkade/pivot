@@ -43,7 +43,7 @@ const deliversOf = (ctx: FollowContext) => ctx.followEvents.flatMap((e) => (e.t 
 export const resumeStarts = (ctx: FollowContext) => startsOf(ctx).filter((e) => e.reason === "resume");
 
 // How many user turns of the Executor model's last call carry the follow-up: the conversation holds it once or never.
-export function followUpTurns(ctx: FollowContext): number {
+function followUpTurns(ctx: FollowContext): number {
   const last = ctx.followEvents.filter((e) => e.t === "exec.users").at(-1);
   assert.ok(last && last.t === "exec.users", "the Executor model was called");
   return last.users.filter((text) => text.includes(`also write ${WORLD.file}`)).length;

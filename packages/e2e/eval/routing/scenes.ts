@@ -20,14 +20,14 @@ export interface SceneTicket {
   readonly attached?: readonly string[];
 }
 
-export interface SceneMessage {
+interface SceneMessage {
   readonly text: string;
   readonly inThread: string;
   readonly addressed: boolean;
   readonly links: readonly string[];
 }
 
-export interface SceneExpect {
+interface SceneExpect {
   readonly accept: readonly string[];
   readonly forbid: readonly string[];
   readonly attach: AttachRule;

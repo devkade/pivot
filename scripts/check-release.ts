@@ -26,7 +26,7 @@ import { changelogAt, fileAt, manifestsAt, releaseTags, tryGit, versionAt, versi
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export interface ReleaseCheck {
+interface ReleaseCheck {
   readonly tag?: string;
   readonly problems: readonly string[];
   readonly notes: readonly string[];

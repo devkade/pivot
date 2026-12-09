@@ -12,7 +12,7 @@ export interface AdapterContext {
 }
 
 /** The part of pi's `--mode json` stream the mapping reads (`message_update.assistantMessageEvent`). */
-export interface PiAssistantEvent {
+interface PiAssistantEvent {
   readonly type: string;
   readonly contentIndex?: number;
   readonly delta?: string;
@@ -30,7 +30,7 @@ export interface PiEvent {
 }
 
 /** One `content_block_*` event inside Claude Code's `stream_event`, or a whole message beside it. */
-export interface ClaudeStreamEvent {
+interface ClaudeStreamEvent {
   readonly type: string;
   readonly index?: number;
   readonly content_block?: { readonly type?: string; readonly id?: string; readonly name?: string };
@@ -56,7 +56,7 @@ export interface ClaudeEvent {
 }
 
 /** One line of Codex's `exec --json` output. */
-export interface CodexEvent {
+interface CodexEvent {
   readonly type: string;
   readonly item?: { readonly type?: string; readonly text?: string };
 }

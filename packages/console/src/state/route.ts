@@ -28,7 +28,7 @@ export function parseRoute(hash: string | undefined): View | undefined {
 }
 
 /** What `hashFollower` reads and writes: the page's URL, the open view, and the two actions that resolve and open one. */
-export interface HashFollower {
+interface HashFollower {
   readonly hash: () => string;
   readonly resolve: (view: View) => Promise<View>;
   readonly shown: () => View | undefined;

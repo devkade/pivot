@@ -8,7 +8,7 @@ export type View = { readonly kind: "main" } | { readonly kind: "all" } | { read
 export type Theme = "system" | "light" | "dark";
 
 /** The labels and units a chart's axes carry. */
-export interface ChartLabels {
+interface ChartLabels {
   readonly title?: string;
   readonly xLabel?: string;
   readonly yLabel?: string;
@@ -232,10 +232,10 @@ export interface OpenPicker {
 }
 
 /** What a part of the in-flight answer is: Markdown prose, thinking, a tool call or its result, or a Report (BlockKind). */
-export type StreamingKind = "text" | "thinking" | "tool_call" | "tool_result" | "report";
+type StreamingKind = "text" | "thinking" | "tool_call" | "tool_result" | "report";
 
 /** One block of the answer being written. `id` names it across its deltas; an older host's snapshot has none. */
-export interface StreamingBlock {
+interface StreamingBlock {
   readonly id?: string;
   readonly index: number;
   readonly kind: StreamingKind;

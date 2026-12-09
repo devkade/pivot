@@ -11,7 +11,7 @@ export const CHANNEL_ID = "100";
 
 const DISCORD_EPOCH_MS = 1_420_070_400_000n;
 
-export interface DiscordChannelState {
+interface DiscordChannelState {
   parentId?: string;
   ownerId?: string;
   messages: DiscordMessageEvent[];
@@ -44,7 +44,7 @@ function nextTimestamp(state: DiscordState): number {
   return state.lastTimestamp;
 }
 
-export function saveDiscordState(path: string, state: DiscordState): void {
+function saveDiscordState(path: string, state: DiscordState): void {
   const temp = `${path}.tmp`;
   writeFileSync(temp, JSON.stringify(state));
   renameSync(temp, path);
@@ -67,7 +67,7 @@ export function initDiscordState(path: string, options: InitDiscordOptions = {})
 }
 
 // Appends a person's message to the state (no delivery). The test parent uses it between two runs.
-export function appendPersonMessage(
+function appendPersonMessage(
   state: DiscordState,
   channelId: string,
   content: string,
@@ -100,14 +100,14 @@ export type DiscordCall =
   | { readonly kind: "history"; readonly channelId: string; readonly afterId: string; readonly limit: number }
   | { readonly kind: "thread"; readonly channelId: string; readonly messageId: string; readonly result: "created" | "existing" };
 
-export interface PersistentDiscord extends DiscordTransport {
+interface PersistentDiscord extends DiscordTransport {
   state(): DiscordState;
   post(channelId: string, content: string, options?: { addressed?: boolean }): Promise<DiscordMessageEvent>;
   messages(channelId: string): readonly DiscordMessageEvent[];
   botMessages(channelId: string): readonly DiscordMessageEvent[];
 }
 
-export interface PersistentDiscordOptions {
+interface PersistentDiscordOptions {
   // Called after every mutation and every logged call: the child pokes its quiescence check from here.
   readonly onChange?: () => void;
   readonly onCall?: (call: DiscordCall) => void;

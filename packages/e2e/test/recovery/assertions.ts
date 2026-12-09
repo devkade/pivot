@@ -10,7 +10,7 @@ import { ticketIdFrom } from "@pivot/core";
 export { START_LINE };
 export const isStartLine = (text: string): boolean => text === START_LINE;
 
-export type CallRecord = DiscordCall & { readonly tag: string };
+type CallRecord = DiscordCall & { readonly tag: string };
 
 export interface Loaded {
   readonly dir: string;
@@ -41,7 +41,7 @@ export interface AskSpec {
   readonly content: string;
 }
 
-export interface InvariantOptions {
+interface InvariantOptions {
   // The Write asks the person made; default is the single hello.txt ask.
   readonly asks?: readonly AskSpec[];
 }

@@ -25,7 +25,7 @@ const BASELINE = join("scripts", "check-tests.baseline.json");
 export type TheaterRule = "constant-assert" | "unwired-fake";
 
 /** One hit: its rule, line, and the source it points at. */
-export interface Theater {
+interface Theater {
   readonly rule: TheaterRule;
   readonly line: number;
   readonly text: string;

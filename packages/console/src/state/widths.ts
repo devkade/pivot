@@ -5,11 +5,11 @@
 
 /** The panes a person can resize by dragging their edge. */
 export type ResizablePane = "sidebar" | "inbox" | "main";
-export type PaneWidths = Readonly<Record<ResizablePane, number>>;
-export type PaneShown = Readonly<Record<ResizablePane, boolean>>;
+type PaneWidths = Readonly<Record<ResizablePane, number>>;
+type PaneShown = Readonly<Record<ResizablePane, boolean>>;
 
 /** Every pane, in the order a tie shrinks them. */
-export const PANES: readonly ResizablePane[] = ["sidebar", "inbox", "main"];
+const PANES: readonly ResizablePane[] = ["sidebar", "inbox", "main"];
 
 /** The width each pane takes on a first visit. */
 export const PANE_DEFAULT: PaneWidths = Object.freeze({ sidebar: 232, inbox: 288, main: 380 });

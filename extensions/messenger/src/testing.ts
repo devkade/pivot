@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DiscordGoneError, type DiscordTransport } from "./transport.ts";
 
-export interface DiscordTransportUnderTest {
+interface DiscordTransportUnderTest {
   readonly transport: DiscordTransport;
   // A text channel the transport already holds, as the extension's watched channel.
   readonly channelId: string;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isStartLine, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
 import { HELLO } from "./scenarios.ts";
 
-export interface PointContext {
+interface PointContext {
   readonly ctx: Loaded;
   readonly ticketId: string;
   readonly threadId: string;
@@ -12,7 +12,7 @@ export interface PointContext {
 
 // Section 4.3 of the S2 contract as data. `killAt` is the run phase's kill; `recoverKills` are further kills, one per
 // recover process, before the clean recover.
-export interface KillPoint {
+interface KillPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;

@@ -132,7 +132,7 @@ export async function inFreshDir(
   rmSync(dir, { recursive: true, force: true });
 }
 
-export interface RecoverOptions {
+interface RecoverOptions {
   readonly scenario: string;
   readonly restartLimit?: number;
   readonly holdExec?: boolean;

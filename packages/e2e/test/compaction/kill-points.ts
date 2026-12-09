@@ -7,7 +7,7 @@ import { releaseOnly } from "../kill-set.ts";
 // K4 cuts off the same compaction on the initial run and on one reopen.
 const RESTART_LIMIT = 2;
 
-export interface CompactionPoint {
+interface CompactionPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: "compact" | "compact-limit";

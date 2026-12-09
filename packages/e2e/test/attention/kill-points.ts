@@ -3,7 +3,7 @@ import { expectExit, expectKilled, inFreshDir, recoverTwice, REPEATS, runChild }
 import { assertAttention, loadAttention, type AttentionContext, type Kind } from "./assertions.ts";
 import { releaseOnly } from "../kill-set.ts";
 
-export interface AttentionPoint {
+interface AttentionPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;

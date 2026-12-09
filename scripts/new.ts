@@ -14,8 +14,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isEntryId } from "@pivot/extension-api";
 
-export const SCAFFOLD_POINTS = ["trigger", "channel", "webhook", "executor", "agent"] as const;
-export type ScaffoldPoint = (typeof SCAFFOLD_POINTS)[number];
+const SCAFFOLD_POINTS = ["trigger", "channel", "webhook", "executor", "agent"] as const;
+type ScaffoldPoint = (typeof SCAFFOLD_POINTS)[number];
 
 export class ScaffoldError extends Error {
   constructor(message: string) {
@@ -43,7 +43,7 @@ const importsFor = (points: readonly ScaffoldPoint[]): { fakes: string[]; adapte
   return { fakes: locals.map(fakeFactory), adapters: locals.map(adapterFactory) };
 };
 
-export interface ScaffoldOptions {
+interface ScaffoldOptions {
   readonly root: string;
 }
 

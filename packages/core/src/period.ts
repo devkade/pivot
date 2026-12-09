@@ -10,7 +10,7 @@ import type { TicketInput } from "./ticket-types.ts";
 // A Report is relayed under `report:<ticketId>:<reportSeq>`, and `TicketRecordDoc.reportSeq` carries the count across
 // generations, so a resumed generation's first Report must not dedupe onto an earlier one's relay. Each generation opens a
 // fresh range, which is why the record's value steps by this stride rather than by one.
-export const REPORT_SEQ_STRIDE = 1_000_000;
+const REPORT_SEQ_STRIDE = 1_000_000;
 
 // The first generation of a new Ticket: the record that outlives it, the task, and the task's own document.
 export async function createFirstPeriod(rt: Runtime, tx: Tx, ticket: TicketInput): Promise<TaskId> {
@@ -32,7 +32,7 @@ export async function createFirstPeriod(rt: Runtime, tx: Tx, ticket: TicketInput
 }
 
 // What a caller decides about the generation it asks for; everything else is derived here.
-export type NextPeriod = {
+type NextPeriod = {
   // The generation this one follows, as a task id: the record names it, so a caller does not have to.
   readonly latestTaskId: TaskId;
   // That generation's input: the facts a new generation copies rather than re-derives.

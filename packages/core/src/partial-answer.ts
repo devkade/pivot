@@ -18,7 +18,7 @@ function blockOf(part: Part, index: number, last: number): PartialBlock | undefi
 }
 
 /** The generation a live document is writing: its attempt, when it started, and the message so far. */
-export interface LiveGeneration {
+interface LiveGeneration {
   readonly gen: string;
   readonly since: number;
   readonly message: AssistantMessage;
