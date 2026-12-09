@@ -67,6 +67,23 @@ export const KILL_POINTS: readonly KillPoint[] = [
   },
   { id: "K-O3a", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", extra: repostedByNonce(isAck) },
   { id: "K-O3c", row: "CP-O3", scenario: "single", killAt: "outbox.after-send#1", nonceWindowMs: 0, extra: foundInHistory(isAck) },
+  // P1: the card commit landed, then the process died inside the plan tool before its result. Recovery must find the
+  // same revision, not a second one.
+  {
+    id: "K-P1",
+    row: "CP-P1",
+    scenario: "plan",
+    killAt: "plan.after-commit#1",
+    extra: (p) => {
+      const plans = p.ctx.events.filter((event) => event.t === "plan");
+      assert.ok(plans.length >= 1, "a recover phase read the stored card");
+      for (const plan of plans) {
+        assert.equal(plan.rev, 1, "the card committed before the SIGKILL is still rev 1");
+        assert.equal(plan.state, "proposed");
+        assert.equal(plan.approval, "on");
+      }
+    },
+  },
 ];
 
 export function pointContext(ctx: Loaded): PointContext {

@@ -282,9 +282,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             cmd: opt(arr(str(), { description: "command: argv, run as given (no shell)" })),
             expect: opt(int({ description: "command: the exit code that passes; default 0" })),
             pattern: opt(str({ description: "command: text the output must contain" })),
-            path: opt(str({ description: "artifact: a path inside the working directory" })),
-            sha256: opt(str({ description: "artifact: the file's hash, 64 hexadecimal characters" })),
-            pr: opt(int({ minimum: 1, description: "artifact: a pull request number that must be open" })),
+            path: opt(str({ description: "artifact: a path inside the working directory; give this or pr" })),
+            sha256: opt(str({ description: "artifact: the file's hash, 64 hexadecimal characters; needs path" })),
+            pr: opt(int({ minimum: 1, description: "artifact: a pull request number that must be open; give this or path" })),
             evidence: opt(str({ description: "owner: the evidence that must be attached to judge it" })),
           }),
           required: opt(bool({ description: "Whether completion needs it; default true" })),
@@ -307,8 +307,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const approval = runtime.options.planApproval ?? "on";
         // The record is read and written under the Ticket's lock, as deliver/stop/retry write it: two writers cannot
         // both pass the revision check on the same card, and the ledger never loses an entry to a stale read.
-        const moved = await runtime.lock(ticketId, () =>
-          api.commit(async (tx) => {
+        const moved = await runtime.lock(ticketId, async () => {
+          await runtime.failpoint("plan.before-commit");
+          const committed = await api.commit(async (tx) => {
             const record = await tx.doc(TicketRecordDoc, ticketId, null);
             if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${args.ticketId ?? ticketId}`);
             const task = await tx.task(record.latestTaskId as TaskId);
@@ -332,8 +333,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             ledger.ticketId = ticketId;
             ledger.entries = [...ledger.entries, next.event];
             return { summary: summaryOf(next.plan), changed: true };
-          }, context),
-        );
+          }, context);
+          await runtime.failpoint("plan.after-commit");
+          return committed;
+        });
         if (!moved.changed) return text(`plan rev ${moved.summary.rev} unchanged; the card already says this`);
         // Approval on records the proposal; P1 has no approval surface yet, so the text does not promise a gate.
         const state =

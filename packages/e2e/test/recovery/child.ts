@@ -56,6 +56,7 @@ import {
   isAnswerMessage,
   isFollowMessage,
   mainRouter,
+  planMainRouter,
   questionFor,
   RELAY_QUESTION,
   resultFor,
@@ -185,6 +186,7 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   poke();
   if (kill?.kind === "model" && kill.model === "main" && kill.n === n) await killSelf(`main.call:${n}`);
   if (stopLog) return stopMainRouter(messages);
+  if (scenario.plan) return planMainRouter(messages);
   if (scenario.attention) return attentionMainRouter(messages);
   if (scenario.compact) return compactMainRouter(messages);
   return scenario.follow ? followMainRouter(messages) : mainRouter(messages);
@@ -515,6 +517,18 @@ async function stoppedDone(): Promise<boolean> {
   return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
 }
 
+// P1: the card is stored and the Ticket completed; Main's start line may be missing when a kill cut its turn before the
+// reply, so this quiescence asks only for the card and the result.
+async function plannedDone(): Promise<boolean> {
+  const [ask] = writeAsks();
+  if (!ask) return false;
+  const ticketId = await startedTicket(ask.id);
+  if (ticketId === undefined) return false;
+  const view = await core().read({ kind: "ticket", ticketId });
+  if (view?.plan === undefined || view.stage !== "completed") return false;
+  return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
+}
+
 // S6: the first run failed, the person asked for a retry (the core's retry path is called directly, not through
 // Main; the retry_ticket tool is gone), and the second run's result is in the thread.
 async function retriedDone(): Promise<boolean> {
@@ -559,6 +573,7 @@ const QUIESCENCE: Record<Scenario["quiescence"], () => Promise<boolean>> = {
   tickets: ticketsDone,
   settled: async () => (await ticketsDone()) || (await faultsDone()),
   compacted: compactedDone,
+  planned: plannedDone,
 };
 const quiescent = (): Promise<void> => until(QUIESCENCE[scenario.quiescence], `quiescence (${scenario.quiescence})`);
 
@@ -801,6 +816,12 @@ try {
   await retryIfNeeded();
   await quiescent();
   await recordStatus("quiescent");
+  if (scenario.plan) {
+    const [ask] = writeAsks();
+    const planTicket = ask ? await startedTicket(ask.id) : undefined;
+    const plan = planTicket === undefined ? undefined : (await core().read({ kind: "ticket", ticketId: planTicket }))?.plan;
+    if (planTicket !== undefined && plan !== undefined) record({ t: "plan", ticketId: planTicket, rev: plan.rev, state: plan.state, approval: plan.approval });
+  }
   if (scenario.compact) appendCompactionEvent(dir, tag, { t: "health", at: "quiescent", ...(await compactionHealth()) });
   record({ t: "quiescent" });
   console.log("quiescent");

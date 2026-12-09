@@ -350,12 +350,15 @@ export type PlanCriterionStatus = "pending" | "met" | "unmet" | "waived";
 
 /**
  * How one criterion is judged, matching its `kind`: `command` runs `cmd` and compares the exit code with `expect`
- * (default 0), optionally requiring `pattern` in the output; `artifact` checks `path` exists (and its `sha256`, when
- * given) or that pull request `pr` is open; `owner` says what `evidence` must be attached for Main's judgement.
+ * (default 0), optionally requiring `pattern` in the output; `artifact` names `path` or `pr` (at least one, refused at
+ * entry otherwise): it checks the path exists (and its `sha256`, when given) and, when `pr` is given, that the pull
+ * request is open; `owner` says what `evidence` must be attached for Main's judgement.
  */
 export type PlanCheck =
   | { readonly cmd: string[]; readonly expect?: number; readonly pattern?: string }
-  | { readonly path: string; readonly sha256?: string; readonly pr?: number }
+  // `path` or `pr`: P1 stores and validates the criterion; running the command and asking gh about the PR are the settle
+  // check's (P2), so a pr-only criterion is a complete card now and a judged one later.
+  | { readonly path?: string; readonly sha256?: string; readonly pr?: number }
   | { readonly evidence: string };
 
 export type PlanCriterion = {

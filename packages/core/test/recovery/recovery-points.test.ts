@@ -19,7 +19,10 @@ import {
 // Recovery-only points need a prior process with a Ticket; they cannot fire in this cold-start story.
 // receive.after-handover-commit only fires for `receive(trigger, { deliverTo })`, which this story does not use; the
 // stop-between-commit-and-hand-over case is in receive-deliver-to.test.ts.
-const POINTS = FAILPOINTS.filter((name) => !name.startsWith("recovery.") && name !== "receive.after-handover-commit");
+// The plan points fire only in a story whose Main writes a card after create_ticket; plan.test.ts crashes at both and
+// the SIGKILL K-P1 point kills a real child at plan.after-commit.
+const PLAN_POINTS: readonly FailpointName[] = ["plan.before-commit", "plan.after-commit"];
+const POINTS = FAILPOINTS.filter((name) => !name.startsWith("recovery.") && name !== "receive.after-handover-commit" && !PLAN_POINTS.includes(name));
 
 for (const point of POINTS) {
   test(`crash at ${point}#1: Recovery leaves one Ticket, one ack, one result, sealed`, TEST_OPTIONS, async () => {

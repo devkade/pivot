@@ -8,7 +8,7 @@ Write it after `create_ticket` and before the work starts.
 - `stop`: when the work is done, and what must not be done.
 - `criteria`: at least one, each with a `kind` and a `check`:
   - `command`: `check.cmd` (argv, no shell) and the exit code that passes (`check.expect`, default 0), optionally `check.pattern` in the output.
-  - `artifact`: `check.path` inside the working directory; optionally `check.sha256` and a pull request that must be open (`check.pr`).
+  - `artifact`: `check.path` inside the working directory (with optional `check.sha256`) or `check.pr` for a pull request that must be open; give at least one.
   - `owner`: `check.evidence` — the evidence a person's judgement needs, such as a screenshot, a quoted diff or a run.
   `required: false` records a criterion without blocking completion.
 - `nonGoals`, `assumptions`, `risks`: what the plan leaves out, what you could not confirm, what could go wrong.

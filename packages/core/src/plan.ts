@@ -96,11 +96,17 @@ function checkOf(kind: PlanCriterionKind, check: PlanCheckInput | undefined, whe
       return { cmd, ...(check.expect === undefined ? {} : { expect: check.expect }), ...(check.pattern === undefined ? {} : { pattern: check.pattern }) };
     }
     case "artifact": {
+      const pr = check.pr;
+      if (pr !== undefined && (!Number.isInteger(pr) || pr < 1)) refuse(`${where}: check.pr must be a pull request number`);
+      if (check.path === undefined || check.path.trim() === "") {
+        if (pr === undefined) refuse(`${where}: an artifact criterion needs check.path or check.pr`);
+        if (check.sha256 !== undefined) refuse(`${where}: check.sha256 needs check.path`);
+        return { pr };
+      }
       const path = planPathInside(check.path, `${where}: artifact`);
       const sha256 = check.sha256?.trim().toLowerCase();
       if (sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sha256)) refuse(`${where}: check.sha256 must be 64 hexadecimal characters`);
-      if (check.pr !== undefined && (!Number.isInteger(check.pr) || check.pr < 1)) refuse(`${where}: check.pr must be a pull request number`);
-      return { path, ...(sha256 === undefined ? {} : { sha256 }), ...(check.pr === undefined ? {} : { pr: check.pr }) };
+      return { path, ...(sha256 === undefined ? {} : { sha256 }), ...(pr === undefined ? {} : { pr }) };
     }
     case "owner":
       return { evidence: filled(check.evidence, `${where}: check.evidence`) };
@@ -170,8 +176,8 @@ export function planTargetState(state: PlanWriteState, approval: PlanApproval): 
 function comparable(card: PlanDraft): string {
   const check = (value: PlanCheck): unknown => {
     if ("cmd" in value) return { cmd: value.cmd, expect: value.expect ?? 0, pattern: value.pattern ?? null };
-    if ("path" in value) return { path: value.path, sha256: value.sha256 ?? null, pr: value.pr ?? null };
-    return { evidence: value.evidence };
+    if ("evidence" in value) return { evidence: value.evidence };
+    return { path: value.path ?? null, sha256: value.sha256 ?? null, pr: value.pr ?? null };
   };
   return JSON.stringify({
     goal: card.goal,

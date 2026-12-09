@@ -8,9 +8,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - Main can store a plan card on a Ticket: goal, inputs, deliverables, stop, non-goals, assumptions, risks, criteria and
-  verification, checked by the core. A path outside the Ticket's working directory, a criterion with no check and a goal
-  naming another job are refused with the rule sent back to Main; with `planApproval` off a card that passes is approved
-  at once. A write that says exactly what the card already says stores no new revision and no ledger entry, so a retried
+  verification, checked by the core. An artifact criterion names a path inside the Ticket's working directory or a pull
+  request that must be open (a hash needs the path); a path outside the directory, a criterion with no check or artifact
+  and a goal naming another job are refused with the rule sent back to Main; with `planApproval` off a card that passes is
+  approved at once. A write that says exactly what the card already says stores no new revision and no ledger entry, so a retried
   call after a provider failure leaves one card (`plan.test.ts`).
 
 ### Fixed

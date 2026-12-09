@@ -15,6 +15,7 @@ export type ChildEvent = { readonly pid: number; readonly tag: string } & (
       readonly toolResult: string | null;
     }
   | { readonly t: "exec.call"; readonly n: number; readonly users: number; readonly results: number }
+  | { readonly t: "plan"; readonly ticketId: string; readonly rev: number; readonly state: string; readonly approval: string }
   | { readonly t: "quiescent" }
   | { readonly t: "kill"; readonly at: string }
 );

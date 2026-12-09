@@ -28,7 +28,7 @@ export const isFollowMessage = (content: string): boolean => content.startsWith(
 export const followAckFor = (ticketId: string): string => `following up on ${ticketId}`;
 
 type Play = "asks" | "follow" | "attention" | "stop" | "stop-resumed" | "retry" | "compact";
-type Quiescence = "tickets" | "settled" | "followed" | "attention" | "blocked" | "stopped" | "completed-after-retry" | "compacted";
+type Quiescence = "tickets" | "settled" | "followed" | "attention" | "blocked" | "stopped" | "completed-after-retry" | "compacted" | "planned";
 
 // S6: which Executor model call is held for good (the stop aborts it, nothing ever answers it), and in which Ticket
 // thread the person writes `stop`.
@@ -64,6 +64,8 @@ export interface Scenario {
   readonly compact?: boolean;
   // S8: the compaction may fail on every open; a degraded Health entry makes the person post one more filler.
   readonly compactRetry?: boolean;
+  // P1: Main writes the plan card right after create_ticket; the kill points meet the card commits, not model calls.
+  readonly plan?: boolean;
 }
 
 const HELLO_ASK = askFor(HELLO.file, HELLO.content);
@@ -110,6 +112,8 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   // S8: three Tickets, a padding filler, a filler turn that compacts, then STATUS? and OLD:invoice (played idempotently); the
   // compaction may fail on every open, forcing one more filler.
   "compact-limit": { asks: COMPACT_ASKS.map((a) => askFor(a.file, a.content)), play: "compact", quiescence: "compacted", compact: true, compactRetry: true },
+  // P1: the card is written once, right after create_ticket; the Executor still writes hello.txt and the Ticket completes.
+  plan: { asks: [HELLO_ASK], play: "asks", quiescence: "planned", plan: true },
 };
 
 // The Main Session: hands work over, relays Reports and fault notes with reply, and ends everything else with empty text.
@@ -131,6 +135,37 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const ask = trigger.body.split("\n").find((line) => WRITE_ASK.test(line));
   if (ask) return call("create_ticket", { triggerRef: trigger.ref, brief: ask });
   return say("");
+}
+
+// P1: the card Main writes for the hello.txt ask. Artifact-only, so the stored criterion is the one a settle check will
+// judge in P2; nothing judges it yet.
+const PLAN_CARD = {
+  goal: "Write hello.txt containing hi",
+  inputs: ["the ask"],
+  deliverables: [{ path: "hello.txt", kind: "file" }],
+  stop: "hello.txt contains hi",
+  criteria: [{ id: "C1", statement: "hello.txt contains hi", kind: "artifact", check: { path: "hello.txt" } }],
+};
+let planThread: string | undefined;
+let planTicket: string | undefined;
+
+// P1's Main: says its start line, then writes the card (so the start line is on the platform before a kill inside the
+// plan tool); everything else is S2's Main.
+export function planMainRouter(messages: readonly Msg[]): AssistantMessage {
+  const last = messages.at(-1)!;
+  const opened = openedIn(last);
+  const created = last.role === "toolResult" ? /^ticket (\S+) created; its thread is /.exec(last.text) : /^\[ticket (\S+) created from /.exec(last.text);
+  if (opened !== undefined && created !== null) {
+    planThread = opened.thread;
+    planTicket = created[1]!;
+    return call("reply", { threadKey: planThread, text: START_LINE });
+  }
+  if (last.role === "toolResult" && planTicket !== undefined && last.text.startsWith("message ")) {
+    const ticketId = planTicket;
+    planTicket = undefined;
+    return call("plan", { ticketId, ...PLAN_CARD });
+  }
+  return mainRouter(messages);
 }
 
 const lastTrigger = (messages: readonly Msg[]) => {
