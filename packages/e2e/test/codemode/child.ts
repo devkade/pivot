@@ -140,7 +140,10 @@ async function mainTexts() {
 async function done(): Promise<boolean> {
   const id = await ticketId();
   if (id === undefined) return false;
-  if ((await core().read({ kind: "ticket", ticketId: id }))?.stage !== "completed") return false;
+  const view = await core().read({ kind: "ticket", ticketId: id });
+  if (view?.stage !== "completed") return false;
+  // A judgement the ready Report asked for runs beside the period; the recover phase is quiet only after it settles.
+  if (Object.values(view.planJudgements ?? {}).some((judgement) => judgement.status === "requested" || judgement.status === "running")) return false;
   if (!(await theProbe().sealed(id))) return false;
   await theProbe().mainIdle();
   return (await mainTexts()).results.length > 0;

@@ -4,6 +4,7 @@
 // cannot run (no working directory, no `gh`, a timeout, an unreadable path) stays pending with its reason, never a pass.
 
 import { spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, normalize, sep } from "node:path";
@@ -60,8 +61,11 @@ function runCommand(cmd: readonly string[], cwd: string, limitMs: number, patter
   const child = spawn(program, args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   let output = "";
   const matcher = pattern === undefined ? undefined : streamMatcher(pattern);
-  const collect = (chunk: Buffer): void => {
-    const text = chunk.toString("utf8");
+  // A chunk may end in the middle of a multibyte character; each stream decodes through its own decoder and is flushed
+  // on close, so a marker's characters are never replaced by a split.
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
+  const collect = (text: string): void => {
     matcher?.push(text);
     if (output.length < OUTPUT_BUFFER_MAX) output += text.slice(0, OUTPUT_BUFFER_MAX - output.length);
   };
@@ -74,18 +78,32 @@ function runCommand(cmd: readonly string[], cwd: string, limitMs: number, patter
     }
   };
   const timer = setTimeout(killGroup, limitMs);
-  child.stdout.on("data", collect);
-  child.stderr.on("data", collect);
+  child.stdout.on("data", (chunk: Buffer) => collect(stdoutDecoder.write(chunk)));
+  child.stderr.on("data", (chunk: Buffer) => collect(stderrDecoder.write(chunk)));
   child.once("error", (error) => {
     clearTimeout(timer);
     resolve({ error: error.message });
   });
   child.once("close", (code, signal) => {
     clearTimeout(timer);
+    collect(stdoutDecoder.end());
+    collect(stderrDecoder.end());
     if (signal !== null) resolve({ error: `killed by ${signal}` });
     else resolve({ code: code ?? 1, output: preview(output), patternHit: matcher?.matched() ?? false });
   });
   return promise;
+}
+
+// The directory the Assignment's evidence lives in, checked once per judgement: missing means it cannot be checked.
+async function workingDirProblem(workingDir: string | undefined, what: "run in" | "check in"): Promise<Judged | undefined> {
+  if (workingDir === undefined || workingDir === "") return { status: "pending", detail: `no working directory to ${what}` };
+  try {
+    const info = await stat(workingDir);
+    if (!info.isDirectory()) return { status: "pending", detail: `${workingDir} is not a directory` };
+    return undefined;
+  } catch {
+    return { status: "pending", detail: "the working directory is gone" };
+  }
 }
 
 function artifactPath(path: string, workingDir: string): string | undefined {
@@ -110,8 +128,9 @@ function combine(results: readonly Judged[]): Judged {
 }
 
 async function judgeArtifact(path: string, digest: string | undefined, workingDir: string | undefined): Promise<Judged> {
-  if (workingDir === undefined || workingDir === "") return { status: "pending", detail: "no working directory to check in" };
-  const file = artifactPath(path, workingDir);
+  const problem = await workingDirProblem(workingDir, "check in");
+  if (problem !== undefined) return problem;
+  const file = artifactPath(path, workingDir as string);
   if (file === undefined) return { status: "unmet", detail: `${path} is outside the working directory` };
   try {
     const info = await stat(file);
@@ -136,8 +155,9 @@ async function judgePullRequest(pr: number, workingDir: string | undefined, limi
 
 export async function judgeCheck(check: PlanCheck, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
   if ("cmd" in check) {
-    if (workingDir === undefined || workingDir === "") return { status: "pending", detail: "no working directory to run in" };
-    const run = await runCommand(check.cmd, workingDir, limitMs, check.pattern);
+    const problem = await workingDirProblem(workingDir, "run in");
+    if (problem !== undefined) return problem;
+    const run = await runCommand(check.cmd, workingDir as string, limitMs, check.pattern);
     if ("error" in run) return { status: "pending", detail: run.error };
     const expected = check.expect ?? 0;
     if (run.code !== expected) return { status: "unmet", detail: `exit ${run.code}, expected ${expected}` };
@@ -158,24 +178,26 @@ function statusesOf(results: Readonly<Record<string, PlanCriterionResult>>): Rec
   return statuses;
 }
 
+/**
+ * The oldest unclaimed request, made runnable: its own working directory is the evidence's home, so this never reads the
+ * Ticket record's current dir (a later Assignment's value must not judge this one).
+ */
+export function claimOf(record: { readonly planJudgements?: Readonly<Record<string, PlanJudgement>> }): PlanJudgement | undefined {
+  const next = Object.values(record.planJudgements ?? {})
+    .filter((judgement) => judgement.status === "requested")
+    .sort((a, b) => a.assignment - b.assignment)[0];
+  return next === undefined ? undefined : { ...(JSON.parse(JSON.stringify(next)) as PlanJudgement), status: "running" };
+}
+
 async function claim(rt: Runtime, ticketId: string): Promise<PlanJudgement | undefined> {
   return rt.lock(ticketId, () =>
     rt.harness.commit(async (tx) => {
       const record = await tx.doc(TicketRecordDoc, ticketId, null);
       if (record.ticketId === "") return undefined;
-      const requested = Object.values(record.planJudgements ?? {})
-        .filter((judgement) => judgement.status === "requested")
-        .sort((a, b) => a.assignment - b.assignment);
-      const next = requested[0];
+      const next = claimOf(record);
       if (next === undefined) return undefined;
-      // A plain copy: the document's overlay must not be read after this commit settles.
-      const running: PlanJudgement = {
-        ...(JSON.parse(JSON.stringify(next)) as PlanJudgement),
-        status: "running",
-        ...(record.workingDir === undefined ? {} : { workingDir: record.workingDir }),
-      };
-      record.planJudgements = { ...record.planJudgements, [String(next.assignment)]: running };
-      return running;
+      record.planJudgements = { ...record.planJudgements, [String(next.assignment)]: next };
+      return next;
     }, CTX),
   );
 }
@@ -228,18 +250,26 @@ export async function processJudgements(rt: Runtime, ticketId: string): Promise<
 export async function reconcileJudgements(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
   for (const record of records) {
     const ticketId = inputOf(record).ticketId;
-    await rt.lock(ticketId, () =>
-      rt.harness.commit(async (tx) => {
-        const doc = await tx.doc(TicketRecordDoc, ticketId, null);
-        const running = Object.values(doc.planJudgements ?? {}).filter((judgement) => judgement.status === "running");
-        if (running.length === 0) return;
-        const next = { ...doc.planJudgements };
-        for (const judgement of running) {
-          next[String(judgement.assignment)] = { ...judgement, status: "interrupted", detail: "the process stopped while the checks ran; the commands are not repeated automatically" };
-        }
-        doc.planJudgements = next;
-      }, CTX),
-    );
-    await processJudgements(rt, ticketId);
+    // Read first: an open whose Tickets have no judgement leaves the storage as it was.
+    const snapshot = await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX);
+    const entries = Object.values(snapshot?.planJudgements ?? {});
+    if (entries.some((judgement) => judgement.status === "running")) {
+      await rt.lock(ticketId, () =>
+        rt.harness.commit(async (tx) => {
+          const doc = await tx.doc(TicketRecordDoc, ticketId, null);
+          const running = Object.values(doc.planJudgements ?? {}).filter((judgement) => judgement.status === "running");
+          if (running.length === 0) return;
+          const next = { ...doc.planJudgements };
+          for (const judgement of running) {
+            next[String(judgement.assignment)] = { ...judgement, status: "interrupted", detail: "the process stopped while the checks ran; the commands are not repeated automatically" };
+          }
+          doc.planJudgements = next;
+        }, CTX),
+      );
+    }
+    if (entries.some((judgement) => judgement.status === "requested")) {
+      // Start the runner, never wait for it: a slow check must not delay messengers, executors or the open itself.
+      void processJudgements(rt, ticketId).catch(rt.reportExtension);
+    }
   }
 }

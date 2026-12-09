@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
-import type { ConsoleCore, PlanCheck } from "../src/api.ts";
-import { judgeCheck, streamMatcher } from "../src/plan-judge.ts";
+import type { ConsoleCore, PlanCheck, PlanJudgement } from "../src/api.ts";
+import { claimOf, judgeCheck, streamMatcher } from "../src/plan-judge.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { planMove, validatePlan, type PlanWriteInput } from "../src/plan.ts";
@@ -1350,5 +1350,59 @@ test("a judgement a crash interrupted is recorded with its reason and never re-r
     }, "the interrupted judgement");
     assert.match(view.planJudgements?.["1"]?.detail ?? "", /not repeated/);
     assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x", "the side-effecting command did not run again");
+  });
+});
+
+test("a claim keeps the request's own working directory and never takes the record's later one", () => {
+  const older: PlanJudgement = { assignment: 1, rev: 1, taskId: 1, at: 0, criteria: [], status: "requested", workingDir: "/work/assignment-1" };
+  const newer: PlanJudgement = { ...older, assignment: 2, workingDir: "/work/assignment-2" };
+  const claimed = claimOf({ planJudgements: { "1": older, "2": newer } });
+  assert.equal(claimed?.assignment, 1);
+  assert.equal(claimed?.workingDir, "/work/assignment-1", "the oldest request keeps its own directory");
+  assert.equal(claimed?.status, "running");
+});
+
+test("a judgement whose working directory is gone stays pending and is not run elsewhere", async () => {
+  const gone = join(tmpdir(), "pivot-judge-directory-that-is-not-there");
+  const command = await judgeCheck({ cmd: ["true"] }, gone);
+  assert.equal(command.status, "pending");
+  assert.equal(command.detail, "the working directory is gone");
+  const artifact = await judgeCheck({ path: "note.txt" }, gone);
+  assert.equal(artifact.status, "pending", "a missing evidence directory is not an unmet path");
+});
+
+test("a marker split across UTF-8 chunks is still found", async () => {
+  const split = await judgeCheck(
+    { cmd: ["node", "-e", "const b=Buffer.from('마커');process.stdout.write(b.subarray(0,1));setTimeout(()=>process.stdout.write(b.subarray(1)),10)"], pattern: "마커" },
+    tmpdir(),
+  );
+  assert.equal(split.status, "met");
+});
+
+test("a slow judgement started at boot does not hold the open", OPTIONS, async () => {
+  const home = builtinHome();
+  const slow: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "records after a pause", kind: "command", check: { cmd: ["sh", "-c", "sleep 1.5; printf x >> ran.txt"] } }],
+  };
+  const { main, exec } = sideScripts(slow);
+  const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
+  const base = new MemoryStorage();
+  const crash = crashAt("report.after-commit", 1);
+  await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle().catch(() => undefined);
+    await crash.hit;
+  });
+  await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
+    const id = await ticketIdAfter(core);
+    // The boot reconcile starts the runner and returns; the open is not waiting for the 1.5 s command.
+    const atOpen = await core.read({ kind: "ticket", ticketId: id });
+    assert.notEqual(atOpen?.planJudgements?.["1"]?.status, "done", "the open did not wait for the judgement");
+    await waitForValue(async () => {
+      const seen = await core.read({ kind: "ticket", ticketId: id });
+      return seen?.planJudgements?.["1"]?.status === "done" ? seen : undefined;
+    }, "the background judgement to finish");
+    assert.equal(readFileSync(join(home.workRoot, id, "ran.txt"), "utf8"), "x");
   });
 });

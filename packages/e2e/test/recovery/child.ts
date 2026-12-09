@@ -821,6 +821,15 @@ try {
   if (phase === "run" || scenario.attention || scenario.compact) await play();
   await retryIfNeeded();
   await quiescent();
+  // A judgement a ready Report asked for runs beside its period; quiescence includes it settling (done or interrupted).
+  await until(async () => {
+    const page = await core().read({ kind: "tickets", limit: 25 });
+    for (const item of page.items) {
+      const view = await core().read({ kind: "ticket", ticketId: item.ticketId });
+      if (Object.values(view?.planJudgements ?? {}).some((judgement) => judgement.status === "requested" || judgement.status === "running")) return false;
+    }
+    return true;
+  }, "the judgements to settle");
   await recordStatus("quiescent");
   if (scenario.plan) {
     const [ask] = writeAsks();
