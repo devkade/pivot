@@ -218,7 +218,7 @@ test("approval on: the plan waits, create refuses it, and a person's approval le
     assert.equal(pending.length, 1);
     assert.equal(pending[0]!.state, "proposed");
     assert.equal(pending[0]!.planId, planId);
-    assert.deepEqual(await core.planDecision({ source: "plan", id: planId, decision: "approve" }), { planId, state: "approved" });
+    assert.deepEqual(await core.planDecision({ source: "plan", id: planId, rev: pending[0]!.rev, decision: "approve" }), { planId, rev: pending[0]!.rev, state: "approved" });
     assert.deepEqual(await core.read({ kind: "plans" }), []);
 
     const second = await messenger.emit({ text: BRIEF });
@@ -278,7 +278,7 @@ test("a weakening revision on a running Ticket waits for a person even with appr
     assert.equal(pending[0]!.rev, 2);
     assert.equal(pending[0]!.state, "proposed");
 
-    assert.equal((await core.planDecision({ source: "ticket", id, decision: "reject" })).state, "rejected");
+    assert.equal((await core.planDecision({ source: "ticket", id, rev: 2, decision: "reject" })).state, "rejected");
     assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 1, "a rejected weakening change leaves the card");
     assert.deepEqual(await core.read({ kind: "plans" }), []);
   });
@@ -313,7 +313,7 @@ test("a person's approval puts a weakening revision in force", OPTIONS, async ()
     await messenger.emit({ text: BRIEF });
     await probe.mainIdle();
     const id = await ticketIdAfter(core);
-    assert.equal((await core.planDecision({ source: "ticket", id, decision: "approve" })).state, "approved");
+    assert.equal((await core.planDecision({ source: "ticket", id, rev: 2, decision: "approve" })).state, "approved");
     const after = await core.read({ kind: "ticket", ticketId: id });
     assert.equal(after?.plan?.rev, 2);
     assert.equal(after?.plan?.approvedBy, "owner");
@@ -859,7 +859,7 @@ test("a person's approval consumes the held Resume in its commit: a kill right a
     await probe.mainIdle();
     assert.notEqual(planId, "");
     // A person approves the standalone plan at the create gate, then the Ticket opens from it.
-    await core.planDecision({ source: "plan", id: planId, decision: "approve" });
+    await core.planDecision({ source: "plan", id: planId, rev: 1, decision: "approve" });
     const created = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: BRIEF, planId });
     ticketId = created.ticketId;
     const completed = await waitForValue(async () => {
@@ -873,7 +873,7 @@ test("a person's approval consumes the held Resume in its commit: a kill right a
     await messenger.emit({ text: `Please write the plan for ${ticketId}`, inThread: completed.startThread });
     await probe.mainIdle();
     await waitForValue(async () => ((await core.read({ kind: "ticket", ticketId }))?.planProposal?.rev === 2 ? true : undefined), "the revision to wait for a person");
-    await core.planDecision({ source: "ticket", id: ticketId, decision: "approve" }).catch(() => undefined);
+    await core.planDecision({ source: "ticket", id: ticketId, rev: 2, decision: "approve" }).catch(() => undefined);
     await crash.hit;
   });
   await withPivot({ ...config, storage: shield(base) }, async ({ core }) => {
@@ -918,5 +918,59 @@ test("the Executor reads the effective card at its Assignment start, checks incl
     assert.match(input, /Your plan \(rev 1 approved; what completion is measured against\):/);
     assert.ok(input.includes("goal: Remove the Workspace sidebar from the console"));
     assert.ok(input.includes('check: {"cmd":["pnpm","run","check:static"]}'), "the criterion's check arguments reach the Executor");
+  });
+});
+
+test("a person's decision names the revision the screen showed; a moved or decided card refuses it", OPTIONS, async () => {
+  let planId = "";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      const weaken = /weaken (\S+)/.exec(last.text);
+      if (weaken) return call("plan", { ticketId: weaken[1]!, rev: 1, ...WEAKER });
+      return call("plan", CARD);
+    }
+    if (last.role === "toolResult") {
+      const found = planIdOf(last.text);
+      if (found !== undefined && planId === "") planId = found;
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "on", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const pending = await core.read({ kind: "plans" });
+    assert.equal(pending.length, 1);
+    const shown = pending[0]!.rev;
+    // A card that moved past the revision on screen is not the one the person decided.
+    await assert.rejects(
+      core.planDecision({ source: "plan", id: planId, rev: shown + 1, decision: "approve" }),
+      (error: unknown) => error instanceof CoreError && /the plan is at rev/.test(error.message),
+    );
+    assert.deepEqual(await core.planDecision({ source: "plan", id: planId, rev: shown, decision: "approve" }), { planId, rev: shown, state: "approved" });
+    // The same request again is about a card that is already decided.
+    await assert.rejects(
+      core.planDecision({ source: "plan", id: planId, rev: shown, decision: "approve" }),
+      (error: unknown) => error instanceof CoreError && /only a proposed card can be decided/.test(error.message),
+    );
+
+    const created = await core.createTicket({ source: SOURCE, triggerId: first.triggerId, brief: BRIEF, planId });
+    const id = created.ticketId;
+    await messenger.emit({ text: `weaken ${id}` });
+    await probe.mainIdle();
+    await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.planProposal?.rev === 2 ? view : undefined;
+    }, "the weakening proposal");
+    await assert.rejects(
+      core.planDecision({ source: "ticket", id, rev: 3, decision: "approve" }),
+      (error: unknown) => error instanceof CoreError && /the proposal is at rev 2; the decision named rev 3/.test(error.message),
+    );
+    assert.deepEqual(await core.planDecision({ source: "ticket", id, rev: 2, decision: "approve" }), { planId: id, rev: 2, state: "approved" });
+    await assert.rejects(
+      core.planDecision({ source: "ticket", id, rev: 2, decision: "approve" }),
+      (error: unknown) => error instanceof CoreError && /has no proposed card/.test(error.message),
+    );
+    assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 2);
   });
 });

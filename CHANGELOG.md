@@ -20,6 +20,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A person's plan decision names the revision the console showed: the request carries it, and the core refuses a
+  decision whose card moved or was already decided, returning the confirmed revision so the acknowledgement names what
+  was approved (`plan.test.ts`).
+
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).

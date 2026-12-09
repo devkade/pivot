@@ -12,8 +12,16 @@ import { inputOf } from "./ticket-lookup.ts";
 export type PlanToolArgs = PlanWriteInput & { readonly rev?: number | undefined; readonly state?: "draft" | "proposed" | undefined };
 
 const checked = (input: PlanDecisionInput): PlanDecisionInput => {
-  if ((input.source !== "plan" && input.source !== "ticket") || input.decision !== "approve" && input.decision !== "reject" || typeof input.id !== "string" || input.id.trim() === "") {
-    throw new CoreError("invalid_input", "planDecision: source (plan or ticket), id and decision (approve or reject) are required");
+  if (
+    (input.source !== "plan" && input.source !== "ticket") ||
+    (input.decision !== "approve" && input.decision !== "reject") ||
+    typeof input.id !== "string" ||
+    input.id.trim() === "" ||
+    typeof input.rev !== "number" ||
+    !Number.isInteger(input.rev) ||
+    input.rev < 1
+  ) {
+    throw new CoreError("invalid_input", "planDecision: source (plan or ticket), id, the rev the person saw, and decision (approve or reject) are required");
   }
   return { ...input, id: input.id.trim() };
 };
@@ -107,17 +115,20 @@ export async function writeTicketCard(
 export async function decidePlan(
   rt: Runtime,
   tx: Tx,
-  input: { readonly source: "plan" | "ticket"; readonly id: string; readonly decision: "approve" | "reject"; readonly at: number },
-): Promise<{ readonly planId: string; readonly state: PlanState }> {
+  input: { readonly source: "plan" | "ticket"; readonly id: string; readonly rev: number; readonly decision: "approve" | "reject"; readonly at: number },
+): Promise<{ readonly planId: string; readonly rev: number; readonly state: PlanState }> {
   if (input.source === "plan") {
     const doc = await tx.doc(PlanDoc, input.id, null);
     if (doc.planId === "") throw new CoreError("invalid_input", `planDecision: no plan ${input.id}`);
+    // The person decided the revision the screen showed: a card that moved, or was already decided, is not that one.
+    if (doc.rev !== input.rev) throw new CoreError("invalid_input", `planDecision: the plan is at rev ${doc.rev}; the decision named rev ${input.rev}`);
     const next = decidedPlan(doc, input.decision, input.at);
     Object.assign(doc, next);
-    return { planId: input.id, state: next.state };
+    return { planId: input.id, rev: next.rev, state: next.state };
   }
   const record = await tx.doc(TicketRecordDoc, input.id, null);
   if (record.ticketId === "" || record.planProposal === undefined) throw new CoreError("invalid_input", `planDecision: ticket ${input.id} has no proposed card`);
+  if (record.planProposal.rev !== input.rev) throw new CoreError("invalid_input", `planDecision: the proposal is at rev ${record.planProposal.rev}; the decision named rev ${input.rev}`);
   const proposal = decidedPlan(record.planProposal, input.decision, input.at);
   // Reads first: the current period decides whether a held Resume can start now, so load it before any write.
   const latest = input.decision === "approve" && record.latestTaskId !== 0 ? await tx.task(record.latestTaskId as TaskId) : undefined;
@@ -127,7 +138,7 @@ export async function decidePlan(
   ledger.ticketId = input.id;
   ledger.entries = [...ledger.entries, { rev: proposal.rev, at: input.at, from: "proposed", to: proposal.state, by: "owner", assignment: record.generations }];
   if (input.decision === "approve") await consumeHeldIn(rt, tx, record, latest);
-  return { planId: input.id, state: proposal.state };
+  return { planId: input.id, rev: proposal.rev, state: proposal.state };
 }
 
 /**

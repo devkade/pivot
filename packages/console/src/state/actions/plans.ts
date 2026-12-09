@@ -12,8 +12,8 @@ export function planActions(ctx: Context) {
       const id = plan.source === "plan" ? plan.planId : plan.ticketId;
       if (id === undefined) return;
       try {
-        await ctx.client.post(`/api/plans/decision`, { source: plan.source, id, decision });
-        announce(ctx, decision === "approve" ? `계획 rev ${plan.rev} 승인` : `계획 rev ${plan.rev} 거절`);
+        const result = await ctx.client.post<{ rev?: number }>(`/api/plans/decision`, { source: plan.source, id, rev: plan.rev, decision });
+        announce(ctx, decision === "approve" ? `계획 rev ${result.rev ?? plan.rev} 승인` : `계획 rev ${result.rev ?? plan.rev} 거절`);
         await refreshPlans(ctx);
         await refreshTickets(ctx);
       } catch (error) {

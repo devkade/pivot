@@ -435,11 +435,15 @@ export type PlanView = PlanValue & {
 export interface PlanDecisionInput {
   readonly source: "plan" | "ticket";
   readonly id: string;
+  /** The revision the person saw on screen: the decision applies to exactly this one and is refused once it moved. */
+  readonly rev: number;
   readonly decision: "approve" | "reject";
 }
 
 export interface PlanDecisionResult {
   readonly planId: string;
+  /** The revision the decision confirmed, so the surface acknowledges what was approved rather than what it showed. */
+  readonly rev: number;
   readonly state: PlanState;
 }
 
