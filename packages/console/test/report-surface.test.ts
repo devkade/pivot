@@ -145,6 +145,14 @@ test("a stored surface the core refused is traced with its id and the Report tha
   assert.match(warnings[0] ?? "", /report=9\.1/);
 });
 
+test("a legacy Report's old picture form draws the unreadable note, not an empty picture", () => {
+  const served = reportOf({ ticketId: "T2", state: "ready", text: "old picture summary", seq: 4, at: 1, picture: { type: "tree" } }).report;
+  const root = draw(createElement(part.ReportSurface, { messages: served?.surface?.messages, unreadable: served?.surfaceUnreadable, traceKey: "4", text: served?.text ?? "" }));
+  assert.match(root.textContent, /old picture summary/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
+  assert.equal(tagged(root, "picture-line").length, 0, "the tree renderer did not run on a payload without lines");
+});
+
 test("a missing surface falls back to the summary and evidence with a note", () => {
   const root = render(undefined);
   assert.match(root.textContent, /fallback summary/);

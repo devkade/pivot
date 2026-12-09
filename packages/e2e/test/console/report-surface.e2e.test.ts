@@ -114,6 +114,7 @@ for (const { viewport, name } of viewports) {
           served("r2", 2, "Report: unreadable.", { text: "An unreadable surface keeps this summary.", surface: { messages: [] } }),
           served("r3", 3, "Report: ghost.", { text: "A surface the core cannot read keeps this summary.", surface: ghost }),
           served("r4", 4, "Report: holo.", { text: "A legacy Report with an unreadable picture.", evidence: "the whole test log", picture: { type: "holo", lines: [] } }),
+          served("r5", 5, "Report: old tree.", { text: "A legacy Report with an old picture form.", picture: { type: "tree" } }),
         ],
       },
     });
@@ -160,10 +161,15 @@ for (const { viewport, name } of viewports) {
         );
         page.off("console", listener);
 
-        // A legacy Report with a picture kind the core refuses still names it in the page.
+        // A legacy Report with a picture the core refuses still names it in the page, for an unknown kind and a known
+        // kind in an old representation that cannot feed its own renderer.
         const holoRow = `${TICKET} .row.report[data-row-key="r4"]`;
         await page.waitForSelector(holoRow);
         assert.match((await page.textContent(holoRow)) ?? "", /표시할 수 없는 그림입니다 \(holo\)/);
+        const treeRow = `${TICKET} .row.report[data-row-key="r5"]`;
+        await page.waitForSelector(treeRow);
+        assert.match((await page.textContent(treeRow)) ?? "", /표시할 수 없는 그림입니다 \(tree\)/);
+        assert.equal(await page.locator(`${treeRow} .report-picture[data-picture="tree"]`).count(), 0, "the tree renderer did not run on a payload without lines");
         await shot(page, `report-surface-${name}`, row);
       } finally {
         await context.close();

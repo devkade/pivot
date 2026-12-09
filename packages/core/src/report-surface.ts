@@ -62,9 +62,10 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
 
   const parts = input.parts;
   const picture = parts?.picture ?? input.picture;
-  // A refused stored picture still names its kind, so the page draws its unreadable note rather than nothing.
+  // A refused stored picture still names its kind, so the page draws its unreadable note rather than nothing. The marker
+  // type cannot collide with a drawable kind: a known kind in an old representation must not pick that kind's renderer.
   const pictureValue: SurfaceValue | undefined =
-    picture !== undefined ? (picture as unknown as SurfaceValue) : input.pictureUnreadable === undefined ? undefined : { type: input.pictureUnreadable };
+    picture !== undefined ? (picture as unknown as SurfaceValue) : input.pictureUnreadable === undefined ? undefined : { type: "unreadable", kind: input.pictureUnreadable };
   const evidence = input.evidence === "" ? null : input.evidence;
   const content: Record<string, SurfaceValue> = { lead: input.text };
   if (parts?.how !== undefined) content.how = parts.how;

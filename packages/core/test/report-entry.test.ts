@@ -41,18 +41,24 @@ test("a refused stored surface carries its id and why, and the payload never rea
   assert.deepEqual(limited?.surfaceUnreadable, { surfaceId: "report:T1:1", reason: "limits" });
 });
 
-test("a legacy Report with an unsupported picture kind names it in the lowered surface", () => {
-  const report = reportOf({ ticketId: "T1", state: "ready", text: "done", evidence: "ran it", seq: 2, at: 1, picture: { type: "holo", lines: [] } }).report;
-  assert.equal(report?.picture, undefined, "an unsupported picture is not served as a drawable one");
-  assert.equal(report?.pictureUnreadable, "holo");
-  const messages = report?.surface?.messages ?? [];
-  assert.equal(messages.length, 3);
-  const update = messages.find((message) => "updateComponents" in message);
-  assert.ok(update !== undefined && "updateComponents" in update);
-  assert.equal(update.updateComponents.components.some((component) => component.component === "Picture"), true, "the lowered surface still has a picture part");
-  const model = messages.find((message) => "updateDataModel" in message);
-  assert.ok(model !== undefined && "updateDataModel" in model);
-  assert.deepEqual((model.updateDataModel.value as { content: { picture: unknown } }).content.picture, { type: "holo" }, "the part names the kind instead of dropping it");
+test("a legacy Report's unreadable picture lowers to a marker, for an unknown kind and a known one's old form", () => {
+  const cases = [
+    [{ type: "holo", lines: [] }, "holo"],
+    [{ type: "tree" }, "tree"],
+  ] as const;
+  for (const [source, kind] of cases) {
+    const report = reportOf({ ticketId: "T1", state: "ready", text: "done", evidence: "ran it", seq: 2, at: 1, picture: source }).report;
+    assert.equal(report?.picture, undefined, `${kind}: an unreadable picture is not served as a drawable one`);
+    assert.equal(report?.pictureUnreadable, kind);
+    const messages = report?.surface?.messages ?? [];
+    assert.equal(messages.length, 3);
+    const update = messages.find((message) => "updateComponents" in message);
+    assert.ok(update !== undefined && "updateComponents" in update);
+    assert.equal(update.updateComponents.components.some((component) => component.component === "Picture"), true, `${kind}: the lowered surface still has a picture part`);
+    const model = messages.find((message) => "updateDataModel" in message);
+    assert.ok(model !== undefined && "updateDataModel" in model);
+    assert.deepEqual((model.updateDataModel.value as { content: { picture: unknown } }).content.picture, { type: "unreadable", kind }, `${kind}: the marker cannot be mistaken for a drawable type`);
+  }
 });
 
 test("a refused picture kind is bounded before it reaches the page", () => {
