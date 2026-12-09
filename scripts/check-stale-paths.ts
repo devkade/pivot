@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export interface StaleRule {
+interface StaleRule {
   readonly name: string;
   readonly pattern: RegExp;
   readonly reason: string;
@@ -77,7 +77,7 @@ export interface Offender {
   readonly text: string;
 }
 
-export interface StaleResult {
+interface StaleResult {
   readonly offenders: readonly Offender[];
   readonly scanned: number;
 }

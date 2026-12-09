@@ -8,13 +8,13 @@ import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
 import { MermaidDiagram } from "./mermaid.tsx";
 
-export type Block = { readonly raw: string; readonly token: Token };
+type Block = { readonly raw: string; readonly token: Token };
 
 const parser = new Marked(cjkFriendly());
 parser.setOptions({ gfm: true, breaks: true });
 
 /** The top-level tokens of `text`, with a last line that is only part of a closing fence trimmed away. */
-export function lexMarkdown(text: string): Token[] {
+function lexMarkdown(text: string): Token[] {
   return parser.lexer(text) as Token[];
 }
 
@@ -23,7 +23,7 @@ export function lexMarkdown(text: string): Token[] {
  * becomes fixed, and only the last block is lexed again. A document that is not the old one with text appended starts
  * over, so one component can be reused for another row.
  */
-export class StreamingBlocks {
+class StreamingBlocks {
   #text = "";
   #streaming = false;
   #offset = 0;
@@ -144,7 +144,7 @@ export function trailingMarker(text: string): string | undefined {
 }
 
 /** Drop the last line of an open code block while it is a strict prefix of the opening fence (` ````, ` `` `). */
-export function trimPartialClosingFence(token: Token): void {
+function trimPartialClosingFence(token: Token): void {
   if (token.type !== "code") return;
   const code = token as Tokens.Code;
   const marker = /^\s*(`{3,}|~{3,})/.exec(token.raw)?.[1];

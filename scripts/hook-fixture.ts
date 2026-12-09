@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedGitEnv } from "./release-fixture.ts";
 
-export interface HookFixture {
+interface HookFixture {
   /** The temporary directory holding everything below; `remove` deletes it. */
   readonly root: string;
   /** The repository whose config and HEAD a leaking test can rewrite. */

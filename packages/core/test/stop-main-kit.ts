@@ -8,7 +8,7 @@ import { ticketIdFrom } from "../src/slug.ts";
 
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 
-export type StopTool = "stop_ticket";
+type StopTool = "stop_ticket";
 
 // The whole decision table for the one tool: a person's message `STOP:<id>`. Nothing else (a Report, a fault, a timer
 // or Watchdog Trigger) ever maps to stop_ticket.
@@ -20,7 +20,7 @@ export function decide(relayText: string): { readonly tool: StopTool; readonly t
   return { tool: "stop_ticket", ticketId: match[1]!, thread: trigger.thread };
 }
 
-export interface ToolResultSeen {
+interface ToolResultSeen {
   readonly tool: string;
   readonly text: string;
   readonly isError: boolean;
@@ -31,7 +31,7 @@ export interface MainStops extends Scripted {
   readonly decisions: { readonly tool: StopTool; readonly ticketId: string; readonly relay: string }[];
 }
 
-export interface MainStopsOptions {
+interface MainStopsOptions {
   // The Start Thread of a ticket, as Main would read it from the candidate card; a request from another thread gets a
   // second reply there.
   readonly startThreadOf?: (ticketId: string) => string | undefined;
@@ -106,7 +106,7 @@ export function mainForStops(options: MainStopsOptions = {}): MainStops {
 
 export type CallPlan = (last: Last, index: number) => AssistantMessage;
 
-export const readyFor =
+const readyFor =
   (name: string): CallPlan =>
   (last, index) =>
     last.role === "toolResult" ? say("finished") : call("report", { state: "ready", text: index === 0 ? resultOf(name) : `${resultOf(name)}#${index}`, evidence: `checked ${name}` });

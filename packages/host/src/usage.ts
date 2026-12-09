@@ -6,13 +6,13 @@ import { openSqliteStorage, querySnapshot, withSnapshot } from "./storage.ts";
 // chunk, for as long as they are kept. Read only, from snapshots. Times are durations; days are in the instance's zone.
 
 /** A request span's timing, by the response id its entry carries. */
-export interface RequestTiming {
+interface RequestTiming {
   readonly responseId: string;
   readonly firstChunkMs?: number;
   readonly durationMs: number;
 }
 
-export interface UsageInput {
+interface UsageInput {
   readonly facts: UsageFacts;
   readonly timings: readonly RequestTiming[];
 }
@@ -64,7 +64,7 @@ const COLD_WRITE_TOKENS = 100_000;
 // Anthropic's default prompt cache lives five minutes; a write after a longer gap is the cache having gone cold.
 const CACHE_TTL_MS = 5 * 60_000;
 
-export interface TicketRow {
+interface TicketRow {
   readonly ticket: UsageTicket;
   readonly wallMs?: number;
   readonly firstReportMs?: number;
@@ -137,7 +137,7 @@ export function ticketRows(facts: UsageFacts): TicketRow[] {
   });
 }
 
-export type ColdCause = "idle" | "warm" | "first";
+type ColdCause = "idle" | "warm" | "first";
 export const coldCauseOf = (call: UsageCall): ColdCause => (call.idleGapMs === undefined ? "first" : call.idleGapMs > CACHE_TTL_MS ? "idle" : "warm");
 export const isColdWrite = (call: UsageCall): boolean => call.cacheWrite >= COLD_WRITE_TOKENS;
 

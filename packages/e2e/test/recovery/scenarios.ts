@@ -16,23 +16,23 @@ export const HELLO = { file: "hello.txt", content: "hi" } as const;
 export const WORLD = { file: "world.txt", content: "yo" } as const;
 
 // The core's fault note format (packages/core/src/messages.ts).
-export function parseFault(text: string): { ticketId: string; thread: string } | undefined {
+function parseFault(text: string): { ticketId: string; thread: string } | undefined {
   const match = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(text);
   return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]! } : undefined;
 }
 
 // S4: the person's follow-up in the Ticket thread, the link post in another thread, and the texts Main answers with.
 export const FOLLOW_TEXT = `FOLLOW: also write ${WORLD.file} containing ${WORLD.content}`;
-export const FOLLOW_ASK = /also write (\S+) containing (\S+)/;
+const FOLLOW_ASK = /also write (\S+) containing (\S+)/;
 export const isFollowMessage = (content: string): boolean => content.startsWith("FOLLOW:");
 export const followAckFor = (ticketId: string): string => `following up on ${ticketId}`;
 
-export type Play = "asks" | "follow" | "attention" | "stop" | "stop-resumed" | "retry" | "compact";
-export type Quiescence = "tickets" | "settled" | "followed" | "attention" | "blocked" | "stopped" | "completed-after-retry" | "compacted";
+type Play = "asks" | "follow" | "attention" | "stop" | "stop-resumed" | "retry" | "compact";
+type Quiescence = "tickets" | "settled" | "followed" | "attention" | "blocked" | "stopped" | "completed-after-retry" | "compacted";
 
 // S6: which Executor model call is held for good (the stop aborts it, nothing ever answers it), and in which Ticket
 // thread the person writes `stop`.
-export interface StopSpec {
+interface StopSpec {
   // Index of the task (0: the brief, 1: the follow-up that resumed the Ticket) whose first model call hangs.
   readonly heldTask: number;
   // Only the Ticket whose brief names this file holds; absent: every Ticket does.
@@ -73,19 +73,19 @@ export const COMPACT_A = { file: "alpha.txt", content: "aa" } as const;
 export const COMPACT_B = { file: "beta.txt", content: "bb" } as const;
 export const COMPACT_C = { file: "invoice.txt", content: "q3" } as const;
 export const COMPACT_ASKS = [COMPACT_A, COMPACT_B, COMPACT_C] as const;
-export const COMPACT_QUESTION = "which format should the file use?";
+const COMPACT_QUESTION = "which format should the file use?";
 export const FILLER_PAD = "FILLER: pad";
 export const FILLER_TURN = "FILLER: turn";
 export const FILLER_AFTER = "FILLER: after";
 export const STATUS_TEXT = "STATUS?";
 export const OLD_TEXT = "OLD:invoice";
 export const fillerReplyFor = (text: string): string => `noted ${text}`;
-export const statusReplyFor = (ticketIds: readonly string[]): string => `status: ${ticketIds.join(" ")}`;
-export const resumedReplyFor = (ticketId: string): string => `resumed ${ticketId}`;
+const statusReplyFor = (ticketIds: readonly string[]): string => `status: ${ticketIds.join(" ")}`;
+const resumedReplyFor = (ticketId: string): string => `resumed ${ticketId}`;
 export const againFor = (file: string): string => `${file} written again`;
 // About 25k tokens at chars/4: one assistant message larger than Durable's default keepRecentTokens (20000), so exactly one
 // cut exists after it and later small turns never make a second one.
-export const PAD_TEXT = "pad ".repeat(25_000);
+const PAD_TEXT = "pad ".repeat(25_000);
 // The faux Main's context window: Durable's default reserve (16384) puts the blocking threshold at about 15.6k tokens.
 export const COMPACT_CONTEXT_WINDOW = 32_000;
 
@@ -171,16 +171,16 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
 export const START_LINE = "started on it";
 
 // S5: what the Executor asks, what Main asks the person, and the person's answer.
-export const ASK_PROGRESS = "first file done; the second file needs your answer";
+const ASK_PROGRESS = "first file done; the second file needs your answer";
 export const ASK_QUESTION = "what should the second file be called and what should it contain?";
 export const BLOCKED_TEXT = "cannot choose the second file without you";
 export const ANSWER_TEXT = `ANSWER: write ${WORLD.file} containing ${WORLD.content}`;
-export const ANSWER_ASK = /ANSWER: write (\S+) containing (\S+)/;
+const ANSWER_ASK = /ANSWER: write (\S+) containing (\S+)/;
 export const isAnswerMessage = (content: string): boolean => content.startsWith("ANSWER:");
 export const questionFor = (text: string): string => `question: ${text}`;
 // The question lines of a Report relay (an item the Report opened or escalated) and of a candidate card.
 export const RELAY_QUESTION = /^question (\S+) \((?:blocking|non-blocking)\): (.*)$/gm;
-export const CARD_QUESTION = /^ {2}question: (\S+) \(/;
+const CARD_QUESTION = /^ {2}question: (\S+) \(/;
 
 // The Main Session of the S5 scenarios: asks the person what a Report asks (reply in the Ticket thread), links the person's
 // answer with deliver and the ids on the candidate card, relays everything else as S2's Main does.

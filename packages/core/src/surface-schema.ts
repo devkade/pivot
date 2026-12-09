@@ -16,7 +16,7 @@ export const SURFACE_LIMITS: SurfaceLimits = {
 export const SURFACE_ID = /^[A-Za-z0-9:_-]{1,64}$/;
 const COMPONENT_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
-export type SurfaceCatalogName = "report" | "interview";
+type SurfaceCatalogName = "report" | "interview";
 
 type Catalog = {
   readonly id: SurfaceCatalogId;
@@ -131,8 +131,8 @@ function countNodes(value: unknown): number {
 }
 
 /** Why a surface cannot be served: it is over a cap, or it is not the catalog's shape at all. */
-export type SurfaceRefusal = "limits" | "invalid";
-export type SurfaceInspection = { readonly surface: ReportSurface } | { readonly reason: SurfaceRefusal };
+type SurfaceRefusal = "limits" | "invalid";
+type SurfaceInspection = { readonly surface: ReportSurface } | { readonly reason: SurfaceRefusal };
 
 const LIMITS = { reason: "limits" } as const;
 const INVALID = { reason: "invalid" } as const;

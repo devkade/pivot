@@ -10,7 +10,7 @@ import { formatSkillsForPrompt, loadSkills } from "./skills.ts";
 
 export { describeSkills, formatSkillsForPrompt, loadSkills, parseSkillFile, type LoadedSkill, type LoadedSkills, type SkillsConfig } from "./skills.ts";
 
-export const skillsSettings = obj({
+const skillsSettings = obj({
   include: opt(arr(str({ minLength: 1 }), { description: "Names from a shared skills directory this entry may use; \"*\" allows every skill there not marked disable-model-invocation, and a name listed beside it still loads. Default: none, so only the agent's own directory contributes." })),
   paths: opt(arr(str({ minLength: 1 }), { description: "Extra directories to scan, before the agent's own. Default: the standard shared and agent directories." })),
   scope: opt(
@@ -22,7 +22,7 @@ export const skillsSettings = obj({
 });
 export type SkillsSettings = Static<typeof skillsSettings>;
 
-export const SKILLS_SECTION_KEY = "skills";
+const SKILLS_SECTION_KEY = "skills";
 
 // The role the entry serves, read the same way by the host and by the prompts command.
 export function skillsScope(settings: SkillsSettings | undefined): NonNullable<SkillsSettings["scope"]> {

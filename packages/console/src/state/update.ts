@@ -9,9 +9,9 @@ import type { UpdateInfo } from "./types.ts";
  * `unknown` is the honest state when nothing could be compared with origin - a detached checkout, a branch with no
  * counterpart, git that failed, or a fetch that never reached it - so "최신" is never claimed on a guess.
  */
-export type UpdateChipState = "current" | "behind" | "install" | "build" | "unknown";
+type UpdateChipState = "current" | "behind" | "install" | "build" | "unknown";
 
-export interface UpdateChip {
+interface UpdateChip {
   readonly state: UpdateChipState;
   /** The few words in the header. */
   readonly label: string;

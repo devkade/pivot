@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 export type Counts = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
 /** One key whose count differs from its baseline. */
-export interface Change {
+interface Change {
   readonly group: string;
   readonly key: string;
   readonly was: number;
@@ -60,7 +60,7 @@ export function writeBaseline(path: string, counts: Counts): void {
 }
 
 /** What a guard's command line reports: the growth and slack against its baseline, and its exit code. */
-export interface RatchetRun {
+interface RatchetRun {
   readonly grown: readonly Change[];
   // With `update`, the slack the run removed from the file.
   readonly slack: readonly Change[];

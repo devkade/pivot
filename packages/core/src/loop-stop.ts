@@ -33,7 +33,7 @@ import { askForOwedReplies } from "./reply-nudge.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /** The entry kind of the steer, so the walk back over a run tells it from an input that ends the count. */
-export const LOOP_STEER_ENTRY = "pivot.loop-steer";
+const LOOP_STEER_ENTRY = "pivot.loop-steer";
 
 type LoopAction = { readonly action: "steer" | "terminate"; readonly tools: string[]; readonly rounds: number; readonly signature: string };
 type LoopStopInput = LoopAction & { readonly assistant: number };
@@ -78,7 +78,7 @@ export function createLoopStopTask(runtimeOf: () => Runtime) {
   });
 }
 
-export type LoopStopTask = ReturnType<typeof createLoopStopTask>;
+type LoopStopTask = ReturnType<typeof createLoopStopTask>;
 
 /** Main's loop detection: `afterTools` asks for a steer after `rounds` repeated rounds and for the end after as many more. */
 export function createLoopStopHook(task: LoopStopTask, rounds: number): HookRegistration {
@@ -106,7 +106,7 @@ export function createLoopSettleHook(runtimeOf: () => Runtime): HookRegistration
 }
 
 /** The entry kind of the stop marker: the terminating round's assistant entry, appended by the task that asked for it. */
-export const LOOP_STOP_ENTRY = "pivot.loop-stop";
+const LOOP_STOP_ENTRY = "pivot.loop-stop";
 
 // A terminating round ended by the loop stop (its marker names this answer), or an answer with no text in a run that was
 // steered. A non-empty answer is the reply nudge's; any other terminating round is not the loop stop's.

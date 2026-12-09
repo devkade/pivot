@@ -55,7 +55,7 @@ function guard(base: Storage, failing: () => boolean): Storage {
 
 export const shield = (base: Storage): Storage => guard(base, () => false);
 
-export interface ArmedCrash {
+interface ArmedCrash {
   readonly storage: Storage;
   // Every commit rejects from the moment this is called: the same injected crash as `crashAt`, but armed by the
   // caller's own signal (an extension's effect landing) instead of a named failpoint.
@@ -127,7 +127,7 @@ export async function fell(first: Started, crash: Crash): Promise<void> {
   await first.stop();
 }
 
-export interface DeliveryCall {
+interface DeliveryCall {
   readonly ticketId: string;
   readonly input: string;
   readonly key: string;
@@ -377,7 +377,7 @@ export async function snapshotOf(pivot: Started, messenger: FakeMessenger, ticke
 
 // The shape `stopAndReopen` and `assertQuietReopen` need from a story's own Recovered-like record: a follow story's
 // `FollowRecovered` has more fields, but is still exactly this to these two functions.
-export interface Reopenable {
+interface Reopenable {
   readonly pivot: Started;
   readonly messenger: FakeMessenger;
 }

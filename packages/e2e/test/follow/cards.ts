@@ -2,7 +2,7 @@
 // machine-consumed fields are read; no prose is matched.
 import { ticketIdFrom } from "@pivot/core";
 
-export interface Card {
+interface Card {
   readonly ticketId: string;
   readonly stage: string;
   readonly via: readonly string[];

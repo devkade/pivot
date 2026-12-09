@@ -38,13 +38,13 @@ export interface GitHubRun {
   readonly attempt: number;
 }
 
-export interface Findings {
+interface Findings {
   readonly high: number;
   readonly medium: number;
   readonly low: number;
 }
 
-export interface FlowRow {
+interface FlowRow {
   readonly number: number;
   readonly title: string;
   readonly state: string;

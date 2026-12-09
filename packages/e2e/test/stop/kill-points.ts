@@ -7,7 +7,7 @@ import { askFor, HELLO, STOP_TEXT } from "../recovery/scenarios.ts";
 import { assertRetry, assertStop, loadStop, type RetryExpectation, type StopContext, type StopExpectation } from "./assertions.ts";
 import { releaseOnly } from "../kill-set.ts";
 
-export interface StopPoint {
+interface StopPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;

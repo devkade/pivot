@@ -35,7 +35,7 @@ const refOf = (report: { readonly seq?: number; readonly receivedAt: number }): 
 });
 
 // Two refs name one Report: the sequence when both have it (a Ticket's count never repeats it), else the accept time.
-export const sameReportRef = (a: InboxReportRef, b: InboxReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
+const sameReportRef = (a: InboxReportRef, b: InboxReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
 
 /** A Report as the latest of its Ticket: the open period's newest, or the ending result of a sealed one. */
 type LatestReport = { readonly state: ReportState; readonly text: string; readonly receivedAt: number; readonly seq?: number };

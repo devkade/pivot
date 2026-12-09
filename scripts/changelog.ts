@@ -33,8 +33,8 @@ export interface Section {
 }
 
 /** A released heading: the version, the em dash (U+2014) and an ISO date, and nothing else on the line. */
-export const RELEASE_HEADING = /^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/;
-export const UNRELEASED_HEADING = /^## Unreleased$/;
+const RELEASE_HEADING = /^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/;
+const UNRELEASED_HEADING = /^## Unreleased$/;
 /** What a release writes, quoted in every message that refuses another shape. */
 export const RELEASE_HEADING_FORM = "## <x.y.z> — <YYYY-MM-DD> (em dash U+2014, one space either side)";
 

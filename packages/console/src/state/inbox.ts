@@ -52,7 +52,7 @@ export interface InboxHandledRow {
   readonly superseded: boolean;
 }
 
-export interface InboxSections {
+interface InboxSections {
   /** Blocking questions: an Executor waits. Longest wait first. */
   readonly stop: readonly InboxQuestionRow[];
   /** Open questions that do not block. Longest wait first. */

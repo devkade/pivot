@@ -24,7 +24,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MACHINE_SLOT = fileURLToPath(import.meta.url);
-export const DEFAULT_SLOT_PORT = 47_317;
+const DEFAULT_SLOT_PORT = 47_317;
 const HOST = "127.0.0.1";
 const POLL_MS = 500;
 const NOTICE_EVERY_MS = 60_000;
@@ -35,7 +35,7 @@ const FOREIGN_LISTENER_POLLS = 4;
 // The longest one run may hold the slot before its command is stopped. On 2026-12-04 a test that never ended held the
 // check lock for about 27 minutes while every other session's check waited. A full `pnpm run check` takes a fraction of
 // this; a release's run of every kill test may need PIVOT_CHECK_LOCK_MAX_SECONDS raised.
-export const DEFAULT_MAX_HOLD_SECONDS = 3600;
+const DEFAULT_MAX_HOLD_SECONDS = 3600;
 const TERM_GRACE_MS = 2000;
 const KILL_GRACE_MS = 1000;
 const STEP_MS = 50;
@@ -55,7 +55,7 @@ export function slotPort(env: NodeJS.ProcessEnv = process.env): number {
   return port;
 }
 
-export function maxHoldSeconds(env: NodeJS.ProcessEnv = process.env): number {
+function maxHoldSeconds(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.PIVOT_CHECK_LOCK_MAX_SECONDS ?? String(DEFAULT_MAX_HOLD_SECONDS);
   if (!/^[1-9]\d*$/.test(raw)) throw new RangeError(`PIVOT_CHECK_LOCK_MAX_SECONDS: ${raw} is not a positive whole number`);
   return Number(raw);

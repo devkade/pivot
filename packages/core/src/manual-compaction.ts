@@ -56,7 +56,7 @@ function validInput(input: CompactInput): ValidInput {
  * Tokens the next request over `view` would carry, as Durable's own threshold check counts them: the newest response's
  * reported context, plus estimates of the messages after it; without one, estimates of every message.
  */
-export function contextTokens(view: ContextView): number {
+function contextTokens(view: ContextView): number {
   const after = view.head?.id ?? Number.NEGATIVE_INFINITY;
   let measured: Message | undefined;
   for (let index = view.entries.length - 1; index >= 0 && measured === undefined; index -= 1) {
@@ -152,7 +152,7 @@ export async function compact(rt: Runtime, raw: CompactInput): Promise<CompactRe
 }
 
 /** How a compaction a caller waited for ended: only `compacted` says the context it will read is smaller. */
-export type CompactionOutcome =
+type CompactionOutcome =
   | { readonly kind: "compacted" }
   | { readonly kind: "failed"; readonly error: string }
   | { readonly kind: "aborted" }

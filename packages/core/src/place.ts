@@ -45,7 +45,7 @@ export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, 
 // What a conversation that already exists has to change to be where this period's workspace puts it: the worktree and the
 // prompt that comes with it, or only the failure line when the worktree failed again for another reason. Absent when the
 // conversation is already there, holding the reason it was given.
-export interface Placement {
+interface Placement {
   readonly start: Start;
   readonly change?: { readonly cwd?: string; readonly instructions?: string };
 }

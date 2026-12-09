@@ -50,7 +50,7 @@ const FILLER_BODY = "lorem ipsum dolor sit amet consectetur ".repeat(21);
 
 export const fillerText = (n: number): string => `filler ${n}: ${FILLER_BODY}`;
 
-export interface SummaryTicket {
+interface SummaryTicket {
   readonly ticketId: string;
   readonly status: string;
   readonly title: string;
@@ -62,7 +62,7 @@ export interface SummaryTicket {
   readonly questions: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
 }
 
-export interface ParsedSummary {
+interface ParsedSummary {
   readonly asOf: string;
   readonly openTotal: number;
   readonly open: readonly SummaryTicket[];
@@ -152,7 +152,7 @@ const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") +
 
 export const SUMMARY_TEXT = "fixed model summary";
 
-export interface MainStatus extends MainReads {
+interface MainStatus extends MainReads {
   // Requests that carried no tool definitions (Durable's own summary request); each is answered with SUMMARY_TEXT.
   readonly summaryRequests: Last[];
   // The text of every read_tickets result an `OLD:` message made, and of the deliver result that followed.
@@ -162,7 +162,7 @@ export interface MainStatus extends MainReads {
 
 // Besides everything mainForReads does:
 //   OLD:<words>   call read_tickets with the words, then deliver to the single match, then reply in the message's thread
-export function mainForStatus(): MainStatus {
+function mainForStatus(): MainStatus {
   const inner = mainForReads();
   const calls: Last[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
@@ -257,7 +257,7 @@ export async function rawCompactionCount(storage: Storage): Promise<number> {
   return count;
 }
 
-export function holdingExec(inner: ExecQ, shouldHold: (users: readonly string[]) => boolean, release: Promise<void>): ExecQ {
+function holdingExec(inner: ExecQ, shouldHold: (users: readonly string[]) => boolean, release: Promise<void>): ExecQ {
   const factory: FauxResponseFactory = async (...args) => {
     const [context, options] = args;
     if (shouldHold(userTexts(context.messages))) {
@@ -286,7 +286,7 @@ export function compactionParts(hold?: (users: readonly string[]) => boolean): C
   return { ...base, exec, main: mainForStatus() } as CompactionParts;
 }
 
-export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "execContextWindow" | "compaction"> {
+interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "execContextWindow" | "compaction"> {
   readonly parts?: CompactionParts;
   // Wraps the shared storage (a crash point arms it); the default only ignores close.
   readonly wrap?: (base: Storage) => Storage;
@@ -457,7 +457,7 @@ export async function faultTicket(
 
 // The command OLD:invoice plays against mainForStatus: read_tickets "invoice" then deliver to the single match, the way
 // CR1/CR2 mirror K1/K2's post-crash story (e2e's assertCompactStory).
-export const OLD_COMMAND = "OLD:invoice";
+const OLD_COMMAND = "OLD:invoice";
 
 // Every channel the fake platform knows (the home channel plus every opened Ticket thread), the way recovery-kit's
 // OpenSnapshot does: a thread a test never named is covered too.

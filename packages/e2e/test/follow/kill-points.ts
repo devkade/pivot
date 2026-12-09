@@ -5,7 +5,7 @@ import { assertFollow, loadFollow, resumeStarts, type FollowContext, type Kind }
 import { isRecoverTag } from "../recovery/assertions.ts";
 import { releaseOnly } from "../kill-set.ts";
 
-export interface FollowPoint {
+interface FollowPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;

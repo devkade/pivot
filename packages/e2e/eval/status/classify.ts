@@ -1,8 +1,8 @@
 import type { Observation } from "./world.ts";
 
-export const READ_TOOLS: ReadonlySet<string> = new Set(["read_tickets", "read_health"]);
+const READ_TOOLS: ReadonlySet<string> = new Set(["read_tickets", "read_health"]);
 
-export type Action = { readonly kind: "deliver"; readonly ticketId: string } | { readonly kind: "create" } | { readonly kind: "reply" } | { readonly kind: "silent" };
+type Action = { readonly kind: "deliver"; readonly ticketId: string } | { readonly kind: "create" } | { readonly kind: "reply" } | { readonly kind: "silent" };
 
 export interface Timeline {
   // Every tool call in order, by name.

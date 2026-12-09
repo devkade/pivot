@@ -269,13 +269,13 @@ export function discordSurfaceOf(messenger: DiscordMessenger) {
   return definePivotExtension({ kind: "surface", name: messenger.name, triggerApi: messenger, channelApi: messenger, health: () => messenger.health() });
 }
 
-export function discordMessengerFacet(config: DiscordMessengerConfig) {
+function discordMessengerFacet(config: DiscordMessengerConfig) {
   return definePivotExtensionFacet(discordSurfaceOf(createDiscordMessenger(config)), { entryId: config.entry });
 }
 
 export default discordMessengerFacet;
 
-export interface MessengerDeps {
+interface MessengerDeps {
   readonly makeTransport?: (getToken: () => Promise<string>) => DiscordTransport;
   // Tests point this at a fake store; the default reads agent-messenger's own.
   readonly tokenSource?: BotTokenSource;

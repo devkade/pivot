@@ -11,11 +11,11 @@ export function mayStart(live: number, limit: number): boolean {
 }
 
 export type SessionLimit = { readonly id: string; readonly maxSessions: number };
-export type SessionAdmission = { readonly kind: "full" } | { readonly kind: "admitted"; readonly reserved?: TaskId };
+type SessionAdmission = { readonly kind: "full" } | { readonly kind: "admitted"; readonly reserved?: TaskId };
 
 // Count and reserve in the same commit. Unchecked periods count until their start decides, so parallel starts cannot
 // both take the last slot. A capacity-refused period holds no session unless an earlier Assignment already took one.
-export async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLimit, ticketId: string): Promise<SessionAdmission> {
+async function reserveSessionIn(rt: Runtime, tx: Tx, executor: SessionLimit, ticketId: string): Promise<SessionAdmission> {
   if (executor.maxSessions === Number.POSITIVE_INFINITY) return { kind: "admitted" };
   let live = 0;
   let own: TicketRecord | undefined;

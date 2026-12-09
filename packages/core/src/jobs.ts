@@ -45,7 +45,7 @@ export async function processStartedAt(pid: number): Promise<string | undefined>
 }
 
 /** Whether the recorded process is still the one that was started: same pid and same start time. */
-export async function groupAlive(process: JobProcess): Promise<boolean> {
+async function groupAlive(process: JobProcess): Promise<boolean> {
   return (await processStartedAt(process.pid)) === process.startedAt;
 }
 
@@ -79,7 +79,7 @@ export async function killGroup(job: JobProcess): Promise<void> {
 }
 
 /** The exit code the wrapper wrote, or undefined while the command still runs. */
-export async function readExitCode(path: string): Promise<number | undefined> {
+async function readExitCode(path: string): Promise<number | undefined> {
   try {
     const parsed = Number.parseInt((await readFile(path, "utf8")).trim(), 10);
     return Number.isInteger(parsed) ? parsed : undefined;
@@ -89,7 +89,7 @@ export async function readExitCode(path: string): Promise<number | undefined> {
 }
 
 /** The two facts a job's end is decided from. Injected only by tests that force the order they are read in. */
-export type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
 
 /** The end of a job that is no longer running, or undefined while it runs. */
 export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {

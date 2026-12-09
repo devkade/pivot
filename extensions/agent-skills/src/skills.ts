@@ -36,7 +36,7 @@ const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
 const DESCRIPTION_LIMIT = 300;
 const ALL_SHARED = "*";
 
-export interface ParsedSkill {
+interface ParsedSkill {
   readonly name: string;
   readonly description: string;
   // `disable-model-invocation: true`: the skill is for a person to type, so a wildcard does not offer it.

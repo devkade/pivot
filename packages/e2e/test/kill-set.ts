@@ -9,7 +9,7 @@
 //   PIVOT_KILL_SET=merge   only the merge set; every other kill test is skipped as release only
 //   PIVOT_KILL_SET=all     every kill test (the default, and what a release candidate and `release.yml` run)
 
-export type KillSet = "merge" | "all";
+type KillSet = "merge" | "all";
 
 export const MERGE_SET: ReadonlyMap<string, string> = new Map([
   ["K-R2", "the whole assembly through one kill after the receive commit"],
@@ -37,7 +37,7 @@ export function killSetOf(value: string | undefined): KillSet {
   throw new Error(`PIVOT_KILL_SET must be "merge" or "all", not ${JSON.stringify(value)}`);
 }
 
-export const KILL_SET: KillSet = killSetOf(process.env.PIVOT_KILL_SET);
+const KILL_SET: KillSet = killSetOf(process.env.PIVOT_KILL_SET);
 
 // The `skip` option for a kill test's describe: false runs it, a string skips it with that reason.
 export function releaseOnly(id: string, set: KillSet = KILL_SET): false | string {

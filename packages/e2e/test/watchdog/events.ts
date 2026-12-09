@@ -22,7 +22,7 @@ export type WatchdogEvent = { readonly pid: number; readonly tag: string } & (
 
 export type WatchdogEventInput = WatchdogEvent extends infer E ? (E extends WatchdogEvent ? Omit<E, "pid" | "tag"> : never) : never;
 
-export const watchdogEventsPath = (dir: string): string => `${dir}/watchdog-events.jsonl`;
+const watchdogEventsPath = (dir: string): string => `${dir}/watchdog-events.jsonl`;
 
 export function appendWatchdogEvent(dir: string, tag: string, event: WatchdogEventInput): void {
   appendFileSync(watchdogEventsPath(dir), `${JSON.stringify({ pid: process.pid, tag, ...event })}\n`);

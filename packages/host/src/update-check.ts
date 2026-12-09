@@ -13,12 +13,12 @@ export const FETCH_EVERY_MS = 60 * 60_000;
 /** How old a state may be before it is counted again from the local refs. A read never costs a fetch by itself. */
 export const CHECK_EVERY_MS = 5 * 60_000;
 /** A lock file this old belonged to a process that died holding it. */
-export const LOCK_STALE_MS = 10 * 60_000;
+const LOCK_STALE_MS = 10 * 60_000;
 /**
  * One git command's own limit, at the boundary. A remote that accepts a connection and then says nothing must not hold
  * `/api/update` open for the life of the process, so git is killed and the read carries its refusal instead of waiting.
  */
-export const GIT_TIMEOUT_MS = 60_000;
+const GIT_TIMEOUT_MS = 60_000;
 
 /** Commits the header chip lists, and the changelog bullets beside them: what a person reads, not the whole range. */
 const COMMITS = 5;
@@ -311,7 +311,7 @@ async function unreleasedNotes(git: Git, remote: string): Promise<readonly strin
   return origin === "" ? [] : addedBullets(local, origin);
 }
 
-export interface UpdateOptions {
+interface UpdateOptions {
   /** The tree to read: a checkout, or an installed release. */
   readonly root: string;
   readonly now?: () => number;

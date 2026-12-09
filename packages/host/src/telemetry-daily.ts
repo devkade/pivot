@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS ${DAILY_TABLE} (
 );
 CREATE TABLE IF NOT EXISTS ${DONE_TABLE} (day TEXT PRIMARY KEY, at INTEGER NOT NULL);`;
 
-export interface DailyRow {
+interface DailyRow {
   readonly day: string;
   readonly kind: "span" | "metric";
   readonly name: string;

@@ -81,7 +81,7 @@ export function checkChangelog(root: string = repoRoot, tag?: string, base?: str
 const NO_COMMIT = /^0+$/;
 
 /** The released sections `base` already carries that the tag does not, held against the working tree. */
-export function baseProblems(root: string, base: string, tagged: string, current: string, notes: string[]): readonly string[] {
+function baseProblems(root: string, base: string, tagged: string, current: string, notes: string[]): readonly string[] {
   if (NO_COMMIT.test(base)) {
     notes.push("no base commit (a new branch): only the tag's sections are compared");
     return [];
