@@ -18,6 +18,8 @@ import { ticketView } from "./ticket-view.ts";
 import { clip } from "./view-text.ts";
 
 const HEALTH_DETAIL_MAX = 160;
+// Worse statuses rank higher, so two reports for one part key keep the one a person must act on.
+const HEALTH_RANK = { ok: 0, degraded: 1, down: 2 } as const;
 
 export function mainCompactionEntry(live: Readonly<LiveState> | undefined, now: number): HealthBoardEntry {
   const failure = live?.compactionFailure;
@@ -72,6 +74,9 @@ async function undeliveredAnswers(rt: Runtime): Promise<readonly HealthBoardEntr
   return entries;
 }
 
+// The board lists one row per part, so a key reported twice keeps one entry: the worse status wins, with the detail of
+// the report that says why. A surface built from a TriggerAPI and a ChannelAPI reports its parts through both halves
+// (compose.ts hands it both), which is where one part can arrive twice.
 async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   const parts: [string, readonly HealthBoardEntry[]][] = [];
   for (const [name, entry] of rt.extensionTable()) {
@@ -79,7 +84,14 @@ async function healthBoard(rt: Runtime): Promise<readonly HealthBoardEntry[]> {
   }
   const live = await rt.harness.snapshot(LiveDoc, rt.root.id, CTX);
   parts.push(["core", [mainCompactionEntry(live, rt.now()), ...(await undeliveredAnswers(rt)), ...(await waitingExecutors(rt))]]);
-  return parts.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, entries]) => entries);
+  const board = new Map<string, HealthBoardEntry>();
+  for (const [, entries] of parts.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const entry of entries) {
+      const seen = board.get(entry.key);
+      board.set(entry.key, seen === undefined || HEALTH_RANK[entry.status] > HEALTH_RANK[seen.status] ? entry : seen);
+    }
+  }
+  return [...board.values()];
 }
 
 export async function read<Q extends ReadQuery>(rt: Runtime, query: Q): Promise<ReadResult<Q>> {

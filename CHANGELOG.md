@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
+  of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
+  key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
+
 - An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
   older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
   Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
