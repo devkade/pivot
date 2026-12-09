@@ -59,6 +59,7 @@ export function checkRelease(root: string = repoRoot, tag?: string): ReleaseChec
 function versionProblems(root: string, tag: string, version: string, problems: string[], notes: string[]): void {
   const manifests = manifestsAt(root, tag);
   const rootVersion = versionAt(root, tag);
+  const exactPinLinks = exactPinLinksWorkspace(root, tag);
   const before = problems.length;
   if (rootVersion !== version) problems.push(`package.json at ${tag} says ${rootVersion ?? "no version"}, the tag says ${version}`);
   const workspaceNames = new Set(manifests.map((manifest) => manifest.name).filter((name): name is string => name !== undefined));
@@ -78,7 +79,11 @@ function versionProblems(root: string, tag: string, version: string, problems: s
           problems.push(`${manifest.path} at ${tag} depends on ${name}, which is not a package in this tree`);
           continue;
         }
-        if (pin === version || isLinkedPin(pin, version)) continue;
+        if (isLinkedPin(pin, version) || (exactPinLinks && pin === version)) continue;
+        if (pin === version) {
+          problems.push(`${manifest.path} at ${tag} pins ${name}@${pin}; this pnpm workspace links internal packages with workspace:*`);
+          continue;
+        }
         problems.push(`${manifest.path} at ${tag} pins ${name}@${pin}; the tag's version is ${version}`);
       }
     }
@@ -124,6 +129,17 @@ function changelogProblems(root: string, tag: string, version: string, problems:
 export function isLinkedPin(pin: string, version: string): boolean {
   const spec = pin.startsWith("workspace:") ? pin.slice("workspace:".length) : undefined;
   return spec === "*" || spec === "^" || spec === "~" || spec === version;
+}
+
+/**
+ * Whether a bare exact pin resolved to this tree at `tag`. The npm-era tags carried no workspace file, and the tags cut
+ * while `linkWorkspacePackages: true` was set (v0.3.0 and v0.3.1) let a bare version link. The pnpm workspace contract
+ * this tree now uses has the file without that setting, where `@pivot/core@0.3.2` is a registry range, never a link.
+ */
+function exactPinLinksWorkspace(root: string, tag: string): boolean {
+  const workspace = fileAt(root, tag, "pnpm-workspace.yaml");
+  if (workspace === undefined) return true;
+  return /^\s*linkWorkspacePackages:\s*true\s*$/m.test(workspace);
 }
 
 /** The release tag immediately older than `tag`, or undefined when this is the first release. */
