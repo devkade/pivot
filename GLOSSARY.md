@@ -13,7 +13,7 @@ The layer of Pivot that receives every message, finds which Ticket it belongs to
 _Avoid_: Gateway, Router layer, lead
 
 **Main Session**:
-The single long-lived session inside the Router that handles every interaction with people. It creates Tickets, replies, and stops work, but never does the work itself and never judges whether work is complete.
+The single long-lived session inside the Router that handles every interaction with people. It creates Tickets, replies, and stops work, but never does the work itself and never judges whether work is complete (the core judges a Ready report against the plan card's criteria; Main only reads the result).
 _Avoid_: Lead, lead agent, orchestrator, Router (when meaning only the Main Session)
 
 **Executor**:
@@ -163,7 +163,7 @@ What an Executor Session sends the Main Session while it works, through one `pro
 _Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)
 
 **Ready**:
-The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.
+The completion report an Executor Session sends after checking the work itself. If the Assignment started with a plan card, the core judges the card's criteria before the Ticket can end: a required `unmet` criterion keeps the period open and returns its id and reason to the Executor (up to `planRetryLimit` returns, then the Inbox); `pending` criteria never block but mark the completion `unchecked`; `waived` criteria never block. A Ticket whose Assignment had no card ends as before, without a judgement.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)
 
 **Idle**:
@@ -179,7 +179,7 @@ A Ticket state where nothing more can happen until a person does something. It i
 _Avoid_: 막힘 (when it also covers Attention)
 
 **Completed**:
-The outcome of a Ticket that ended with a Ready report.
+The outcome of a Ticket that ended with a Ready report the core accepted: the judgement (when the Assignment had a plan card) found no unmet required criterion, and any criteria it could not check are listed on the outcome as `unchecked`.
 
 **Dropped**:
 The outcome of a Ticket that ended because there was nothing for a person to act on, such as an issue that does not reproduce or is already fixed. A person's next message can resume it.

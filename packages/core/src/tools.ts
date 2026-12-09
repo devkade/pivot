@@ -471,6 +471,15 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
+        if (result.result === "rejected") {
+          // The plan's required checks did not pass: the period is still open, and this text is what the Executor acts on.
+          const unmet = result.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+          return text(
+            result.retry === "escalated"
+              ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the plan's required checks failed again: ${unmet}; wait for the person's answer before reporting ready again`
+              : `report rejected: the ticket is still open and its result was not recorded; the plan's required checks failed: ${unmet}; fix them and report ready again`,
+          );
+        }
         const view = await runtime.api.read({ kind: "ticket", ticketId });
         const tail =
           view === undefined

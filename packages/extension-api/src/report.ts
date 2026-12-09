@@ -146,7 +146,8 @@ export interface Report {
   readonly state: ReportState;
   // The summary a person reads.
   readonly text: string;
-  // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
+  // On `ready`: what the Executor Session checked (commands run, results). The core stores it, and judges the plan card's
+  // criteria instead of this text.
   readonly evidence?: string;
   /**
    * The structured parts, lowered by the core into the Report's A2UI surface. Send this, not `picture`, when the

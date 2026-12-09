@@ -266,7 +266,7 @@ export type TicketStateValue = {
   latestReport: StoredReport | null;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
   // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
-  result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;
+  result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number; unchecked?: { id: string; text: string; detail?: string }[] } | null;
   // null: no question was ever asked in this period. Records written before S5 hold null and lack `idle`.
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
@@ -301,6 +301,9 @@ export type TicketStateValue = {
   // The card this Assignment started with, fixed in the start commit: its ready Report is judged against this revision,
   // never a revision a person approved while the Assignment ran.
   planAtStart?: PlanValue;
+  // Ready reports this Assignment returned for an unmet required criterion. `planRetryLimit` bounds it; past the bound
+  // the report's unmet criteria go to the Inbox and this resets. Absent until the first returned report.
+  criteriaReturns?: number;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

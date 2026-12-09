@@ -3,7 +3,8 @@ import { isOverflow } from "./overflow.ts";
 import { readPrompt } from "./prompt-files.ts";
 import type { ExecutorConversation, ExecutorRun, ExtensionCore } from "@pivot/extension-api";
 
-// Completion is the Executor's job; the core never judges it. The section tells the session to check its own work before it reports;
+// The Executor checks its own work before a Ready; the core then judges that Ready against the plan card's criteria (P2b)
+// when the Assignment started with one. The section tells the session to check its own work before it reports;
 // the loop continues a run the Host cut off, resumes one a passing provider failure ended, nudges a session that ended without
 // reporting, and finally reports failed.
 

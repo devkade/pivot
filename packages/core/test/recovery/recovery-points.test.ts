@@ -21,7 +21,7 @@ import {
 // stop-between-commit-and-hand-over case is in receive-deliver-to.test.ts.
 // The plan points fire only in a story whose Main writes a card after create_ticket, or whose person decides one;
 // plan.test.ts crashes at each and the SIGKILL K-P1 point kills a real child at plan.after-commit.
-const PLAN_POINTS: readonly FailpointName[] = ["plan.before-commit", "plan.after-commit", "planDecision.before-commit", "planDecision.after-commit", "judge.after-run"];
+const PLAN_POINTS: readonly FailpointName[] = ["plan.before-commit", "plan.after-commit", "planDecision.before-commit", "planDecision.after-commit", "judge.after-run", "report.after-request"];
 const POINTS = FAILPOINTS.filter((name) => !name.startsWith("recovery.") && name !== "receive.after-handover-commit" && !PLAN_POINTS.includes(name));
 
 for (const point of POINTS) {

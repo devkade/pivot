@@ -69,6 +69,69 @@ async function waitFor<T>(find: () => Promise<T | undefined>, label: string): Pr
   }
 }
 
+test("an unmet required criterion keeps the Ticket open and returns its reasons to the Executor", OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-unmet-"));
+  const card = {
+    title: "write the note",
+    goal: "write the note",
+    inputs: ["write the note"],
+    deliverables: [{ path: ".", kind: "dir" }],
+    stop: "the note is written",
+    criteria: [{ id: "C1", statement: "the note exists", kind: "command", check: { cmd: ["sh", "-c", "test -f note.txt"] } }],
+  };
+  // Main plans a card whose one check fails in the Ticket's own directory; the Executor's ready Report must not complete it.
+  let ref = "";
+  const main = scripted((messages) => {
+    const last = messages.at(-1)!;
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", card);
+    }
+    if (last.role === "toolResult") {
+      const found = /^plan (plan-\S+)/.exec(last.text)?.[1];
+      if (found !== undefined) return call("create_ticket", { triggerRef: ref, brief: "write the note", planId: found });
+    }
+    return say("done");
+  });
+  const exec = scripted((messages) => (messages.some((message) => message.role === "toolResult") ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const storage = new MemoryStorage();
+  const { config: models } = fauxModels(main, exec);
+  const host = await startPivotHost({
+    ...models,
+    openStorage: async () => storage,
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test-instance", home: "~", defaultHome: true },
+      door: { kind: "loopback", port: 0 },
+      webhooks: new Map([[ENTRY, askWebhook()]]),
+    },
+  });
+  try {
+    assert.equal(await post(host.serverPort!, "/webhooks/plan-e2e/ask", "{}"), 202);
+    const core = host.current()!.core;
+    const view = await waitFor(async () => {
+      const page = await core.read({ kind: "tickets", limit: 25 });
+      const ticketId = page.items[0]?.ticketId;
+      if (ticketId === undefined) return undefined;
+      const seen = await core.read({ kind: "ticket", ticketId });
+      return seen?.planJudgements?.["1"]?.status === "done" ? seen : undefined;
+    }, "the ready Report's judgement");
+    assert.equal(view.stage, "open", "the unmet criterion kept the period open");
+    assert.equal(view.outcome, undefined, "no result was recorded");
+    assert.deepEqual(view.planJudgements?.["1"]?.results, { C1: { status: "unmet", detail: "exit 1, expected 0" } });
+    // The Executor read the failure in the report tool's own result, not in a separate message.
+    const told = await waitFor(async () => exec.calls.map((message) => message.text).find((text) => text.includes("report rejected")), "the rejection to reach the Executor");
+    assert.match(told, /C1 \(the note exists\): exit 1, expected 0/);
+    assert.match(told, /report ready again/);
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a ready Report judges the card's command criterion and records the verdict for its Assignment", OPTIONS, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-"));
   // Main hands the ask over through the plan-first shim the kit installs; its card's C1 runs `true`, which passes in

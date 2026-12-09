@@ -50,6 +50,8 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
+  // Passed to the core: how many ready Reports an Assignment returns for unmet plan criteria before the Inbox.
+  readonly planRetryLimit?: number;
   // `runtime.planApproval`: whether a proposed plan card waits for a person, or the core approves it when its rules pass.
   readonly planApproval?: "on" | "off";
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
@@ -194,6 +196,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.workspaces ? { workspaces: config.workspaces } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    ...(config.planRetryLimit !== undefined ? { planRetryLimit: config.planRetryLimit } : {}),
     planRequired: true,
     ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.compaction ? { compaction: config.compaction } : {}),

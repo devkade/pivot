@@ -112,6 +112,10 @@ export interface PivotCoreOptions {
   // host sets it from `main.loopRounds`.
   mainLoopRounds?: number;
   restartLimit?: number;
+  // How many ready Reports one Assignment may return to its Executor for an unmet required plan criterion before the
+  // unmet criteria open a blocking question in the Ticket's Inbox. A count; absent or omitted is 1 (the plan's rule: one
+  // return, then a person). Reset when the Inbox question is opened.
+  planRetryLimit?: number;
   // Whether a Ticket's proposed plan card waits for a person (`on`, the default) or is approved by the core once its
   // rules pass (`off`). The card, its criteria, the ledger and the result are the same in both modes.
   planApproval?: PlanApproval;

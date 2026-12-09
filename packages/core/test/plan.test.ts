@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
 import type { ConsoleCore, PlanCheck, PlanJudgement } from "../src/api.ts";
 import { claimOf } from "../src/plan-judge-request.ts";
-import { judgeCheck } from "../src/plan-check-evaluate.ts";
+import { judgeCheck, verdictOf } from "../src/plan-check-evaluate.ts";
 import { streamMatcher } from "../src/plan-check-run.ts";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
@@ -24,7 +24,7 @@ const CARD: PlanWriteInput = {
   inputs: ["the brief"],
   deliverables: [{ path: "packages/console/src/app.tsx", kind: "file" }],
   stop: "no Workspace entry is left in the console",
-  criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+  criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
 };
 const STRONGER: PlanWriteInput = {
   ...CARD,
@@ -40,7 +40,7 @@ const SETTINGS_CARD: PlanWriteInput = {
   inputs: ["the follow-up"],
   deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
   stop: "the dialog is fixed",
-  criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+  criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
 };
 
 const GATED = { requirePlan: true, autoPlan: false } as const;
@@ -70,7 +70,7 @@ test("a plan card validates and fills the defaults the settle check reads", () =
     inputs: ["the brief"],
     deliverables: [{ path: "packages/console/src/app.tsx", kind: "file", mustExist: true }],
     stop: CARD.stop,
-    criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] }, required: true, status: "pending" }],
+    criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] }, required: true, status: "pending" }],
     nonGoals: [],
     assumptions: [],
     risks: [],
@@ -605,7 +605,7 @@ test("held deliveries are queued: a second unrelated follow-up is kept, and the 
     inputs: ["the follow-up"],
     deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
     stop: "the dialog is fixed",
-    criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+    criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
   };
   const DIALOG2: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed and reviewed" };
   let ref = "";
@@ -694,7 +694,7 @@ test("an approval while the Assignment is open keeps the held message until that
     inputs: ["the follow-ups"],
     deliverables: [{ path: "packages/console/src/dialog.tsx", kind: "file" }],
     stop: "the dialog is fixed",
-    criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }],
+    criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
   };
   const second: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed and reviewed" };
   const third: PlanWriteInput = { ...DIALOG, stop: "the dialog is fixed, reviewed and merged" };
@@ -895,13 +895,16 @@ test("the Executor reads the effective card at its Assignment start, checks incl
   let ref = "";
   let planId = "";
   let expectCreate = false;
+  // The card the Executor reads carries the check arguments verbatim; the default card passes its judgement, so this
+  // one keeps the pnpm command for the rendering assertion.
+  const rendered = withCard({ criteria: [{ id: "C1", statement: "the static checks pass", kind: "command", check: { cmd: ["pnpm", "run", "check:static"] } }] });
   const exec = scripted((last) => (last.role === "toolResult" ? say("done") : say("started")));
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) {
       ref = trigger.ref;
       expectCreate = true;
-      return call("plan", CARD);
+      return call("plan", rendered);
     }
     if (last.role === "toolResult" && expectCreate) {
       const found = planIdOf(last.text);
@@ -1024,23 +1027,25 @@ test("a rejected revision's number is never reused: the next revision is allocat
   });
 });
 
-test("a ready Report judges the machine-checkable criteria and leaves an owner criterion pending", OPTIONS, async () => {
+test("an unmet required criterion rejects the ready Report and returns its id and reason to the Executor", OPTIONS, async () => {
   const workRoot = mkdtempSync(join(tmpdir(), "pivot-plan-judge-"));
   const home = { workRoot, agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-judge-home-")) };
-  const reportGate = deferred();
   let ticket = "";
-  const exec = scripted(async (last) => {
-    if (last.role === "toolResult") return say("done");
-    await reportGate.promise;
+  // The command fails on the first run (no attempts file yet) and passes on the second: the same Assignment's card, judged
+  // again after the Executor was told why.
+  const exec = scripted((last) => {
+    if (last.role === "toolResult") {
+      if (last.text.includes("report rejected")) return call("report", { state: "ready", text: "done again", evidence: "checked again" });
+      return say("done");
+    }
     return call("report", { state: "ready", text: "done", evidence: "checked" });
   });
   const card: PlanWriteInput = {
     ...CARD,
     criteria: [
       { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
-      { id: "C2", statement: "false fails", kind: "command", check: { cmd: ["false"] } },
-      { id: "C3", statement: "the note is there", kind: "artifact", check: { path: "notes.txt" } },
-      { id: "C4", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+      { id: "C2", statement: "the second run passes", kind: "command", check: { cmd: ["sh", "-c", "n=$(cat attempts 2>/dev/null || echo 0); echo $((n+1)) > attempts; test $n -ge 1"] } },
+      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
     ],
   };
   let ref = "";
@@ -1073,28 +1078,76 @@ test("a ready Report judges the machine-checkable criteria and leaves an owner c
       const view = await core.read({ kind: "ticket", ticketId: id });
       return view?.assignments === 1 ? view : undefined;
     }, "the Assignment to start");
-    // The Executor reads the effective card itself, checks included: no test-only proposal injection.
-    await waitForValue(async () => (exec.calls[0]?.text.includes("Your plan (rev 1 approved") ? true : undefined), "the plan in the Assignment input");
-    assert.ok(exec.calls[0]!.text.includes('"path":"notes.txt"'), "a criterion's check reaches the Executor");
-    mkdirSync(join(workRoot, id), { recursive: true });
-    writeFileSync(join(workRoot, id, "notes.txt"), "the note\n");
-    reportGate.resolve();
-    await waitForValue(async () => {
+    const told = await waitForValue(async () => exec.calls.map((message) => message.text).find((text) => text.includes("report rejected")), "the rejection to reach the Executor");
+    assert.match(told, /C2 \(the second run passes\): exit 1, expected 0/);
+    assert.match(told, /report ready again/);
+    const completed = await waitForValue(async () => {
       const view = await core.read({ kind: "ticket", ticketId: id });
-      return view?.status === "completed" ? view : undefined;
+      return view?.outcome !== undefined ? view : undefined;
     }, "the ticket to complete");
-    const judged = await waitForValue(async () => {
-      const view = await core.read({ kind: "ticket", ticketId: id });
-      const statuses = view?.plan?.criteria.map((criterion) => criterion.status) ?? [];
-      return statuses.includes("met") && statuses.includes("unmet") ? view : undefined;
-    }, "the judgement");
-    assert.deepEqual(
-      judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]),
-      [["C1", "met"], ["C2", "unmet"], ["C3", "met"], ["C4", "pending"]],
-    );
+    assert.deepEqual(completed.outcome?.unchecked, [{ id: "C3", text: "a person checks", detail: "an owner criterion waits for a person" }]);
+    assert.deepEqual(completed.planJudgements?.["1"]?.results?.C2, { status: "met" });
   });
 });
 
+test("a pending criterion marks the completion unchecked and does not block it", OPTIONS, async () => {
+  const home = { workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-pending-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-pending-home-")) };
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [
+      { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
+      { id: "C2", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+    ],
+  };
+  const { main, exec } = sideScripts(card);
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const completed = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.outcome !== undefined ? view : undefined;
+    }, "the ticket to complete");
+    assert.deepEqual(completed.outcome?.unchecked, [{ id: "C2", text: "a person checks", detail: "an owner criterion waits for a person" }]);
+  });
+});
+
+test("a ready Report that fails again after its one return goes to the Inbox", OPTIONS, async () => {
+  const home = { workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-cap-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-cap-home-")) };
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  // The Executor reports ready again after each rejection: the first returns, the second (over planRetryLimit 1) opens
+  // the blocking Inbox question.
+  const exec = scripted((last) => (last.role === "toolResult" && last.text.includes("report rejected") ? call("report", { state: "ready", text: "done again", evidence: "checked" }) : last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  const main = sideScripts(card).main;
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    const blocked = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.status === "blocked" ? view : undefined;
+    }, "the Inbox question");
+    assert.match(blocked.questions[0]?.text ?? "", /C1 \(false fails\): exit 1, expected 0/);
+    assert.equal(blocked.stage, "open");
+    assert.equal(blocked.outcome, undefined);
+  });
+});
+
+test("a waived criterion never blocks the completion", () => {
+  const results = { C1: { status: "waived" as const }, C2: { status: "met" as const } };
+  const { unmet, unchecked } = verdictOf(
+    [
+      { id: "C1", statement: "a person waived it", kind: "owner", check: { evidence: "words" }, required: true, status: "pending" },
+      { id: "C2", statement: "true passes", kind: "command", check: { cmd: ["true"] }, required: true, status: "pending" },
+    ],
+    results,
+  );
+  assert.deepEqual(unmet, []);
+  assert.deepEqual(unchecked, []);
+});
 
 test("a ready Report is judged against the card its Assignment started with, not a revision approved while it ran", OPTIONS, async () => {
   const workRoot = mkdtempSync(join(tmpdir(), "pivot-plan-binding-"));
@@ -1316,7 +1369,7 @@ test("a judgement request a crash left unclaimed runs once after the restart", O
   const { main, exec } = sideScripts(SIDE_EFFECT());
   const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
   const base = new MemoryStorage();
-  const crash = crashAt("report.after-commit", 1);
+  const crash = crashAt("report.after-request", 1);
   await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
     await messenger.emit({ text: BRIEF });
     await probe.mainIdle().catch(() => undefined);
@@ -1399,7 +1452,7 @@ test("a slow judgement started at boot does not hold the open", OPTIONS, async (
   const { main, exec } = sideScripts(slow);
   const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
   const base = new MemoryStorage();
-  const crash = crashAt("report.after-commit", 1);
+  const crash = crashAt("report.after-request", 1);
   await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
     await messenger.emit({ text: BRIEF });
     await probe.mainIdle().catch(() => undefined);
@@ -1427,7 +1480,7 @@ test("contract: a graceful close settles a judgement it started, so the next boo
   const { main, exec } = sideScripts(slow);
   const config = { main, exec, builtin: home, planApproval: "off", ...GATED } as const;
   const base = new MemoryStorage();
-  const crash = crashAt("report.after-commit", 1);
+  const crash = crashAt("report.after-request", 1);
   await withPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks }, async ({ messenger, probe }) => {
     await messenger.emit({ text: BRIEF });
     await probe.mainIdle().catch(() => undefined);

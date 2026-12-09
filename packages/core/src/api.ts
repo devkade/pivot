@@ -226,6 +226,19 @@ export type ReportResult =
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
   /**
+   * A ready Report whose Assignment started with a plan card, judged before the period's result was recorded: a required
+   * criterion is unmet. The period stays open and the Ticket's stage does not change; `unmet` names every failed criterion
+   * with its reason, and `retry` says whether the Executor may report again (`returned`, within the Assignment's
+   * `planRetryLimit`) or the Ticket went to the Inbox (`escalated`, `question` naming the blocking question).
+   */
+  | {
+      readonly result: "rejected";
+      readonly stage: Extract<TicketStage, "open">;
+      readonly unmet: readonly { readonly id: string; readonly text: string; readonly detail: string }[];
+      readonly retry: "returned" | "escalated";
+      readonly question?: string;
+    }
+  /**
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
    * also ignored, with `stage: "stopped"` (S6).
    */
@@ -530,6 +543,12 @@ export interface TicketView {
     readonly text: string;
     readonly evidence?: string;
     readonly endedAt: number;
+    /**
+     * A completion's unverified mark (issue 222's `unchecked`): every plan criterion that was still pending when the
+     * period completed, with why. Absent when every criterion was met, waived, or blocked the completion instead (an
+     * unmet required one keeps the period open).
+     */
+    readonly unchecked?: readonly { readonly id: string; readonly text: string; readonly detail?: string }[];
   };
 }
 
@@ -918,7 +937,9 @@ export interface Core {
   reply(input: ReplyInput): Promise<ReplyResult>;
 
   /**
-   * An Executor Session reports status for its Ticket. The core does not judge it. `ready` writes the
+   * An Executor Session reports status for its Ticket. A `ready` whose Assignment started with a plan card is judged
+   * against the card's criteria before its result is recorded (see `ReportResult`'s `rejected`); other states are not
+   * judged. `ready` writes the
    * result, wakes the Ticket's open period so it ends as Completed (the Executor conversation is sealed once its run
    * finishes), and relays the Report to the Main Session so a person gets the result. `dropped` does the same and
    * ends the period as Dropped.

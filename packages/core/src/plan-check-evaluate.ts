@@ -99,3 +99,21 @@ export async function judgeCriterion(criterion: PlanCriterion, workingDir: strin
   if (criterion.kind === "owner") return { status: "pending", detail: "an owner criterion waits for a person" };
   return judgeCheck(criterion.check, workingDir, limitMs);
 }
+
+/**
+ * The card judgement's effect on completion: a required criterion whose verdict is `unmet` blocks it, a criterion left
+ * `pending` (uncheckable, or an owner's to judge) completes it with the `unchecked` mark, and `met` or `waived` does
+ * neither.
+ */
+export function verdictOf(
+  criteria: readonly PlanCriterion[],
+  results: Readonly<Record<string, PlanCriterionResult>>,
+): { unmet: PlanCriterion[]; unchecked: { id: string; text: string; detail?: string }[] } {
+  const unmet = criteria.filter((criterion) => criterion.required !== false && results[criterion.id]?.status === "unmet");
+  const unchecked = criteria.flatMap((criterion) => {
+    const result = results[criterion.id];
+    if ((result?.status ?? "pending") !== "pending") return [];
+    return [{ id: criterion.id, text: criterion.statement, ...(result?.detail === undefined ? {} : { detail: result.detail }) }];
+  });
+  return { unmet, unchecked };
+}

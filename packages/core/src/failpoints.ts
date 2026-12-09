@@ -18,6 +18,7 @@ export const FAILPOINTS = [
   "ticket.after-session-admission",
   "exec.after-submit",
   "report.before-commit",
+  "report.after-request",
   "report.after-commit",
   "report.after-attention-commit",
   "stop.before-commit",

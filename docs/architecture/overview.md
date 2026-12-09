@@ -12,7 +12,7 @@ Pivot talks with people in Discord and Slack server channels, turns requests int
 
 ## Layers
 
-- **Router** (runs 24/7): a deterministic part (Source extensions, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board) plus the **Main Session**. The Main Session handles every interaction with people. It has no work tools and never judges completion.
+- **Router** (runs 24/7): a deterministic part (Source extensions, intake, Threads and Subscriptions, Ticket tasks, outbox, Health board) plus the **Main Session**. The Main Session handles every interaction with people. It has no work tools and never judges completion: when the Assignment started with a plan card, the core runs the card's criteria on a Ready report and only an accepted one ends the period (an unmet required criterion returns to the Executor, pending criteria mark the completion `unchecked`).
 - **Executor Sessions**: one isolated session per Ticket, with work tools. Each checks its own work and reports.
 - **Watchdog**: an extension that sleeps, reads Health, and raises timer Triggers.
 

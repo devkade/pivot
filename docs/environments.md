@@ -134,6 +134,7 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 | `main.codemode.inlineBudget` | Tokens the Main codemode section may spend listing tools; 0 lists none | 0 | automatic swap |
 | `main.loopRounds` | Opt-in loop stop: rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, what queued behind it reaches Main, and a person the run still owed an answer is asked for once more. 0 turns it off | 0 | automatic swap |
 | `runtime.restartLimit` | Crash restarts in a row before a task ends | 5 | automatic swap |
+| `runtime.planRetryLimit` | Ready Reports one Assignment may return to its Executor for unmet required plan criteria before they open a blocking Inbox question | 1 | automatic swap |
 | `runtime.planApproval` | Whether a Ticket's proposed plan card waits for a person's approval (`on`) or is approved by the core once its rules pass (`off`); the card, its ledger and a result are the same either way | on | automatic swap |
 | `runtime.compaction.enabled` | Compact Main's context near the model window | true | automatic swap |
 | `runtime.compaction.reserveTokens` | Room kept free for the answer | by Main's model window: 16384 below 500k tokens, 32768 from 500k | automatic swap |

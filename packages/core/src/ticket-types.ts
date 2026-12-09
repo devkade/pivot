@@ -65,4 +65,7 @@ export type TicketResult = {
   // sealed before they were carried, when `endedAt` is all there is.
   seq?: number;
   receivedAt?: number;
+  // The completion's unverified mark (issue 222's `unchecked`): every card criterion still pending when the period
+  // completed, with why. Absent when every criterion was met, waived, or an unmet required one blocked the completion.
+  unchecked?: { id: string; text: string; detail?: string }[];
 };
