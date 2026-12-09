@@ -3,7 +3,7 @@ import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Stor
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord";
 import type { WatchdogFactory } from "@pivot/extension-api";
-import type { ConsoleCore } from "./api.ts";
+import type { ConsoleCore, PlanApproval } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
@@ -112,6 +112,9 @@ export interface PivotCoreOptions {
   // host sets it from `main.loopRounds`.
   mainLoopRounds?: number;
   restartLimit?: number;
+  // Whether a Ticket's proposed plan card waits for a person (`on`, the default) or is approved by the core once its
+  // rules pass (`off`). The card, its criteria, the ledger and the result are the same in both modes.
+  planApproval?: PlanApproval;
   // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
   // fields and Executor conversations take the common policy. @slice S8
   compaction?: CompactionSettings;

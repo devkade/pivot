@@ -1,7 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId, ReportState } from "@pivot/extension-api";
-import type { InboxHow, InboxReportRef } from "./api.ts";
+import type { InboxHow, InboxReportRef, PlanLedgerEntry, PlanValue } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -357,6 +357,9 @@ type TicketRecordValue = {
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
+  // The Ticket's plan card and its approval state (`plan.ts`). Absent on a Ticket written before plans existed, which
+  // readers take as a card in state `none`: the Ticket completes exactly as it did before.
+  plan?: PlanValue;
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";
@@ -383,6 +386,21 @@ export const TicketRecordDoc = defineDocFamily<TicketRecordValue, null>({
   scope: "session",
   family: true,
   initial: () => ({ ticketId: "", latestTaskId: 0, generations: 0, lane: null, reportSeq: 0 }),
+  checkpointWhen,
+});
+
+// Every move of one Ticket's plan card, in order, appended and never rewritten: the record holds the newest card, this
+// holds how it got there (who moved it, when, from which state). The console and the settle check read both.
+type PlanLedgerValue = { ticketId: string; entries: PlanLedgerEntry[] };
+
+export const PLAN_LEDGER_KIND = "pivot.plan-ledger";
+
+export const PlanLedgerDoc = defineDocFamily<PlanLedgerValue, null>({
+  kind: PLAN_LEDGER_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ ticketId: "", entries: [] }),
   checkpointWhen,
 });
 

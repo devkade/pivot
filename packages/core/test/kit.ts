@@ -325,6 +325,8 @@ export interface StartConfig {
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
+  // `runtime.planApproval`: whether a proposed plan card waits for a person or is auto-approved. Absent: on.
+  readonly planApproval?: "on" | "off";
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
@@ -447,6 +449,7 @@ export async function startPivot(config: StartConfig) {
       : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),

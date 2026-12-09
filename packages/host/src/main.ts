@@ -206,6 +206,7 @@ const prepared = await preparePivotHost({
   mainLoopRounds: config.main.loopRounds,
   timeZone: config.timeZone,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
+  ...(config.runtime.planApproval === undefined ? {} : { planApproval: config.runtime.planApproval }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => {
     log(lifecycleLine(event));

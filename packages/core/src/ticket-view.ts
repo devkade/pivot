@@ -49,6 +49,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     title: titleOf(input.brief),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
+    ...(recordDoc?.plan === undefined ? {} : { plan: recordDoc.plan }),
   };
 
   if (isEnded(record)) {

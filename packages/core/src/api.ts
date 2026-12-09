@@ -333,6 +333,76 @@ export interface TicketActivity {
   readonly lastRun?: { readonly ended: string; readonly detail?: string };
 }
 
+/**
+ * A Ticket's plan card: what it aims at, what it must produce, and the criteria the core measures completion by. The card
+ * lives on the Ticket's record; its state moves `none → draft → proposed → approved` (or `rejected`), and every write is
+ * a new `rev`. Absent on a Ticket written before plans existed, which reads as `none`.
+ */
+export type PlanState = "none" | "draft" | "proposed" | "approved" | "rejected";
+
+/** Whether a proposed card waits for a person (`on`) or is approved by the core once its rules pass (`off`). */
+export type PlanApproval = "on" | "off";
+
+export type PlanCriterionKind = "command" | "artifact" | "owner";
+
+/** `pending` until the core (or Main, for an owner criterion) judges it; a waived criterion never blocks completion. */
+export type PlanCriterionStatus = "pending" | "met" | "unmet" | "waived";
+
+/**
+ * How one criterion is judged, matching its `kind`: `command` runs `cmd` and compares the exit code with `expect`
+ * (default 0), optionally requiring `pattern` in the output; `artifact` checks `path` exists (and its `sha256`, when
+ * given) or that pull request `pr` is open; `owner` says what `evidence` must be attached for Main's judgement.
+ */
+export type PlanCheck =
+  | { readonly cmd: string[]; readonly expect?: number; readonly pattern?: string }
+  | { readonly path: string; readonly sha256?: string; readonly pr?: number }
+  | { readonly evidence: string };
+
+export type PlanCriterion = {
+  /** Short id the ticket's reports and the console name (`C1`, `C2`, …); unique within the card. */
+  readonly id: string;
+  /** The acceptance criterion in one sentence a person can check. */
+  readonly statement: string;
+  readonly kind: PlanCriterionKind;
+  readonly check: PlanCheck;
+  /** A required criterion must be `met` for the Ticket to complete; an optional one is recorded and never blocks. */
+  readonly required: boolean;
+  readonly status: PlanCriterionStatus;
+};
+
+/** One file or directory the plan must produce, as a path inside the Ticket's working directory. */
+export type PlanDeliverable = { readonly path: string; readonly kind: "file" | "dir"; readonly mustExist: boolean };
+
+/** A command the core may run besides the criteria (a verification pass); `expect` is its exit code. */
+export type PlanVerification = { readonly cmd: string[]; readonly expect: number };
+
+/** One transition of a plan card, kept in the Ticket's append-only plan ledger. `by` is who made it or `auto`. */
+export type PlanLedgerEntry = {
+  readonly rev: number;
+  readonly at: number;
+  readonly from: PlanState;
+  readonly to: PlanState;
+  readonly by: "main" | "executor" | "auto";
+};
+
+/** The card as stored on the Ticket record. */
+export type PlanValue = {
+  readonly rev: number;
+  readonly state: PlanState;
+  readonly approval: PlanApproval;
+  readonly goal: string;
+  readonly inputs: string[];
+  readonly deliverables: PlanDeliverable[];
+  readonly stop: string;
+  readonly criteria: PlanCriterion[];
+  readonly nonGoals: string[];
+  readonly assumptions: string[];
+  readonly risks: string[];
+  readonly verification: PlanVerification[];
+  readonly approvedAt?: number;
+  readonly approvedBy?: "auto" | "owner";
+};
+
 /** @slice S1a */
 export interface TicketView {
   readonly ticketId: TicketId;
@@ -371,6 +441,8 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
+  /** The plan card and its approval state; absent on a Ticket written before plans existed (which reads as `none`). */
+  readonly plan?: PlanValue;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */

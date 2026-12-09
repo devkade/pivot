@@ -67,6 +67,9 @@ const TOOL_PINS: Record<string, string> = {
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
+  // The plan card's rules: paths inside the working directory, every criterion with a check, the goal about the brief.
+  // New wording, not yet measured on live Tickets (P1 stores cards; nothing judges them until P2).
+  plan: "d070d4798651ff9366d3514c95c6f8a226a40a66125b90354b66b6ca47dfbace",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
@@ -105,9 +108,10 @@ test("every model-facing tool description is exactly the pinned wording and come
   }, {} as never);
   type Listed = { name: string; description: string; callers?: readonly string[] };
   const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
-  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
+  // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording. `plan` is
+  // offered to both roles with one wording, so the names are compared once and every instance is still checked.
   const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
+  assert.deepEqual([...new Set(tools.map((tool) => tool.name))].sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
   assert.deepEqual(files, Object.keys(TOOL_PINS).map((name) => `${name}.md`).sort());

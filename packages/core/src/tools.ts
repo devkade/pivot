@@ -1,12 +1,12 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
-import type { Tx } from "@earendil-works/pi-durable";
+import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ThreadDoc, threadChannelOf } from "./docs.ts";
+import { PlanLedgerDoc, ThreadDoc, TicketRecordDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
@@ -14,12 +14,14 @@ import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { createdText, titleOf } from "./messages.ts";
+import { planMove, validatePlan } from "./plan.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import { NOTE_MAX } from "./progress.ts";
 import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
+import { inputOf } from "./ticket-lookup.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
@@ -249,6 +251,90 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // The plan card (`plan.ts`): Main writes it for a Ticket it opened, and an Executor may ask for a change to its own.
+  // The core checks the rules and the revision, and the approval mode decides whether the card waits for a person.
+  const planTool = defineTool({
+    name: "plan",
+    description: readPrompt("tools/plan.md"),
+    parameters: obj({
+      ticketId: opt(str({ description: "The ticket the plan is for, as the slug-id a card shows or its bare id; an Executor may omit it and plan its own Ticket" })),
+      rev: opt(int({ minimum: 0, description: "The plan.rev of the card you are replacing, from the ticket's plan; omit on the first write" })),
+      state: opt(oneOf(["draft", "proposed"] as const, { description: "draft saves without proposing; proposed (default) puts the card up for approval" })),
+      goal: str({ description: "The brief as one sentence the work can be judged against; it must use words from the brief" }),
+      inputs: arr(str(), { description: "What the plan starts from: the brief, the files, the data" }),
+      deliverables: arr(
+        obj({
+          path: str({ description: "Where the work appears, relative to the ticket's working directory" }),
+          kind: oneOf(["file", "dir"] as const),
+          mustExist: opt(bool({ description: "Whether completion requires the path to exist; default true" })),
+        }),
+        { description: "What the work produces; at least one" },
+      ),
+      stop: str({ description: "When the work is done, and what must not be done" }),
+      criteria: arr(
+        obj({
+          id: str({ description: "Short unique id (C1, C2, ...)" }),
+          statement: str({ description: "The acceptance criterion in one sentence a person can check" }),
+          kind: oneOf(["command", "artifact", "owner"] as const, { description: "Who judges it: the core runs a command, the core checks an artifact, or Main judges evidence" }),
+          check: obj({
+            cmd: opt(arr(str(), { description: "command: argv, run as given (no shell)" })),
+            expect: opt(int({ description: "command: the exit code that passes; default 0" })),
+            pattern: opt(str({ description: "command: text the output must contain" })),
+            path: opt(str({ description: "artifact: a path inside the working directory" })),
+            sha256: opt(str({ description: "artifact: the file's hash, 64 hexadecimal characters" })),
+            pr: opt(int({ minimum: 1, description: "artifact: a pull request number that must be open" })),
+            evidence: opt(str({ description: "owner: the evidence that must be attached to judge it" })),
+          }),
+          required: opt(bool({ description: "Whether completion needs it; default true" })),
+        }),
+        { description: "How completion is judged; at least one" },
+      ),
+      nonGoals: opt(arr(str(), { description: "What this plan deliberately leaves out" })),
+      assumptions: opt(arr(str(), { description: "What you could not confirm" })),
+      risks: opt(arr(str(), { description: "What could go wrong or cannot be undone" })),
+      verification: opt(arr(obj({ cmd: arr(str(), { description: "argv, run as given" }), expect: opt(int({ description: "The exit code that passes; default 0" })) }), { description: "Commands to run besides the criteria" })),
+    }),
+    async execute(args, api, context) {
+      const runtime = runtimeOf();
+      const own = await runtime.ticketOfConversation(api.conversationId);
+      const named = args.ticketId?.trim() ?? "";
+      if (own === undefined && named === "") return text("invalid_input: plan needs the ticketId of the ticket it is for", true);
+      if (own !== undefined && named !== "" && idOf(named) !== own) return text(`invalid_input: this Executor's ticket is ${own}; a plan cannot name another`, true);
+      const ticketId = own ?? idOf(named);
+      try {
+        const moved = await api.commit(async (tx) => {
+          const record = await tx.doc(TicketRecordDoc, ticketId, null);
+          if (record.ticketId === "" || record.latestTaskId === 0) throw new CoreError("unknown_ticket", `plan: no Ticket ${args.ticketId ?? ticketId}`);
+          const task = await tx.task(record.latestTaskId as TaskId);
+          const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
+          const current = record.plan;
+          const rev = current?.rev ?? 0;
+          if (args.rev !== undefined && args.rev !== rev) throw new CoreError("invalid_input", `plan: the card is at rev ${rev}, not ${args.rev}; read the ticket and write against the current card`);
+          const next = planMove(current, validatePlan(args, task === undefined ? "" : inputOf(task).brief), {
+            approval: runtime.options.planApproval ?? "on",
+            state: args.state ?? "proposed",
+            at: runtime.now(),
+            by: own === undefined ? "main" : "executor",
+          });
+          record.plan = next.plan;
+          ledger.ticketId = ticketId;
+          ledger.entries = [...ledger.entries, next.event];
+          return next;
+        }, context);
+        const state =
+          moved.plan.state === "approved"
+            ? "approved (approval is off)"
+            : moved.plan.state === "proposed"
+              ? "proposed; a person approves it before the Executor works from it"
+              : "saved as a draft";
+        const required = moved.plan.criteria.filter((criterion) => criterion.required).length;
+        return text(`plan rev ${moved.plan.rev} ${state}; ${moved.plan.criteria.length} criteria (${required} required)`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const limitSchema = opt(int({ minimum: 1, maximum: LIST_MAX_LIMIT, description: `How many tickets to list, 1 to ${LIST_MAX_LIMIT}; default 10` }));
   const cursorSchema = opt(str({ description: "The cursor after next: of the previous answer, to continue the list" }));
 
@@ -427,12 +513,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, planTool, readTicketsTool, readHealthTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
     // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, planTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };
 }

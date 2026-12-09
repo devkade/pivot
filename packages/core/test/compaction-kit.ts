@@ -17,7 +17,9 @@ import { assertMainNoDuplicates, crashAt, fell, shield, stopAndReopen } from "./
 import type { ExecQ } from "./attention-kit.ts";
 
 export const COMPACTING = {
-  mainContextWindow: 8000,
+  // Headroom for the prompt the core sends (system text and the tool list) plus three Tickets: fillers must be what
+  // crosses the threshold, not the fixed prompt. Raised from 8000 when the plan tool enlarged the tool list.
+  mainContextWindow: 12000,
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 
