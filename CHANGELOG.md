@@ -35,6 +35,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The right sidebar splits the way the left one does: its first row switches between **Main** and the **job list**, and the
+  job list no longer opens as a body tab. The palette's 작업 목록 row shows that sidebar on 작업, and the choice is kept
+  between visits (`pivot.right.view`). The left sidebar's foot gives up its job icon and puts the theme next to settings at
+  its right end. Main counts its unread answers only while its own tab is the one shown (`desktop.e2e.test.ts`,
+  `phone.e2e.test.ts`, `state.test.ts`).
+
 - The new tab's third way in is `Main`, not `Main에게`, and it opens Main's own tab in the centre instead of reaching for
   the sidebar's composer (`desktop.e2e.test.ts`).
 
@@ -64,8 +70,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Main's tab takes Main's place: opening Main as a centre tab folds Main's column, so the same conversation is not
   twice on screen, and a person who opens the column again keeps it open. Closing the tab gives the column back. The
-  tab also draws the usage line a Ticket's session has, its composer spans the pane rather than the transcript's reading
-  column, and the `연동` chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
+  tab also draws the usage line a Ticket's session has, its composer is as wide as the transcript column, and the `연동`
+  chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
 
 - A Ticket row's state dot says what it is: work in flight is the live colour and a Ticket that ended is the quiet one,
   where the two were swapped (`sidebar.e2e.test.ts`).

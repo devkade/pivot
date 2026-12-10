@@ -330,6 +330,15 @@ test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens 
     assert.equal(await page.isVisible("#phone-left"), false);
     assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
     assert.equal(await page.locator('[role="tab"][aria-selected="true"]').textContent(), "Main");
+    // The right drawer splits Main and the job list, as the left one splits Inbox and Tickets.
+    await page.click(".drawer-right-toggle");
+    assert.equal(await page.getAttribute("#phone-right .right-main", "aria-pressed"), "true");
+    await page.click("#phone-right .right-jobs");
+    await page.waitForSelector("#phone-right .jobs-pane");
+    assert.equal(await page.getAttribute("#phone-right .right-jobs", "aria-pressed"), "true");
+    assert.equal(await page.locator('#phone-right .conv[data-view="main"]').count(), 0, "Main gives way");
+    await page.click("#phone-right .right-main");
+    await page.waitForSelector('#phone-right .conv[data-view="main"]');
   } finally {
     await context.close();
   }

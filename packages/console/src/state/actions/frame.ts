@@ -2,13 +2,13 @@
 // writes the store and emits the topic that changed.
 
 import { formatRoute } from "../route.ts";
-import { type Drawer, type LeftView, MAIN, sameView, viewKey } from "../store.ts";
+import { type Drawer, type LeftView, MAIN, type RightView, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -37,8 +37,9 @@ function setDrawer(ctx: Context, drawer: Drawer): void {
   const { state, store } = ctx;
   if (state.drawer === drawer) return;
   state.drawer = drawer;
-  // Main's drawer is Main in sight: what came while it was shut has been looked at.
-  if (drawer === "right") clearMainUnread(ctx);
+  // Main's drawer on Main's own tab is Main in sight: what came while it was shut has been looked at. The same drawer on
+  // its job tab shows no conversation, so Main's answers are still unread.
+  if (drawer === "right" && state.rightView === "main") clearMainUnread(ctx);
   store.emit("frame");
 }
 
@@ -77,6 +78,14 @@ function resetPaneWidth(ctx: Context, pane: ResizablePane): void {
   ctx.state.mainWidth = undefined;
   ctx.storage.removeItem(WIDTH_KEY.main);
   ctx.store.emit("frame");
+}
+
+// What the right sidebar shows: Main's conversation (its first tab) or the job list. Kept between visits.
+function setRightView({ state, storage, store }: Context, view: RightView): void {
+  if (state.rightView === view) return;
+  state.rightView = view;
+  storage.setItem(RIGHT_VIEW_KEY, view);
+  store.emit("frame");
 }
 
 /** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
@@ -182,6 +191,19 @@ export function frameActions(ctx: Context) {
       setWide(ctx, wide);
     },
     /** What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits. */
+    /** What the right sidebar shows: Main's conversation or the job list. Kept between visits. */
+    setRightView: (view: RightView) => setRightView(ctx, view),
+    /**
+     * The job list, from the sidebar foot or the palette: the right sidebar shows its 작업 tab and comes into sight.
+     */
+    openJobs: (): void => {
+      setRightView(ctx, "jobs");
+      // The sidebar comes into sight, but Main itself is not what it shows: what waited in Main is still unread.
+      setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+      // Emitted every time, as `openInbox` does: the phone lays the right drawer over the centre, which the desktop's
+      // frame toggle cannot say.
+      store.emit("jobs");
+    },
     setLeftView: (view: LeftView): void => {
       if (state.leftView === view) return;
       state.leftView = view;

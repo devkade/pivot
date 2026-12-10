@@ -12,6 +12,7 @@ export const HANDLED_OPEN_KEY = "pivot.inbox.handledOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
 export const LEFT_VIEW_KEY = "pivot.left.view";
+export const RIGHT_VIEW_KEY = "pivot.right.view";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
 export const SIDEBAR_WIDTH_KEY = "pivot.sidebar.width";
 export const MAIN_WIDTH_KEY = "pivot.main.width";
@@ -47,6 +48,7 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
     leftView: storage.getItem(LEFT_VIEW_KEY) === "tickets" ? "tickets" : "inbox",
+    rightView: storage.getItem(RIGHT_VIEW_KEY) === "jobs" ? "jobs" : "main",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
     sidebarWidth: readWidth(storage, SIDEBAR_WIDTH_KEY),
     mainWidth: readWidth(storage, MAIN_WIDTH_KEY),

@@ -7,7 +7,6 @@
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
 import { inboxSections } from "../state/inbox.ts";
-import { JOBS } from "../state/store.ts";
 import { Connection, Health, Tailnet } from "./header.tsx";
 import { Icon } from "./icons.tsx";
 import { InboxList } from "./inbox.tsx";
@@ -94,10 +93,6 @@ export function LeftSide({
           </span>
           <Brand className="brand m-0 text-sm font-semibold text-ink">Pivot</Brand>
           <Identity />
-          <span className="flex-1" />
-          <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
-            <Icon name={dark ? "sun" : "moon"} />
-          </button>
         </div>
         <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
           {statusInFoot ? (
@@ -109,8 +104,10 @@ export function LeftSide({
           ) : (
             <span className="flex-1" />
           )}
-          <button type="button" className={cx(RAIL_BUTTON, "toggle-jobs")} title="작업 목록 (본문 탭)" aria-label="작업 목록" onClick={() => actions.open(JOBS)}>
-            <Icon name="jobs" size={16} />
+          {/* The theme and settings sit together at the foot's right end; the job list is the right sidebar's own tab
+              now, so its icon is not here. */}
+          <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
+            <Icon name={dark ? "sun" : "moon"} />
           </button>
           <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
             <Icon name="settings" size={16} />

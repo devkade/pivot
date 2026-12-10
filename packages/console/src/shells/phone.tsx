@@ -67,11 +67,12 @@ export function Phone() {
   const view = shownTab(state.tabs, state.view);
   const toggle = (side: Exclude<Drawer, undefined>) => actions.setDrawer(store.state.drawer === side ? undefined : side);
 
-  // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut counts on
-  // Main's buttons until it is opened.
+  // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut — or while
+  // it shows the job list — counts on Main's buttons until it is opened on Main.
+  const mainShown = drawer === "right" && state.rightView === "main";
   useLayoutEffect(() => {
-    actions.setMainShown(drawer === "right");
-  }, [drawer, actions]);
+    actions.setMainShown(mainShown);
+  }, [mainShown, actions]);
 
   // An opened drawer takes focus at its first control; a closed one hands it back to its button, never to the page.
   const opened = useRef<Drawer>(undefined);
@@ -83,6 +84,8 @@ export function Phone() {
     if (drawer === undefined && before !== undefined && lost) frame.current?.querySelector<HTMLElement>(before === "left" ? ".drawer-left-toggle" : ".drawer-right-toggle")?.focus();
   }, [drawer, frame]);
 
+  // The job list, from the left drawer's foot or the palette, is the right drawer's second tab.
+  useStoreEvent("jobs", () => actions.setDrawer("right"));
   // The palette's Inbox ends in the left drawer, on the Inbox.
   useStoreEvent("inbox", () => actions.setDrawer("left"));
   // `]` and the palette's row: the drawer on the Inbox closes, anything else opens it there.

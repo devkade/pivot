@@ -136,7 +136,7 @@ for (const viewport of [WIDE, LAPTOP]) {
     }
   });
 
-  test(`${viewport.width} wide: there is no bottom panel; settings is a full page and the job list is a body tab`, async () => {
+  test(`${viewport.width} wide: there is no bottom panel; settings is a full page and the job list is the right sidebar's tab`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
@@ -161,17 +161,28 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.waitForSelector(".settings-page", { state: "detached" });
       assert.equal(await page.textContent(BODY_TAB_SELECTED), "Fix the build", "the same tab");
 
-      // The job list opens as a body tab; closing it returns to the tab it covered, not the neighbour a close picks.
+      // The job list is the right sidebar's second tab, as the Ticket list is the left sidebar's: the palette's row shows
+      // that sidebar on it, the centre's tabs do not change, and Main's tab is one click back. The foot no longer carries
+      // a job icon of its own.
       await page.click(".left-tickets");
       await page.click('.sidebar .nav-item:has-text("Write the notes")');
       await page.click('.sidebar .nav-item:has-text("Fix the build")');
-      await page.click(".toggle-jobs");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "작업"]);
-      assert.equal(await selectedTab(page), "작업");
-      assert.ok(await page.isVisible(".jobs-pane"));
-      await page.click('[aria-label="작업 닫기"]');
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
-      assert.equal(await selectedTab(page), "Fix the build", "the tab Jobs covered, not its neighbour Write the notes");
+      await page.keyboard.press("Alt+KeyM");
+      await page.waitForSelector('aside[aria-label="Main"]', { state: "hidden" });
+      assert.equal(await page.locator(".toggle-jobs").count(), 0, "the sidebar foot has no job icon");
+      await page.keyboard.press("Control+KeyK");
+      await page.fill(".palette-query", "작업 목록");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector('aside[aria-label="Main"] .jobs-pane');
+      assert.ok(await page.isVisible('aside[aria-label="Main"] .jobs-pane'), "the right sidebar shows the job list");
+      assert.equal(await page.getAttribute(".right-jobs", "aria-pressed"), "true");
+      assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "false");
+      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"], "no body tab is added");
+      assert.equal(await page.locator('aside[aria-label="Main"] .conv[data-view="main"]').count(), 0, "Main's conversation gives way");
+      await page.click(".right-main");
+      assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "true");
+      assert.ok(await page.isVisible('aside[aria-label="Main"] .conv[data-view="main"]'), "Main's own tab is one click back");
+      assert.equal(await page.locator('aside[aria-label="Main"] .jobs-pane').count(), 0);
     } finally {
       await context.close();
     }

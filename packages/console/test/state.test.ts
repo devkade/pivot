@@ -717,6 +717,19 @@ test("the settings page leaves the view it covers exactly as it was, and the the
   assert.equal(initialState().handledOpen, false, "and folded by default");
 });
 
+test("the right sidebar switches between Main and the job list, keeps the choice, and its foot button brings it into sight", () => {
+  const { actions, store, stored } = harness();
+  assert.equal(store.state.rightView, "main", "Main's conversation is what a first visit shows");
+  actions.setMainHidden(true);
+  actions.openJobs();
+  assert.deepEqual([store.state.rightView, store.state.mainHidden], ["jobs", false], "the job list's tab, and the sidebar in sight");
+  assert.equal(stored.get("pivot.right.view"), "jobs");
+  assert.deepEqual(store.state.tabs, [], "no body tab is added for the job list");
+  actions.setRightView("main");
+  assert.equal(store.state.rightView, "main", "Main's own tab is one click back");
+  assert.equal(initialState(savedChoices({ getItem: (key: string) => (key === "pivot.right.view" ? "jobs" : null) })).rightView, "jobs", "the choice is read back on the next visit");
+});
+
 test("the job list opens as a body tab, and closing it returns to the tab it covered", () => {
   const { actions, store, stored } = harness();
   actions.open(ticket("T1"));

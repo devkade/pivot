@@ -50,11 +50,12 @@ export function Desktop() {
   const sideShown = narrow ? peek : !state.sidebarHidden;
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
-  // The shell tells the store whether Main is in sight: an answer that arrives while its column is folded counts on
-  // Main's rows until the column (or Main's tab) is looked at.
+  // The shell tells the store whether Main is in sight: an answer that arrives while its column is folded — or while the
+  // column shows the job list instead — counts on Main's rows until the column (or Main's tab) is looked at.
+  const mainShown = !hidden && state.rightView === "main";
   useLayoutEffect(() => {
-    actions.setMainShown(!hidden);
-  }, [hidden, actions]);
+    actions.setMainShown(mainShown);
+  }, [mainShown, actions]);
   const view = shownTab(state.tabs, state.view);
   // The frame's measured width: what the sidebars may take without squeezing the centre below its reading width. The
   // first paint has no measurement yet and shows the saved widths; the layout effect fills it in before the next paint.

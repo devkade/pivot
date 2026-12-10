@@ -37,6 +37,9 @@ export const openTickets = (tickets: readonly Ticket[]): Ticket[] => tickets.fil
 /** What the left sidebar lists (v29p): the Inbox's bands, or every Ticket. */
 export type LeftView = "inbox" | "tickets";
 
+/** What the right sidebar shows (v29p): Main's conversation, or the job list. */
+export type RightView = "main" | "jobs";
+
 /** The phone's drawer over the open view: the left sidebar, Main's, or none. */
 export type Drawer = "left" | "right" | undefined;
 
@@ -49,6 +52,7 @@ export interface SavedChoices {
   readonly handledOpen?: boolean;
   readonly mainHidden?: boolean;
   readonly leftView?: LeftView;
+  readonly rightView?: RightView;
   readonly sidebarHidden?: boolean;
   readonly sidebarWidth?: number;
   readonly mainWidth?: number;
@@ -125,6 +129,8 @@ export interface State {
   mainWide: boolean;
   // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
   leftView: LeftView;
+  // What the right sidebar shows: Main's conversation or the job list, the two tabs its first row switches. Kept.
+  rightView: RightView;
   // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
   // durable there, not here, so the phone and the desktop read one list.
   inbox: InboxMarks;
@@ -224,6 +230,7 @@ export function initialState(saved: SavedChoices = {}): State {
     mainHidden: saved.mainHidden === true,
     mainWide: false,
     leftView: saved.leftView === "tickets" ? "tickets" : "inbox",
+    rightView: saved.rightView === "jobs" ? "jobs" : "main",
     inbox: { marks: {}, asOf: 0 },
     inboxRead: { failed: false, readAt: undefined },
     replyTarget: undefined,
@@ -253,12 +260,12 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
+ * `inbox`, `jobs` (the job list is asked for), `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
  * `echo` (viewKey), `follow-ups`.
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
   | "follow-ups";
 
 export interface Store {

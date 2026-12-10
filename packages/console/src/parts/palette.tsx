@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
-import { JOBS } from "../state/store.ts";
 import { modKey } from "./shortcuts.ts";
 
 type PaletteItem = {
@@ -45,7 +44,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
     ...(shell === "desktop"
       ? [{ id: "fold-main", group: "보기", label: state.mainHidden ? "Main 표시" : "Main 숨기기", keys: modKey() === "\u2318" ? "\u2325M" : "AltM", run: () => actions.setMainHidden(!state.mainHidden) }]
       : []),
-    { id: "jobs", group: "보기", label: "작업 목록 열기", run: () => actions.open(JOBS) },
+    { id: "jobs", group: "보기", label: "작업 목록 열기", run: () => actions.openJobs() },
     { id: "settings", group: "보기", label: "설정", keys: `${modKey()},`, run: () => actions.setSettingsOpen(true) },
   ];
   const needle = query.trim().toLowerCase();

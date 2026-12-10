@@ -1,6 +1,7 @@
-// v29p's right sidebar, Main's own place on the desktop and in the phone's right drawer: a first row with Main's mark,
-// ⤢ to open the same conversation in the centre, 넓게 and the fold, then Main's head (how many follow-up requests went
-// out, and that 확인함 sends nothing here), the conversation and its composer.
+// v29p's right sidebar, the desktop's third column and the phone's right drawer: a first row that switches between Main
+// and the job list (and folds the sidebar on the desktop), then either Main's head (how many follow-up requests went
+// out, and that 확인함 sends nothing here), its conversation and its composer, or the job list itself. The left sidebar
+// splits Inbox and Tickets the same way.
 
 import { cx } from "../lib/cx.ts";
 import { CONVERSATION_CLASS } from "../lib/classes.ts";
@@ -10,21 +11,28 @@ import { Composer } from "./composer.tsx";
 import { Conversation } from "./conversation.tsx";
 import { StopMain } from "./header.tsx";
 import { Icon } from "./icons.tsx";
+import { JobsPane } from "./jobs.tsx";
 import { RAIL_BUTTON, RAIL_TOP } from "./left-side.tsx";
 import { Usage } from "./usage.tsx";
 
 export function RightSide({ onFold }: { readonly onFold?: () => void }) {
   const { state, actions } = useStore("frame");
+  const main = state.rightView === "main";
   return (
     <>
       <div className={RAIL_TOP}>
-        <span className={cx(RAIL_BUTTON, "bg-[var(--selection)] text-ink")} aria-hidden="true">
+        <button type="button" className={cx(RAIL_BUTTON, "right-main")} aria-label="Main 보기" title="Main" aria-pressed={main} onClick={() => actions.setRightView("main")}>
           <Icon name="message" />
-        </span>
-        <span className="flex-1" />
-        <button type="button" className={cx(RAIL_BUTTON, "main-center")} aria-label="Main을 가운데 탭에도 열기" title="가운데 탭에도 열기" onClick={() => actions.openMainTab()}>
-          <Icon name="maximize" size={16} />
         </button>
+        <button type="button" className={cx(RAIL_BUTTON, "right-jobs")} aria-label="작업 목록 보기" title="작업 목록" aria-pressed={!main} onClick={() => actions.setRightView("jobs")}>
+          <Icon name="jobs" />
+        </button>
+        <span className="flex-1" />
+        {main && (
+          <button type="button" className={cx(RAIL_BUTTON, "main-center")} aria-label="Main을 가운데 탭에도 열기" title="가운데 탭에도 열기" onClick={() => actions.openMainTab()}>
+            <Icon name="maximize" size={16} />
+          </button>
+        )}
         {onFold === undefined ? null : (
           <>
             <button
@@ -42,20 +50,31 @@ export function RightSide({ onFold }: { readonly onFold?: () => void }) {
           </>
         )}
       </div>
-      <div className="rhead mainbar-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
-        <h2 className="mainbar-title m-0 text-sm font-semibold whitespace-nowrap text-ink">Main</h2>
-        <FollowUps />
-        <span className="flex-1" />
-        <StopMain withMain />
-        <span className="rhead-sub truncate font-mono text-xs text-faint">확인함은 오지 않음</span>
-      </div>
-      <div className={CONVERSATION_CLASS}>
-        <Conversation view={MAIN} />
-      </div>
-      <div className="center-composer flex-none">
-        <Composer view={MAIN} />
-        <Usage view={MAIN} />
-      </div>
+      {main ? (
+        <>
+          <div className="rhead mainbar-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
+            <h2 className="mainbar-title m-0 text-sm font-semibold whitespace-nowrap text-ink">Main</h2>
+            <FollowUps />
+            <span className="flex-1" />
+            <StopMain withMain />
+            <span className="rhead-sub truncate font-mono text-xs text-faint">확인함은 오지 않음</span>
+          </div>
+          <div className={CONVERSATION_CLASS}>
+            <Conversation view={MAIN} />
+          </div>
+          <div className="center-composer flex-none">
+            <Composer view={MAIN} />
+            <Usage view={MAIN} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="rhead jobs-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
+            <h2 className="jobs-title m-0 text-sm font-semibold whitespace-nowrap text-ink">작업</h2>
+          </div>
+          <JobsPane />
+        </>
+      )}
     </>
   );
 }
