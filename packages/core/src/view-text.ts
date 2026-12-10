@@ -184,6 +184,10 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
     head.push(`context you gave the executor at ${isoOf(at, timeZone)}: ${context === undefined ? "(none)" : flat(context)}${pointsAt === undefined ? "" : `; points at ${pointsAt}`}`);
   }
   if (view.outcome) head.push(`outcome: ${view.outcome.state} at ${isoOf(view.outcome.endedAt, timeZone)}: ${flat(view.outcome.text)}`);
+  // The gate-off mark (issue 222's recording mode): the completion stands, and the criteria that failed are named with
+  // their reasons, so a reader never takes it for a verified result.
+  const unverified = view.outcome?.unverified ?? [];
+  if (unverified.length > 0) head.push(`unverified (failed criteria: ${unverified.map((item) => `${item.id}${item.detail === undefined ? "" : ` — ${item.detail}`}`).join("; ")})`);
 
   const questions = view.questions
     .slice(0, DETAIL_QUESTIONS_MAX)

@@ -70,7 +70,14 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
       // Everything from the one ending record: its text, times and place. `receivedAt` is when the Report was accepted,
       // not when the period sealed, so it names the same moment the Main entry carries.
       latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) },
-      outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt, ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }) },
+      outcome: {
+        state: result.state,
+        text: result.text,
+        ...evidence,
+        endedAt: result.endedAt,
+        ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }),
+        ...(result.unverified === undefined ? {} : { unverified: result.unverified }),
+      },
     };
   }
 
@@ -108,7 +115,16 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
         }
       : {}),
     ...(result
-      ? { outcome: { state: result.state ?? ("ready" as const), text: result.text, ...(result.evidence === null ? {} : { evidence: result.evidence }), endedAt: result.at, ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }) } }
+      ? {
+          outcome: {
+            state: result.state ?? ("ready" as const),
+            text: result.text,
+            ...(result.evidence === null ? {} : { evidence: result.evidence }),
+            endedAt: result.at,
+            ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }),
+            ...(result.unverified === undefined ? {} : { unverified: result.unverified }),
+          },
+        }
       : {}),
   };
 }

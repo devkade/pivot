@@ -43,7 +43,8 @@ const SETTINGS_CARD: PlanWriteInput = {
   criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
 };
 
-const GATED = { requirePlan: true, autoPlan: false } as const;
+// The blocking mode for the tests that pin the gate's `required` behaviour; the default (off) completes and records.
+const GATED = { requirePlan: true, autoPlan: false, planGate: "required" } as const;
 const builtinHome = () => ({ workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-work-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-home-")) });
 
 const reason = (fn: () => unknown): string => {
@@ -1164,6 +1165,37 @@ test("a ready Report that fails again after its one return goes to the Inbox", O
     assert.match(blocked.questions[0]?.text ?? "", /C1 \(false fails\): exit 1, expected 0/);
     assert.equal(blocked.stage, "open");
     assert.equal(blocked.outcome, undefined);
+  });
+});
+
+test("the gate off completes a Ready with an unmet criterion and marks it unverified", OPTIONS, async () => {
+  const home = builtinHome();
+  const card: PlanWriteInput = {
+    ...CARD,
+    criteria: [
+      { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
+      { id: "C2", statement: "false fails", kind: "command", check: { cmd: ["false"] } },
+      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+    ],
+  };
+  const { main, exec } = sideScripts(card);
+  await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED, planGate: "off" }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    const id = ticketIdOf(SOURCE, first.triggerId, 0);
+    await probe.mainIdle();
+    const done = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: id });
+      return view?.outcome !== undefined ? view : undefined;
+    }, "the ticket to complete in recording mode");
+    assert.equal(done.stage, "completed");
+    // The judgement ran and is recorded: the card, the ledger and the result all keep the verdict.
+    assert.deepEqual(done.plan?.criteria.map((criterion) => [criterion.id, criterion.status]), [["C1", "met"], ["C2", "unmet"], ["C3", "pending"]]);
+    assert.equal(done.planJudgements?.["1"]?.status, "done");
+    assert.deepEqual(done.outcome?.unverified, [{ id: "C2", text: "false fails", detail: "exit 1, expected 0" }]);
+    assert.deepEqual(done.outcome?.unchecked, [{ id: "C3", text: "a person checks", detail: "an owner criterion waits for a person" }]);
+    // The completion relay names what failed, so neither Main nor a person reads it as verified.
+    const relayed = await waitForValue(async () => main.calls.map((message) => message.text).find((text) => text.includes("unverified (failed criteria: C2 — exit 1, expected 0)")), "the unverified line in the completion relay");
+    assert.match(relayed, /state: ready/);
   });
 });
 

@@ -335,6 +335,11 @@ export interface StartConfig {
   // Whether create_ticket requires an approved plan in this Pivot. Tests default false, so the many direct core calls need
   // no scripted plan; the gate's own tests pass true, exactly as a deployment runs.
   readonly requirePlan?: boolean;
+  // `runtime.planGate`: whether the card's unmet required criteria block completion (`required`) or are recorded only
+  // (`off`, the core's default). The plan tests that pin blocking pass `required`.
+  readonly planGate?: "off" | "required";
+  // `runtime.planRetryLimit`: returns of a failing Ready before the Inbox question. Absent: the core's 1.
+  readonly planRetryLimit?: number;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
@@ -459,6 +464,8 @@ export async function startPivot(config: StartConfig) {
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     planApproval: config.planApproval ?? "off",
     planRequired: config.requirePlan === true,
+    ...(config.planGate === undefined ? {} : { planGate: config.planGate }),
+    ...(config.planRetryLimit === undefined ? {} : { planRetryLimit: config.planRetryLimit }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),

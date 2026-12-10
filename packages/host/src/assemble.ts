@@ -52,6 +52,8 @@ export interface HostConfig {
   readonly restartLimit?: number;
   // Passed to the core: how many ready Reports an Assignment returns for unmet plan criteria before the Inbox.
   readonly planRetryLimit?: number;
+  // Passed to the core: whether the card's unmet required criteria block completion, or are only recorded (`off`).
+  readonly planGate?: "off" | "required";
   // `runtime.planApproval`: whether a proposed plan card waits for a person, or the core approves it when its rules pass.
   readonly planApproval?: "on" | "off";
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
@@ -197,6 +199,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.planRetryLimit !== undefined ? { planRetryLimit: config.planRetryLimit } : {}),
+    ...(config.planGate === undefined ? {} : { planGate: config.planGate }),
     planRequired: true,
     ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.compaction ? { compaction: config.compaction } : {}),

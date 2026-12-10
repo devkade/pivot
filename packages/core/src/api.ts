@@ -552,6 +552,11 @@ export interface TicketView {
      * unmet required one keeps the period open).
      */
     readonly unchecked?: readonly { readonly id: string; readonly text: string; readonly detail?: string }[];
+    /**
+     * The gate-off mark: every required criterion judged unmet when the Ticket completed anyway (`runtime.planGate: off`),
+     * with its reason. Absent when the gate is `required` or when none failed.
+     */
+    readonly unverified?: readonly { readonly id: string; readonly text: string; readonly detail?: string }[];
   };
 }
 

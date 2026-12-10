@@ -325,6 +325,17 @@ test("TL10: the plain text carries the plan card, its criteria and the waiting p
   assert.ok(withProposal.includes("plan proposal: 350a66e0c3d485f6 rev 3 proposed"));
   assert.ok(withProposal.includes("plan: 350a66e0c3d485f6 rev 2 approved by owner"), "the effective card stays first");
 
+  // The gate-off completion (issue 222's recording mode) names what failed, so the outcome is never read as verified.
+  const recorded = formatTicket(
+    {
+      ...view,
+      plan: card,
+      outcome: { state: "ready", text: "done", endedAt: T0, unverified: [{ id: "C1", text: "the static checks pass", detail: "exit 1, expected 0" }] },
+    } as never,
+    T0,
+  );
+  assert.ok(recorded.includes("unverified (failed criteria: C1 — exit 1, expected 0)"));
+
   const plain = formatTicket({ ...view } as never, T0);
   assert.ok(!plain.includes("plan:"), "a Ticket without a card reads no plan lines");
 });

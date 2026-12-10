@@ -61,11 +61,15 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
   const attempt = attemptOf(ticketId, stored);
   const results = request.results ?? {};
   const { unmet, unchecked } = verdictOf(request.criteria, results);
-  if (unmet.length > 0) {
+  // The gate is off by default (issue 222's rollout 1: record first): an unmet criterion is carried on the completion as
+  // `unverified` instead of stopping it. `required` is the blocking mode below.
+  const gate = rt.options.planGate ?? "off";
+  if (unmet.length > 0 && gate === "required") {
     // A rejection already applied to this attempt is reported as it stands: a reopen reschedules the same settled verdict,
     // and must not consume another return or open the Inbox question again.
     return state?.lastRejectedSeq === request.seq ? rejectedOf(request, results, state.attention) : await returnUnmet(rt, ticketId, request, unmet, results);
   }
+  const unverified = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, ...(results[criterion.id]?.detail === undefined ? {} : { detail: results[criterion.id]?.detail }) }));
   const settled = await rt.harness.commit(async (tx) => {
     const found = await findTicketIn(tx, ticketId);
     if (!found || isEnded(found) || checkpointOf(found)?.phase !== "settle") return undefined;
@@ -80,11 +84,11 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
     // the accepted completion; the attempt's commit left them for this decision.
     const effect = applyReport(state, attempt, request.seq, now);
     const evidence = stored.evidence;
-    state.result = { state: "ready", text: stored.text, evidence, at: now, seq: request.seq, ...(unchecked.length === 0 ? {} : { unchecked }) };
+    state.result = { state: "ready", text: stored.text, evidence, at: now, seq: request.seq, ...(unchecked.length === 0 ? {} : { unchecked }), ...(unverified.length === 0 ? {} : { unverified }) };
     const { replyThreads, threadsLine } = await relayThreads(tx, attempt, state, found);
     await rt.root.admit(tx, {
       type: "input",
-      content: relayContent(rt, found, state, attempt, evidence, [], threadsLine),
+      content: relayContent(rt, found, state, attempt, evidence, [], threadsLine, unverified),
       requestId: `report:${ticketId}:${request.seq}`,
       whenBusy: "followUp", onAbort: "keep",
       entry: {
@@ -168,12 +172,22 @@ export async function relayThreads(tx: Tx, attempt: Attempt, state: TicketStateV
 
 // The content Main reads for an accepted Report. `status` is read at relay time: a completion relayed after its judgement
 // already holds its result.
-export function relayContent(rt: Runtime, record: TicketRecord, state: TicketStateValue, attempt: Attempt, evidence: string | null, questionLines: readonly string[], threadsLine: string): string {
+export function relayContent(
+  rt: Runtime,
+  record: TicketRecord,
+  state: TicketStateValue,
+  attempt: Attempt,
+  evidence: string | null,
+  questionLines: readonly string[],
+  threadsLine: string,
+  unverified: readonly { readonly id: string; readonly detail?: string }[] = [],
+): string {
   return [
     `[report ticket ${displayIdOf(attempt.ticketId, slugOfTicket(inputOf(record)))}] state: ${attempt.state}${attempt.note === true ? NOTE_MARK : ""}; ${answerHow(inputOf(record).startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
     attempt.text,
     ...(evidence === null ? [] : [`evidence: ${evidence}`]),
     ...questionLines,
+    ...(unverified.length === 0 ? [] : [`unverified (failed criteria: ${unverified.map((item) => `${item.id}${item.detail === undefined ? "" : ` — ${item.detail}`}`).join("; ")})`]),
     `status: ${statusOf(undefined, state)}`,
     `title: ${titleOf(inputOf(record).brief)}`,
     threadsLine,

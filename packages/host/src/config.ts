@@ -205,6 +205,12 @@ const updateSchema = obj({
 const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
   planRetryLimit: opt(int({ minimum: 1, description: "How many ready Reports one Assignment may return to its Executor for unmet required plan criteria before the criteria open a blocking question in the Inbox. Default 1." })),
+  planGate: opt(
+    oneOf(["off", "required"] as const, {
+      description:
+        "Whether a plan card's unmet required criteria block completion (required) or are recorded and marked unverified on the completion (off, the default). The judgement always runs in both modes.",
+    }),
+  ),
   planApproval: opt(oneOf(["on", "off"] as const, { description: "Whether a Ticket's proposed plan card waits for a person's approval (on) or is approved by the core once its rules pass (off); the card, its ledger and a result are the same either way. Default on." })),
   compaction: opt(
     obj({

@@ -207,6 +207,7 @@ const prepared = await preparePivotHost({
   timeZone: config.timeZone,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.planRetryLimit === undefined ? {} : { planRetryLimit: config.runtime.planRetryLimit }),
+  ...(config.runtime.planGate === undefined ? {} : { planGate: config.runtime.planGate }),
   ...(config.runtime.planApproval === undefined ? {} : { planApproval: config.runtime.planApproval }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => {

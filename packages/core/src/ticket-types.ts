@@ -68,4 +68,8 @@ export type TicketResult = {
   // The completion's unverified mark (issue 222's `unchecked`): every card criterion still pending when the period
   // completed, with why. Absent when every criterion was met, waived, or an unmet required one blocked the completion.
   unchecked?: { id: string; text: string; detail?: string }[];
+  // The gate-off mark: required criteria that were judged unmet when the Ticket completed anyway (`runtime.planGate:
+  // off`), with their reasons. Absent when the gate is `required` (an unmet criterion does not complete) or when none
+  // failed.
+  unverified?: { id: string; text: string; detail?: string }[];
 };

@@ -18,12 +18,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   for a person above the Ticket list, with one 승인 or 거절 each (`GET/POST /api/plans`), and `read_tickets` prints the
   card and any waiting proposal with each criterion's judged status, so Main can read back the contract it wrote.
 
-- A plan card's criteria now decide completion, not just record it: on a Ready report the core runs the card's
-  command and artifact checks in the Assignment's working directory before the Ticket can end. A required criterion that
-  fails keeps the period open and returns every failed id with its reason in the Executor's own `report` result; after
-  `runtime.planRetryLimit` such returns (default 1) the criteria open a blocking Inbox question instead. Criteria the
-  core cannot check, and owner criteria a person has not judged, never block — the completion carries them as
-  `unchecked` — and a waived criterion never blocks (`plan.test.ts`, `plan.e2e.test.ts`).
+- A plan card's criteria are judged on every Ready report and recorded (card statuses, ledger, completion): the core
+  runs the card's command and artifact checks in the Assignment's working directory. The default gate records only —
+  `runtime.planGate: "off"` completes the Ticket and carries the failed required criteria as `unverified` (id and
+  reason) on the outcome and in the reads. With `"required"` an unmet required criterion keeps the period open and
+  returns every failed id with its reason in the Executor's own `report` result; after `runtime.planRetryLimit` such
+  returns (default 1) the criteria open a blocking Inbox question instead. Criteria the core cannot check, and owner
+  criteria a person has not judged, never block — the completion carries them as `unchecked` — and a waived criterion
+  never blocks (`plan.test.ts`, `plan.e2e.test.ts`).
 
 ### Fixed
 

@@ -160,7 +160,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             status: "terminal",
             outcome: {
               status: "completed",
-              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), ...(result.seq === undefined ? {} : { seq: result.seq }), ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }), receivedAt: result.at },
+              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), ...(result.seq === undefined ? {} : { seq: result.seq }), ...(result.unchecked === undefined ? {} : { unchecked: result.unchecked }), ...(result.unverified === undefined ? {} : { unverified: result.unverified }), receivedAt: result.at },
             },
           };
         }, context);
