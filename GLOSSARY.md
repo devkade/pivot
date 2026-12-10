@@ -54,7 +54,7 @@ The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `se
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
 **Prompt**:
-The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. Each one is a prose file under `packages/core/prompts/` (the Watchdog's notice sentence under `extensions/watchdog/prompts/`), pinned by hash in the test that also says which text reaches which role, so wording never sits as a string literal inside code.
+The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. Fixed wording lives in prose files under `packages/core/prompts/`, built-in skills under `packages/core/skills/`, or the Watchdog's notice under `extensions/watchdog/prompts/`. Main always includes the body of [`pivot-plan`](packages/core/skills/pivot-plan/SKILL.md). The composed prompt is pinned by hash in the test that also says which text reaches which role, so wording never sits as a string literal inside code.
 _Avoid_: system prompt, instruction, instruction file
 
 **Prompt layer**:

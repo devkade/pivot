@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { classify } from "./classify.ts";
 import type { Classification } from "./classify.ts";
@@ -287,9 +286,10 @@ function main(): number {
     metrics: summarize(known.filter((r) => r.scene.category === category).flatMap((r) => r.runs.map((run) => run.score))),
   }));
   const overall = summarize(allKnown);
-  const sha = createHash("sha256")
-    .update(readFileSync(fileURLToPath(new URL("../../../core/prompts/main.md", import.meta.url))))
-    .digest("hex");
+  const prompts = ["prompts/main.md", "skills/pivot-plan/SKILL.md"].map((asset) => ({
+    file: `packages/core/${asset}`,
+    sha256: createHash("sha256").update(readFileSync(new URL(`../../../core/${asset}`, import.meta.url))).digest("hex"),
+  }));
   const date = new Date().toISOString();
 
   const report = {
@@ -299,7 +299,7 @@ function main(): number {
       n,
       date,
       policy: "known (scenes.ts KNOWN_POLICY); wrong policy checked separately",
-      prompts: { file: "packages/core/prompts/main.md", sha256: sha },
+      prompts,
       selfCheck: { passed: failures.length === 0, failures },
     },
     scenes: known.map((r) => ({ id: r.scene.id, category: r.scene.category, metrics: r.metrics })),
@@ -312,7 +312,7 @@ function main(): number {
   const file = join(outDir, `routing-${date.replace(/[:.]/g, "-")}.json`);
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
 
-  console.log(`Main routing eval (dry): scenes v${SCENES_VERSION}, n=${n}, ${date}, messages.ts sha256 ${sha.slice(0, 12)}`);
+  console.log(`Main routing eval (dry): scenes v${SCENES_VERSION}, n=${n}, ${date}, prompt assets ${prompts.map((prompt) => `${prompt.file} sha256 ${prompt.sha256.slice(0, 12)}`).join(", ")}`);
   for (const r of known) console.log(`${r.scene.id} ${r.scene.category.padEnd(15)} ${sceneLine(r.metrics)}`);
   console.log("\nby category");
   for (const c of byCategory) {

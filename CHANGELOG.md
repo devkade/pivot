@@ -16,6 +16,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Routing evaluation reports fingerprint both Main prompt assets, including the mandatory planning skill, instead of
+  only `main.md` (`node packages/e2e/eval/routing/run.ts --dry --n 1`; both recorded hashes verified against their files).
+
 - Main's mandatory planning instructions live in the built-in `pivot-plan` skill and are always included by the core.
   They require context gathering, complete quoted request conditions, separately attributed context requirements and
   content checks. `prompt-files.test.ts` pins the wording; `prompt-suffix.test.ts` checks mandatory injection, and
