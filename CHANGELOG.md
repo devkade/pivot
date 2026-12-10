@@ -5,6 +5,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
+
 ### Fixed
 
 - All progress-tool heartbeats, not just kickoff, stay out of the Inbox and unread counts while keeping their full content in Main without a Report-tab link. Substantive notes remain Inbox arrivals even after a newer heartbeat; Executor guidance now encourages findings, plan changes, risks and decisions as work develops, within the unchanged 600-character/twelve-note limits (`core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/inbox-reports.e2e.test.ts`). Guidance is contract-tested; increased note frequency in live model use is untested.

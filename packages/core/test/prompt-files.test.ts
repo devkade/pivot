@@ -28,8 +28,9 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  // Full-content progress relays replace the earlier short-line ceiling; heartbeat visibility stays Main-only.
-  main: "66571a608d9fcbc3d9fabc57636fb1eff7ed31597cb01e376ab3ffdf859c5013",
+  // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
+  // The combined MAIN_PROMPT measures 10065 characters; both branches' appended guidance is retained.
+  main: "91c4e432c1144a2d61242d43c5e9272f60f1dcd4b2adf837040a920d5bb98169",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Append proactive substantive-note guidance, retaining the original core text and the existing note limits.

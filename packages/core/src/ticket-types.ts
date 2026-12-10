@@ -1,3 +1,4 @@
+import type { ModelRef } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 import type { EndingState } from "./docs.ts";
 import type { TicketWorkspace } from "./options.ts";
@@ -29,6 +30,8 @@ export type TicketInput = {
   // The Executor this Ticket runs on: an entry id or BUILTIN_EXECUTOR_ID. Resume and retry periods copy it, so Recovery,
   // `deliver` and `stop` reach the same Executor after a restart. Absent in older records: read as the default.
   executor?: string;
+  // A model the person requested for this Ticket. Copied across periods; absent follows the configured Executor.
+  model?: ModelRef;
   // The repository the Ticket works in, made into its own worktree when its first conversation is created. Absent: the
   // Executor starts in the Ticket's directory, as before workspaces existed.
   workspace?: TicketWorkspace;

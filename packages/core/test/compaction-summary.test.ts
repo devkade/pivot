@@ -61,7 +61,8 @@ test("CP2: the summary lists open and ended Tickets from durable state, and the 
 });
 
 test("CP3: a manual compaction right after the Tickets exist, and a second one that carries the digest forward", TEST_OPTIONS, async () => {
-  await withCompaction(COMPACTING, async (world) => {
+  // Both branches append prompt guidance; leave room for the fillers without an extra automatic compaction.
+  await withCompaction({ ...COMPACTING, mainContextWindow: 16000 }, async (world) => {
     const { a, b, c } = await threeTickets(world);
     const { probe } = world.pivot;
     await probe.compactMain();
@@ -100,6 +101,19 @@ function item(index: number, extra: Partial<TicketSummary> = {}): TicketSummary 
     ...extra,
   };
 }
+
+test("compaction keeps a requested model for open and ended Tickets without changing default summaries", () => {
+  const base = { asOf: ITEM_TIME, open: [item(1)], openTotal: 1, ended: [item(2, { status: "completed", stage: "completed" })], endedTotal: 1, digest: [] };
+  const unchanged = renderSummary(base);
+  assert.doesNotMatch(unchanged, /model:/);
+  const model = { provider: "test-provider", model: "requested-model" };
+  const chosen = renderSummary({ ...base, open: base.open.map((entry) => ({ ...entry, model })), ended: base.ended.map((entry) => ({ ...entry, model })) });
+  assert.equal(chosen.split("  model: test-provider/requested-model").length - 1, 2);
+  const parsed = parseSummary(chosen);
+  assert.equal(parsed.open[0]?.model, "test-provider/requested-model");
+  assert.equal(parsed.ended[0]?.model, "test-provider/requested-model");
+  assert.equal(chosen.replaceAll("\n  model: test-provider/requested-model", ""), unchanged);
+});
 
 const headerOf = (ticketId: string): string => `ticket ${ticketId} (`;
 

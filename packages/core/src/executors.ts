@@ -20,13 +20,15 @@ interface ResolvedExecutor {
 export interface ExecutorSet {
   readonly defaultId: string;
   // The Executor of a Ticket's input (the stored id, else the default), or undefined when it is not available now.
-  of(input: { readonly executor?: string }): ResolvedExecutor | undefined;
+  of(input: { readonly executor?: string; readonly model?: ModelRef }): ResolvedExecutor | undefined;
   // The id of a Ticket's input, available or not.
   idOf(input: { readonly executor?: string }): string;
   // Every available Executor, the built-in first.
   available(): readonly ResolvedExecutor[];
   // Validates an id a caller asked for; no id means the default. Throws invalid_input for an id that is not available.
   choose(requested: unknown, where: string): string;
+  // A model override is actionable only for an Executor with a Pivot-managed conversation.
+  checkModel(id: string, where: string): void;
 }
 
 // Called once at creation: a wrong combination of options is a programming error of the host, not a state to survive.
@@ -79,9 +81,17 @@ export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorAP
 
   return {
     defaultId,
-    of: (input) => resolve(input.executor ?? defaultId),
+    of: (input) => {
+      const executor = resolve(input.executor ?? defaultId);
+      return executor === undefined || input.model === undefined ? executor : { ...executor, model: input.model };
+    },
     idOf: (input) => input.executor ?? defaultId,
     available,
+    checkModel(id, where) {
+      if (resolve(id)?.extension.agentProfile === undefined) {
+        throw new CoreError("invalid_input", `${where}: executor "${id}" manages its own model; a Ticket model requires a Pivot-managed Executor conversation`);
+      }
+    },
     choose(requested, where) {
       if (requested === undefined) return defaultId;
       if (typeof requested !== "string" || requested === "") {

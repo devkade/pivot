@@ -115,6 +115,8 @@ export interface CreateTicketInput {
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
+  /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. An Executor without an agent profile is refused because it manages its own model. Omitted: the Executor's configured model, unchanged. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /**
    * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
    * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
@@ -285,7 +287,7 @@ export interface StopResult {
 /** @slice S6 */
 export interface RetryInput {
   readonly ticketId: TicketId;
-  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id is `invalid_input`. A switch starts a new period with a fresh Executor conversation. */
+  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id, or a switch to an Executor without an agent profile when the Ticket has a model override, is `invalid_input`. A supported switch starts a new period with a fresh Executor conversation and retains the Ticket's model. */
   readonly executor?: string;
 }
 
@@ -379,6 +381,8 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
+  /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   /** The latest Inbox arrival retained when a newer heartbeat is Main-only. */
@@ -411,6 +415,8 @@ export interface TicketSummary {
   readonly startedAt: number;
   readonly updatedAt: number;
   readonly assignments: number;
+  /** The person's model override, as in TicketView. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
   /**
@@ -890,7 +896,7 @@ export interface Core {
 
   /**
    * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
-   * field, and an unknown model is the host's to refuse (the core has no registry). Durable applies an agent only when it
+   * field, and this conversation-setting path leaves an unknown model for the host to refuse. Durable applies an agent only when it
    * creates a conversation, so this writes the stored `pi.agent` explicitly; what a later open re-applies on top is the
    * host's setting (the Main Session's model and level every open, a Ticket's model at each period's start), and an
    * Executor's thinking level this call set survives both.

@@ -165,6 +165,20 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
 
     // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
     const executor = rt.executors.choose(input.executor, "createTicket");
+    const model = input.model;
+    if (model !== undefined) {
+      rt.executors.checkModel(executor, "createTicket");
+      if (model === null || typeof model !== "object" || typeof model.provider !== "string" || model.provider === "" || typeof model.model !== "string" || model.model === "") {
+        throw new CoreError("invalid_input", "createTicket: model must name a provider and a model id");
+      }
+      const models = typeof rt.options.models === "function" ? rt.options.models() : rt.options.models;
+      if (models.getProvider(model.provider) === undefined || models.getModel(model.provider, model.model) === undefined) {
+        throw new CoreError("invalid_input", `createTicket: model "${model.provider}/${model.model}" is not a model Pi's registry knows`);
+      }
+      if (await models.getAuth(model.provider).catch(() => undefined) === undefined) {
+        throw new CoreError("invalid_input", `createTicket: model provider "${model.provider}" has no credential in Pi; log in with pi or configure its apiKey`);
+      }
+    }
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX);
     if (!stored?.received) {
       throw new CoreError("unknown_trigger", "createTicket: the Trigger was never received; deliver it through receive first");
@@ -207,6 +221,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           title,
           slug,
           executor,
+          ...(model === undefined ? {} : { model: { provider: model.provider, modelId: model.model } }),
           ...(workspace === undefined ? {} : { workspace }),
           prev: null,
           lane: null,

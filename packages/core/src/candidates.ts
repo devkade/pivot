@@ -18,6 +18,7 @@ export interface Candidate {
   readonly vias: readonly Via[];
   readonly stage: CandidateStage;
   readonly title: string;
+  readonly model?: { readonly provider: string; readonly modelId: string };
   readonly latest?: string;
   readonly delivery: DeliveryHint;
   readonly status: TicketStatus;
@@ -60,7 +61,7 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
 
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
-  const card = { ticketId: input.ticketId, displayId: await shownIn(tx, input.ticketId), vias: linked.vias, title: shortTitle(input.title, input.brief), at: linked.at };
+  const card = { ...(input.model === undefined ? {} : { model: input.model }), ticketId: input.ticketId, displayId: await shownIn(tx, input.ticketId), vias: linked.vias, title: shortTitle(input.title, input.brief), at: linked.at };
   const ended = endedOf(record);
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
@@ -115,6 +116,7 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
   const lines = ["candidate tickets (found by the router; nothing is connected automatically):"];
   for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
     lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
+    if (card.model !== undefined) lines.push(`  model: ${card.model.provider}/${card.model.modelId}`);
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
     lines.push(`  delivery: ${card.delivery}`);
     if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);
