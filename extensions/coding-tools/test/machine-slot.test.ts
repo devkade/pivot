@@ -126,13 +126,17 @@ test("PIVOT_CHECK_LOCK=off and a nested run under the slot both run at once, wit
   const log = join(dir, "log");
   const holder = slotted(env, marked(log, "holder", join(dir, "gate")));
   await until(() => existsSync(log), "the holder to start");
-  for (const mode of ["off", "held"]) {
-    const result = spawnSync(process.execPath, [MACHINE_SLOT, `echo ${mode} >> ${log}`], { env: { ...env, PIVOT_CHECK_LOCK: mode }, encoding: "utf8", timeout: 20_000 });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, "", `${mode}: no wait`);
+  try {
+    for (const mode of ["off", "held"]) {
+      const result = spawnSync(process.execPath, [MACHINE_SLOT, `echo ${mode} >> ${log}`], { env: { ...env, PIVOT_CHECK_LOCK: mode }, encoding: "utf8", timeout: 20_000 });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, "", `${mode}: no wait`);
+    }
+  } finally {
+    // A failed assertion must not leave the holder polling a gate that scratch cleanup removes.
+    writeFileSync(join(dir, "gate"), "");
+    assert.equal((await holder.done).code, 0);
   }
-  writeFileSync(join(dir, "gate"), "");
-  assert.equal((await holder.done).code, 0);
   assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["start holder", "off", "held", "end holder"]);
 });
 
