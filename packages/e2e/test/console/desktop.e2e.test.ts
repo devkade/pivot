@@ -106,6 +106,15 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(new URL(page.url()).hash, "#/main");
       assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       assert.equal(await selectedTab(page), "Main");
+      const mainInput = page.locator('.body .composer[data-view="main"] .composer-input');
+      const focusedMain = () => page.waitForFunction(() => document.activeElement?.closest('.body .composer[data-view="main"]') !== null);
+      await focusedMain();
+      await mainInput.fill("a Main draft kept intact");
+      await mainInput.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(2, 7));
+      await page.click('.tab-label[data-view="ticket:T1"]');
+      await page.click('.tab-label[data-view="main"]');
+      await focusedMain();
+      assert.deepEqual(await mainInput.evaluate((node) => { const input = node as HTMLTextAreaElement; return [input.value, input.selectionStart, input.selectionEnd]; }), ["a Main draft kept intact", 2, 7], "selecting Main restores focus without replacing its draft or caret");
       assert.ok(await page.isVisible('main.body .conv[data-view="main"]'));
       // Main's tab takes Main's column's place: one conversation on screen, not the same one twice.
       assert.equal(await page.isVisible('aside[aria-label="Main"]'), false, "the column folds when Main opens as a tab");
@@ -124,6 +133,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
       await page.click('.body-tabs .tab-label[data-view="main"]');
       assert.equal(await page.isVisible('aside.mainbar .conv[data-view="main"]'), true, "their own column outlives a click on the tab");
+      await focusedMain();
       await page.click(".main-center");
       assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       await page.click(".tab-add");
@@ -135,6 +145,8 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.click('.new-tab .new-tab-action:has-text("Main")');
       assert.equal(new URL(page.url()).hash, "#/main");
       assert.equal(await selectedTab(page), "Main", "the new tab's Main opens Main in the centre");
+      await focusedMain();
+      assert.equal(await mainInput.inputValue(), "a Main draft kept intact");
       await page.reload();
       await page.waitForSelector(".new-tab");
       assert.ok(!(await tabNames(page)).includes("Main"), "Main tabs are not restored");
@@ -542,6 +554,38 @@ for (const width of [721, 768, 800]) {
   });
 }
 
+
+test("delivered Ctrl+W closes the current centre tab without losing a composer draft; the palette offers the same action", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  const input = page.locator('.body .composer[data-view="ticket:T1"] .composer-input');
+  try {
+    await input.waitFor();
+    await input.fill("unfinished Ticket draft");
+    await input.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(2, 6));
+    await page.keyboard.press("Control+w");
+    await page.waitForFunction(() => document.querySelector('.tab-label[data-view="ticket:T1"]') === null);
+    assert.equal(page.isClosed(), false, "the delivered chord closes Pivot's tab, not the page");
+    assert.equal(await page.evaluate(() => {
+      const field = document.querySelector('.mainbar .composer-input')!;
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ctrlKey: true, code: "KeyW" });
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }), false, "without a centre tab, the Main field retains its native Control editing chord");
+    await page.click(".left-tickets");
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
+    await input.waitFor();
+    assert.deepEqual(await input.evaluate((node) => { const field = node as HTMLTextAreaElement; return [field.value, field.selectionStart, field.selectionEnd]; }), ["unfinished Ticket draft", 2, 6]);
+    await page.keyboard.press("Control+k");
+    await page.locator(".palette-query").fill("현재 탭 닫기");
+    await page.keyboard.press("Control+w");
+    assert.equal(await page.locator('.tab-label[data-view="ticket:T1"]').count(), 1, "an open palette owns its keys; no background tab closes");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('.tab-label[data-view="ticket:T1"]') === null);
+    assert.equal(await page.isVisible(".command-palette"), false);
+  } finally {
+    await context.close();
+  }
+});
 
 test("opening the selected Ticket from the narrow overlay closes it and focuses the Ticket", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });

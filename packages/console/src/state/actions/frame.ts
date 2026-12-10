@@ -18,9 +18,9 @@ function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit
   if (emit) store.emit("tabs");
 }
 
-/** Across Tickets, a new ordinary progress document replaces only progress tabs already read. */
+/** Moving to Main or a new ordinary progress document retires only progress tabs already read. */
 export function replaceReadProgressTabs(ctx: Context, view: View): void {
-  if (!isOrdinaryProgress(ctx.state, view)) return;
+  if (view.kind !== "main" && !isOrdinaryProgress(ctx.state, view)) return;
   const tabs = ctx.state.tabs.filter((tab) => {
     if (sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
     const mark = ctx.state.inbox.marks[tab.ticketId];
@@ -130,7 +130,10 @@ export function open(ctx: Context, view: View): void {
   // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
   if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
   replaceReadProgressTabs(ctx, view);
-  if (sameView(view, state.view)) return;
+  if (sameView(view, state.view)) {
+    if (view.kind === "main") store.emit("view", "main");
+    return;
+  }
   state.view = view;
   // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
   if (view.kind !== "main" && view.kind !== "jobs" && view.kind !== "new") state.inboxView = view;
@@ -140,7 +143,7 @@ export function open(ctx: Context, view: View): void {
   state.errors.delete(viewKey(view));
   const picker = state.openPicker !== undefined;
   state.openPicker = undefined;
-  store.emit("view");
+  store.emit("view", view.kind === "main" ? "main" : undefined);
   if (picker) store.emit("picker");
   // The status line never speaks of a view that is no longer in front.
   if (state.status !== "") announce(ctx, "");
@@ -158,8 +161,9 @@ export function openMainTab(ctx: Context): void {
   // Main's tab takes Main's place: the column folds so the same conversation is not twice on screen. The person opens
   // it again by hand and it stays open; this is only where Main lands the first time.
   if (created || state.view.kind !== "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, true);
+  replaceReadProgressTabs(ctx, MAIN);
   clearMainUnread(ctx);
-  if (state.view.kind === "main") store.emit("view");
+  if (state.view.kind === "main") store.emit("view", "main");
   else open(ctx, MAIN);
 }
 

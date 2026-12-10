@@ -39,7 +39,7 @@ const table = {
 
 const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT, seq: 1 };
 
-test("reading another progress Report replaces its predecessor across Tickets but keeps a result tab", async () => {
+test("reading another progress Report replaces its predecessor across Tickets and selecting Main retires it, but results stay", async () => {
   const fixture = await startConsole({
     tickets: ["A", "B", "ready"].map((ticketId, index) => ({ ticketId, title: `${ticketId} work report`, status: ticketId === "ready" ? "completed" : "working", updatedAt: AT + index })),
     entries: { main: ["A", "B", "ready"].map((ticketId, index) => ({ id: `r${index}`, at: AT + index, kind: "report", text: "report body", report: { ticketId, state: ticketId === "ready" ? "ready" : "progress", text: "report body", receivedAt: AT + index, seq: 1 } })) },
@@ -55,6 +55,9 @@ test("reading another progress Report replaces its predecessor across Tickets bu
     await page.waitForFunction(() => document.querySelectorAll('.tab-label[data-view="report:A:1"]').length === 0);
     assert.equal(await page.locator('.tab-label[data-view="report:ready:1"]').count(), 1, "the result remains open");
     assert.equal(await page.locator('.tab-label[data-view="report:B:1"]').count(), 1);
+    await page.click('.sidebar .ws-item:has-text("Main")');
+    await page.waitForFunction(() => document.querySelector('.tab-label[data-view="report:B:1"]') === null);
+    assert.equal(await page.locator('.tab-label[data-view="report:ready:1"]').count(), 1, "Main navigation still retains the result");
   } finally {
     await context.close();
     await fixture.close();
@@ -162,10 +165,10 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
     assert.match((await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "", /처리됨1/, "the progress Report is handled, counted in 처리됨");
 
-    // 'Main 대화로' shows the arrival in Main and leaves the document open.
+    // 'Main 대화로' shows the arrival in Main and retires the progress document already read.
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
     await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
-    assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 1, "the document stays open in its tab");
+    assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 0, "the read progress tab closes on Main navigation");
     assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "main", "Main is now the selected centre tab");
 
     await page.reload();

@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
+import { sameView } from "../state/store.ts";
 import { modKey } from "./shortcuts.ts";
 
 type PaletteItem = {
@@ -18,7 +19,7 @@ type PaletteItem = {
 };
 
 export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => HTMLElement | null | undefined; shell: "desktop" | "phone" }) {
-  const { actions, state } = useStore("palette", "inbox-shown");
+  const { actions, state } = useStore("palette", "inbox-shown", "tabs", "view");
   const open = state.paletteOpen;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -33,6 +34,9 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
     { id: "inbox", group: "Workspace", label: "Inbox 열기", run: () => actions.openInbox() },
     { id: "main", group: "Workspace", label: "Main 열기", run: () => actions.openMainTab() },
     { id: "new-workspace", group: "Workspace", label: "새 Workspace…", run: () => actions.setWorkspaceOpen(true) },
+    ...(state.tabs.some((tab) => sameView(tab, state.view))
+      ? [{ id: "close-tab", group: "탭", label: "현재 탭 닫기", keys: "CtrlW", run: () => actions.closeTab(state.view) }]
+      : []),
     {
       id: "fold-inbox",
       group: "보기",

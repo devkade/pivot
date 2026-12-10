@@ -1,17 +1,17 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
 import { CommandPalette } from "./parts/palette.tsx";
 import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
-import { isSheetKey } from "./parts/shortcuts.ts";
+import { isCloseTabKey, isSheetKey } from "./parts/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
 import { pageTitle } from "./state/route.ts";
-import { type State, viewOfKey } from "./state/store.ts";
+import { sameView, type State, viewOfKey } from "./state/store.ts";
 import { applyTheme, darkMediaQuery } from "./state/theme.ts";
 
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
@@ -71,6 +71,13 @@ function handleKey(event: KeyboardEvent, console: Console) {
       event.preventDefault();
       actions.setPaletteOpen(false);
     }
+    return;
+  }
+  // Browsers may reserve Ctrl+W before dispatching it. Only consume a delivered key when there is a centre tab;
+  // with no tab (or during IME composition), the field keeps its native editing behavior.
+  if (isCloseTabKey(event) && state.tabs.some((tab) => sameView(tab, state.view))) {
+    event.preventDefault();
+    actions.closeTab(state.view);
     return;
   }
   // `]` folds or unfolds the Inbox list through the mounted shell. A field keeps its own `]`, and the modal guards
@@ -156,10 +163,26 @@ function usePageEffects({ store, actions }: Console) {
   }, [store, actions]);
 }
 
+// A selection of Main is distinct from an unrelated redraw of the current view. Run after its composer has mounted
+// and restored its draft/caret, including when the already-selected Main tab is clicked again.
+function useMainSelectionFocus(kind: "desktop" | "phone") {
+  const { store, state } = useStore(["view", "main"]);
+  const selection = store.version("view", "main");
+  const previous = useRef(selection);
+  useLayoutEffect(() => {
+    if (previous.current === selection) return;
+    previous.current = selection;
+    if (state.view.kind !== "main" || state.settingsOpen || state.paletteOpen || state.workspaceOpen || state.sheetOpen || state.pictureOpen) return;
+    const input = inputOf(kind, state);
+    if (focusable(input)) input.focus({ preventScroll: true });
+  }, [selection, state, kind]);
+}
+
 export function App() {
   const { store, actions, state } = useStore("status", "main-news", "palette", "workspace", "settings", "theme", "picture");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
+  useMainSelectionFocus(kind);
 
   return (
     <>
