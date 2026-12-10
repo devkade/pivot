@@ -163,7 +163,7 @@ What an Executor Session sends the Main Session while it works, through one `pro
 _Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)
 
 **Ready**:
-The completion report an Executor Session sends after checking the work itself. If the Assignment started with a plan card, the core always judges the card's criteria and records them (card statuses, ledger, completion). Whether a required `unmet` criterion decides the completion is the instance's choice: with `runtime.planGate: "required"` it keeps the period open and returns its id and reason to the Executor (up to `planRetryLimit` returns, then the Inbox); with the default `"off"` the Ticket completes anyway and the failed criteria are carried as `unverified` on the outcome and in the reads. `pending` criteria never block but mark the completion `unchecked`; `waived` criteria never block. A Ticket whose Assignment had no card ends as before, without a judgement.
+The completion report an Executor Session sends after checking the work itself. If the Assignment started with a plan card, the core always judges the card's criteria and records them (card statuses, ledger, completion). A required `unmet` criterion decides the completion by default (`runtime.planGate: "required"`): it keeps the period open and returns its id, statement and observed reason to the Executor (up to `planRetryLimit` returns, default 2, then the Inbox). Only an instance that sets `"off"` completes anyway and carries the failed criteria as `unverified` on the outcome and in the reads. `pending` criteria never block but mark the completion `unchecked`; `waived` criteria never block. A Ticket whose Assignment had no card ends as before, without a judgement.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)
 
 **Idle**:
@@ -179,7 +179,7 @@ A Ticket state where nothing more can happen until a person does something. It i
 _Avoid_: 막힘 (when it also covers Attention)
 
 **Completed**:
-The outcome of a Ticket that ended with a Ready report the core accepted. With a plan card, the judgement always ran and its result is recorded: criteria it could not check are listed on the outcome as `unchecked`, and when `runtime.planGate` is `"off"` (the default) the required criteria that failed are listed as `unverified` instead of keeping the Ticket open.
+The outcome of a Ticket that ended with a Ready report the core accepted. With a plan card, the judgement always ran and its result is recorded: criteria it could not check are listed on the outcome as `unchecked`. With the default `runtime.planGate: "required"` a failed required criterion never completes; only an explicit `"off"` completes and lists them as `unverified`.
 
 **Dropped**:
 The outcome of a Ticket that ended because there was nothing for a person to act on, such as an issue that does not reproduce or is already fixed. A person's next message can resume it.

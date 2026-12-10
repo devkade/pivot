@@ -61,9 +61,9 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
   const attempt = attemptOf(ticketId, stored);
   const results = request.results ?? {};
   const { unmet, unchecked } = verdictOf(request.criteria, results);
-  // The gate is off by default (issue 222's rollout 1: record first): an unmet criterion is carried on the completion as
-  // `unverified` instead of stopping it. `required` is the blocking mode below.
-  const gate = rt.options.planGate ?? "off";
+  // The gate is required by default: a card exists to be satisfied, and only an instance that explicitly records instead
+  // (`planGate: "off"`) completes with the failure carried as `unverified`.
+  const gate = rt.options.planGate ?? "required";
   if (unmet.length > 0 && gate === "required") {
     // A rejection already applied to this attempt is reported as it stands: a reopen reschedules the same settled verdict,
     // and must not consume another return or open the Inbox question again.
@@ -123,7 +123,7 @@ function rejectedOf(request: PlanJudgement, results: Readonly<Record<string, Pla
 // attempt is marked rejected so the same summary may be reported again after the work changes, and none of the period's
 // open questions are touched.
 async function returnUnmet(rt: Runtime, ticketId: string, request: PlanJudgement, unmet: readonly PlanCriterion[], results: Readonly<Record<string, PlanCriterionResult>>): Promise<ReportResult> {
-  const limit = rt.options.planRetryLimit ?? 1;
+  const limit = rt.options.planRetryLimit ?? 2;
   const declared = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, detail: results[criterion.id]?.detail ?? "unmet" }));
   const outcome = await rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);

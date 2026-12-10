@@ -476,8 +476,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const unmet = result.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
           return text(
             result.retry === "escalated"
-              ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the plan's required checks failed again: ${unmet}; wait for the person's answer before reporting ready again`
-              : `report rejected: the ticket is still open and its result was not recorded; the plan's required checks failed: ${unmet}; fix them and report ready again`,
+              ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the required criteria failed again: ${unmet}; wait for the person's answer before reporting ready again`
+              : `report rejected: the ticket is still open and its result was not recorded; unmet required criteria: ${unmet}; fix the work and report ready again. If a criterion itself is wrong, say so in your report: the card belongs to its owner, and you cannot change it`,
           );
         }
         const view = await runtime.api.read({ kind: "ticket", ticketId });

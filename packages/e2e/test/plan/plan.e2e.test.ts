@@ -102,8 +102,6 @@ test("an unmet required criterion keeps the Ticket open and returns its reasons 
     openStorage: async () => storage,
     extensions: [],
     messengers: [],
-    // The blocking mode: the unmet criterion must keep the period open (the default gate records and completes).
-    planGate: "required",
     builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
     server: {
       identity: { instance: "test-instance", home: "~", defaultHome: true },

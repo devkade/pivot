@@ -43,8 +43,8 @@ const SETTINGS_CARD: PlanWriteInput = {
   criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
 };
 
-// The blocking mode for the tests that pin the gate's `required` behaviour; the default (off) completes and records.
-const GATED = { requirePlan: true, autoPlan: false, planGate: "required" } as const;
+// The gate's default is `required`; the tests that pin the recording mode pass `planGate: "off"` explicitly.
+const GATED = { requirePlan: true, autoPlan: false } as const;
 const builtinHome = () => ({ workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-work-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-home-")) });
 
 const reason = (fn: () => unknown): string => {
@@ -1150,9 +1150,14 @@ test("a ready Report that fails again after its one return goes to the Inbox", O
     ...CARD,
     criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
   };
-  // The Executor reports ready again after each rejection: the first returns, the second (over planRetryLimit 1) opens
-  // the blocking Inbox question.
-  const exec = scripted((last) => (last.role === "toolResult" && last.text.includes("report rejected") ? call("report", { state: "ready", text: "done again", evidence: "checked" }) : last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" })));
+  // The Executor reports ready again after each return: with the default planRetryLimit 2 the third failing attempt
+  // opens the blocking Inbox question.
+  const exec = scripted((last) => {
+    if (last.role !== "toolResult") return call("report", { state: "ready", text: "done", evidence: "checked" });
+    if (last.text.includes("Inbox")) return say("done");
+    if (last.text.includes("report rejected")) return call("report", { state: "ready", text: "done again", evidence: "checked" });
+    return say("done");
+  });
   const main = sideScripts(card).main;
   await withPivot({ main, exec, builtin: home, planApproval: "off", ...GATED }, async ({ core, messenger, probe }) => {
     const first = await messenger.emit({ text: BRIEF });
@@ -1227,10 +1232,13 @@ test("a reopen does not apply the same rejection twice", OPTIONS, async () => {
     assert.equal(reopened?.stage, "open");
     assert.deepEqual(reopened?.questions, [], "the reopen opened no Inbox question");
     assert.notEqual(reopened?.status, "blocked");
-    // The one return this Assignment had is spent: the next failing attempt escalates.
-    const again = await core.report({ ticketId: id, state: "ready", text: "done again", evidence: "checked" });
-    assert.equal(again.result, "rejected");
-    assert.equal((again as { retry?: string }).retry, "escalated");
+    // The reopen consumed nothing: the first fresh attempt is still a return, the second (past the limit) escalates.
+    const returned = await core.report({ ticketId: id, state: "ready", text: "done again", evidence: "checked" });
+    assert.equal(returned.result, "rejected");
+    assert.equal((returned as { retry?: string }).retry, "returned");
+    const escalated = await core.report({ ticketId: id, state: "ready", text: "done once more", evidence: "checked" });
+    assert.equal(escalated.result, "rejected");
+    assert.equal((escalated as { retry?: string }).retry, "escalated");
     const blocked = await core.read({ kind: "ticket", ticketId: id });
     assert.equal(blocked?.status, "blocked");
     assert.equal(blocked?.questions.length, 1);

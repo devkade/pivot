@@ -19,13 +19,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   card and any waiting proposal with each criterion's judged status, so Main can read back the contract it wrote.
 
 - A plan card's criteria are judged on every Ready report and recorded (card statuses, ledger, completion): the core
-  runs the card's command and artifact checks in the Assignment's working directory. The default gate records only —
-  `runtime.planGate: "off"` completes the Ticket and carries the failed required criteria as `unverified` (id and
-  reason) on the outcome and in the reads. With `"required"` an unmet required criterion keeps the period open and
-  returns every failed id with its reason in the Executor's own `report` result; after `runtime.planRetryLimit` such
-  returns (default 1) the criteria open a blocking Inbox question instead. Criteria the core cannot check, and owner
+  runs the card's command and artifact checks in the Assignment's working directory. By default
+  (`runtime.planGate: "required"`) an unmet required criterion keeps the period open and returns every failed id, its
+  statement and the observed reason in the Executor's own `report` result; after `runtime.planRetryLimit` such returns
+  (default 2) the criteria open a blocking Inbox question instead. An instance that explicitly sets `"off"` completes
+  and carries the failures as `unverified` on the outcome and in the reads. Criteria the core cannot check, and owner
   criteria a person has not judged, never block — the completion carries them as `unchecked` — and a waived criterion
-  never blocks (`plan.test.ts`, `plan.e2e.test.ts`).
+  never blocks. The Executor is told the card is its owner's and cannot change it: a criterion that looks wrong is said
+  in the report (`plan.test.ts`, `plan.e2e.test.ts`).
 
 ### Fixed
 

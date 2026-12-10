@@ -116,8 +116,8 @@ export interface PivotCoreOptions {
   // unmet criteria open a blocking question in the Ticket's Inbox. A count; absent or omitted is 1 (the plan's rule: one
   // return, then a person). Reset when the Inbox question is opened.
   planRetryLimit?: number;
-  // Whether the card's required criteria decide completion (`required`: an unmet one returns the Ready and, past
-  // planRetryLimit, goes to the Inbox) or are only recorded (`off`, the default: the Ticket completes and the failure is
+  // Whether the card's required criteria decide completion (`required`, the default: an unmet one returns the Ready
+  // and, past planRetryLimit, goes to the Inbox) or are only recorded (`off`: the Ticket completes and the failure is
   // carried as `unverified` on the completion and in the reads). The judgement itself always runs, in both modes.
   planGate?: "off" | "required";
   // Whether a Ticket's proposed plan card waits for a person (`on`, the default) or is approved by the core once its

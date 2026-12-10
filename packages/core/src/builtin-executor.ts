@@ -77,6 +77,8 @@ function planView(plan: Assignment["plan"]): string {
     lines.push(`  check: ${JSON.stringify(criterion.check)}`);
   }
   if (plan.nonGoals.length > 0) lines.push(`non-goals: ${plan.nonGoals.join("; ")}`);
+  // The card is the owner's; the Executor may say a criterion is wrong but never edit it (a plan write would only propose).
+  lines.push("The card and its criteria are its owner's; you cannot change them. If a criterion itself looks wrong, say so in your report instead of working around it.");
   return lines.join("\n");
 }
 
