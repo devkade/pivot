@@ -26,6 +26,8 @@ export type Request =
   // Plan cards waiting for a person: standalone plans at the create gate and a Ticket's proposed revision.
   | { readonly kind: "plans" }
   | { readonly kind: "plan-decision"; readonly source: "plan" | "ticket"; readonly id: string; readonly rev: number; readonly decision: "approve" | "reject" }
+  // A person's judgement of one owner criterion on a Ticket's approved card (확인/거절), bound to rev and criterion id.
+  | { readonly kind: "plan-criterion"; readonly ticketId: string; readonly rev: number; readonly criterionId: string; readonly decision: "confirm" | "reject"; readonly reason?: string }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
   | { readonly kind: "inbox" }
   | { readonly kind: "inbox-write"; readonly action: InboxAction }
@@ -85,6 +87,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   tickets: false,
   plans: false,
   "plan-decision": true,
+  "plan-criterion": true,
   inbox: false,
   "inbox-write": true,
   ticket: false,
@@ -122,6 +125,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   tickets: "person",
   plans: "person",
   "plan-decision": "person",
+  "plan-criterion": "person",
   inbox: "person",
   "inbox-write": "person",
   ticket: "person",
@@ -390,6 +394,21 @@ export function parseRequest(raw: RawRequest): Parsed {
         const rev = body.rev;
         if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 1) throw new RequestError("invalid_input", "rev must be the revision the person saw");
         return { kind: "plan-decision", source, id: textField(body, "id", BOUNDS.id), rev, decision };
+      }
+      if (path === "/api/plans/criterion") {
+        const rev = body.rev;
+        if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 1) throw new RequestError("invalid_input", "rev must be the revision the person saw");
+        const decision = body.decision;
+        if (decision !== "confirm" && decision !== "reject") throw new RequestError("invalid_input", 'decision must be "confirm" or "reject"');
+        const reason = optionalTextField(body, "reason", BOUNDS.text);
+        return {
+          kind: "plan-criterion",
+          ticketId: textField(body, "ticketId", BOUNDS.id),
+          rev,
+          criterionId: textField(body, "criterionId", BOUNDS.id),
+          decision,
+          ...(reason === undefined ? {} : { reason }),
+        };
       }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);

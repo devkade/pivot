@@ -1075,7 +1075,7 @@ test("an unmet required criterion rejects the ready Report and returns its id an
     criteria: [
       { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
       { id: "C2", statement: "the second run passes", kind: "command", check: { cmd: ["sh", "-c", "n=$(cat attempts 2>/dev/null || echo 0); echo $((n+1)) > attempts; test $n -ge 1"] } },
-      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" }, required: false },
     ],
   };
   let ref = "";
@@ -1155,7 +1155,8 @@ test("a pending criterion marks the completion unchecked and does not block it",
     ...CARD,
     criteria: [
       { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
-      { id: "C2", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+      // A command the core cannot start stays pending: the completion records it as unchecked rather than failing it.
+      { id: "C2", statement: "the tool runs", kind: "command", check: { cmd: ["definitely-not-a-command-pivot-xyz"] } },
     ],
   };
   const { main, exec } = sideScripts(card);
@@ -1167,7 +1168,8 @@ test("a pending criterion marks the completion unchecked and does not block it",
       const view = await core.read({ kind: "ticket", ticketId: id });
       return view?.outcome !== undefined ? view : undefined;
     }, "the ticket to complete");
-    assert.deepEqual(completed.outcome?.unchecked, [{ id: "C2", text: "a person checks", detail: "an owner criterion waits for a person" }]);
+    assert.equal(completed.outcome?.unchecked?.[0]?.id, "C2");
+    assert.match(completed.outcome?.unchecked?.[0]?.detail ?? "", /ENOENT|not found|spawn/);
   });
 });
 
@@ -1207,7 +1209,7 @@ test("the gate off completes a Ready with an unmet criterion and marks it unveri
     criteria: [
       { id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } },
       { id: "C2", statement: "false fails", kind: "command", check: { cmd: ["false"] } },
-      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" } },
+      { id: "C3", statement: "a person checks", kind: "owner", check: { evidence: "a screenshot" }, required: false },
     ],
   };
   const { main, exec } = sideScripts(card);

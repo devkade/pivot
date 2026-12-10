@@ -111,7 +111,7 @@ export function Phone() {
       <main className="phone-screens relative flex min-h-0 min-w-0 flex-col [grid-area:screens]">
         <section ref={item} className="phone-item flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={listShown}>
           {state.planOpen !== undefined ? (
-            <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} close={actions.closePlan} />
+            <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} decideCriterion={actions.decideCriterion} close={actions.closePlan} />
           ) : state.view.kind === "jobs" ? (
             <JobsPane />
           ) : (

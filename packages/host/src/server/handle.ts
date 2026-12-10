@@ -221,6 +221,17 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "plan-decision":
       return json(await need().planDecision({ source: request.source, id: request.id, rev: request.rev, decision: request.decision }));
 
+    case "plan-criterion":
+      return json(
+        await need().planCriterionDecision({
+          ticketId: request.ticketId,
+          rev: request.rev,
+          criterionId: request.criterionId,
+          decision: request.decision,
+          ...(request.reason === undefined ? {} : { reason: request.reason }),
+        }),
+      );
+
     case "inbox-write":
       return json(await need().inbox(request.action));
 

@@ -46,6 +46,8 @@ export const FAILPOINTS = [
   "plan.after-commit",
   "planDecision.before-commit",
   "planDecision.after-commit",
+  "planCriterionDecision.before-commit",
+  "planCriterionDecision.after-commit",
   "loop-stop.before-commit",
   "loop-stop.after-commit",
 ] as const;

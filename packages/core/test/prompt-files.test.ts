@@ -72,7 +72,9 @@ const TOOL_PINS: Record<string, string> = {
   // a pull request, the goal about the brief, and a replacement that names the revision it read.
   // 18: the plan comes before create_ticket (a Ticket opens only from an approved card); Main attaches or revises a
   // running Ticket with ticketId, weakening needs a person in every mode, and an Executor only proposes to Main.
-  plan: "472a48760cfab3adf2dd565644e4f680c11bf3f50e08aa351f1519ac27017671",
+  // 19: a required owner criterion holds completion for a person's judgement; use `command` for anything a command can
+  // settle (`git diff --quiet main -- . ':!slug.py'`, exit 0), and a reject returns the reason under the retry rules.
+  plan: "60eeae752ed8c830317581e52376927087e2e59ad76cc8fcb9a75115e629b2a2",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

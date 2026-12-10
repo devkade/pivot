@@ -4,7 +4,7 @@ import { createRequestLabelHook } from "./request-labels.ts";
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
-import type { CreateTicketResult, PlanValue } from "./api.ts";
+import type { CreateTicketResult, PlanOrigin, PlanValue } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, TicketRecordDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -57,6 +57,18 @@ async function originOf(tx: Tx, conversationId: Parameters<Tx["latestEntryId"]>[
     }
   }
   return { kind: "none" };
+}
+
+// The standalone plan's origin: the newest Trigger card in Main's own history (the request this write answers) plus the
+// workspace Main named. Without a Trigger there is nothing to save, and the approval falls back to Main's memory.
+async function planOriginOf(
+  tx: Tx,
+  conversationId: Parameters<Tx["latestEntryId"]>[0],
+  workspace: { readonly path: string; readonly branch?: string; readonly base?: string } | undefined,
+): Promise<PlanOrigin | undefined> {
+  const origin = await originOf(tx, conversationId);
+  if (origin.kind !== "trigger") return undefined;
+  return { triggerRef: origin.triggerRef, brief: origin.text, threadKey: origin.threadKey, ...(workspace === undefined ? {} : { workspace }) };
 }
 
 const text = (value: string, isError = false) => ({
@@ -299,6 +311,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       assumptions: opt(arr(str(), { description: "What you could not confirm" })),
       risks: opt(arr(str(), { description: "What could go wrong or cannot be undone" })),
       verification: opt(arr(obj({ cmd: arr(str(), { description: "argv, run as given" }), expect: opt(int({ description: "The exit code that passes; default 0" })) }), { description: "Commands to run besides the criteria" })),
+      workspace: opt(
+        obj({
+          path: str({ description: "Standalone plans: the absolute path of the git repository the Ticket will work in, from evidence in the request" }),
+          branch: opt(str({ description: "The new branch of the Ticket's worktree; default pivot/<slug>-<id>" })),
+          base: opt(str({ description: "The commit or ref the branch starts from; default the remote's default branch" })),
+        }),
+      ),
     }),
     async execute(args, api, context) {
       const runtime = runtimeOf();
@@ -365,13 +384,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
             `plan ${ticketId} rev ${result.rev} proposed; ${approval === "on" ? "approval is on" : "the change weakens the criteria, so a person"} must approve it before it applies`,
           );
         }
-        // Main: a plan of its own, before any Ticket exists.
+        // Main: a plan of its own, before any Ticket exists. The request it answers and the workspace it will need are
+        // saved with the card, so the approval opens the Ticket from storage even after Main's context is gone.
         const planId = args.planId?.trim() || `plan-${randomUUID().slice(0, 12)}`;
         const result = await runtime.lock(`plan:${planId}`, () =>
-          api.commit(
-            (tx) => writeStandalonePlan(tx, { planId, planIdGiven: args.planId !== undefined, args, approval, at: runtime.now() }),
-            context,
-          ),
+          api.commit(async (tx) => {
+            const origin = await planOriginOf(tx, api.conversationId, args.workspace);
+            return writeStandalonePlan(tx, { planId, planIdGiven: args.planId !== undefined, args, approval, at: runtime.now(), ...(origin === undefined ? {} : { origin }) });
+          }, context),
         );
         if (!result.changed) return text(`plan ${result.planId} rev ${result.rev} unchanged; the card already says this`);
         const state =
@@ -471,6 +491,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
+        if (result.result === "held") {
+          const awaiting = result.awaiting.map((item) => `${item.id} (${item.text}) — ${item.evidence}`).join("; ");
+          return text(
+            `report held: the ticket waits for its owner to judge required criteria before the result is recorded — ${awaiting}. The person decides them on the plan card in the console; do not report ready again until they do`,
+          );
+        }
         if (result.result === "rejected") {
           // The plan's required checks did not pass: the period is still open, and this text is what the Executor acts on.
           const unmet = result.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");

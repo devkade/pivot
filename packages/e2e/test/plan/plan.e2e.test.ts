@@ -2,6 +2,7 @@
 // the card's command criterion in the Ticket's working directory, recording the verdict for that Assignment.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { JsonObject } from "@earendil-works/pi-durable";
 import { createHmac } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -102,7 +103,7 @@ test("an unmet required criterion keeps the Ticket open and returns its reasons 
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
     if (trigger) {
       ref = trigger.ref;
-      return call("plan", card);
+      return call("plan", card as unknown as JsonObject);
     }
     if (last.role === "toolResult") {
       const found = /^plan (plan-\S+)/.exec(last.text)?.[1];
@@ -207,22 +208,19 @@ const NOTE_CARD = {
 
 test("a console approval opens the Ticket without another person message", OPTIONS, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-approve-"));
-  let ref = "";
   // Main writes the standalone plan, waits, and — woken by the decision — opens the Ticket with its planId.
   const main = scripted((messages) => {
     const last = messages.at(-1)!;
     const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
-    if (trigger) {
-      ref = trigger.ref;
-      return call("plan", NOTE_CARD);
-    }
+    if (trigger) return call("plan", NOTE_CARD);
     if (last.role === "toolResult") {
       const made = /^plan (plan-\S+) rev /.exec(last.text)?.[1];
       if (made !== undefined) return say("waiting for approval");
     }
     if (last.role === "user" && last.text.includes("approved this plan")) {
-      const planId = /planId "([^"]+)"/.exec(last.text)?.[1];
-      if (planId !== undefined) return call("create_ticket", { triggerRef: ref, brief: "write the note", planId });
+      // The approval carries the create_ticket arguments saved with the plan; nothing comes from this closure.
+      const line = /saved with the plan: (\{.*\})/.exec(last.text)?.[1];
+      if (line !== undefined) return call("create_ticket", JSON.parse(line) as JsonObject);
     }
     return say("done");
   });
@@ -354,6 +352,75 @@ test("an Executor that keeps reporting ready exhausts the returns and reaches th
     const told = exec.calls.map((message) => message.text).filter((text) => text.includes("report rejected"));
     assert.equal(told.length, 3, "two returns, then the escalation");
     assert.ok(told[2]?.includes("Inbox"), "the third rejection names the Inbox question");
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a required owner criterion holds the Ticket, and the console's confirm completes it", OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-owner-"));
+  const card = {
+    ...NOTE_CARD,
+    criteria: [
+      { id: "C1", statement: "true passes", kind: "command" as const, check: { cmd: ["true"] } },
+      { id: "C2", statement: "the console looks right", kind: "owner" as const, check: { evidence: "a screenshot of the console" } },
+    ],
+  };
+  let ref = "";
+  const main = scripted((messages) => {
+    const last = messages.at(-1)!;
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", card as unknown as JsonObject);
+    }
+    if (last.role === "toolResult") {
+      const made = /^plan (plan-\S+)/.exec(last.text)?.[1];
+      if (made !== undefined) return call("create_ticket", { triggerRef: ref, brief: "write the note", planId: made });
+    }
+    return say("done");
+  });
+  const exec = scripted((messages) => {
+    const last = messages.at(-1)!;
+    return last.role === "toolResult" ? say("done") : call("report", { state: "ready", text: "done", evidence: "checked" });
+  });
+  const storage = new MemoryStorage();
+  const { config: models } = fauxModels(main, exec);
+  const host = await startPivotHost({
+    ...models,
+    openStorage: async () => storage,
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test-instance", home: "~", defaultHome: true },
+      door: { kind: "loopback", port: 0 },
+      webhooks: new Map([[ENTRY, askWebhook()]]),
+    },
+  });
+  try {
+    assert.equal(await post(host.serverPort!, "/webhooks/plan-e2e/ask", "{}"), 202);
+    const core = host.current()!.core;
+    const held = await waitFor(async () => {
+      const page = await core.read({ kind: "tickets", limit: 25 });
+      const ticketId = page.items[0]?.ticketId;
+      if (ticketId === undefined) return undefined;
+      const view = await core.read({ kind: "ticket", ticketId });
+      return view?.questions.length ? view : undefined;
+    }, "the owner question");
+    assert.equal(held.status, "attention");
+    assert.match(held.questions[0]!.text, /C2 확인 필요/);
+    const pending = await core.read({ kind: "plans" });
+    assert.deepEqual(pending[0]?.awaiting, ["C2"]);
+    // The person's only action: the console's 확인, posted to the person route with the revision it showed.
+    const answer = await apiPost(host.serverPort!, "/api/plans/criterion", JSON.stringify({ ticketId: held.ticketId, rev: held.plan!.rev, criterionId: "C2", decision: "confirm" }));
+    assert.equal(answer, 200);
+    const completed = await waitFor(async () => {
+      const view = await core.read({ kind: "ticket", ticketId: held.ticketId });
+      return view?.status === "completed" ? view : undefined;
+    }, "the completion the confirm recorded");
+    assert.equal(completed.outcome?.state, "ready");
   } finally {
     await host.close();
     await rm(dir, { recursive: true, force: true });

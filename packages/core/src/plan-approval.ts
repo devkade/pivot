@@ -1,13 +1,16 @@
 import { copyJson } from "@earendil-works/chord/json";
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
-import type { PlanApproval, PlanDecisionInput, PlanDecisionResult, PlanState, PlanValue, PlanView } from "./api.ts";
+import type { PlanApproval, PlanCriterionDecisionInput, PlanCriterionDecisionResult, PlanCriterionStatus, PlanDecisionInput, PlanDecisionResult, PlanOrigin, PlanState, PlanValue, PlanView } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { PlanDoc, PlanIndexDoc, PlanLedgerDoc, TicketIndexDoc, TicketRecordDoc } from "./docs.ts";
+import { PlanDoc, PlanIndexDoc, PlanLedgerDoc, TicketIndexDoc, TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { applyAnswers } from "./attention.ts";
+import { deliverJobEnd } from "./deliver.ts";
 import { consumeHeldIn } from "./hold.ts";
 import { decidedPlan, planRecordMove, planTargetState, samePlan, samePlanRecord, validatePlan, weakenedBy, type PlanWriteInput } from "./plan.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { inputOf } from "./ticket-lookup.ts";
+import { finishAttempt, ownerQuestionId } from "./plan-verdict.ts";
+import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 
 /** The plan tool's arguments: the card fields plus the revision and the standalone state a write may name. */
 export type PlanToolArgs = PlanWriteInput & { readonly rev?: number | undefined; readonly state?: "draft" | "proposed" | undefined };
@@ -34,7 +37,7 @@ const checked = (input: PlanDecisionInput): PlanDecisionInput => {
  */
 export async function writeStandalonePlan(
   tx: Tx,
-  input: { readonly planId: string; readonly planIdGiven: boolean; readonly args: PlanToolArgs; readonly approval: PlanApproval; readonly at: number },
+  input: { readonly planId: string; readonly planIdGiven: boolean; readonly args: PlanToolArgs; readonly approval: PlanApproval; readonly at: number; readonly origin?: PlanOrigin },
 ): Promise<{ readonly planId: string; readonly rev: number; readonly state: PlanState; readonly changed: boolean }> {
   const index = await tx.doc(PlanIndexDoc);
   const doc = await tx.doc(PlanDoc, input.planId, null);
@@ -44,6 +47,9 @@ export async function writeStandalonePlan(
   const draft = validatePlan(input.args, "");
   const target = planTargetState(input.args.state ?? "proposed", input.approval);
   if (exists && samePlanRecord(doc, draft, target, input.approval)) {
+    // The card is unchanged, but a rewrite may have come from another request: the saved origin follows the newest one
+    // so the approval always opens the Ticket the person is looking at.
+    if (input.origin !== undefined) doc.origin = input.origin;
     return { planId: input.planId, rev: doc.rev, state: doc.state, changed: false };
   }
   // A changing replacement names the revision it read; a write that stores nothing needs none.
@@ -56,6 +62,7 @@ export async function writeStandalonePlan(
     by: "main",
   });
   Object.assign(doc, next);
+  if (input.origin !== undefined) doc.origin = input.origin;
   return { planId: input.planId, rev: next.rev, state: next.state, changed: true };
 }
 
@@ -131,13 +138,14 @@ export async function decidePlan(
     // A standalone plan exists for Main to open a Ticket from it; the person's decision must reach Main without the
     // person saying anything more. The admission is in this same commit (durable across a restart): Main wakes and calls
     // create_ticket with the planId — the core never opens the Ticket itself.
+    const args = input.decision === "approve" && doc.origin !== undefined ? createTicketArgsOf(input.id, doc.origin) : undefined;
     await rt.root.admit(tx, {
       type: "input",
-      content: planDecisionText(input.id, next.rev, input.decision),
+      content: planDecisionText(input.id, next.rev, input.decision, args),
       requestId: `plan:${input.id}:${next.rev}:${input.decision}`,
       whenBusy: "followUp",
       onAbort: "keep",
-      entry: { kind: "pivot.plan", data: { planId: input.id, rev: next.rev, decision: input.decision, state: next.state } },
+      entry: { kind: "pivot.plan", data: { planId: input.id, rev: next.rev, decision: input.decision, state: next.state, ...(args === undefined ? {} : { args }) } },
     });
     return { planId: input.id, rev: next.rev, state: next.state };
   }
@@ -156,11 +164,21 @@ export async function decidePlan(
   return { planId: input.id, rev: proposal.rev, state: proposal.state };
 }
 
-// The line Main reads when a person decides a standalone plan: what happened, and what it should do about it.
-function planDecisionText(planId: string, rev: number, decision: "approve" | "reject"): string {
-  return decision === "approve"
-    ? `[plan ${planId} rev ${rev} approved] The person approved this plan. Open its Ticket now: call create_ticket with planId "${planId}" and the brief the plan was written for; do not ask the person to repeat it.`
-    : `[plan ${planId} rev ${rev} rejected] The person rejected this plan. Do not open a Ticket from it; if the request still stands, write a new plan and tell the person what changed.`;
+// The exact create_ticket arguments a standalone plan's approval hands Main: saved with the card at write time, so a Main
+// that lost its context (compaction, a restart) still opens the Ticket the person approved.
+function createTicketArgsOf(planId: string, origin: PlanOrigin): { readonly planId: string; readonly triggerRef: string; readonly brief: string; readonly workspace?: PlanOrigin["workspace"] } {
+  return { planId, triggerRef: origin.triggerRef, brief: origin.brief, ...(origin.workspace === undefined ? {} : { workspace: origin.workspace }) };
+}
+
+// The line Main reads when a person decides a standalone plan: what happened, and what it should do about it. With the
+// saved origin, the create_ticket arguments are given as one JSON line — nothing is left to Main's memory.
+function planDecisionText(planId: string, rev: number, decision: "approve" | "reject", args?: { readonly planId: string; readonly triggerRef: string; readonly brief: string; readonly workspace?: PlanOrigin["workspace"] }): string {
+  if (decision !== "approve") return `[plan ${planId} rev ${rev} rejected] The person rejected this plan. Do not open a Ticket from it; if the request still stands, write a new plan and tell the person what changed.`;
+  if (args === undefined) return `[plan ${planId} rev ${rev} approved] The person approved this plan. Open its Ticket now: call create_ticket with planId "${planId}" and the brief the plan was written for; do not ask the person to repeat it.`;
+  return [
+    `[plan ${planId} rev ${rev} approved] The person approved this plan. Open its Ticket now with exactly these create_ticket arguments, saved with the plan: ${JSON.stringify(args)}`,
+    "Do not ask the person to repeat the request; do not rewrite the brief from memory.",
+  ].join("\n");
 }
 
 /**
@@ -176,6 +194,111 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
     await rt.failpoint("planDecision.after-commit");
     return result;
   });
+}
+
+const checkedCriterion = (input: PlanCriterionDecisionInput): PlanCriterionDecisionInput => {
+  if (
+    typeof input?.ticketId !== "string" ||
+    input.ticketId === "" ||
+    typeof input.criterionId !== "string" ||
+    input.criterionId.trim() === "" ||
+    (input.decision !== "confirm" && input.decision !== "reject") ||
+    typeof input.rev !== "number" ||
+    !Number.isInteger(input.rev) ||
+    input.rev < 1 ||
+    (input.reason !== undefined && typeof input.reason !== "string")
+  ) {
+    throw new CoreError("invalid_input", "planCriterionDecision: ticketId, the rev the person saw, criterionId and decision (confirm or reject) are required");
+  }
+  if (input.decision === "reject" && (input.reason ?? "").trim() === "") {
+    throw new CoreError("invalid_input", "planCriterionDecision: a reject needs the reason the Executor is told");
+  }
+  return { ...input, criterionId: input.criterionId.trim() };
+};
+
+/**
+ * A person's judgement of one owner criterion on a Ticket's approved card, bound to the revision and criterion id the
+ * console showed. A confirm marks the criterion met for this Assignment; a reject marks the held attempt's verdict unmet
+ * with the reason, and the card stays pending so a later ready Report asks the person again. When this was the last
+ * required owner criterion the held Report waited on, the Report continues: accepted and recorded, or returned to the
+ * Executor under the same retry rules as any unmet criterion.
+ */
+export async function planCriterionDecision(rt: Runtime, raw: PlanCriterionDecisionInput): Promise<PlanCriterionDecisionResult> {
+  const input = checkedCriterion(raw);
+  const applied = await rt.lock(`plan:${input.ticketId}`, async () => {
+    await rt.failpoint("planCriterionDecision.before-commit");
+    return rt.harness.commit(async (tx) => {
+      const record = await tx.doc(TicketRecordDoc, input.ticketId, null);
+      if (record.ticketId === "") throw new CoreError("unknown_ticket", `planCriterionDecision: no Ticket ${input.ticketId}`);
+      const card = record.plan;
+      if (card === undefined) throw new CoreError("invalid_input", "planCriterionDecision: the Ticket has no plan card");
+      if (card.state !== "approved") throw new CoreError("invalid_input", `planCriterionDecision: the card is ${card.state}, not approved`);
+      if (card.rev !== input.rev) throw new CoreError("invalid_input", `planCriterionDecision: the card is at rev ${card.rev}; the person saw rev ${input.rev}`);
+      const criterion = card.criteria.find((each) => each.id === input.criterionId);
+      if (criterion === undefined || criterion.kind !== "owner") throw new CoreError("invalid_input", "planCriterionDecision: criterionId must name an owner criterion on the card");
+      if (criterion.status !== "pending") throw new CoreError("invalid_input", `planCriterionDecision: C${criterion.id} is already ${criterion.status}`);
+      const at = rt.now();
+      const status: PlanCriterionStatus = input.decision === "confirm" ? "met" : "unmet";
+      const detail = input.decision === "confirm" ? "confirmed by a person" : (input.reason ?? "").trim();
+      // A confirm is the card's verdict for this Assignment (a Resume resets the statuses); a reject belongs to the
+      // attempt, so the card stays pending and the next ready Report asks again.
+      if (input.decision === "confirm") record.plan = { ...card, criteria: card.criteria.map((each) => (each.id === criterion.id ? { ...each, status } : each)) };
+      let assignment: number | undefined;
+      const judgements = { ...(record.planJudgements ?? {}) };
+      for (const [key, judgement] of Object.entries(judgements)) {
+        if (judgement.status !== "done" || !judgement.criteria.some((each) => each.id === criterion.id)) continue;
+        judgements[key] = { ...judgement, results: { ...(judgement.results ?? {}), [criterion.id]: { status, detail } } };
+        assignment = judgement.assignment;
+      }
+      record.planJudgements = judgements;
+      // The question this judgement answers closes in the same commit as the decision. The state doc is keyed by the
+      // Ticket's task id, which the lookup reads; the record doc's key is the display id.
+      if (assignment !== undefined) {
+        const found = await findTicketIn(tx, input.ticketId);
+        if (found === undefined) throw new CoreError("unknown_ticket", `planCriterionDecision: no Ticket ${input.ticketId}`);
+        const state = await tx.doc(TicketStateDoc, found.id as TaskId);
+        applyAnswers(state, [ownerQuestionId(assignment, criterion.id)], at);
+      }
+      const ledger = await tx.doc(PlanLedgerDoc, input.ticketId, null);
+      ledger.ticketId = input.ticketId;
+      ledger.entries = [
+        ...ledger.entries,
+        { rev: card.rev, at, from: card.state, to: card.state, by: "owner", ...(assignment === undefined ? {} : { assignment }), criteria: { [criterion.id]: status } },
+      ];
+      return { status, assignment };
+    }, CTX);
+  });
+  if (applied === undefined) throw new CoreError("invalid_input", "planCriterionDecision: no such Ticket");
+  // The decision is committed; a crash here leaves the criterion judged and the question closed, with the held Report's
+  // completion still unrecorded — the boot reconcile finishes it (reconcileJudgements).
+  await rt.failpoint("planCriterionDecision.after-commit");
+  const result = (outcome: PlanCriterionDecisionResult["outcome"], question?: string): PlanCriterionDecisionResult => ({
+    rev: input.rev,
+    criterionId: input.criterionId,
+    status: applied.status,
+    outcome,
+    ...(question === undefined ? {} : { question }),
+  });
+  // No held Report (a person judged the card before any ready Report, or the Assignment's request is gone): the card
+  // carries the verdict, and the next ready Report reads it.
+  if (applied.assignment === undefined) return result("none");
+  const judgement = (await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX))?.planJudgements?.[String(applied.assignment)];
+  const waiting = (judgement?.ownerHold ?? []).filter((id) => (judgement?.results?.[id]?.status ?? "pending") === "pending");
+  if (waiting.length > 0) return result("recorded");
+  const finished = await finishAttempt(rt, input.ticketId, applied.assignment);
+  if (finished.result === "accepted") return result("completed");
+  if (finished.result === "rejected") {
+    // The Report call that carried this attempt returned long ago (held), so the rejection is delivered to the Executor
+    // as a follow-up in the period's own ledger — the same path a person's message takes — not lost with that call.
+    const unmet = finished.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+    const text =
+      finished.retry === "escalated"
+        ? `report rejected: the ticket is open in the Inbox (question ${finished.question}) because the required criteria failed again: ${unmet}; wait for the person's answer before reporting ready again`
+        : `report rejected: the ticket is still open and its result was not recorded; unmet required criteria: ${unmet}; fix the work and report ready again. If a criterion itself is wrong, say so in your report: the card belongs to its owner, and you cannot change it`;
+    await deliverJobEnd(rt, input.ticketId, text, `owner:${applied.assignment}:${judgement?.seq ?? 0}`);
+    return result(finished.retry === "escalated" ? "escalated" : "returned", finished.question);
+  }
+  return result("recorded");
 }
 
 /**
@@ -200,13 +323,31 @@ export async function pendingPlans(rt: Runtime): Promise<readonly PlanView[]> {
     for (const ticketId of tickets.ticketIds) {
       const record = await tx.doc(TicketRecordDoc, ticketId, null);
       const proposal = record.planProposal;
-      if (proposal === undefined || proposal.state !== "proposed") continue;
-      const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
-      const at = ledger.entries.at(-1)?.at ?? 0;
-      views.push(plain({ ...proposal, source: "ticket", ticketId, updatedAt: at }));
+      if (proposal !== undefined && proposal.state === "proposed") {
+        const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
+        const at = ledger.entries.at(-1)?.at ?? 0;
+        views.push(plain({ ...proposal, source: "ticket", ticketId, updatedAt: at }));
+      }
+      // An approved card whose held ready Report waits for its owner: the person decides the criteria on this card.
+      const card = record.plan;
+      const awaiting = heldOwnerIds(record);
+      if (card === undefined || card.state !== "approved" || awaiting.length === 0) continue;
+      const held = Object.values(record.planJudgements ?? {}).find((judgement) => judgement.ownerHold?.some((id) => awaiting.includes(id)));
+      views.push(plain({ ...cardOf(card), source: "ticket", ticketId, updatedAt: held?.at ?? 0, awaiting }));
     }
     return views.sort((a, b) => b.updatedAt - a.updatedAt);
   }, CTX);
+}
+
+// The owner criteria a held ready Report still waits on: the request recorded them when the Report was held, and its
+// results say which a person has judged since.
+function heldOwnerIds(record: { readonly planJudgements?: Readonly<Record<string, { readonly status: string; readonly ownerHold?: readonly string[]; readonly results?: Readonly<Record<string, { readonly status: string }>> }>> }): string[] {
+  const ids: string[] = [];
+  for (const judgement of Object.values(record.planJudgements ?? {})) {
+    if (judgement.status !== "done" || judgement.ownerHold === undefined) continue;
+    for (const id of judgement.ownerHold) if ((judgement.results?.[id]?.status ?? "pending") === "pending") ids.push(id);
+  }
+  return [...new Set(ids)];
 }
 
 /** A view as plain JSON, taken while the commit that read it is still open (see `pendingPlans`). */
@@ -231,5 +372,6 @@ function cardOf(plan: PlanValue): PlanValue {
     verification: plan.verification.map((item) => ({ ...item })),
     ...(plan.approvedAt === undefined ? {} : { approvedAt: plan.approvedAt }),
     ...(plan.approvedBy === undefined ? {} : { approvedBy: plan.approvedBy }),
+    ...(plan.origin === undefined ? {} : { origin: plan.origin }),
   };
 }

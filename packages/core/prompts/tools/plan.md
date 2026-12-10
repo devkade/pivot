@@ -10,6 +10,10 @@ Main writes the plan before `create_ticket` and passes its `planId` to it: a Tic
   - `command`: `check.cmd` (argv, no shell) and the exit code that passes (`check.expect`, default 0), optionally `check.pattern` in the output.
   - `artifact`: `check.path` inside the working directory (with optional `check.sha256`) or `check.pr` for a pull request that must be open; give at least one.
   - `owner`: `check.evidence` — the evidence a person's judgement needs, such as a screenshot, a quoted diff or a run.
+  Use `owner` only for what only a person can judge (a look, a judgement call). Anything a command can settle is a
+  `command`: "the diff touches nothing outside slug.py" is `git diff --quiet main -- . ':!slug.py'` with exit 0, not an
+  owner criterion. A required owner criterion holds completion until the person confirms it in the console; a reject
+  comes back to the Executor with the person's reason, under the same retry rules as a failed check.
   `required: false` records a criterion without blocking completion.
 - `nonGoals`, `assumptions`, `risks`: what the plan leaves out, what you could not confirm, what could go wrong.
 

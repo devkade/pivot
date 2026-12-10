@@ -49,5 +49,23 @@ export function planActions(ctx: Context) {
         announce(ctx, message(error));
       }
     },
+    /** A person's judgement of one owner criterion on a held Ticket card; the core closes the question and continues. */
+    async decideCriterion(plan: PlanCard, criterionId: string, decision: "confirm" | "reject", reason?: string): Promise<void> {
+      if (plan.ticketId === undefined) return;
+      try {
+        const result = await ctx.client.post<{ status?: string; outcome?: string }>(`/api/plans/criterion`, {
+          ticketId: plan.ticketId,
+          rev: plan.rev,
+          criterionId,
+          decision,
+          ...(reason === undefined ? {} : { reason }),
+        });
+        announce(ctx, decision === "confirm" ? `기준 ${criterionId} 확인` : `기준 ${criterionId} 거절${result.outcome === "returned" ? " · Executor에 반환" : ""}`);
+        await refreshPlans(ctx);
+        await refreshTickets(ctx);
+      } catch (error) {
+        announce(ctx, message(error));
+      }
+    },
   };
 }

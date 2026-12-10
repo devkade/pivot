@@ -96,7 +96,12 @@ export async function judgeCheck(check: PlanCheck, workingDir: string | undefine
 
 /** One criterion's verdict: an owner criterion waits for a person, the other kinds go through leader judging. */
 export async function judgeCriterion(criterion: PlanCriterion, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
-  if (criterion.kind === "owner") return { status: "pending", detail: "an owner criterion waits for a person" };
+  if (criterion.kind === "owner") {
+    // A person's judgement recorded on the card before this Assignment's ready Report (the console's 확인) is the verdict;
+    // otherwise the criterion waits for one.
+    if (criterion.status === "met" || criterion.status === "waived") return { status: criterion.status };
+    return { status: "pending", detail: "an owner criterion waits for a person" };
+  }
   return judgeCheck(criterion.check, workingDir, limitMs);
 }
 

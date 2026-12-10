@@ -475,7 +475,7 @@ export function Desktop() {
           <div className="body-col flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab && state.planOpen === undefined ? tabId(state.view) : undefined}>
               {state.planOpen !== undefined ? (
-                <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} close={actions.closePlan} />
+                <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} decideCriterion={actions.decideCriterion} close={actions.closePlan} />
               ) : jobs ? (
                 <JobsPane />
               ) : (

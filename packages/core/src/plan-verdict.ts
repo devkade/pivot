@@ -69,6 +69,10 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
     // and must not consume another return or open the Inbox question again.
     return state?.lastRejectedSeq === request.seq ? rejectedOf(request, results, state.attention) : await returnUnmet(rt, ticketId, request, unmet, results);
   }
+  // A required owner criterion with no person's judgement yet holds the completion: the period stays open, the Ticket
+  // waits in attention, and the ready Report is not recorded until the person confirms or rejects it on the card.
+  const awaiting = request.criteria.filter((criterion) => criterion.kind === "owner" && criterion.required !== false && (results[criterion.id]?.status ?? "pending") === "pending");
+  if (gate === "required" && awaiting.length > 0) return await holdForOwner(rt, ticketId, request, awaiting, stored);
   const unverified = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, ...(results[criterion.id]?.detail === undefined ? {} : { detail: results[criterion.id]?.detail }) }));
   const settled = await rt.harness.commit(async (tx) => {
     const found = await findTicketIn(tx, ticketId);
@@ -107,6 +111,54 @@ export async function finishAttempt(rt: Runtime, ticketId: string, assignment: n
   await rt.failpoint("report.after-commit");
   await rt.harness.signal(settled as TaskId, TicketSettled, settleKeyOf(settled), {}, CTX);
   return { result: "accepted", stage: "completed" };
+}
+
+// The question one owner criterion asks: `<assignment>-<criterion>` under `qo`, so a reopen finds it and a person's
+// decision closes exactly this one.
+export function ownerQuestionId(assignment: number, criterionId: string): string {
+  return `qo${assignment}-${criterionId}`;
+}
+
+// A Ready held for its owner: no result is recorded, the held request records the criterion ids (the console's plan read
+// and a reopen find the hold), and each criterion opens one non-blocking question carrying the evidence a person judges
+// it by — the criterion's own, and the Executor's report evidence. A question already open or answered is not asked
+// twice.
+async function holdForOwner(rt: Runtime, ticketId: string, request: PlanJudgement, awaiting: readonly PlanCriterion[], stored: StoredReport): Promise<ReportResult> {
+  const evidence = stored.evidence ?? "";
+  const declared = awaiting.map((criterion) => ({
+    id: criterion.id,
+    text: criterion.statement,
+    evidence: ownerEvidenceOf(criterion, evidence),
+  }));
+  const held = await rt.harness.commit(async (tx) => {
+    const record = await findTicketIn(tx, ticketId);
+    if (!record || isEnded(record) || checkpointOf(record)?.phase !== "settle") return undefined;
+    const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+    if (state.stopping === true || state.result !== null) return undefined;
+    const current = state.latestReport;
+    if (request.seq === undefined || current?.seq !== request.seq) return undefined;
+    const recordDoc = await tx.doc(TicketRecordDoc, ticketId, null);
+    const judgement = recordDoc.planJudgements?.[String(request.assignment)];
+    if (judgement !== undefined) recordDoc.planJudgements = { ...recordDoc.planJudgements, [String(request.assignment)]: { ...judgement, ownerHold: declared.map((item) => item.id) } };
+    const attention = state.attention ?? { open: [], closed: [] };
+    const now = rt.now();
+    for (const item of declared) {
+      const id = ownerQuestionId(request.assignment, item.id);
+      if (attention.open.some((question) => question.id === id) || attention.closed.some((question) => question.id === id)) continue;
+      attention.open.push({ id, text: `C${item.id} 확인 필요: ${item.text} — ${item.evidence}`, blocking: false, seq: request.seq, askedAt: now });
+    }
+    state.attention = { open: [...attention.open], closed: [...attention.closed] };
+    return true;
+  }, CTX);
+  if (held === undefined) return { result: "ignored", stage: "open" };
+  return { result: "held", stage: "open", awaiting: declared };
+}
+
+/** What a person judges an owner criterion by: the card's own evidence, then the Executor's report evidence. */
+export function ownerEvidenceOf(criterion: PlanCriterion, reportEvidence: string): string {
+  const own = "evidence" in criterion.check && typeof criterion.check.evidence === "string" ? criterion.check.evidence : "";
+  const parts = [own === "" ? "" : `기준 evidence: ${own}`, `Executor 근거: ${reportEvidence === "" ? "없음" : reportEvidence}`];
+  return parts.filter((part) => part !== "").join("; ");
 }
 
 // The rejection as this attempt already stands: the failed criteria with their reasons, and whether the attempt opened

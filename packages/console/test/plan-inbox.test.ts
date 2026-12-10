@@ -134,11 +134,13 @@ test("the opened card shows every field of the plan, its criteria as checkboxes,
   assert.equal(criteria.length, 3, "one row per criterion");
   assert.match(criteria[0]?.textContent ?? "", /C1 · command · 필수 · 충족/);
   assert.match(criteria[2]?.textContent ?? "", /C4 · owner · 선택 · 면제/, "kind, required and the core's verdict");
-  // The exact checks a person is approving, read-only beside each criterion.
-  assert.match(criteria[0]?.textContent ?? "", /\$ pnpm run check:static · exit 0/);
-  assert.match(criteria[1]?.textContent ?? "", /\$ pnpm run build · exit 0 · output matches "built"/);
+  // The exact checks a person is approving, read-only beside each criterion; argv keeps one chip per argument.
+  assert.deepEqual(tagged(criteria[0]!, "plan-argv-arg").map((node) => node.textContent), ["pnpm", "run", "check:static"]);
+  assert.match(criteria[0]?.textContent ?? "", /exit 0/);
+  assert.deepEqual(tagged(criteria[1]!, "plan-argv-arg").map((node) => node.textContent), ["pnpm", "run", "build"]);
+  assert.match(criteria[1]?.textContent ?? "", /exit 0 · output matches "built"/);
   assert.match(criteria[2]?.textContent ?? "", /evidence: a screenshot of the card/);
-  assert.match(only(root, "plan-verification").textContent, /\$ pnpm run check:static · exit 0/, "the card's own verification is shown");
+  assert.deepEqual(tagged(only(root, "plan-verification"), "plan-argv-arg").map((node) => node.textContent), ["pnpm", "run", "check:static"], "the card's own verification is shown with its argv");
   const boxes = walk(pane).filter((node) => node.tagName === "input");
   assert.equal(boxes.length, 3, "each criterion is a checkbox");
   assert.deepEqual(boxes.map((box) => box.props.checked), [true, false, false], "a box is ticked where the core says met");
@@ -194,4 +196,66 @@ test("a host that sends no criterion status leaves the boxes a review aid, and s
   assert.match(only(root, "plan-pane").textContent, /체크는 검토용 표시입니다/, "and the page says the tick decides nothing");
   assert.equal(tagged(root, "plan-non-goals").length, 0, "an empty list draws no section");
   assert.equal(tagged(root, "plan-assumptions").length, 0);
+});
+
+test("two different argv never read the same: each argument is its own chip", () => {
+  const one = card({ criteria: [{ id: "C1", statement: "one", kind: "command", required: true, check: { cmd: ["echo", "a b"] } }] });
+  const other = card({ criteria: [{ id: "C1", statement: "one", kind: "command", required: true, check: { cmd: ["echo a", "b"] } }] });
+  const drawOne = () => draw(createElement(plansPart.PlanCardPane, { plan: one, decide: async () => undefined, close: () => undefined }));
+  const drawOther = () => draw(createElement(plansPart.PlanCardPane, { plan: other, decide: async () => undefined, close: () => undefined }));
+  const chips = (root: ReturnType<typeof drawOne>) =>
+    tagged(root, "plan-criterion").flatMap((criterion) => tagged(criterion, "plan-argv-arg").map((node) => [node.textContent, node.props.title]));
+  assert.deepEqual(chips(drawOne()), [["echo", '"echo"'], ["a b", '"a b"']]);
+  assert.deepEqual(chips(drawOther()), [["echo a", '"echo a"'], ["b", '"b"']], "the boundary survives: the arguments differ even though a space-join would not");
+  assert.notDeepEqual(chips(drawOne()), chips(drawOther()));
+  const empty = card({ criteria: [{ id: "C1", statement: "one", kind: "command", required: true, check: { cmd: ["true", ""] } }] });
+  const drawn = draw(createElement(plansPart.PlanCardPane, { plan: empty, decide: async () => undefined, close: () => undefined }));
+  assert.deepEqual(tagged(only(drawn, "plan-criteria"), "plan-argv-arg").map((node) => node.textContent), ["true", '""'], "an empty argument is visible as one");
+});
+
+test("a held card asks the person to judge its owner criteria, and a reject carries the reason", async () => {
+  const held = card({
+    state: "approved",
+    source: "ticket",
+    planId: undefined,
+    ticketId: "T7",
+    rev: 4,
+    awaiting: ["C2"],
+    criteria: [
+      { id: "C1", statement: "the checks pass", kind: "command", required: true, status: "met", check: { cmd: ["true"] } },
+      { id: "C2", statement: "the console looks right", kind: "owner", required: true, status: "pending", check: { evidence: "a screenshot" } },
+    ],
+  });
+  const decisions: unknown[][] = [];
+  const root = draw(
+    createElement(plansPart.PlanCardPane, {
+      plan: held,
+      decide: async () => undefined,
+      decideCriterion: async (plan: PlanCard, criterionId: string, decision: string, reason?: string) => {
+        decisions.push([plan.ticketId, plan.rev, criterionId, decision, reason]);
+      },
+      close: () => undefined,
+    }),
+  );
+  assert.match(only(root, "plan-pane").textContent, /owner 확인 대기/, "the card says what it waits on");
+  assert.equal(tagged(root, "plan-approve").length, 0, "a held card is not approved again");
+  assert.equal(tagged(root, "plan-criterion-confirm").length, 1, "only the awaiting criterion offers a judgement");
+  const reject = only(root, "plan-criterion-reject");
+  assert.equal(reject.props.disabled, true, "a reject needs its reason first");
+  const reason = walk(root).find((node) => node.tagName === "input" && node.props["aria-label"] === "C2 거절 사유");
+  assert.ok(reason !== undefined, "the reason field is there");
+  (reason.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: "the sidebar is still there" } });
+  const after = draw(
+    createElement(plansPart.PlanCardPane, {
+      plan: held,
+      decide: async () => undefined,
+      decideCriterion: async (plan: PlanCard, criterionId: string, decision: string, text?: string) => {
+        decisions.push([plan.ticketId, plan.rev, criterionId, decision, text]);
+      },
+      close: () => undefined,
+    }),
+  );
+  assert.equal(tagged(after, "plan-criterion-confirm").length, 1);
+  only(root, "plan-criterion-confirm").click();
+  assert.deepEqual(decisions[0], ["T7", 4, "C2", "confirm", undefined]);
 });

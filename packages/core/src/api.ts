@@ -239,6 +239,17 @@ export type ReportResult =
       readonly question?: string;
     }
   /**
+   * A ready Report whose Assignment started with a plan card, held because a required owner criterion has no person's
+   * judgement yet: the period stays open, no result is recorded, and the Ticket waits in attention. `awaiting` names each
+   * such criterion with the evidence a person judges it by; a person's confirm or reject on the console's card decides
+   * them (`planCriterionDecision`), and only then is the period's result recorded (or the attempt returned).
+   */
+  | {
+      readonly result: "held";
+      readonly stage: Extract<TicketStage, "open">;
+      readonly awaiting: readonly { readonly id: string; readonly text: string; readonly evidence: string }[];
+    }
+  /**
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
    * also ignored, with `stage: "stopped"` (S6).
    */
@@ -427,6 +438,8 @@ export type PlanJudgement = {
   // The Report attempt this request judges (`latestReport.seq`): the completion it decides names exactly this attempt,
   // so a newer Ready (a new sequence and a new request) can never be completed by an older verdict.
   readonly seq?: number;
+  /** The required owner criteria a held ready Report waits on: the console's plan read and a reopen find the hold. */
+  readonly ownerHold?: string[];
 };
 
 /** One transition of a plan card, kept in the Ticket's append-only plan ledger. `by` is who made it or `auto`. */
@@ -440,6 +453,18 @@ export type PlanLedgerEntry = {
   readonly assignment?: number;
   /** A judgement entry's criterion statuses by id (P2a); absent on a card move. */
   readonly criteria?: Readonly<Record<string, PlanCriterionStatus>>;
+};
+
+/**
+ * What a standalone plan was written for: the person's request, saved with the card so the approval can open the Ticket
+ * from storage alone — Main may be a fresh context (compacted, or a restart) when the person approves.
+ */
+export type PlanOrigin = {
+  readonly triggerRef: string;
+  /** The request text the Ticket's brief starts from. */
+  readonly brief: string;
+  readonly threadKey: string;
+  readonly workspace?: { readonly path: string; readonly branch?: string; readonly base?: string };
 };
 
 /** The card as stored on the Ticket record. */
@@ -460,6 +485,8 @@ export type PlanValue = {
   readonly verification: PlanVerification[];
   readonly approvedAt?: number;
   readonly approvedBy?: "auto" | "owner";
+  /** Standalone plans: the request and context the write saved, so the approval never depends on Main's memory. */
+  readonly origin?: PlanOrigin;
 };
 
 /** A plan waiting for a person, as the console's approval list reads it: standalone, or a Ticket's proposed change. */
@@ -472,6 +499,11 @@ export type PlanView = PlanValue & {
   readonly ticketId?: string;
   /** When the card last changed or was proposed, milliseconds since the Unix epoch. */
   readonly updatedAt: number;
+  /**
+   * On a Ticket card held for its owner: the owner criteria a person must judge before the held ready Report can decide
+   * the period (`source: "ticket"`, the card already approved). The console draws 확인/거절 for exactly these ids.
+   */
+  readonly awaiting?: readonly string[];
 };
 
 /** The person's decision on a proposed plan. */
@@ -488,6 +520,31 @@ export interface PlanDecisionResult {
   /** The revision the decision confirmed, so the surface acknowledges what was approved rather than what it showed. */
   readonly rev: number;
   readonly state: PlanState;
+}
+
+/** A person's judgement of one owner criterion on a Ticket's approved card, bound to the revision the console showed. */
+export interface PlanCriterionDecisionInput {
+  readonly ticketId: TicketId;
+  /** The card revision on screen; refused once the card moved. */
+  readonly rev: number;
+  /** The criterion's id on that revision; it must be an owner criterion still pending. */
+  readonly criterionId: string;
+  /** `confirm` marks it met; `reject` marks it unmet with `reason` and returns the held Report to the Executor. */
+  readonly decision: "confirm" | "reject";
+  readonly reason?: string;
+}
+
+export interface PlanCriterionDecisionResult {
+  readonly rev: number;
+  readonly criterionId: string;
+  readonly status: PlanCriterionStatus;
+  /**
+   * What the judgement did to the held Report: `completed` (the period's result is recorded), `returned` or `escalated`
+   * (the reject went back to the Executor, with the Inbox question on the cap), `recorded` (other owner criteria still
+   * wait, or no ready Report was held), or `none` (the card is not held).
+   */
+  readonly outcome: "completed" | "returned" | "escalated" | "recorded" | "none";
+  readonly question?: string;
 }
 
 /** @slice S1a */
@@ -1022,6 +1079,13 @@ export interface Core {
   planDecision(input: PlanDecisionInput): Promise<PlanDecisionResult>;
 
   /**
+   * A person's judgement of one owner criterion on a Ticket's approved card (the console's 확인/거절), bound to the
+   * revision and criterion id the person saw. A confirm lets a held ready Report complete; a reject with its reason
+   * returns the held Report to the Executor under the same retry rules. Neither is a model's call.
+   */
+  planCriterionDecision(input: PlanCriterionDecisionInput): Promise<PlanCriterionDecisionResult>;
+
+  /**
    * Reads a conversation's entries, newest first, one page at a time. No side effects, never creates records, safe to
    * repeat. A Ticket whose Executor conversation does not exist yet (or never will: an Executor that is not an agent)
    * has an empty page. Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
@@ -1139,6 +1203,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox" | "planDecision";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox" | "planDecision" | "planCriterionDecision";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;
