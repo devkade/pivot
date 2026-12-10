@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
-import { createActions, entriesOfView, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { createActions, entriesOfView, partialsOfView, reportRefOf, savedChoices, ticketOf } from "../src/state/actions/index.ts";
 import { answeringQuestion } from "../src/state/actions/answer.ts";
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
@@ -1079,6 +1079,15 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
     assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "ticket:work"), `${navigation}: Ticket sessions stay`);
     assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), `${navigation}: the saved tabs cannot resurrect retired progress`);
   }
+});
+
+test("a retained note supplies its Report reference even while the newer heartbeat is Main-only", () => {
+  const state = { ...initialState(), tickets: [{ ticketId: "T1", title: "work", status: "working", updatedAt: 600,
+    latestReport: { state: "progress", text: "heartbeat", receivedAt: 600, seq: 8, heartbeat: true },
+    inboxReport: { state: "progress", text: "substantive note", receivedAt: 500, seq: 7 },
+  }] };
+  assert.deepEqual(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 7 }), { seq: 7, receivedAt: 500 });
+  assert.equal(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 6 }), undefined);
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {

@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- All progress-tool heartbeats, not just kickoff, stay out of the Inbox and unread counts while keeping their full content in Main without a Report-tab link. Substantive notes remain Inbox arrivals even after a newer heartbeat; Executor guidance now encourages findings, plan changes, risks and decisions as work develops, within the unchanged 600-character/twelve-note limits (`core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/inbox-reports.e2e.test.ts`). Guidance is contract-tested; increased note frequency in live model use is untested.
+
 - A Ticket period's first accepted Report, when it is a progress heartbeat without a note, stays in history and reaches Main without creating an Inbox arrival, unread count or automatic Report tab. Notes, explicit Reports and later heartbeats keep their existing Inbox behavior (`core/test/inbox.test.ts`, `console/test/inbox.test.ts`, `console/inbox-reports.e2e.test.ts`).
 
 - Console question cards stage choices without their own text fields or submit buttons. Answer one open question from

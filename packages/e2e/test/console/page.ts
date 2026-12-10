@@ -80,7 +80,8 @@ export interface FakeTicket {
   /** Its open questions, oldest first, as the core lists them. */
   readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number; readonly reportSeq?: number }[];
   /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
+  readonly inboxReport?: NonNullable<FakeTicket["latestReport"]>;
 }
 
 export interface ConsoleFixture {
@@ -262,7 +263,8 @@ function fakeCore(
     inbox: async (action: FakeInboxAction) => {
       const ticket = tickets.find((each) => each.ticketId === action.ticketId);
       if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
-      const report = ticket.latestReport;
+      const latest = ticket.inboxReport ?? ticket.latestReport;
+      const report = latest?.heartbeat === true ? undefined : latest;
       const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
       const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
       const current = action.kind === "seen" || action.kind === "handle" ? report !== undefined && (action.report === undefined || sameRef(action.report, ref!)) : false;

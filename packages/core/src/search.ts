@@ -49,7 +49,8 @@ function summaryOf(view: TicketView): TicketSummary {
     updatedAt: view.updatedAt,
     assignments: view.assignments,
     ...(latest === undefined ? {} : { latest: clip(latest, CARD_TEXT_MAX) }),
-    ...(report === undefined ? {} : { latestReport: { state: report.state, text: clip(report.text, CARD_TEXT_MAX), receivedAt: report.receivedAt, ...(report.kickoff === true ? { kickoff: true } : {}), ...(report.seq === undefined ? {} : { seq: report.seq }) } }),
+    ...(report === undefined ? {} : { latestReport: { state: report.state, text: clip(report.text, CARD_TEXT_MAX), receivedAt: report.receivedAt, ...(report.heartbeat === true ? { heartbeat: true } : {}), ...(report.seq === undefined ? {} : { seq: report.seq }) } }),
+    ...(view.inboxReport === undefined ? {} : { inboxReport: { ...view.inboxReport, text: clip(view.inboxReport.text, CARD_TEXT_MAX) } }),
     questions: view.questions.map((question) => ({ ...question, text: clip(question.text, CARD_TEXT_MAX) })),
     ...(view.activity === undefined ? {} : { activity: view.activity }),
   };

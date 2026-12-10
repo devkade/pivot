@@ -80,8 +80,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const latest = state.latestReport;
     if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
 
-    // Only the first accepted Report in this period can be a kickoff. Notes and explicit reports are arrivals.
-    const kickoff = latest === null && input.state === "progress" && input.heartbeat === true && input.note !== true;
     const now = rt.now();
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
@@ -136,10 +134,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       // parts and the interview stay because a repeat is recognised against them.
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
       ...(picture === undefined ? {} : { picture }),
-      ...(kickoff ? { kickoff: true } : {}),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
+    if (input.heartbeat !== true) state.inboxReport = state.latestReport;
+    else if (state.inboxReport === undefined && latest !== null && latest.heartbeat !== true) state.inboxReport = latest;
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;
@@ -183,7 +182,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now, kickoff }, effect, state),
+        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
     return {
@@ -218,7 +217,6 @@ function reportEntryData(
     readonly startThread: string;
     readonly replyThreads: string[];
     readonly at: number;
-    readonly kickoff: boolean;
   },
   effect: ReportEffect,
   state: { readonly attention: TicketStateValue["attention"] },
@@ -232,7 +230,6 @@ function reportEntryData(
     startThread: fields.startThread,
     replyThreads: fields.replyThreads,
     at: fields.at,
-    ...(fields.kickoff ? { kickoff: true } : {}),
     ...(fields.surface === undefined ? {} : { surface: fields.surface }),
     ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),

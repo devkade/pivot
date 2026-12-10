@@ -15,8 +15,8 @@ const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMark
   asOf: AT,
 });
 
-test("kickoff is history only: no Inbox group, unread count or report beside a question", () => {
-  const kickoff = { ...report("progress", "starting work", AT, 1), kickoff: true };
+test("every heartbeat is history only: no Inbox group, unread count or report beside a question", () => {
+  const kickoff = { ...report("progress", "starting work", AT, 1), heartbeat: true };
   const start = ticket({ ticketId: "start", latestReport: kickoff });
   assert.deepEqual(inboxSections([start], marks({})).report, []);
   assert.deepEqual(inboxGroups([start], marks({})).report, []);
@@ -25,8 +25,15 @@ test("kickoff is history only: no Inbox group, unread count or report beside a q
   assert.equal(group.report, undefined);
   assert.equal(group.unread, 0);
   assert.equal(group.attention, 1);
-  const later = { ...start, latestReport: report("progress", "later heartbeat or note", AT + 1, 2) };
-  assert.equal(inboxGroups([later], marks({})).report[0]?.unread, 1);
+  const later = { ...start, latestReport: { ...report("progress", "later heartbeat", AT + 1, 2), heartbeat: true } };
+  assert.equal(inboxGroups([later], marks({})).report.length, 0);
+  const note = { ...start, latestReport: report("progress", "Note: finding and consequence", AT + 2, 3) };
+  assert.equal(inboxGroups([note], marks({})).report[0]?.unread, 1);
+  const retained = { ...later, inboxReport: note.latestReport };
+  assert.equal(inboxGroups([retained], marks({})).report[0]?.report?.seq, 3, "a heartbeat does not erase the note");
+  const read = marks({ start: { handled: { seq: 3, receivedAt: AT + 2, state: "progress", text: note.latestReport.text, at: AT + 3, how: "read" } } });
+  assert.equal(inboxGroups([retained], read).report.length, 0);
+  assert.equal(inboxSections([retained], read).handled[0]?.superseded, false, "a heartbeat does not refresh or supersede a handled note");
   assert.equal(inboxGroups([{ ...start, latestReport: report("progress", "legacy progress", AT, 1) }], marks({})).report.length, 1, "unmarked legacy reports keep their behavior");
 });
 

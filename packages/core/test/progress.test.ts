@@ -130,7 +130,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
     const history = (await core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.report?.ticketId === ticketId);
-    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.kickoff === true), [true, false, false], "only the kickoff is excluded from Inbox; later heartbeats and the result remain arrivals");
+    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.heartbeat === true), [true, true, false], "both first and later heartbeats stay out of Inbox; the result remains an arrival");
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
     assert.ok(heartbeats[1]!.includes("\nrunning the checks — pnpm test (for 16m)\n"));
 
@@ -260,7 +260,7 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 4);
     const history = (await core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.kind === "report");
-    assert.deepEqual(history.map((entry) => entry.report?.kickoff === true), [false, false, false], "a note before the first heartbeat makes both ordinary arrivals");
+    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.heartbeat === true), [false, true, false], "a note remains an arrival; even a heartbeat after a note stays out of Inbox");
 
     const thread = messenger.openedThreads[0]!.threadKey;
     const [ack, note, heartbeat, result] = afterStart(messenger.posts(thread));
@@ -273,6 +273,36 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     const held = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
     assert.equal(held.length, 1);
     assert.ok(held[0]!.text.includes("a heartbeat or a note went out less than fifteen minutes ago"));
+  });
+});
+
+test("a later Main-only heartbeat cannot hide or supersede an unread substantive note", OPTIONS, async () => {
+  const clock = { t: Date.now() };
+  let count = 0;
+  const exec = scripted(() => {
+    count += 1;
+    if (count === 1) return call("progress", { step: "inspect", note: "Found a compatibility risk. Keep the old path for existing users." });
+    if (count === 2) {
+      clock.t += 15 * MIN;
+      return call("progress", { step: "verify", detail: "checking the retained path" });
+    }
+    return say("working");
+  });
+  const { extension } = profileExecutor();
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatRelays(), exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger }) => {
+    const trigger = await messenger.emit({ text: "inspect compatibility" });
+    const ticketId = ticketIdOf(SOURCE, trigger.triggerId, 0);
+    await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.latestReport?.seq === 2, "heartbeat after note");
+    const view = await core.read({ kind: "ticket", ticketId });
+    assert.equal(view?.latestReport?.heartbeat, true);
+    assert.equal(view?.inboxReport?.seq, 1);
+    assert.match(view?.inboxReport?.text ?? "", /compatibility risk/);
+    const cards = await core.read({ kind: "tickets" });
+    assert.equal(cards.items.find((item) => item.ticketId === ticketId)?.inboxReport?.seq, 1);
+    const marks = await core.inbox({ kind: "seen", ticketId, report: { seq: 1, receivedAt: view!.inboxReport!.receivedAt } });
+    assert.equal(marks.marks[ticketId]?.handled?.seq, 1, "the note remains the Inbox's current mark target");
+    assert.equal(marks.marks[ticketId]?.seen?.seq, 1);
   });
 });
 
@@ -338,6 +368,20 @@ test("S11-schema: the limit is declared in the tool's own signature, and the pro
   assert.ok(tool, "the news field rides the progress tool");
   assert.equal(tool.parameters.properties?.note?.maxLength, NOTE_MAX, "the declared limit is the constant the core checks");
   assert.ok(readPrompt("tools/progress.md").includes(String(NOTE_MAX)), "the prompt names the same number, so the model reads it before writing");
+});
+
+test("progress guidance encourages substantive notes during work, keeps their limits and preserves full Main relays", () => {
+  const prompt = readPrompt("tools/progress.md");
+  const executor = readPrompt("executor.md");
+  assert.match(prompt, /Use note proactively/);
+  for (const text of [prompt, executor]) {
+    for (const concept of ["finding", "plan change", "risk", "decision"]) assert.ok(text.includes(concept));
+    assert.ok(text.includes("600-character"));
+    assert.ok(text.includes("Inbox"));
+    assert.ok(text.includes("full text"));
+  }
+  assert.match(prompt, /twelve notes per period/);
+  assert.match(readPrompt("main.md"), /preserve the full useful content/);
 });
 
 test("S11-limit: an over-long note is stopped at the boundary, before the tool runs, and nothing is relayed", OPTIONS, async () => {

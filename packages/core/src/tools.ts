@@ -359,7 +359,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       blocker: opt(str({ description: "What a long step is waiting on; optional" })),
       // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
       // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
-      note: opt(str({ maxLength: NOTE_MAX, description: "News for the person, sent at once instead of as the next heartbeat; optional" })),
+      note: opt(str({ maxLength: NOTE_MAX, description: "Substantive finding, plan change, risk or decision and its consequence; write proactively as work develops. Sent at once to Main and the Inbox, up to 600 characters; optional" })),
     }),
     replay: "safe",
     async execute(args, api) {

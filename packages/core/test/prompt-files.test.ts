@@ -28,10 +28,12 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  main: "e11d214c42e45d46f796881047109736db6ba619b965ffb15808ccaa53c29a52",
+  // Full-content progress relays replace the earlier short-line ceiling; heartbeat visibility stays Main-only.
+  main: "66571a608d9fcbc3d9fabc57636fb1eff7ed31597cb01e376ab3ffdf859c5013",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
-  executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
+  // Append proactive substantive-note guidance, retaining the original core text and the existing note limits.
+  executor: "46716bbefaa1a6ea23210abb704aecebde17c4c7b6f181ec714a9d1972d150b2",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -70,7 +72,8 @@ const TOOL_PINS: Record<string, string> = {
   report: "d6beafd2544875f81b3f16b03026df36101d706e2f30b0f7a7a02c7715248cf0",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
-  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
+  // Append frequent substantive notes and full Main-only heartbeats; no new cap or truncation.
+  progress: "497c61b860f5a9b77523b1ffbae08ee639be1bc277f85a2ee3bd50e011f38aeb",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
