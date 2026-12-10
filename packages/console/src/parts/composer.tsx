@@ -282,7 +282,7 @@ export function Composer({ view }: { readonly view: View }) {
   const inputId = `composer-input-${useId()}`;
   return (
     <form
-      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:px-2 phone:pt-1 phone:pb-[calc(4px+env(safe-area-inset-bottom))]"
+      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:pt-1 phone:pb-[calc(4px+env(safe-area-inset-bottom))]"
       data-view={key}
       hidden={view.kind === "all"}
       onSubmit={async (event) => {

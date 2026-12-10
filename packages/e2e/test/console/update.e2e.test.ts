@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { UpdateState } from "@pivot/host";
 import type { Browser, Page } from "playwright-core";
-import { measureLook, type LookReport, type LookRules } from "./look.ts";
+import { DESKTOP_RULES, measureLook, PHONE_RULES, type LookReport } from "./look.ts";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer } from "./page.ts";
 
 const NOW = Date.now();
@@ -176,8 +176,6 @@ test("phone: the chip sits in the top bar and its popover opens inside the windo
   }
 });
 
-const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
-const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 
 /** Every broken look rule in this state, as lines; empty when the chip and its popover follow them all. */
 function broken(where: string, report: LookReport): string[] {

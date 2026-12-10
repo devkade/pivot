@@ -109,8 +109,6 @@
 [data-shell="phone"] .bubble { padding: 4px 8px; }
 [data-shell="phone"] .tab-label { padding-left: 4px; }
 
-
-
 @theme inline {
   --color-paper: var(--paper);
   --color-chrome: var(--chrome);
