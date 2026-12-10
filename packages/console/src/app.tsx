@@ -10,6 +10,7 @@ import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
+import { canConfirmReport } from "./state/actions/selectors.ts";
 import { pageTitle } from "./state/route.ts";
 import { sameView, type State, viewOfKey } from "./state/store.ts";
 import { applyTheme, darkMediaQuery } from "./state/theme.ts";
@@ -36,12 +37,21 @@ function handleKey(event: KeyboardEvent, console: Console) {
   const { state } = store;
   const target = event.target instanceof Element ? event.target : null;
   const overlay: Overlay | undefined = state.pictureOpen ? "picture" : state.workspaceOpen ? "workspace" : state.paletteOpen ? "palette" : state.sheetOpen ? "sheet" : state.settingsOpen ? "settings" : state.openPicker !== undefined ? "picker" : state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone" ? "drawer" : undefined;
+  const row = target?.closest<HTMLElement>("[data-inbox-report]");
+  // Focus inside the Inbox owns the target, including questions and group controls that have no handle action.
+  const candidate = target?.closest(".inbox-rows")
+    ? row?.dataset.inboxReport !== undefined && row.dataset.inboxSeq !== undefined
+      ? { kind: "report" as const, ticketId: row.dataset.inboxReport, seq: Number(row.dataset.inboxSeq) }
+      : undefined
+    : state.view;
+  const report = canConfirmReport(state, candidate) ? candidate : undefined;
   const id = pageShortcut(event, {
     overlay,
     editable: target?.closest(editableSelector) != null,
     composer: target?.matches(".composer textarea") ?? false,
     dedicated: target?.closest('[role="menu"], [role="listbox"], [role="separator"]') != null,
     hasTab: state.tabs.some((tab) => sameView(tab, state.view)),
+    hasReport: report !== undefined,
   });
   if (!id) return;
   // Only the topmost surface may receive this event. Local controls have already had first refusal.
@@ -66,7 +76,8 @@ function handleKey(event: KeyboardEvent, console: Console) {
     return;
   }
   event.preventDefault();
-  if (id === "close-tab") actions.closeTab(state.view);
+  if (id === "handle-report" && report !== undefined) actions.confirmReport(report);
+  else if (id === "close-tab") actions.closeTab(state.view);
   else if (id === "fold-inbox") actions.toggleInboxList();
   else if (id === "palette") actions.setPaletteOpen(true);
   else if (id === "fold-main") actions.setMainHidden(!state.mainHidden);

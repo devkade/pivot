@@ -159,6 +159,76 @@ test("the Inbox groups by Ticket, handles a idle Report by reading it, and a res
   }
 });
 
+test("E uses the open result's confirmation action and ignores editors, questions, composition and modifiers", async () => {
+  const fixtureServer = await startConsole(fixture);
+  const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
+  const handles: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/handle")) handles.push(request.postDataJSON());
+  });
+  try {
+    await page.waitForSelector(".inbox-rows");
+    await page.locator(".location-bar button").first().focus();
+    await page.keyboard.press("e");
+    assert.equal(handles.length, 0, "Main has no Report target");
+    await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
+    await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
+    await page.evaluate(async () => {
+      for (const tag of ["input", "textarea", "div"]) {
+        const field = document.createElement(tag);
+        if (tag === "div") field.contentEditable = "true";
+        document.body.append(field);
+        field.focus();
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+        field.remove();
+      }
+      const button = document.querySelector<HTMLButtonElement>(".location-bar .report-handle")!;
+      button.focus();
+      for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, ...guard }));
+      }
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await page.locator('.inbox-question-row .inbox-open').first().focus();
+    await page.keyboard.press("e");
+    assert.equal(handles.length, 0, "a focused question must not fall back to the open result");
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1);
+    await page.locator('.location-bar .report-handle').focus();
+    const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T2/handle") && request.method() === "POST");
+    await page.keyboard.press("Shift+E");
+    assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 4, receivedAt: AT } });
+    await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T2"]') === null);
+    assert.equal(await page.locator('.report-page[data-report-view="report:T2:4"]').count(), 0);
+    assert.equal(await page.locator('.body-tabs .tab-label[aria-selected="true"]').textContent(), "Main");
+    assert.match(await page.locator('[role="status"]').allTextContents().then((texts) => texts.join(" ")), /확인함 · Main에 보내지 않았습니다/);
+    assert.equal(fixtureServer.sent.length, 0, "the existing click semantics are unchanged");
+    assert.equal(await page.locator('.inbox-question-row').count(), 2, "questions remain open");
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
+test("E prefers a focused Inbox result over a different open Report", async () => {
+  const second = { ticketId: "T5", title: "Second result", status: "completed", updatedAt: AT + 1, latestReport: { ...READY, seq: 5, receivedAt: AT + 1 } };
+  const fixtureServer = await startConsole({ ...fixture, tickets: [...fixture.tickets, second] });
+  const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
+  try {
+    await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
+    await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
+    await page.locator('.inbox-report[data-inbox-report="T5"] .inbox-open').focus();
+    const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T5/handle") && request.method() === "POST");
+    await page.keyboard.press("e");
+    assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 5, receivedAt: AT + 1 } });
+    await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T5"]') === null);
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1, "the other result stays unhandled");
+    assert.equal(fixtureServer.sent.length, 0);
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
 test("a follow-up from a Report's document handles that Report while another is opened", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);

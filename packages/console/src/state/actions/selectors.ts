@@ -1,7 +1,7 @@
 // What the actions and the parts read out of the state: a view's entries, its Ticket, where its composer sends.
 
 import { destination, type Destination } from "./destination.ts";
-import { reportEntryOf } from "../inbox.ts";
+import { isResult, reportEntryOf } from "../inbox.ts";
 import { MAIN, openTickets, type State, viewKey } from "../store.ts";
 import type { Agent, CatalogueItem, ConversationState, Entry, InboxReportRef, StreamingAnswer, Ticket, TicketDetail, View } from "../types.ts";
 
@@ -67,6 +67,14 @@ export function reportRefOf(state: State, view: View & { kind: "report" }): Inbo
   const ticket = ticketOf(state, view);
   const latest = ticket?.latestReport;
   return latest?.seq === view.seq && (latest.state !== "progress" || ticket?.questions?.some((question) => question.reportSeq === view.seq) === true) ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
+}
+
+/** Click and keyboard confirmation share the newest unhandled result, never a question or an older Report. */
+export function canConfirmReport(state: State, view: View | undefined): view is View & { kind: "report" } {
+  if (view?.kind !== "report") return false;
+  const latest = ticketOf(state, view)?.latestReport;
+  const handled = state.inbox.marks[view.ticketId]?.handled;
+  return latest !== undefined && latest.seq === view.seq && isResult(latest.state) && !(handled != null && handled.seq === view.seq);
 }
 
 /** Only ordinary progress documents are disposable; question and unknown Reports are kept conservatively. */
