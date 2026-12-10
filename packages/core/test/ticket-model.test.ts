@@ -52,7 +52,7 @@ test("#452: retry refuses an incompatible Executor switch and keeps the model on
       assert.deepEqual(external.started, []);
       assert.equal((await pivot.core.retry({ ticketId, executor: "beta" })).result, "retried");
       await beta.whenStarted(1);
-      assert.equal((await pivot.probe.executorSettings(ticketId)).model, "faux-exec/exec-2");
+      assert.deepEqual((await pivot.core.read({ kind: "agent", conversation: { ticketId } }))?.model, MODEL, "the new Executor conversation, not the first period's sealed lane");
       assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.model, MODEL);
     } finally {
       hold.resolve();

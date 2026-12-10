@@ -115,7 +115,7 @@ export interface CreateTicketInput {
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
-  /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. Omitted: the Executor's configured model, unchanged. */
+  /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. An Executor without an agent profile is refused because it manages its own model. Omitted: the Executor's configured model, unchanged. */
   readonly model?: { readonly provider: string; readonly model: string };
   /**
    * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
@@ -287,7 +287,7 @@ export interface StopResult {
 /** @slice S6 */
 export interface RetryInput {
   readonly ticketId: TicketId;
-  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id is `invalid_input`. A switch starts a new period with a fresh Executor conversation. */
+  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id, or a switch to an Executor without an agent profile when the Ticket has a model override, is `invalid_input`. A supported switch starts a new period with a fresh Executor conversation and retains the Ticket's model. */
   readonly executor?: string;
 }
 
