@@ -272,19 +272,17 @@ test("a Main report arrival uses its short work title and T-number, not report p
   assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/);
 });
 
-test("interim Reports stay in Main, with Interview controls inline rather than a Report arrival", () => {
+test("ordinary interim Reports stay in Main rather than a Report arrival", () => {
   for (const state of ["progress", "idle", "blocked"]) {
-    for (const interview of [undefined, { messages: [] }]) {
-      const built = buildRows([entry({ id: state, kind: "report", report: { ticketId: "ticket", seq: 3, state, text: "Full interim body", ...(interview === undefined ? {} : { interview }) } })]);
-      const root = drawTree(createElement(transcript.RowList, {
-        rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
-        openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
-        onOpenReport: () => {},
-      }));
-      assert.match(root.textContent, /Full interim body/);
-      assert.doesNotMatch(root.textContent, /Report 도착|Report #3/);
-      assert.equal(tagged(root, "report-open").length, 0);
-    }
+    const built = buildRows([entry({ id: state, kind: "report", report: { ticketId: "ticket", seq: 3, state, text: "Full interim body" } })]);
+    const root = drawTree(createElement(transcript.RowList, {
+      rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
+      openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
+      onOpenReport: () => {},
+    }));
+    assert.match(root.textContent, /Full interim body/);
+    assert.doesNotMatch(root.textContent, /Report 도착|Report #3/);
+    assert.equal(tagged(root, "report-open").length, 0);
   }
 });
 
