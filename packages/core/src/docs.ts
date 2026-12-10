@@ -372,6 +372,7 @@ type TicketRecordValue = {
     index: number;
     startThread: string;
     brief: string;
+    openingTask?: number;
     slug?: string;
     executor?: string;
     workspace?: { root: string; branch: string; base: string | null };

@@ -124,12 +124,15 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
 }
 
 // Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
-// commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
+// commit's first write: a Ticket with no period cannot consume work, and a Stopped Ticket never resumes.
 async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
   const latest = await findTicketIn(tx, ticketId);
   if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
   const ended = endedOf(latest);
   if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+  if (latest.id === 0) {
+    throw new CoreError("invalid_input", `receive: Ticket ${ticketId} has not started; its plan must be approved before receiving follow-ups`);
+  }
   const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
   if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
 }

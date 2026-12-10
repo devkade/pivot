@@ -16,6 +16,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Approving a plan preserves the pending thread-opening dependency: work waits for opening to succeed and does not start
+  when opening fails (`packages/core/test/plan-opening.test.ts`).
+
+- Follow-ups to a Ticket waiting for plan approval are refused before delivery or handover is recorded, so the same
+  request can be retried after approval (`packages/core/test/plan-prestart-delivery.test.ts`).
+
 - Stopping a Ticket waiting for plan approval keeps it stopped across restart and prevents a later approval from
   starting work (`packages/core/test/plan-stop.test.ts`).
 

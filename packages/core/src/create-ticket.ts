@@ -94,6 +94,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       index: ticket.index,
       startThread: ticket.startThread,
       brief: ticket.brief,
+      ...(ticket.openingTask === undefined ? {} : { openingTask: ticket.openingTask }),
       ...(ticket.slug === undefined ? {} : { slug: ticket.slug }),
       ...(ticket.executor === undefined ? {} : { executor: ticket.executor }),
       ...(ticket.workspace === undefined ? {} : { workspace: ticket.workspace }),

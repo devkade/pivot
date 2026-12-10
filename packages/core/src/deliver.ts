@@ -235,6 +235,9 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const latest = await findTicketIn(tx, ticketId);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
+          if (latest.id === 0 && ended !== "stopped") {
+            throw new CoreError("invalid_input", `deliver: Ticket ${ticketId} has not started; its plan must be approved before receiving follow-ups`);
+          }
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
 
           const trigger = await tx.doc(TriggerDoc, triggerKey, null);

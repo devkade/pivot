@@ -50,6 +50,11 @@ Assignment waits for a person's decision on that revision. `off` approves the pl
 starts as before. Plans are fixed once approved. A rejected plan is replaced through Main's `plan` tool without creating
 another Ticket. These are core API capabilities; the host's approval routes and console window are not implemented here.
 
+The pending start retains its thread-opening task. Approval forwards that dependency to the first period, which waits
+for the ordinary opening-success gate before starting the Executor (`packages/core/test/plan-opening.test.ts`).
+Direct delivery and `receive(deliverTo)` refuse a Ticket with no period before writing delivery or handover records;
+after approval the caller can retry the same request (`packages/core/test/plan-prestart-delivery.test.ts`).
+
 Stopping before approval marks the stored plan `cancelled` with `cancelledAt`, under the same Ticket lock as approval,
 without starting an Assignment. The original pending-start facts remain for read-only identity; the Ticket reads as stopped
 after restart, leaves pending plans, and refuses later approval, rejection or rewriting. If approval starts work first,

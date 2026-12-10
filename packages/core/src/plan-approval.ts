@@ -83,6 +83,7 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
         index: start.index,
         startThread: start.startThread,
         brief: start.brief,
+        ...(start.openingTask === undefined ? {} : { openingTask: start.openingTask }),
         ...(start.slug === undefined ? {} : { slug: start.slug }),
         ...(start.executor === undefined ? {} : { executor: start.executor }),
         ...(start.workspace === undefined ? {} : { workspace: start.workspace }),
