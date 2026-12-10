@@ -56,15 +56,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
   every question as a Ticket attention item and lowers the questions into their own stored Interview surface
   (`interview-surface.test.ts`).
-- The console's Inbox groups every active question and the latest unhandled Report under its Ticket. Ordinary
-  progress without questions stays out of the Inbox. A fresh Report has an unread mark and its state; opening it
+- The console's Inbox groups every active question and the latest unhandled final Report under its Ticket.
+  Interim Report bodies stay in Main. A fresh Report has an unread mark and its state; opening it
   reads the exact accepted Report into its own document tab and marks it read only once it is drawn. The stored
   marks survive reloads, and a newer Report is fresh again. Ticket summaries and Main entries carry the Report's
   accept time and place in its Ticket's report count so a card is matched to the Report it names
   (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
 - The Inbox's handled Reports are kept under the folded **처리됨** band, without undo. Questions can be put away under
   **나중에** still unanswered. Marks live in the core (`pivot.inbox-marks`), not the browser, so the phone and desktop
-  read one list. Opening a non-result Report is quiet; handling a result or replying to Main tells Main and, while
+  read one list. Reading a Report is quiet; handling a result explicitly or replying to Main tells Main and, while
   its period is open, the Ticket's Executor. The upgrade marks Reports already waiting handled once as bulk
   (`inbox.test.ts`, `state.test.ts`, `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The older folded
   **읽은 보고** list and `pivot.inbox.read` are gone.
@@ -243,6 +243,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- All interim Reports, including idle and blocked updates, now stay in Main and Ticket history instead of entering Inbox Report lists, unread counts or Report arrivals. Only ready, dropped and failed Reports appear there as Reports. Open question cards and answer documents remain available (`inbox.test.ts` in core and console; `inbox-reports.e2e.test.ts`, `report-answer.e2e.test.ts`).
 - The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
   right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
   the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
@@ -623,8 +624,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Successful slotted commands no longer intermittently leak Bash's internal job-control diagnostics to stderr. The bypass test also releases its holder on assertion failure instead of hanging the unit worker (`machine-slot.test.ts`; Linux amd64 watcher stress reproduction).
 
 - Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
+- Interim Reports with questions retain their Inbox decision entry, answer document and structured answer controls while the Executor keeps working. Their Report bodies stay Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
 
-- Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
+- Interim Report bodies, including Executor notes and explicit progress, stay only in Main and Ticket history, with full text and no Inbox Report arrival, unread count or Report-tab arrival link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
 
 - Report composers ignore staged questions from other Reports of the same Ticket and keep follow-ups tied to the displayed Report. Sending waits for that Report's reference to load; a guarded send preserves the draft instead of posting without context (`state.test.ts`, `report-answer.e2e.test.ts`).
 
@@ -661,10 +663,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
 
 - Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
-  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
-  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
-  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
-  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and any
+  final Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read legacy interim-report tabs
+  replace each other across Tickets, while final Reports, question and unread documents stay open
   (`inbox.test.ts`, `state.test.ts`).
 - Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
   and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
@@ -697,10 +699,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the Ticket's Report count identifies it; a legacy row from before the count opens Main without focusing a card
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
-- Opening a Report that is not a result (progress, idle, blocked) in the Inbox no longer sends a note to Main or to the
-  Ticket's Executor. The Inbox still marks the Report read and handled, but a reading is quiet, so an Executor that
-  reported and stopped is not woken to answer a note that says no reply is needed, which had it report again and
-  refresh the Inbox in a loop (`packages/core/test/inbox.test.ts`).
+- Reading a Report sends no note to Main or the Ticket's Executor. Interim Reports cannot acquire Inbox read or
+  handled marks. A quiet reading never wakes an Executor to answer a note that says no reply is needed, avoiding
+  a read-and-report loop (`packages/core/test/inbox.test.ts`).
 - A Mermaid fence that does not parse no longer leaves Mermaid's "Syntax error" diagram at the bottom of the page,
   outside the card: the renderer suppresses its own error drawing, so the fence keeps its source and the note inside the
   card and nothing is appended to the page body (`report-picture.e2e.test.ts`).

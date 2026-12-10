@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
-import { askingReportSeq, sameReport } from "../state/inbox.ts";
+import { askingReportSeq, isResult, sameReport } from "../state/inbox.ts";
 import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
@@ -46,7 +46,10 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const handled = state.inbox.marks[view.ticketId]?.handled;
   const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
   const asking = entry !== undefined && (ticket?.questions ?? []).some((question) => askingReportSeq([entry], view.ticketId, question.id) === view.seq);
-  const row = entry === undefined ? undefined : buildRows([entry]).rows[0];
+  // Question links keep their answer document, but an interim Report's body belongs only in Main.
+  const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
+    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages }
+    : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>
     : report === undefined ? null

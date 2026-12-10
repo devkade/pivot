@@ -456,8 +456,8 @@ export interface TicketsWhere {
 }
 
 /**
- * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report, and the one way of
- * handling that tells nobody), with the 처리 action (`explicit`), by answering Main about it (`reply`), or by the one
+ * How the person handled a final Report: with the quiet 확인함 (`read`, which tells nobody), with the 처리 action
+ * (`explicit`), by answering Main about it (`reply`), or by the one
  * deploy-time sweep that closed the backlog (`bulk`).
  */
 export type InboxHow = "read" | "explicit" | "reply" | "bulk";
@@ -492,7 +492,7 @@ export interface InboxMarks {
 }
 
 /**
- * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the person's own
+ * One write to the Inbox. `seen` opens a final Report without handling it; `handle` is the person's own
  * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
  * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
  * again (and returns an auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
@@ -946,9 +946,9 @@ export interface Core {
   dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
 
   /**
-   * One Inbox write, answered with every mark as it now stands. A `seen` Report that is not a result (`progress`, `idle`,
-   * `blocked`) is handled by that alone and sends nothing: a reading is quiet, where an explicit 처리가 would tell Main
-   * and wake an Executor for no decision. A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
+   * One Inbox write, answered with every mark as it now stands. Interim Reports are Main-only and cannot be marked;
+   * their open questions still support `aside` and `unaside`. A `seen` final Report stays unhandled and sends nothing.
+   * A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
    * note to Main and, for a Report whose Ticket's period is still open, a delivery to its Executor; a `bulk` sweep at
    * open sends none. `handle` and `seen` name the Report the page showed, so a page holding a Report newer than this
    * Ticket's changes nothing. Every action is idempotent; a repeat returns the same marks and sends nothing again.

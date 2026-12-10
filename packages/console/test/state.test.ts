@@ -1020,20 +1020,25 @@ test("read ordinary progress tabs replace each other across Tickets, but results
     { id: "a", at: 1, kind: "report", text: "heartbeat", report: { ticketId: "A", seq: 1, state: "progress", text: "heartbeat" } },
     { id: "b", at: 2, kind: "report", text: "news note", report: { ticketId: "B", seq: 1, state: "progress", text: "news note" } },
     { id: "c", at: 3, kind: "report", text: "next heartbeat", report: { ticketId: "B", seq: 2, state: "progress", text: "next heartbeat" } },
-    ...["ready", "failed", "blocked"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
+    ...["ready", "failed", "blocked", "idle"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
     { id: "question", at: 7, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
     { id: "legacy-question", at: 8, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy-question", seq: 1, state: "progress", text: "progress" } },
   ];
   store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
   const view = (ticketId: string, seq = 1) => ({ kind: "report" as const, ticketId, seq });
-  const protectedIds = ["ready", "failed", "blocked", "question", "legacy-question", "unknown"];
+  const protectedIds = ["ready", "failed", "question", "legacy-question", "unknown"];
   for (const id of protectedIds) {
+    actions.open(view(id));
+    actions.reportRead(view(id));
+  }
+  for (const id of ["blocked", "idle"]) {
     actions.open(view(id));
     actions.reportRead(view(id));
   }
   actions.open(view("A"));
   actions.reportRead(view("A"));
   actions.open(view("B"));
+  for (const id of ["blocked", "idle"]) assert.equal(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), false, `${id} without an open question retires too`);
   assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:A:1"), false, "a read progress tab closes when another Ticket's progress opens");
   actions.open(view("B", 2));
   assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:1"), true, "an unread progress document is not silently discarded");
@@ -1056,7 +1061,7 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
     ];
     store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
     const view = (ticketId: string) => ({ kind: "report" as const, ticketId, seq: 1 });
-    const preserved = ["unread", "ready", "failed", "blocked", "question", "legacy", "not-loaded"];
+    const preserved = ["unread", "ready", "failed", "question", "legacy", "not-loaded"];
     actions.open(ticket("work"));
     for (const id of preserved) {
       actions.open(view(id));
@@ -1123,11 +1128,11 @@ test("pinned tabs survive progress replacement, Main navigation, confirmation an
   assert.equal(savedChoices({ getItem: (key) => stored.get(key) ?? null }).tabs?.some((tab) => tab.kind === "main"), false);
 });
 
-test("a progress note never supplies an Inbox Report reference", () => {
+test("an interim Report reference remains available for Main navigation, independently of Inbox visibility", () => {
   const state = { ...initialState(), tickets: [{ ticketId: "T1", title: "work", status: "working", updatedAt: 600,
     latestReport: { state: "progress", text: "substantive note", receivedAt: 600, seq: 8 },
   }] };
-  assert.equal(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 8 }), undefined);
+  assert.deepEqual(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 8 }), { seq: 8, receivedAt: 600 });
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {

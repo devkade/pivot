@@ -5,6 +5,7 @@
 // a result marks a call failed only when the core said `isError`.
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
+import { isResult } from "./inbox.ts";
 import { toolSummary } from "./tools.ts";
 import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
 
@@ -210,8 +211,8 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  // Ordinary progress stays in Main; a question keeps its rich Report and Interview controls.
-  if (entry.report.state === "progress" && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
+  // Interim bodies stay in Main; a question keeps its Interview controls.
+  if (!isResult(entry.report.state) && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
   const surface = entry.report.surface?.messages;
   return {
     ...base,

@@ -121,10 +121,14 @@ for (const { viewport, name } of viewports) {
       const handles = handlesOf(page);
       try {
         if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
-        await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
+        await page.waitForSelector('.inbox-question-row[data-inbox-question="question:T1:q1"]');
+        assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0);
+        assert.equal(await page.locator('.inbox-unread-total, .inbox-unread-count').count(), 0);
         assert.match((await page.locator('.inbox-band').first().textContent()) ?? "", /정할 것1/);
-        await page.click('.inbox-report[data-inbox-report="T1"]');
+        await page.click('.inbox-question-row[data-inbox-question="question:T1:q1"] .inbox-open');
         await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
+        assert.doesNotMatch((await page.textContent(`${DOC} .report-body`)) ?? "", /공개 자료 142건을 모았습니다/, "the answer document keeps questions, not the interim Report body");
+        assert.equal(await page.locator('.location-bar .report-action:has-text("Main 대화로")').isEnabled(), true);
         assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
         assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);
         assert.equal(await page.locator(".location-bar .report-handle").count(), 0);

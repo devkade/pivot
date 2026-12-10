@@ -149,7 +149,7 @@ _Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재�
 ## Reports and endings
 
 **Report**:
-A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped.
+A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped. Only ready, dropped and failed end a Ticket period; these final Reports appear in the Inbox and Report tabs as Reports. Progress, idle and blocked are interim Reports. Their bodies stay in Main and Ticket history, outside Report lists and unread counts. Open questions from an interim Report still appear in the Inbox and keep their answer documents (`inbox.test.ts` in core and console).
 _Avoid_: 중간 보고 (when used without this format)
 
 **Report surface**:

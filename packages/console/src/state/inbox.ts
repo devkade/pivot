@@ -6,7 +6,7 @@
 import type { ReportRef } from "./store.ts";
 import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
 
-/** The states that end a period: only these wait for the explicit 처리. Every other Report is handled by being opened. */
+/** Only the states that end a period enter Report lists; interim bodies stay in Main, questions stay independent. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
 export const isResult = (state: string): boolean => RESULT_STATES[state] === true;
 
@@ -118,7 +118,7 @@ const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
 
 function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
   const report = ticket.latestReport;
-  if (report === undefined || (report.state === "progress" && !ticket.questions?.some((question) => question.reportSeq !== undefined && question.reportSeq === report.seq)) || report.receivedAt <= 0) return undefined;
+  if (report === undefined || !isResult(report.state) || report.receivedAt <= 0) return undefined;
   // A handled Report left the list; a newer one returns the Ticket to it, fresh.
   if (mark?.handled !== null && mark?.handled !== undefined && sameReport(mark.handled, report)) return undefined;
   const ref: InboxReportRef = { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
@@ -166,7 +166,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
   const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
   const handled: InboxHandledRow[] = [];
   for (const [ticketId, mark] of Object.entries(marks.marks)) {
-    if (mark.handled === null || mark.handled.state === "progress") continue;
+    if (mark.handled === null || !isResult(mark.handled.state)) continue;
     const ticket = byId.get(ticketId);
     const latest = ticket?.latestReport;
     handled.push({
