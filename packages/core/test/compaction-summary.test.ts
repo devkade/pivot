@@ -101,6 +101,16 @@ function item(index: number, extra: Partial<TicketSummary> = {}): TicketSummary 
   };
 }
 
+test("compaction keeps a requested model for open and ended Tickets without changing default summaries", () => {
+  const base = { asOf: ITEM_TIME, open: [item(1)], openTotal: 1, ended: [item(2, { status: "completed", stage: "completed" })], endedTotal: 1, digest: [] };
+  const unchanged = renderSummary(base);
+  assert.doesNotMatch(unchanged, /model:/);
+  const model = { provider: "test-provider", model: "requested-model" };
+  const chosen = renderSummary({ ...base, open: base.open.map((entry) => ({ ...entry, model })), ended: base.ended.map((entry) => ({ ...entry, model })) });
+  assert.equal(chosen.split("  model: test-provider/requested-model").length - 1, 2);
+  assert.equal(chosen.replaceAll("\n  model: test-provider/requested-model", ""), unchanged);
+});
+
 const headerOf = (ticketId: string): string => `ticket ${ticketId} (`;
 
 test("CP4: renderSummary keeps the bounds, the counts and the drop order", TEST_OPTIONS, () => {
