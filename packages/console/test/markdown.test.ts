@@ -1,4 +1,4 @@
-// What the Markdown renderer draws: GFM structure, CJK emphasis, safe links, no raw HTML and no remote image load.
+// What the Markdown renderer draws: GFM structure, CJK emphasis, safe links, inline images and no raw HTML.
 // The page renders elements, not an HTML string, so these tests read the real component's server-rendered HTML.
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -79,11 +79,20 @@ test("Korean bold closes up to the following particle", () => {
   assert.match(render("**이 별표는 강조 표시로 인식되지 않고 그대로 표시됩니다(이 괄호 때문에)**이 문장 때문에."), /<strong>이 별표는/);
 });
 
-test("an image is a link, never an image element, so nothing is fetched", () => {
-  const html = render("![a diagram](https://a.test/d.png)");
-  assert.doesNotMatch(html, /<img/i);
-  assert.match(html, /<a class="image-link" href="https:\/\/a\.test\/d\.png"[^>]*>a diagram<\/a>/);
-  assert.doesNotMatch(render("![x](javascript:alert(1))"), /<a /);
+test("HTTP(S) and image data URLs draw inline, with safe links and no referrer", () => {
+  for (const src of ["https://a.test/d.png", "http://a.test/d.png", "data:image/png;base64,aGVsbG8="]) {
+    const html = render(`![a diagram](${src} "Diagram")`);
+    assert.match(html, /<img class="markdown-image"/);
+    assert.ok(html.includes(`src="${src}"`));
+    assert.match(html, /alt="a diagram" title="Diagram"/);
+    assert.match(html, /referrerPolicy="no-referrer"/);
+  }
+});
+
+test("unsafe image URLs and local paths never load directly in the browser", () => {
+  for (const src of ["javascript:alert(1)", "data:text/html;base64,eA==", "file:///tmp/shot.png", "//a.test/shot.png", "/tmp/shot.png", "../shot.png", "mailto:x@example.test"]) {
+    assert.doesNotMatch(render(`![x](${src})`), /<(?:img|a) /, src);
+  }
 });
 
 test("a mermaid fence is marked for the diagram step and shows its source meanwhile", () => {

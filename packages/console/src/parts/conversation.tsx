@@ -12,6 +12,7 @@ import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
 import { TicketTail } from "./ticket-head.tsx";
+import { MarkdownFiles } from "./markdown.tsx";
 
 const NEAR_BOTTOM_PX = 80;
 const MONO = "font-mono text-xs leading-auto";
@@ -124,6 +125,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
   const { readFile, openQuestions } = useReportReaders(actions, state);
+  const readMarkdownFile = useCallback((path: string) => actions.request<TicketFile>(`/api/main/file?path=${encodeURIComponent(path)}`), [actions]);
 
   function updateBottom(scroller: HTMLElement) {
     // A hidden region has no height: it is at no position, so what it last knew stands.
@@ -254,8 +256,10 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
+            <MarkdownFiles.Provider value={readMarkdownFile}>
             {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
+            </MarkdownFiles.Provider>
             {echoes.tail}
             {view.kind === "ticket" ? <TicketTail view={view} /> : null}
           </div>

@@ -5,7 +5,7 @@ import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import { updateOff, type UpdateState } from "../update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
-import { readTicketFile } from "./file-route.ts";
+import { readMainFile, readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -24,6 +24,7 @@ export interface ServerIdentity {
 }
 
 export interface HandleDeps {
+  readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and the server outlives one open.
   readonly core: () => ConsoleCore | undefined;
   readonly models: () => Models;
@@ -264,6 +265,10 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       if (view === undefined) throw new RequestError("unknown_ticket", "no such Ticket");
       return json(view);
     }
+
+    case "main-file":
+      if (deps.ticketFileRoot === undefined) throw new RequestError("unavailable", "this host has no ticket file root");
+      return json(readMainFile(deps.ticketFileRoot, request.path));
 
     case "file":
       return json(await readTicketFile(need(), request.ticketId, request.path));

@@ -7,6 +7,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
+  ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
+  paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
+  the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
+
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
   (`prompt-files.test.ts` pins the wording; model compliance is untested).
