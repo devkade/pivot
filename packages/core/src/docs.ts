@@ -388,6 +388,10 @@ export type TicketRecordValue = {
   // Each Assignment's ready-Report judgement, keyed by the Assignment number: its request (the fixed criteria and the
   // working directory) and the verdict, kept apart from the card so a later revision neither inherits nor loses it.
   planJudgements?: Record<string, PlanJudgement>;
+  // The one held ready Report waiting for its owner: the identity of the judgement (assignment, card rev, report seq)
+  // and the criteria a person has not judged yet. A decision names this identity, so a stale decision (an older
+  // Assignment, a card revision that moved, a newer Report) is refused instead of rewriting past verdicts.
+  planHold?: { assignment: number; rev: number; seq: number; criteria: string[]; at: number };
   // Follow-ups that arrived after the newest Assignment ended but shared no word with the approved card's goal: no
   // Assignment opened for them. Kept in arrival order, each with its trigger's identity; an approved revision whose
   // goal promises a message resumes the Ticket with that one, and the rest wait for later revisions.

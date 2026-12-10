@@ -500,10 +500,11 @@ export type PlanView = PlanValue & {
   /** When the card last changed or was proposed, milliseconds since the Unix epoch. */
   readonly updatedAt: number;
   /**
-   * On a Ticket card held for its owner: the owner criteria a person must judge before the held ready Report can decide
-   * the period (`source: "ticket"`, the card already approved). The console draws 확인/거절 for exactly these ids.
+   * On a Ticket card held for its owner: the held Report's identity and the owner criteria a person must judge before it
+   * can decide the period (`source: "ticket"`, the card already approved). The console draws 확인/거절 for exactly these
+   * entries and sends their identity back with the decision.
    */
-  readonly awaiting?: readonly string[];
+  readonly awaiting?: readonly { readonly id: string; readonly assignment: number; readonly rev: number; readonly seq: number }[];
 };
 
 /** The person's decision on a proposed plan. */
@@ -522,12 +523,20 @@ export interface PlanDecisionResult {
   readonly state: PlanState;
 }
 
-/** A person's judgement of one owner criterion on a Ticket's approved card, bound to the revision the console showed. */
+/**
+ * A person's judgement of one owner criterion, bound to the held Report's identity — not to the card: the same card
+ * revision can be judged once per Assignment, and a decision for an older attempt (or a card revision that moved) is
+ * refused instead of rewriting a past verdict.
+ */
 export interface PlanCriterionDecisionInput {
   readonly ticketId: TicketId;
-  /** The card revision on screen; refused once the card moved. */
+  /** The Assignment whose held ready Report waits: from the plan read's `awaiting` entry. */
+  readonly assignment: number;
+  /** The card revision that attempt froze. */
   readonly rev: number;
-  /** The criterion's id on that revision; it must be an owner criterion still pending. */
+  /** The ready Report's sequence in the Ticket. */
+  readonly seq: number;
+  /** The criterion's id on that request; it must be an owner criterion still pending there. */
   readonly criterionId: string;
   /** `confirm` marks it met; `reject` marks it unmet with `reason` and returns the held Report to the Executor. */
   readonly decision: "confirm" | "reject";

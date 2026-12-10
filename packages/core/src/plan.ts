@@ -32,6 +32,8 @@ export type PlanDeliverableInput = { readonly path: string; readonly kind: strin
 export type PlanVerificationInput = { readonly cmd: readonly string[]; readonly expect?: number | undefined };
 
 export type PlanWriteInput = {
+  /** A standalone plan: the request it answers, named explicitly; the core saves its text as the Ticket's brief. */
+  readonly triggerRef?: string;
   /** What the card is about, in the person's language; the Ticket created from the approved card inherits it. */
   readonly title: string;
   readonly goal: string;

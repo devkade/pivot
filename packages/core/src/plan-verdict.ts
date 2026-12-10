@@ -140,6 +140,9 @@ async function holdForOwner(rt: Runtime, ticketId: string, request: PlanJudgemen
     const recordDoc = await tx.doc(TicketRecordDoc, ticketId, null);
     const judgement = recordDoc.planJudgements?.[String(request.assignment)];
     if (judgement !== undefined) recordDoc.planJudgements = { ...recordDoc.planJudgements, [String(request.assignment)]: { ...judgement, ownerHold: declared.map((item) => item.id) } };
+    // The one active hold: this attempt's identity. An older hold (a superseded attempt) is replaced, so a decision can
+    // only ever name the Report the person is looking at.
+    recordDoc.planHold = { assignment: request.assignment, rev: request.rev, seq: request.seq ?? 0, criteria: declared.map((item) => item.id), at: rt.now() };
     const attention = state.attention ?? { open: [], closed: [] };
     const now = rt.now();
     for (const item of declared) {

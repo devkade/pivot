@@ -5,14 +5,15 @@ import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult, PlanOrigin, PlanValue } from "./api.ts";
+import type { SourceInstance } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { ThreadDoc, TicketRecordDoc, threadChannelOf } from "./docs.ts";
+import { ThreadDoc, TicketRecordDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { randomUUID } from "node:crypto";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
-import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
+import { parseTriggerRef, threadDocKeyOf, triggerKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { createdText, titleOf } from "./messages.ts";
 import { planSummary, samePlan, validatePlan } from "./plan.ts";
@@ -65,7 +66,14 @@ async function planOriginOf(
   tx: Tx,
   conversationId: Parameters<Tx["latestEntryId"]>[0],
   workspace: { readonly path: string; readonly branch?: string; readonly base?: string } | undefined,
+  explicit?: { readonly ref: string; readonly parsed: { readonly source: SourceInstance; readonly triggerId: string } },
 ): Promise<PlanOrigin | undefined> {
+  if (explicit !== undefined) {
+    // The request named explicitly: its own text is the brief, so a plan written later in the turn still binds to it.
+    const trigger = await tx.doc(TriggerDoc, triggerKeyOf(explicit.parsed.source, explicit.parsed.triggerId), null);
+    if (!trigger.received) throw new CoreError("invalid_input", `plan: no message ${JSON.stringify(explicit.ref)} was received; use the triggerRef shown on the trigger card`);
+    return { triggerRef: explicit.ref, brief: trigger.text, threadKey: trigger.threadKeys[0] ?? "", ...(workspace === undefined ? {} : { workspace }) };
+  }
   const origin = await originOf(tx, conversationId);
   if (origin.kind !== "trigger") return undefined;
   return { triggerRef: origin.triggerRef, brief: origin.text, threadKey: origin.threadKey, ...(workspace === undefined ? {} : { workspace }) };
@@ -311,6 +319,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       assumptions: opt(arr(str(), { description: "What you could not confirm" })),
       risks: opt(arr(str(), { description: "What could go wrong or cannot be undone" })),
       verification: opt(arr(obj({ cmd: arr(str(), { description: "argv, run as given" }), expect: opt(int({ description: "The exit code that passes; default 0" })) }), { description: "Commands to run besides the criteria" })),
+      triggerRef: opt(str({ description: `Standalone plans: the triggerRef of the request this plan answers, ${TRIGGER_REF_SHAPE}; the core saves its text as the Ticket's brief. Omit to use the newest message in this conversation` })),
       workspace: opt(
         obj({
           path: str({ description: "Standalone plans: the absolute path of the git repository the Ticket will work in, from evidence in the request" }),
@@ -387,9 +396,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         // Main: a plan of its own, before any Ticket exists. The request it answers and the workspace it will need are
         // saved with the card, so the approval opens the Ticket from storage even after Main's context is gone.
         const planId = args.planId?.trim() || `plan-${randomUUID().slice(0, 12)}`;
+        const named = args.triggerRef;
+        const explicit = named === undefined ? undefined : parseTriggerRef(named, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+        if (named !== undefined && explicit === undefined) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
         const result = await runtime.lock(`plan:${planId}`, () =>
           api.commit(async (tx) => {
-            const origin = await planOriginOf(tx, api.conversationId, args.workspace);
+            const origin = await planOriginOf(tx, api.conversationId, args.workspace, named === undefined || explicit === undefined ? undefined : { ref: named, parsed: explicit });
             return writeStandalonePlan(tx, { planId, planIdGiven: args.planId !== undefined, args, approval, at: runtime.now(), ...(origin === undefined ? {} : { origin }) });
           }, context),
         );

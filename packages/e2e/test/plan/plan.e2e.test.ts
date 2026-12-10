@@ -412,9 +412,15 @@ test("a required owner criterion holds the Ticket, and the console's confirm com
     assert.equal(held.status, "attention");
     assert.match(held.questions[0]!.text, /C2 확인 필요/);
     const pending = await core.read({ kind: "plans" });
-    assert.deepEqual(pending[0]?.awaiting, ["C2"]);
-    // The person's only action: the console's 확인, posted to the person route with the revision it showed.
-    const answer = await apiPost(host.serverPort!, "/api/plans/criterion", JSON.stringify({ ticketId: held.ticketId, rev: held.plan!.rev, criterionId: "C2", decision: "confirm" }));
+    const entry = pending[0]?.awaiting?.[0];
+    assert.equal(entry?.id, "C2");
+    assert.equal(entry?.rev, held.plan!.rev);
+    // The person's only action: the console's 확인, posted to the person route with the held attempt's identity.
+    const answer = await apiPost(
+      host.serverPort!,
+      "/api/plans/criterion",
+      JSON.stringify({ ticketId: held.ticketId, assignment: entry!.assignment, rev: entry!.rev, seq: entry!.seq, criterionId: "C2", decision: "confirm" }),
+    );
     assert.equal(answer, 200);
     const completed = await waitFor(async () => {
       const view = await core.read({ kind: "ticket", ticketId: held.ticketId });

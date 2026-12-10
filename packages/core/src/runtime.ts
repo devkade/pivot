@@ -26,6 +26,7 @@ import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./
 import { createProbe } from "./probe.ts";
 import { noticeFaulted, reconcileHeld, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reconcileJudgements } from "./plan-judge-request.ts";
+import { settleHeld } from "./plan-owner.ts";
 import { reconcileExecutors } from "./executor-sessions.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { migrateIdentity } from "./migrate-identity.ts";
@@ -387,7 +388,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await recoverAssignments(runtime, recovered);
       await runtime.failpoint("recovery.after-assignments");
       await reconcileHeld(runtime, recovered);
-      await reconcileJudgements(runtime, recovered);
+      await reconcileJudgements(runtime, recovered, settleHeld);
       await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
       await reconcileExecutors(runtime, runtime.reportExtension);

@@ -220,7 +220,7 @@ test("a held card asks the person to judge its owner criteria, and a reject carr
     planId: undefined,
     ticketId: "T7",
     rev: 4,
-    awaiting: ["C2"],
+    awaiting: [{ id: "C2", assignment: 3, rev: 4, seq: 9 }],
     criteria: [
       { id: "C1", statement: "the checks pass", kind: "command", required: true, status: "met", check: { cmd: ["true"] } },
       { id: "C2", statement: "the console looks right", kind: "owner", required: true, status: "pending", check: { evidence: "a screenshot" } },
@@ -231,8 +231,8 @@ test("a held card asks the person to judge its owner criteria, and a reject carr
     createElement(plansPart.PlanCardPane, {
       plan: held,
       decide: async () => undefined,
-      decideCriterion: async (plan: PlanCard, criterionId: string, decision: string, reason?: string) => {
-        decisions.push([plan.ticketId, plan.rev, criterionId, decision, reason]);
+      decideCriterion: async (plan: PlanCard, held: { id: string; assignment: number; rev: number; seq: number }, decision: string, reason?: string) => {
+        decisions.push([plan.ticketId, held.assignment, held.rev, held.seq, held.id, decision, reason]);
       },
       close: () => undefined,
     }),
@@ -249,13 +249,13 @@ test("a held card asks the person to judge its owner criteria, and a reject carr
     createElement(plansPart.PlanCardPane, {
       plan: held,
       decide: async () => undefined,
-      decideCriterion: async (plan: PlanCard, criterionId: string, decision: string, text?: string) => {
-        decisions.push([plan.ticketId, plan.rev, criterionId, decision, text]);
+      decideCriterion: async (plan: PlanCard, held: { id: string; assignment: number; rev: number; seq: number }, decision: string, text?: string) => {
+        decisions.push([plan.ticketId, held.assignment, held.rev, held.seq, held.id, decision, text]);
       },
       close: () => undefined,
     }),
   );
   assert.equal(tagged(after, "plan-criterion-confirm").length, 1);
   only(root, "plan-criterion-confirm").click();
-  assert.deepEqual(decisions[0], ["T7", 4, "C2", "confirm", undefined]);
+  assert.deepEqual(decisions[0], ["T7", 3, 4, 9, "C2", "confirm", undefined], "the decision names the held attempt, not just the card");
 });

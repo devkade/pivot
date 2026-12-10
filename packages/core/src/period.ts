@@ -76,6 +76,8 @@ export async function createNextPeriod(rt: Runtime, tx: Tx, next: NextPeriod): P
   record.generations = number;
   // A judgement belongs to its Assignment: a Resume starts with every criterion pending until its own ready Report.
   if (record.plan !== undefined) record.plan = { ...record.plan, criteria: record.plan.criteria.map((criterion) => ({ ...criterion, status: "pending" as const })) };
+  // A new period supersedes any held ready Report: its hold names an Assignment that no longer decides anything.
+  record.planHold = undefined;
   record.lane = next.lane;
   record.reportSeq = base * REPORT_SEQ_STRIDE;
   return { taskId, number };

@@ -225,7 +225,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       return json(
         await need().planCriterionDecision({
           ticketId: request.ticketId,
+          assignment: request.assignment,
           rev: request.rev,
+          seq: request.seq,
           criterionId: request.criterionId,
           decision: request.decision,
           ...(request.reason === undefined ? {} : { reason: request.reason }),

@@ -203,8 +203,8 @@ export interface PlanCard {
   readonly planId?: string;
   readonly ticketId?: string;
   readonly updatedAt: number;
-  /** An approved Ticket card whose held ready Report waits for its owner: the criterion ids a person judges now. */
-  readonly awaiting?: readonly string[];
+  /** An approved Ticket card whose held ready Report waits for its owner: the attempt's identity and its criteria. */
+  readonly awaiting?: readonly { readonly id: string; readonly assignment: number; readonly rev: number; readonly seq: number }[];
 }
 
 export interface Page<T> {

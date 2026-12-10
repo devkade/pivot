@@ -68,3 +68,49 @@ test("the workspace Main names is saved with the plan and handed back at approva
     assert.deepEqual(card.origin?.workspace, { path: "/tmp/pivot-plan-origin-repo", branch: "pivot/plan-origin" });
   });
 });
+
+test("a rev's origin is fixed: an unchanged write cannot swap it, and a new request needs a new rev", OPTIONS, async () => {
+  const results: string[] = [];
+  let planId = "";
+  let phase: "first" | "noRev" | "withRev" | "same" = "first";
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) {
+      if (phase === "first") {
+        phase = "noRev";
+        return call("plan", CARD);
+      }
+      if (phase === "noRev") return call("plan", { planId, ...CARD });
+      if (phase === "withRev") return call("plan", { planId, rev: 1, ...CARD });
+      return call("plan", { planId, rev: 2, ...CARD });
+    }
+    if (last.role === "toolResult") {
+      results.push(last.text);
+      const found = /^plan (plan-\S+) rev/.exec(last.text)?.[1];
+      if (found !== undefined && planId === "") {
+        planId = found;
+        phase = "noRev";
+      }
+    }
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), builtin: builtinHome(), planApproval: "on", ...GATED }, async ({ core, messenger, probe }) => {
+    const first = await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const card = (await core.read({ kind: "plans" }))[0]!;
+    assert.deepEqual(card.origin, { triggerRef: triggerRefOf(SOURCE, first.triggerId), brief: BRIEF, threadKey: first.threadKeys[0] });
+    // A new request writes the same card: the origin would change, so it is a change and needs the rev.
+    const second = await messenger.emit({ text: `${BRIEF}, again` });
+    await probe.mainIdle();
+    assert.ok(results.some((text) => text.startsWith("invalid_input") && text.includes("plan: the card is at rev 1; pass rev 1 to replace it")), "an origin change without its rev is refused");
+    assert.deepEqual((await core.read({ kind: "plans" }))[0]?.origin, card.origin, "the first rev's origin is untouched");
+    // With the rev it becomes a new revision, bound to the new request.
+    phase = "withRev";
+    const third = await messenger.emit({ text: `${BRIEF}, once more` });
+    await probe.mainIdle();
+    const revised = (await core.read({ kind: "plans" }))[0]!;
+    assert.equal(revised.rev, 2);
+    assert.equal(revised.origin?.triggerRef, triggerRefOf(SOURCE, third.triggerId), "the new revision carries the new request");
+    assert.notEqual(revised.origin?.triggerRef, triggerRefOf(SOURCE, second.triggerId));
+  });
+});

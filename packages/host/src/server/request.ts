@@ -27,7 +27,16 @@ export type Request =
   | { readonly kind: "plans" }
   | { readonly kind: "plan-decision"; readonly source: "plan" | "ticket"; readonly id: string; readonly rev: number; readonly decision: "approve" | "reject" }
   // A person's judgement of one owner criterion on a Ticket's approved card (확인/거절), bound to rev and criterion id.
-  | { readonly kind: "plan-criterion"; readonly ticketId: string; readonly rev: number; readonly criterionId: string; readonly decision: "confirm" | "reject"; readonly reason?: string }
+  | {
+      readonly kind: "plan-criterion";
+      readonly ticketId: string;
+      readonly assignment: number;
+      readonly rev: number;
+      readonly seq: number;
+      readonly criterionId: string;
+      readonly decision: "confirm" | "reject";
+      readonly reason?: string;
+    }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
   | { readonly kind: "inbox" }
   | { readonly kind: "inbox-write"; readonly action: InboxAction }
@@ -396,15 +405,19 @@ export function parseRequest(raw: RawRequest): Parsed {
         return { kind: "plan-decision", source, id: textField(body, "id", BOUNDS.id), rev, decision };
       }
       if (path === "/api/plans/criterion") {
-        const rev = body.rev;
-        if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 1) throw new RequestError("invalid_input", "rev must be the revision the person saw");
+        const positive = (value: unknown, name: string): number => {
+          if (typeof value !== "number" || !Number.isInteger(value) || value < 1) throw new RequestError("invalid_input", `${name} must be the positive integer the plan read showed`);
+          return value;
+        };
         const decision = body.decision;
         if (decision !== "confirm" && decision !== "reject") throw new RequestError("invalid_input", 'decision must be "confirm" or "reject"');
         const reason = optionalTextField(body, "reason", BOUNDS.text);
         return {
           kind: "plan-criterion",
           ticketId: textField(body, "ticketId", BOUNDS.id),
-          rev,
+          assignment: positive(body.assignment, "assignment"),
+          rev: positive(body.rev, "rev"),
+          seq: positive(body.seq, "seq"),
           criterionId: textField(body, "criterionId", BOUNDS.id),
           decision,
           ...(reason === undefined ? {} : { reason }),

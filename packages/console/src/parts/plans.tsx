@@ -76,7 +76,7 @@ export function PlanCardPane({
 }: {
   readonly plan: PlanCard;
   readonly decide: (plan: PlanCard, decision: "approve" | "reject") => Promise<void>;
-  readonly decideCriterion?: (plan: PlanCard, criterionId: string, decision: "confirm" | "reject", reason?: string) => Promise<void>;
+  readonly decideCriterion?: (plan: PlanCard, held: NonNullable<PlanCard["awaiting"]>[number], decision: "confirm" | "reject", reason?: string) => Promise<void>;
   readonly close: () => void;
 }) {
   const [busy, setBusy] = useState<"approve" | "reject">();
@@ -169,7 +169,7 @@ export function PlanCardPane({
                       <span className="ml-1 font-mono text-xs">{checkText(criterion.check)}</span>
                     </span>
                   )}
-                  {held && plan.awaiting?.includes(criterion.id) ? (
+                  {held && plan.awaiting?.some((entry) => entry.id === criterion.id) ? (
                     <span className="plan-criterion-decide mt-1 flex flex-wrap items-center gap-1">
                       <button
                         type="button"
@@ -177,7 +177,8 @@ export function PlanCardPane({
                         disabled={busyCriterion !== undefined}
                         onClick={() => {
                           setBusyCriterion(criterion.id);
-                          void decideCriterion?.(plan, criterion.id, "confirm").finally(() => setBusyCriterion(undefined));
+                          const entry = plan.awaiting?.find((each) => each.id === criterion.id);
+                          if (entry !== undefined) void decideCriterion?.(plan, entry, "confirm").finally(() => setBusyCriterion(undefined));
                         }}
                       >
                         확인
@@ -196,7 +197,8 @@ export function PlanCardPane({
                         disabled={busyCriterion !== undefined || (reasons[criterion.id] ?? "").trim() === ""}
                         onClick={() => {
                           setBusyCriterion(criterion.id);
-                          void decideCriterion?.(plan, criterion.id, "reject", (reasons[criterion.id] ?? "").trim()).finally(() => setBusyCriterion(undefined));
+                          const entry = plan.awaiting?.find((each) => each.id === criterion.id);
+                          if (entry !== undefined) void decideCriterion?.(plan, entry, "reject", (reasons[criterion.id] ?? "").trim()).finally(() => setBusyCriterion(undefined));
                         }}
                       >
                         거절

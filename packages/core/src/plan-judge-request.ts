@@ -9,7 +9,7 @@ import type { PlanCriterionResult, PlanCriterionStatus, PlanJudgement } from "./
 import { CTX } from "./ctx.ts";
 import { PlanLedgerDoc, TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { judgeCriterion } from "./plan-check-evaluate.ts";
-import { finishAttempt } from "./plan-verdict.ts";
+
 import type { Runtime } from "./runtime-context.ts";
 import { inputOf, type TicketRecord } from "./ticket-lookup.ts";
 
@@ -86,7 +86,13 @@ export async function processJudgements(rt: Runtime, ticketId: string): Promise<
  * The boot reconcile: a request no process claimed runs now; a claim whose process died is recorded `interrupted`, with
  * the reason, because its commands may have had side effects and are never repeated automatically.
  */
-export async function reconcileJudgements(rt: Runtime, records: readonly TicketRecord[]): Promise<void> {
+export async function reconcileJudgements(
+  rt: Runtime,
+  records: readonly TicketRecord[],
+  // The continuation a settled verdict runs after a crash (plan-owner's settleHeld, injected so this store does not import
+  // the module that delivers: deliver.ts -> place.ts -> this file would close a cycle).
+  settle: (rt: Runtime, ticketId: string, assignment: number) => Promise<unknown>,
+): Promise<void> {
   for (const record of records) {
     const ticketId = inputOf(record).ticketId;
     // Read first: an open whose Tickets have no judgement leaves the storage as it was.
@@ -114,7 +120,7 @@ export async function reconcileJudgements(rt: Runtime, records: readonly TicketR
     if (state !== undefined && state.result === null) {
       for (const judgement of Object.values(settled)) {
         if ((judgement.status === "done" || judgement.status === "interrupted") && judgement.seq !== undefined && state.latestReport?.seq === judgement.seq) {
-          rt.background(finishAttempt(rt, ticketId, judgement.assignment).then(() => undefined));
+          rt.background(settle(rt, ticketId, judgement.assignment).then(() => undefined));
         }
       }
     }
@@ -122,7 +128,7 @@ export async function reconcileJudgements(rt: Runtime, records: readonly TicketR
       if (judgement.status !== "requested") continue;
       // Start the runner under a managed lifetime, never waiting for it: a slow check must not delay the open, and a
       // graceful close still settles it. The completion continuation is part of the same lifetime (P2b).
-      rt.background(processJudgements(rt, ticketId).then(() => finishAttempt(rt, ticketId, judgement.assignment)).then(() => undefined));
+      rt.background(processJudgements(rt, ticketId).then(() => settle(rt, ticketId, judgement.assignment)).then(() => undefined));
     }
   }
 }
