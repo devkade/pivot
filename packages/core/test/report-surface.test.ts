@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
-import { checkReportParts, lowerReportSurface, readReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
+import { checkReportParts, lowerReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
+import { checkSurface } from "../src/surface-schema.ts";
 
 const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
 
@@ -60,14 +61,14 @@ test("an option's preview is checked as a picture", () => {
 });
 
 test("empty evidence adds no Evidence part", () => {
-  const surface = lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: "", parts: undefined, picture: undefined, at: 1 });
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 1, text: "done", evidence: "", parts: undefined, picture: undefined });
   const update = surface.messages.find((message) => "updateComponents" in message);
   assert.ok(update !== undefined && "updateComponents" in update);
   assert.equal(update.updateComponents.components.some((component) => component.component === "Evidence"), false);
 });
 
 test("a lowered surface is three v1.0 messages in the fixed order", () => {
-  const surface = lowerReportSurface({ ticketId: "T1", seq: 4, state: "ready", text: "The build passes.", evidence: "2065 pass", parts: { ...parts, picture }, picture: undefined, at: 1_790_000_000_000 });
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 4, text: "The build passes.", evidence: "2065 pass", parts: { ...parts, picture }, picture: undefined });
   assert.equal(surface.messages.length, 3);
   const create = surface.messages.find((message) => "createSurface" in message);
   const update = surface.messages.find((message) => "updateComponents" in message);
@@ -93,10 +94,10 @@ test("a lowered surface is three v1.0 messages in the fixed order", () => {
 });
 
 test("a stored surface reads back only when it is the one Report surface", () => {
-  const surface = lowerReportSurface({ ticketId: "T1", seq: 4, state: "ready", text: "done", evidence: null, parts: undefined, picture, at: 1 });
-  assert.equal(readReportSurface(surface)?.messages.length, 3);
-  assert.equal(readReportSurface({ messages: [] }), undefined);
-  assert.equal(readReportSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }), undefined);
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 4, text: "done", evidence: null, parts: undefined, picture });
+  assert.equal(checkSurface(surface, "report")?.messages.length, 3);
+  assert.equal(checkSurface({ messages: [] }, "report"), undefined);
+  assert.equal(checkSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }, "report"), undefined);
 });
 
 test("every picture kind lowers to the same one Picture part", () => {
@@ -113,7 +114,7 @@ test("every picture kind lowers to the same one Picture part", () => {
     { type: "file", path: "out/report.html", kind: "html" },
   ] as const;
   for (const picture of pictures) {
-    const surface = lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: null, parts: undefined, picture, at: 1 });
+    const surface = lowerReportSurface({ ticketId: "T1", seq: 1, text: "done", evidence: null, parts: undefined, picture });
     const update = surface.messages.find((message) => "updateComponents" in message);
     assert.ok(update !== undefined && "updateComponents" in update);
     assert.equal(update.updateComponents.components.filter((component) => component.component === "Picture").length, 1, picture.type);
@@ -125,19 +126,19 @@ test("every picture kind lowers to the same one Picture part", () => {
 });
 
 test("a text-only Report is a lead and an evidence fold, with no empty part", () => {
-  const surface = lowerReportSurface({ ticketId: "T1", seq: 1, state: "ready", text: "done", evidence: "ran it", parts: undefined, picture: undefined, at: 1 });
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 1, text: "done", evidence: "ran it", parts: undefined, picture: undefined });
   const update = surface.messages.find((message) => "updateComponents" in message);
   assert.ok(update !== undefined && "updateComponents" in update);
   assert.deepEqual(update.updateComponents.components.map((component) => component.component), ["Report", "Lead", "Evidence"]);
 });
 
 test("the same Report lowers to byte-identical messages", () => {
-  const input = { ticketId: "T1", seq: 4, state: "ready", text: "The build passes.", evidence: "2065 pass", parts, picture, at: 1_790_000_000_000 } as const;
+  const input = { ticketId: "T1", seq: 4, text: "The build passes.", evidence: "2065 pass", parts, picture } as const;
   assert.equal(JSON.stringify(lowerReportSurface(input)), JSON.stringify(lowerReportSurface(input)));
 });
 
 test("a valid Report whose summary cannot fit the optional surface is accepted without one", () => {
-  const base = { ticketId: "T1", seq: 1, state: "ready", evidence: null, parts: undefined, picture: undefined, at: 1 } as const;
+  const base = { ticketId: "T1", seq: 1, evidence: null, parts: undefined, picture: undefined } as const;
   assert.equal(tryLowerReportSurface({ ...base, text: "x".repeat(70_000) }), undefined, "over the byte cap");
   assert.equal(tryLowerReportSurface({ ...base, text: "done", parts: { how: "x".repeat(70_000) } }), undefined, "over the byte cap through the parts too");
   assert.ok(tryLowerReportSurface({ ...base, text: "done" }) !== undefined, "a normal Report still lowers");

@@ -88,7 +88,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // the Report contract, so a legacy Report whose surface cannot fit them is stored without one and draws as text.
     // Explicit parts are the new write contract: if they cannot be stored as a surface, the call is refused before the
     // Ticket state changes so the Executor can shorten the content in the same call (design #4.5).
-    const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+    const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, picture: normalized });
     if (lowered === undefined && parts !== undefined) {
       throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
@@ -104,8 +104,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             lowerInterviewSurface({
               ticketId: input.ticketId,
               seq,
-              state: input.state,
-              at: now,
               interview,
               questions: interview.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);

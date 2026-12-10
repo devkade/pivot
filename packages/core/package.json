@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./surface": "./src/surface-schema.ts",
     "./testing": "./test/testing.ts"
   },
   "dependencies": {
