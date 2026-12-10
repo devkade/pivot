@@ -31,6 +31,35 @@ test("an Executor that manages its own model refuses a Ticket model rather than 
   });
 });
 
+test("#452: retry refuses an incompatible Executor switch and keeps the model on a supported switch", TEST_OPTIONS, async () => {
+  const alpha = profileExecutor({ submit: true });
+  const beta = profileExecutor({ submit: true });
+  const external = createFakeExecutor();
+  const telemetry = observedTelemetry();
+  const hold = deferred();
+  const exec = scripted(async (_last, index) => {
+    if (index === 0) return call("report", { state: "failed", text: "try again" });
+    await hold.promise;
+    return call("report", { state: "ready", text: "done" });
+  });
+  await withPivot({ main: quietMain(), exec, executors: { alpha: { ...alpha.extension, name: "model-alpha" }, beta: { ...beta.extension, name: "model-beta" }, external }, defaultExecutor: "alpha", telemetry }, async (pivot) => {
+    try {
+      await pivot.core.receive(consoleTrigger("retry-model", "use exec-2"));
+      const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: "retry-model", brief: "work", model: MODEL });
+      await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the failed period to seal");
+      await assert.rejects(pivot.core.retry({ ticketId, executor: "external" }), (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /manages its own model/.test(error.message));
+      assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.assignments, 1, "refusal creates no new period");
+      assert.deepEqual(external.started, []);
+      assert.equal((await pivot.core.retry({ ticketId, executor: "beta" })).result, "retried");
+      await beta.whenStarted(1);
+      assert.equal((await pivot.probe.executorSettings(ticketId)).model, "faux-exec/exec-2");
+      assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.model, MODEL);
+    } finally {
+      hold.resolve();
+    }
+  });
+});
+
 test("a known model without credentials is refused before creating a Ticket", TEST_OPTIONS, async () => {
   await withPivot({ main: quietMain(), executor: profileExecutor({ submit: false }).extension }, async ({ core, models, messenger }) => {
     const faux = createFauxCore({ provider: "no-auth", models: [{ id: "known" }] });

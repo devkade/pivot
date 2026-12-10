@@ -48,6 +48,15 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+; \\S+; addressed no; filtered`));
 });
 
+test("status: show a requested model for open and ended Tickets, leaving default text unchanged", OPTIONS, async () => {
+  const status = await readStatusOf(dbPath);
+  const before = formatStatus(status, dbPath).join("\n");
+  const model = { provider: "test-provider", model: "requested-model" };
+  const chosen = formatStatus({ ...status, open: status.open.map((ticket) => ({ ...ticket, model })), recent: status.recent.map((ticket) => ({ ...ticket, model })) }, dbPath).join("\n");
+  assert.equal(chosen.split("    model: test-provider/requested-model").length - 1, 2);
+  assert.equal(chosen.replaceAll("\n    model: test-provider/requested-model", ""), before);
+});
+
 test("status: a configured zone prints every time on that wall clock, the same instants", OPTIONS, async () => {
   const status = await readStatusOf(dbPath);
   const seoul = formatStatus(status, dbPath, "Asia/Seoul").join("\n");
