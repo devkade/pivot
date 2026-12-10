@@ -159,13 +159,30 @@ export interface State {
   sheetOpen: boolean;
   // The picture viewer (#392, #414), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
   pictureOpen: boolean;
-  // What the last action did, said on the page's one status line.
+  // What the last local action did, or how the connection changed: said on the page's one status line, which fades as
+  // a toast. A finished answer never goes here: Main's answers are said in the live region without a popup and counted
+  // on Main's own entries (`mainNews`, `mainUnread`).
   status: string;
+  // Main's newest finished answer, for the page's live region, with the moment it came (a new one re-announces). Empty
+  // until Main has said something; never drawn as a toast.
+  mainNews: { readonly text: string; readonly at: number } | undefined;
+  // How many of Main's answers came while Main was out of sight (`mainInSight`): Main's entries in the left sidebar and
+  // on the phone's tab bar count them, and opening or looking at Main clears them.
+  mainUnread: number;
+  // Whether the mounted shell has Main in sight: the desktop's Main column, the phone's right drawer. Reported by the
+  // shell, because only it knows what it draws.
+  mainShown: boolean;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
   // How many follow-up requests this page sent Main from a Report's document; Main's head counts them (v29p). Not kept.
   followUps: number;
 }
+
+/**
+ * Whether Main is in sight on the page: the shell reported its own Main (the desktop's column, the phone's right drawer),
+ * or the centre shows Main's own tab. What is in sight needs no count: its answers appear in it as they come.
+ */
+export const mainInSight = (state: State): boolean => state.mainShown || (state.view.kind === "main" && state.tabs.some((tab) => tab.kind === "main"));
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
 export function initialState(saved: SavedChoices = {}): State {
@@ -218,6 +235,9 @@ export function initialState(saved: SavedChoices = {}): State {
     sheetOpen: false,
     pictureOpen: false,
     status: "",
+    mainNews: undefined,
+    mainUnread: 0,
+    mainShown: true,
     echoes: new Map(),
     followUps: 0,
   };
@@ -227,12 +247,12 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `echo` (viewKey),
- * `follow-ups`.
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
+ * `echo` (viewKey), `follow-ups`.
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "echo"
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
   | "follow-ups";
 
 export interface Store {

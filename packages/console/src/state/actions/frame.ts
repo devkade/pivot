@@ -33,10 +33,21 @@ function setWide({ state, store }: Context, on: boolean): void {
 }
 
 // The phone's drawer: not kept, and opening anything closes it.
-function setDrawer({ state, store }: Context, drawer: Drawer): void {
+function setDrawer(ctx: Context, drawer: Drawer): void {
+  const { state, store } = ctx;
   if (state.drawer === drawer) return;
   state.drawer = drawer;
+  // Main's drawer is Main in sight: what came while it was shut has been looked at.
+  if (drawer === "right") clearMainUnread(ctx);
   store.emit("frame");
+}
+
+/** Main is in sight now: the answers that waited are read, so Main's entries stop counting them. Their words stay in the
+ * live region, where a screen reader has already heard them. */
+export function clearMainUnread({ state, store }: Context): void {
+  if (state.mainUnread === 0) return;
+  state.mainUnread = 0;
+  store.emit("main-news");
 }
 
 const WIDTH_FIELD = { sidebar: "sidebarWidth", main: "mainWidth" } as const;
@@ -71,6 +82,7 @@ function resetPaneWidth(ctx: Context, pane: ResizablePane): void {
 /** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
 export function showMain(ctx: Context): void {
   setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+  clearMainUnread(ctx);
 }
 
 /**
@@ -84,7 +96,13 @@ export function open(ctx: Context, view: View): void {
   if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
   // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
   if (view.kind !== "main") state.replyTarget = undefined;
-  if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+  // Main's tab and Main's column hold one conversation, so the column gives way while the centre shows Main and comes
+  // forward when there is no tab. This settles where Main lands, nothing more: a person who opens the column again
+  // (Alt+M, the palette, the tab bar's toggle) keeps it open. Opening Main at all is looking at it.
+  if (view.kind === "main" && !sameView(view, state.view)) {
+    setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, state.tabs.some((tab) => tab.kind === "main"));
+    clearMainUnread(ctx);
+  }
   // Opening anything on the phone closes the drawer over it, so what was opened is what shows.
   setDrawer(ctx, undefined);
   // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
@@ -112,9 +130,36 @@ export function open(ctx: Context, view: View): void {
 export function openMainTab(ctx: Context): void {
   const { state, store } = ctx;
   setDrawer(ctx, undefined);
-  if (!state.tabs.some((tab) => tab.kind === "main")) setTabs(ctx, [...state.tabs, MAIN]);
+  const created = !state.tabs.some((tab) => tab.kind === "main");
+  if (created) setTabs(ctx, [...state.tabs, MAIN]);
+  // Main's tab takes Main's place: the column folds so the same conversation is not twice on screen. The person opens
+  // it again by hand and it stays open; this is only where Main lands the first time.
+  if (created || state.view.kind !== "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, true);
+  clearMainUnread(ctx);
   if (state.view.kind === "main") store.emit("view");
   else open(ctx, MAIN);
+}
+
+/**
+ * Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job tab
+ * returns to the view it covered when that view is still open. The actions that end a document (확인함) close it too.
+ */
+export function closeTab(ctx: Context, view: View): void {
+  const { state, store } = ctx;
+  const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
+  const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
+  const shown = state.tabs.some((tab) => sameView(tab, state.view)) ? state.view : undefined;
+  const next = back === undefined ? closeTabIn(state.tabs, shown, view) : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
+  if (next.tabs === state.tabs) return;
+  if (view.kind === "jobs") state.jobsReturnTo = undefined;
+  // Closing Main's tab gives Main back to its column: the conversation is still there, in its own place.
+  if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+  // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
+  setTabs(ctx, next.tabs, false);
+  if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
+  // Closing the linked Main tab while Main is the open view leaves Main in its sidebar and the centre empty.
+  else store.emit("view");
+  store.emit("tabs");
 }
 
 export function frameActions(ctx: Context) {
@@ -129,22 +174,7 @@ export function frameActions(ctx: Context) {
     },
     /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
      * tab returns to the view it covered when that view is still open. */
-    closeTab: (view: View): void => {
-      const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
-      const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
-      const shown = state.tabs.some((tab) => sameView(tab, state.view)) ? state.view : undefined;
-      const next = back === undefined
-        ? closeTabIn(state.tabs, shown, view)
-        : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
-      if (next.tabs === state.tabs) return;
-      if (view.kind === "jobs") state.jobsReturnTo = undefined;
-      // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
-      setTabs(ctx, next.tabs, false);
-      if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
-      // Closing the linked Main tab while Main is the open view leaves Main in its sidebar and the centre empty.
-      else store.emit("view");
-      store.emit("tabs");
-    },
+    closeTab: (view: View) => closeTab(ctx, view),
     openMainTab: () => openMainTab(ctx),
     /** Widens Main's sidebar (넓게) or puts it back (기본). Not kept between visits. */
     setMainWide: (wide: boolean): void => {
@@ -186,6 +216,14 @@ export function frameActions(ctx: Context) {
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
     setMainHidden(hidden: boolean) {
       setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, hidden);
+    },
+    /** The mounted shell reports whether Main is in sight: the desktop's Main column, the phone's right drawer. */
+    setMainShown(shown: boolean): void {
+      if (state.mainShown === shown) return;
+      state.mainShown = shown;
+      // Seeing Main is reading it: what waited there is no longer news.
+      if (shown) clearMainUnread(ctx);
+      store.emit("main-news");
     },
     /** The phone: lays the left drawer (Inbox and Tickets) or the right one (Main) over the open view, or closes it. */
     setDrawer: (drawer: Drawer) => setDrawer(ctx, drawer),

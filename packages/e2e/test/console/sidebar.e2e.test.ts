@@ -67,3 +67,20 @@ test("the finished section counts every finished Ticket and shows them a page at
     await context.close();
   }
 });
+
+test("a row's dot: work in flight is the live colour and a Ticket that ended is the quiet one", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  const finished = `${rows}[data-section="finished"]`;
+  try {
+    await page.click(".left-tickets");
+    await page.waitForSelector(`${rows}:has-text("Busy 0")`);
+    const dotOf = (selector: string) => page.locator(`${selector} .state`).getAttribute("class");
+    assert.match((await dotOf(`${rows}:has-text("Busy 0")`)) ?? "", /\bbg-ok\b/, "진행 중 is the live tone");
+    assert.match((await dotOf(`${rows}:has-text("Waits on a person")`)) ?? "", /\bbg-error\b/, "a Ticket waiting on a person is never quieter");
+    await page.click(".sidebar .nav-section-toggle");
+    await page.waitForSelector(finished);
+    assert.match((await dotOf(`${finished}:has-text("Done 0")`)) ?? "", /\bbg-mute\b/, "종료 is quiet, not live");
+  } finally {
+    await context.close();
+  }
+});

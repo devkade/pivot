@@ -514,13 +514,41 @@ test("the status line says each change of the connection's state once, and each 
     { id: "a1", at: 3, kind: "assistant", text: "" },
     { id: "a2", at: 4, kind: "assistant", text: "It is going well.\nMore below." },
   ]);
-  assert.deepEqual(said.slice(3), ["Main 답변: It is going well."], "the person's own line and an empty step are not said; the history's answer never was");
+  assert.deepEqual(said.slice(3), [], "an answer is not a popup: the person's own line and an empty step are never said, and the history's answer never was");
+  assert.equal(store.state.mainNews?.text, "Main 답변: It is going well.", "Main's answer is said in the live region alone");
+  assert.equal(store.state.mainUnread, 0, "Main is in sight, so nothing waits to be read");
   // Two answers in one event are said in one line, so the second does not overwrite the first before it is read.
   streams.open[0]!.push([
     { id: "a3", at: 5, kind: "assistant", text: "First answer." },
     { id: "a4", at: 6, kind: "assistant", text: "Second answer." },
   ]);
-  assert.deepEqual(said.slice(4), ["Main 답변 2개: First answer. \u00b7 Second answer."]);
+  assert.equal(store.state.mainNews?.text, "Main 답변 2개: First answer. \u00b7 Second answer.");
+  assert.deepEqual(said.slice(3), [], "still no status line for an answer");
+  release();
+});
+
+test("an answer from Main while Main is out of sight counts on Main's entries, and opening or looking at Main clears it", async () => {
+  const { actions, store, streams } = harness((call) =>
+    call.path.startsWith("/api/history") ? { status: 200, body: { items: [{ id: "a0", at: 1, kind: "assistant", text: "an old answer" }], next: undefined } } : undefined,
+  );
+  // The shell reports a folded Main column (the desktop) or a shut drawer (the phone).
+  actions.setMainShown(false);
+  const release = actions.watch(MAIN);
+  await settle();
+  streams.open[0]!.push([{ id: "a1", at: 2, kind: "assistant", text: "An answer nobody has seen." }]);
+  assert.deepEqual([store.state.mainUnread, store.state.status], [1, ""], "counted, and no toast over the page");
+  assert.equal(store.state.mainNews?.text, "Main 답변: An answer nobody has seen.", "a screen reader still hears it");
+  streams.open[0]!.push([{ id: "a2", at: 3, kind: "assistant", text: "And another." }]);
+  assert.equal(store.state.mainUnread, 2, "each answer counts once");
+  // A shell that reports Main in sight is a person looking at it: the count is read.
+  actions.setMainShown(true);
+  assert.equal(store.state.mainUnread, 0);
+  // Opening Main clears it too, even when the column stays folded behind Main's tab.
+  actions.setMainShown(false);
+  streams.open[0]!.push([{ id: "a3", at: 4, kind: "assistant", text: "One more." }]);
+  assert.equal(store.state.mainUnread, 1);
+  actions.openMainTab();
+  assert.deepEqual([store.state.mainUnread, store.state.mainHidden], [0, true], "Main's tab takes the column's place, and its answers are read");
   release();
 });
 
@@ -860,16 +888,22 @@ test("넓게 widens Main and shows a hidden one; the tabs and the open tab stay,
   assert.deepEqual(store.state.tabs, before.tabs);
 });
 
-test("Main's linked tab: ⤢ opens Main in the centre once; closing that tab leaves Main in its sidebar and no tab shown", () => {
+test("Main's linked tab: ⤢ opens Main in the centre once, folds the column it takes the place of, and closing it gives the column back", () => {
   const { actions, store } = harness();
   actions.open(ticket("T1"));
   actions.openMainTab();
   actions.openMainTab();
   assert.deepEqual(store.state.view, MAIN);
   assert.deepEqual(store.state.tabs, [ticket("T1"), MAIN], "one Main tab, after the open ones");
+  assert.equal(store.state.mainHidden, true, "one conversation on screen: the tab's, not the column's too");
+  // A person who opens the column again keeps it: opening Main's tab again settles nothing.
+  actions.setMainHidden(false);
+  actions.openMainTab();
+  assert.equal(store.state.mainHidden, false, "their own choice of column outlives a click on the tab");
   actions.closeTab(MAIN);
   assert.deepEqual(store.state.tabs, [ticket("T1")]);
   assert.deepEqual(store.state.view, ticket("T1"), "the neighbour shows");
+  assert.equal(store.state.mainHidden, false, "and Main is back in its column, where it lives without a tab");
 });
 
 test("the Inbox, from any entry point, puts the left sidebar on its bands and tells the shell every time", () => {
@@ -947,7 +981,7 @@ test("a Report row from before the count names no document and shows Main instea
   assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { receivedAt: 400 } }, "a message to Main still answers it");
 });
 
-test("a follow-up from a Report's document goes to Main about its Ticket and handles that Report", async () => {
+test("a follow-up from a Report's document goes to Main about that Report of its Ticket and handles it", async () => {
   const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
   const route: Route = (call) => {
     if (call.method === "POST" && call.path === "/api/inbox/T1/handle") return { status: 200, body: { marks: {}, asOf: 900 } };
@@ -960,7 +994,7 @@ test("a follow-up from a Report's document goes to Main about its Ticket and han
   await actions.send(report, "운영 반영 전에 실패 로그 예시도 추가해 줘");
   await settle();
   const say = calls.find((call) => call.method === "POST" && call.path === "/api/say");
-  assert.deepEqual(say?.body, { text: "운영 반영 전에 실패 로그 예시도 추가해 줘", clientMessageId: "m-1", ticketId: "T1" }, "Main hears it about that Ticket");
+  assert.deepEqual(say?.body, { text: "운영 반영 전에 실패 로그 예시도 추가해 줘", clientMessageId: "m-1", ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "Main hears which Report it follows up");
   const handle = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
   assert.deepEqual(handle?.body, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "and the Report it answers is handled by that reply");
   assert.equal(store.state.status, "후속 요청 → Main · Report 참조 포함 · 보고 처리됨");
@@ -1017,6 +1051,22 @@ test("a message to a Ticket's Executor is not a reply to Main, and 확인함 han
   assert.equal(calls.some((call) => call.path === "/api/say"), false, "nothing goes to Main");
   assert.equal(store.state.replyTarget, undefined);
   assert.equal(store.state.status, "확인함 · Main에 보내지 않았습니다");
+});
+
+test("확인함 closes the document it was pressed on and brings Main forward", async () => {
+  const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : listed(tickets, call));
+  const { actions, store } = harness(route);
+  await actions.refreshTickets();
+  actions.open(ticket("T1"));
+  actions.open({ kind: "report", ticketId: "T1", seq: 7 });
+  assert.equal(viewKey(store.state.view), "report:T1:7", "the Report is open as its own document");
+  actions.confirmReport({ kind: "report", ticketId: "T1", seq: 7 });
+  await settle();
+  assert.equal(store.state.tabs.some((tab) => tab.kind === "report"), false, "the document is gone: the Report left the Inbox");
+  assert.deepEqual(store.state.view, MAIN, "and the view moves to Main");
+  assert.equal(store.state.tabs.some((tab) => tab.kind === "main"), true, "which opens in its tab");
+  assert.equal(store.state.mainHidden, true, "leaving the conversation on screen once");
 });
 
 test("nothing but the person enlarges Main: entries, Tickets and a reload of the saved choices leave it as it was", async () => {

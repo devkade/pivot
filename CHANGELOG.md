@@ -35,6 +35,23 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- An answer from Main is no longer a popup over the page: the status line now carries only the page's own local
+  confirmations (a copy, a stop, a change of the connection), and Main's answers reach the person as a count on Main's
+  own rows — the left sidebar's Main row and the phone's Main drawer button, in the Inbox count's shape — until they open
+  or look at Main. A screen reader still hears each answer, once per batch, in the page's one live region
+  (`announce.e2e.test.ts`, `state.test.ts`).
+
+- 확인함 now ends the document it was pressed on: the Report is handled quietly as before, its tab closes and Main comes
+  forward, where the work goes on (`inbox-handling.e2e.test.ts`, `state.test.ts`).
+
+- Main's tab takes Main's place: opening Main as a centre tab folds Main's column, so the same conversation is not
+  twice on screen, and a person who opens the column again keeps it open. Closing the tab gives the column back. The
+  tab also draws the usage line a Ticket's session has, its composer spans the pane rather than the transcript's reading
+  column, and the `연동` chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
+
+- A Ticket row's state dot says what it is: work in flight is the live colour and a Ticket that ended is the quiet one,
+  where the two were swapped (`sidebar.e2e.test.ts`).
+
 - A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
   longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
   plain Report from its summary, evidence and picture as it did, and a Report with parts draws its surface as before.

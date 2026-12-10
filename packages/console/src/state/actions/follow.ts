@@ -2,10 +2,10 @@
 // EventSource gives up for good on a non-200 (Pivot down: 503), and a reopened follow may join a shared one that skips
 // the gap, so a failed follow is opened again after RETRY_MS.
 
-import { conversationParam, viewKey, viewOfKey } from "../store.ts";
+import { conversationParam, mainInSight, viewKey, viewOfKey } from "../store.ts";
 import { answerWords } from "../status.ts";
 import type { Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
-import { announce, setConnected } from "./connection.ts";
+import { setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } from "./selectors.ts";
@@ -70,6 +70,17 @@ function clearPartial(ctx: Context, view: View): void {
   ctx.store.emit("conversation", viewKey(view));
 }
 
+/**
+ * Says Main's newest answer in the page's live region, and counts it on Main's entries when Main was out of sight. It is
+ * never a toast: a popup in the middle of the page was what a person reading a Ticket did not want. Looking at Main (or
+ * opening it) clears the count, which frame.ts does.
+ */
+function sayMain(ctx: Context, text: string): void {
+  ctx.state.mainNews = { text, at: ctx.now() };
+  if (!mainInSight(ctx.state)) ctx.state.mainUnread += 1;
+  ctx.store.emit("main-news");
+}
+
 /** Merges the newest history page; false when the follow was closed meanwhile or the read failed (and is retried). */
 async function mergeHistory(ctx: Context, view: View, holder: Holder, retry: () => void): Promise<boolean> {
   try {
@@ -95,10 +106,11 @@ function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
   ctx.state.lastEventAt = ctx.now();
   addEntries(ctx, view, entries, true);
   // The finished answers are said once, as the stream brings them, in one line for the batch (a later one would
-  // overwrite an earlier); a history page read on (re)open is never said.
+  // overwrite an earlier); a history page read on (re)open is never said. A Ticket's answer is not said at all: it is in
+  // its conversation, and the Inbox holds the Report that carried it.
   const name = view.kind === "main" ? "Main" : ticketOf(ctx.state, view)?.title || (view.kind === "ticket" ? view.id : "");
   const said = answerWords(name, entries.filter((entry) => entry.kind === "assistant").map((entry) => entry.text ?? ""));
-  if (said !== undefined) announce(ctx, said);
+  if (said !== undefined && view.kind === "main") sayMain(ctx, said);
   if (view.kind === "main" && entries.length > 0) void refreshTickets(ctx);
 }
 

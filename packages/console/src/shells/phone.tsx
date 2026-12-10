@@ -8,7 +8,7 @@ import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Center } from "../parts/center.tsx";
 import { ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
-import { LeftSide, RAIL_BUTTON } from "../parts/left-side.tsx";
+import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { RightSide } from "../parts/right-side.tsx";
 import type { Drawer } from "../state/store.ts";
@@ -40,13 +40,14 @@ function useVisualViewport() {
   return frame;
 }
 
-/** One end of the tab bar: the button that lays its drawer over the centre, pressed while that drawer is open. */
+/** One end of the tab bar: the button that lays its drawer over the centre, pressed while that drawer is open. Main's
+ * carries the count of its answers nobody has looked at, in the Inbox count's shape. */
 function DrawerButton({ side, open, onClick }: { readonly side: "left" | "right"; readonly open: boolean; readonly onClick: () => void }) {
   const left = side === "left";
   return (
     <button
       type="button"
-      className={cx(RAIL_BUTTON, "self-center aria-expanded:bg-block aria-expanded:text-ink", left ? "drawer-left-toggle" : "drawer-right-toggle")}
+      className={cx(RAIL_BUTTON, "relative self-center aria-expanded:bg-block aria-expanded:text-ink", left ? "drawer-left-toggle" : "drawer-right-toggle")}
       aria-label={left ? "Inbox 열기" : "Main 열기"}
       title={left ? "Inbox와 Ticket" : "Main"}
       aria-controls={left ? LEFT_ID : RIGHT_ID}
@@ -54,6 +55,7 @@ function DrawerButton({ side, open, onClick }: { readonly side: "left" | "right"
       onClick={onClick}
     >
       <Icon name={left ? "tray" : "message"} />
+      {left ? null : <MainUnread className="absolute top-0.5 right-0.5" />}
     </button>
   );
 }
@@ -64,6 +66,12 @@ export function Phone() {
   const drawer = state.drawer;
   const view = shownTab(state.tabs, state.view);
   const toggle = (side: Exclude<Drawer, undefined>) => actions.setDrawer(store.state.drawer === side ? undefined : side);
+
+  // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut counts on
+  // Main's buttons until it is opened.
+  useLayoutEffect(() => {
+    actions.setMainShown(drawer === "right");
+  }, [drawer, actions]);
 
   // An opened drawer takes focus at its first control; a closed one hands it back to its button, never to the page.
   const opened = useRef<Drawer>(undefined);

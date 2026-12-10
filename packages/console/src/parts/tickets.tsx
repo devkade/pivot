@@ -12,9 +12,11 @@ const AGE_REDRAW_MS = 30_000;
 // v29p's left sidebar: a band in mono, and rows with a state dot, a title over two lines at most and a mono meta line.
 const sectionClass = "nav-section px-2 pt-3 pb-1 font-mono text-xs leading-auto text-faint";
 
+// The dot's colour per tone: work under way is the live one (ok), and a Ticket that finished is quiet (mute), the same
+// reading the Inbox's rows use (inbox.tsx, REPORT_DOT).
 const DOT: Readonly<Record<string, string>> = {
-  working: "bg-mute",
-  completed: "bg-ok",
+  working: "bg-ok",
+  completed: "bg-mute",
   failed: "bg-error",
   blocked: "bg-error",
   attention: "bg-warn",

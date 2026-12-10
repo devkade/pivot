@@ -29,8 +29,9 @@ export function Center({ view, onMain }: { readonly view: View | undefined; read
         <div className={CONVERSATION_CLASS}>
           <Conversation view={MAIN} />
         </div>
-        <div className="center-composer flex-none">
-          <Composer view={MAIN} />
+        <div className="center-composer main-tab-composer flex-none [&_.usage]:max-w-none">
+          <Composer view={MAIN} wide />
+          <Usage view={MAIN} />
         </div>
       </div>
     );

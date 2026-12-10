@@ -9,7 +9,7 @@ import { answerInterview } from "./answer.ts";
 import type { Context } from "./context.ts";
 import { message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
-import { open, openMainTab, showMain } from "./frame.ts";
+import { closeTab, open, openMainTab, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
 import { MAIN } from "../store.ts";
 import { reportRefOf } from "./selectors.ts";
@@ -97,20 +97,34 @@ export function inboxActions(ctx: Context) {
       void writeInbox(ctx, ticketId, "seen", body);
     },
 
-    /** v29p's 확인함: a result Report leaves the Inbox quietly, telling neither Main nor the Executor. */
+    /**
+     * v29p's 확인함: a result Report leaves the Inbox quietly, telling neither Main nor the Executor. The check also ends
+     * the document it was pressed on: the Report is handled, so its tab closes and Main comes forward, where the work
+     * goes on. A write that failed leaves the document open and says why.
+     */
     confirmReport(view: ReportView): void {
       const ref = reportRefOf(state, view);
       if (ref === undefined) return;
       if (state.replyTarget?.ticketId === view.ticketId) state.replyTarget = undefined;
-      void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => ok && announce(ctx, "확인함 · Main에 보내지 않았습니다"));
+      void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => {
+        if (!ok) return;
+        closeTab(ctx, view);
+        openMainTab(ctx);
+        announce(ctx, "확인함 · Main에 보내지 않았습니다");
+      });
     },
 
     /**
-     * The answer a Report's document sends from its composer: the picked options and the note go to the Executor with
-     * no Main turn, and the Report that asked leaves the Inbox quietly once they are delivered.
+     * The answer a Report's document sends from its composer: the picked options, the typed answers and the note go to
+     * the Executor with no Main turn. `remaining` names the Report's questions this send leaves open: the Report leaves
+     * the Inbox quietly only once none are, since reading a question does not answer it.
      */
-    async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string): Promise<void> {
+    async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string, remaining: readonly string[]): Promise<void> {
       await answerInterview(ctx, view.ticketId, answers, clientMessageId);
+      if (remaining.length > 0) {
+        announce(ctx, `답변 → ${view.ticketId} Executor · 남은 질문 ${remaining.length}개`);
+        return;
+      }
       const ref = reportRefOf(state, view);
       if (ref !== undefined) await writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref });
       announce(ctx, `답변 → ${view.ticketId} Executor · Main에 확인 알림 없음`);

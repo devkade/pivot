@@ -62,12 +62,14 @@ export function LeftSide({
       >
         <span className="text-mute"><Icon name="message" size={16} /></span>
         <span className="min-w-0 truncate">Main</span>
-        <span className="lnav-hint ml-auto flex-none font-mono text-xs text-faint">중앙 탭으로 열기</span>
+        <span className="flex-1" />
+        <MainUnread />
+        <span className="lnav-hint flex-none font-mono text-xs text-faint">중앙 탭으로 열기</span>
       </button>
       <div className="lview flex min-h-0 flex-1 flex-col">
         <div className="lview-h flex flex-none items-center gap-2 pt-3 pr-2 pb-1 pl-3">
           <h2 className="m-0 text-sm font-semibold text-ink">{inbox ? "Inbox" : "Tickets"}</h2>
-          <span className="lview-count font-mono text-xs text-faint">{inbox ? pending : state.tickets.length}</span>
+          <Count value={inbox ? pending : state.tickets.length} />
         </div>
         {inbox ? null : (
           <div className="lsearch flex-none px-2 pb-2">
@@ -115,6 +117,30 @@ export function LeftSide({
       </footer>
     </>
   );
+}
+
+/**
+ * v29p's count beside a name (`.lview-count`): how many the Inbox waits on, how many Tickets the list holds, and how
+ * many of Main's answers nobody has looked at. One shape for all three, so a count reads the same wherever it sits.
+ */
+export function Count({ value, className, title }: { readonly value: number; readonly className?: string; readonly title?: string }) {
+  return (
+    <span className={cx("lview-count flex-none font-mono text-xs text-faint", className)} title={title}>
+      {value}
+    </span>
+  );
+}
+
+/**
+ * Main's answers nobody has looked at, counted on Main's own rows (the left sidebar's Main row, the phone's tab bar) in
+ * the Inbox count's shape. They are not a toast: a popup over the page was what a person reading a Ticket did not want.
+ * Opening or looking at Main clears them (state/actions/frame.ts).
+ */
+export function MainUnread({ className }: { readonly className?: string }) {
+  const { state } = useStore("main-news");
+  if (state.mainUnread === 0) return null;
+  const count = state.mainUnread.toLocaleString("ko-KR");
+  return <Count value={state.mainUnread} className={cx("lnav-count", className)} title={`읽지 않은 Main 답변 ${count}개`} />;
 }
 
 /** The instance beside the brand, its home as the tooltip; a home that is not the default reads in the warning tone. */

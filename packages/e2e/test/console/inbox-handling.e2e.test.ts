@@ -91,12 +91,15 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "read");
     assert.equal((await handleRequest).postDataJSON().how, "read");
     assert.equal(fixtureServer.sent.length, sentBeforeRead, "확인함 sends nothing to Main");
+    // The check ends the document it was pressed on: the Report left the Inbox, so its tab closes and Main comes forward.
+    assert.equal(await page.locator('.report-page[data-report-view="report:T2:4"]').count(), 0, "the document closes");
+    assert.equal(await page.locator('.body-tabs .tab-label[aria-selected="true"]').textContent(), "Main", "and Main comes forward");
     assert.equal(await page.locator(".location-bar .report-handle").count(), 0, "a handled Report offers no second 확인함");
-    // The handled row keeps the Report's place: from the Ticket's session it opens the same document again.
-    await page.click('.location-bar .report-action:has-text("Ticket 세션으로")');
-    await page.waitForSelector('.conv[data-view="ticket:T2"]');
+    // The handled row keeps the Report's place: from it the document opens again, and from the document its Ticket's session.
     await page.click('.inbox-handled[data-inbox-handled="handled:T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
+    await page.click('.location-bar .report-action:has-text("Ticket 세션으로")');
+    await page.waitForSelector('.conv[data-view="ticket:T2"]');
 
     // A question can be put away under 나중에, still unanswered, and brought back.
     await page.click('.inbox-question-row:has-text("staging DB 비밀번호") .inbox-action');

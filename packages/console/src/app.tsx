@@ -157,7 +157,7 @@ function usePageEffects({ store, actions }: Console) {
 }
 
 export function App() {
-  const { store, actions, state } = useStore("status", "palette", "workspace", "settings", "theme", "picture");
+  const { store, actions, state } = useStore("status", "main-news", "palette", "workspace", "settings", "theme", "picture");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
 
@@ -182,13 +182,15 @@ export function App() {
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       {state.settingsOpen && <SettingsPage />}
-      {/* v29p's toast: the line fades after a few seconds, but its text stays in the live region until the next one. */}
+      {/* The page's one live region (#160). A local confirmation (확인함, a copy, a stop) fades as v29p's toast; a new
+          answer from Main is only said here, read out but never drawn as a popup, because Main's own entries count it. */}
       <div className="status-line pointer-events-none fixed top-21 left-1/2 z-70 flex max-w-[calc(100vw-24px)] justify-center [transform:translateX(-50%)] peer-data-[shell=phone]:top-38" role="status">
         {state.status === "" ? null : (
           <span key={state.status} className="toast-text animate-toast rounded-[10px] bg-page px-4 py-2 text-center text-sm text-ink shadow-[0_0_0_1px_var(--soft),0_12px_32px_-8px_rgb(0_0_0/0.45)]">
             {state.status}
           </span>
         )}
+        {state.mainNews === undefined ? null : <span key={state.mainNews.at} className="main-news sr-only">{state.mainNews.text}</span>}
       </div>
       <CommandPalette
         shell={kind}

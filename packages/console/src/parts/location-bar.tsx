@@ -13,7 +13,7 @@ const NAV = "location-nav grid size-7 flex-none place-items-center rounded-sm te
 const ACTION = "report-action inline-flex min-h-7 flex-none items-center justify-center gap-1 rounded-sm px-2 text-sm whitespace-nowrap text-ink hover:bg-block phone:min-h-(--target) phone:[box-shadow:inset_0_0_0_1px_var(--soft)]";
 
 /** The path of the open view: what it belongs to, then its own name. */
-function Path({ view, title, linked }: { readonly view: View | undefined; readonly title: string; readonly linked: boolean }) {
+function Path({ view, title }: { readonly view: View | undefined; readonly title: string }) {
   const parent = view?.kind === "report" ? "Inbox" : view?.kind === "ticket" || view?.kind === "all" ? "Tickets" : undefined;
   const name = view === undefined ? "새 탭" : view.kind === "report" ? `${view.ticketId} / Report #${view.seq}` : view.kind === "ticket" ? `${title} · 세션` : title;
   return (
@@ -25,7 +25,6 @@ function Path({ view, title, linked }: { readonly view: View | undefined; readon
         </>
       )}
       <b className="min-w-0 truncate font-medium text-ink">{name}</b>
-      {linked ? <span className="location-linked flex-none rounded-full bg-block px-2 text-xs leading-5 text-mute" title="오른쪽 Main과 같은 대화입니다">연동</span> : null}
     </p>
   );
 }
@@ -72,7 +71,7 @@ export function LocationBar({ view }: { readonly view: View | undefined }) {
         <button type="button" className={NAV} aria-label="앞으로" title="앞으로" disabled={at >= last} onClick={() => history.forward()}>
           <Icon name="forward" size={16} />
         </button>
-        <Path view={view} title={view === undefined ? "" : titleOf(state, view)} linked={view?.kind === "main"} />
+        <Path view={view} title={view === undefined ? "" : titleOf(state, view)} />
       </div>
       {view?.kind === "report" ? <ReportActions view={view} /> : null}
     </nav>

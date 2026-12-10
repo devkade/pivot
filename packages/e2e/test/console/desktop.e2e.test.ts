@@ -29,7 +29,16 @@ before(async () => {
       { ticketId: "T3", title: "Write the notes", status: "working", updatedAt: Date.now() },
       { ticketId: "T2", title: "An earlier report", status: "completed", updatedAt: Date.now() - 86_400_000 },
     ],
-    entries: { main: turns("main", 30), T1: turns("ticket", 6), T3: turns("notes", 4) },
+    // Main's newest answer carries usage, so the tab's line under the composer has numbers to show.
+    entries: {
+      main: turns("main", 30).map((entry, at) =>
+        at === 29
+          ? { ...entry, kind: "assistant", model: "anthropic/claude", thinkingLevel: "medium", usage: { input: 2, output: 70, cacheRead: 27_000, cacheWrite: 289, totalTokens: 27_361, cost: 0.009 } }
+          : entry,
+      ),
+      T1: turns("ticket", 6),
+      T3: turns("notes", 4),
+    },
   });
   browser = await launchBrowser();
 });
@@ -63,8 +72,19 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
       assert.equal(await selectedTab(page), "Main");
       assert.ok(await page.isVisible('main.body .conv[data-view="main"]'));
+      // Main's tab takes Main's column's place: one conversation on screen, not the same one twice.
+      assert.equal(await page.isVisible('aside[aria-label="Main"]'), false, "the column folds when Main opens as a tab");
+      assert.equal(await page.getAttribute(".tabbar .toggle-main", "aria-expanded"), "false");
+      // The tab carries the same usage line a Ticket's session draws…
+      assert.match((await page.textContent("main.body .usage")) ?? "", /↑2 ↓70 R27k W289.*적중률.*\$0\.009/, "Main's own tokens, cost and context use, under its composer");
+      // …and its field takes the pane's width, not the transcript's reading column.
+      const widthOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().width);
+      assert.ok((await widthOf("main.body .composer-frame")) > (await widthOf("main.body .conv-column")) + 100, "the composer is wider than the reading column around it");
+      // A person who wants the column as well opens it, and clicking the tab again leaves their choice alone.
+      await page.click(".tabbar .toggle-main");
       assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
-      assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "false");
+      await page.click('.body-tabs .tab-label[data-view="main"]');
+      assert.equal(await page.isVisible('aside.mainbar .conv[data-view="main"]'), true, "their own column outlives a click on the tab");
       await page.click(".main-center");
       assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
       await page.click(".tab-add");
