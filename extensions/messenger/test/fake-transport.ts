@@ -153,8 +153,9 @@ export function createFakeTransport(): FakeTransport {
       return { id: messageId };
     },
 
-    async getMessages(channelId, limit) {
-      return [...channel(channelId).messages].reverse().slice(0, limit);
+    async getMessages(channelId, limit, beforeId) {
+      const messages = channel(channelId).messages;
+      return (beforeId === undefined ? [...messages] : messages.filter((message) => BigInt(message.id) < BigInt(beforeId))).reverse().slice(0, limit);
     },
 
     async getMessagesAfter(channelId, afterId, limit) {
