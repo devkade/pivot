@@ -142,10 +142,26 @@ test("the Discord entry contributes its history tool to Main through composition
   for (const agent of composed.agents.values()) registry.install(agent.durable);
   for (const [names, expected] of [[bundles.main, true], [bundles.executor, false]] as const) {
     const tools = registry.snapshot().tools().filter((entry) => names.includes(entry.extension.name)).map((entry) => entry.tool.name);
-    assert.equal(tools.includes("discord_read_history"), expected);
+    assert.equal(tools.includes("discord_read_history_discord"), expected);
   }
   assert.ok(composed.channels.has("discord"));
   assert.ok(composed.triggers.has("discord"));
+});
+
+test("distinct Discord entries contribute their own history tools without blocking Main startup", async () => {
+  const path = await deployment({
+    north: { package: "@pivot/extension-messenger", settings: { botId: "north-bot", guildId: "1", channelId: "100" } },
+    south: { package: "@pivot/extension-messenger", settings: { botId: "south-bot", guildId: "2", channelId: "200" } },
+  });
+  const config = await loadPivotConfig({ path, importPackage: async () => ({ pivotExtension: discordExtension }) });
+  const composed = composeFromConfig({ config, agentDir: "/agent" });
+  const bundles = agentBundles(composed.agents);
+  const registry = createRegistry();
+  for (const agent of composed.agents.values()) registry.install(agent.durable);
+  const mainHistory = registry.snapshot().tools().filter((entry) => bundles.main.includes(entry.extension.name) && entry.tool.name.startsWith("discord_read_history_"));
+  assert.deepEqual(mainHistory.map((entry) => entry.tool.name), ["discord_read_history_north", "discord_read_history_south"]);
+  assert.deepEqual(mainHistory.map((entry) => entry.extension.name), ["pivot.discord.history.north", "pivot.discord.history.south"]);
+  assert.ok(!bundles.executor.some((name) => name.startsWith("pivot.discord.history.")));
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {

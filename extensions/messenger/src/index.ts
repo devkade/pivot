@@ -205,7 +205,7 @@ export function createDiscordMessenger(
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
-    agent: historyAgent(transport, inScope),
+    agent: historyAgent(source.entry, transport, inScope),
     // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
     textLimit: DISCORD_TEXT_LIMIT,
 
