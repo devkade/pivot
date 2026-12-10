@@ -94,6 +94,8 @@ export interface State {
   // Per conversation, keyed by viewKey: where the composer sends (`"ticket"` or `"main"`), whether a send is in flight,
   // the last error, and the { settings, catalogue } GET /api/agents returned.
   targets: Map<string, "ticket" | "main">;
+  answerTargets: Map<string, string | null>;
+  answerChoices: Map<string, { readonly key: string; readonly label: string }>;
   sending: Set<string>;
   errors: Map<string, string>;
   agents: Map<string, Agent>;
@@ -217,6 +219,8 @@ export function initialState(saved: SavedChoices = {}): State {
     connDetail: undefined,
     lastEventAt: undefined,
     targets: new Map(),
+    answerTargets: new Map(),
+    answerChoices: new Map(),
     sending: new Set(),
     errors: new Map(),
     agents: new Map(),

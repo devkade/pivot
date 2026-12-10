@@ -9,6 +9,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - A Ticket period's first accepted Report, when it is a progress heartbeat without a note, stays in history and reaches Main without creating an Inbox arrival, unread count or automatic Report tab. Notes, explicit Reports and later heartbeats keep their existing Inbox behavior (`core/test/inbox.test.ts`, `console/test/inbox.test.ts`, `console/inbox-reports.e2e.test.ts`).
 
+- Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
+  the normal Ticket or Report chat composer, without an answering banner. A staged choice or the last focused question
+  selects the target; otherwise the latest open question is answered. The Ticket recipient menu offers a normal Executor message
+  instead. Choices and comments keep the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
+  selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
+  cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
+  `composer-destination.e2e.test.ts`).
 - The phone console uses compact typography and spacing, with a shorter composer and a compact recipient pill
   beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
   remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).

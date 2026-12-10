@@ -123,8 +123,8 @@ for (const [viewport, rules] of SIZES) {
           await page.goto(`${server.url}#/report/${ticket}/${seq}`);
           await page.waitForSelector(".report-page .report-body");
           if (ticket === "T3") {
-            await page.waitForSelector(".report-question");
-            await page.click('[data-interview-option="stable"]');
+            await page.waitForSelector(".interview-question");
+            await page.check('[data-interview-option="stable"] input');
           }
           found.push(...(await measure(page, rules, state)));
         }
