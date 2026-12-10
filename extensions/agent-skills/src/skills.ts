@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Executors' skills (`.scratch/builtin-executor/issues/01`, decisions S1-S3 in `.scratch/layout/decisions.md`): the host
 // finds `SKILL.md` files, keeps the ones the person allows, and renders name, description and path into a section the
@@ -33,6 +34,7 @@ export interface LoadedSkills {
 
 // The user's own skills directory, then the Executors' (the caller appends that one, which must come last to win).
 const DEFAULT_SKILL_PATHS = ["~/.agents/skills"] as const;
+const BUNDLED_SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
 const DESCRIPTION_LIMIT = 300;
 const ALL_SHARED = "*";
 
@@ -129,7 +131,9 @@ export async function loadSkills(input: {
   const include = input.config?.include ?? [];
   const paths = [...(input.config?.paths ?? DEFAULT_SKILL_PATHS), input.agentSkillsDir].map((path) => expandHome(path, home));
   const warnings: string[] = [];
-  const byName = new Map<string, LoadedSkill>();
+  // First-party skills ship with the entry, independent of shared-directory opt-ins. Person/agent copies still win.
+  const bundled = await skillsIn(BUNDLED_SKILLS_DIR, BUNDLED_SKILLS_DIR, [], warnings);
+  const byName = new Map<string, LoadedSkill>(bundled.map((skill) => [skill.name, skill]));
   for (const dir of paths) {
     for (const skill of await skillsIn(dir, input.agentSkillsDir, include, warnings)) {
       const previous = byName.get(skill.name);
@@ -152,6 +156,6 @@ export function formatSkillsForPrompt(skills: readonly LoadedSkill[]): string | 
 
 // For `pnpm --filter @pivot/host run prompts`: names and paths only, never a description's body, so the output stays short.
 export function describeSkills(loaded: LoadedSkills): string[] {
-  const lines = loaded.skills.map((skill) => `${skill.name} (${skill.shared ? "shared" : "agent"}) ${skill.path}`);
+  const lines = loaded.skills.map((skill) => `${skill.name} (${skill.shared ? "shared" : skill.path.startsWith(BUNDLED_SKILLS_DIR) ? "bundled" : "agent"}) ${skill.path}`);
   return [...lines, ...loaded.warnings.map((warning) => `warning: ${warning}`)];
 }
