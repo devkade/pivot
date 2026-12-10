@@ -125,7 +125,7 @@ export function InboxList({ quiet = false }: { readonly quiet?: boolean } = {}) 
     if (empty === "plan-read-failed") {
       return (
         <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
-          <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>
+          <p className="inbox-stale m-0 flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>
         </div>
       );
     }
@@ -199,8 +199,8 @@ export function InboxList({ quiet = false }: { readonly quiet?: boolean } = {}) 
 
   return (
     <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
-      {state.inboxRead.failed && <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
-      {state.plansRead.failed && <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
+      {state.inboxRead.failed && <p className="inbox-stale m-0 flex-none px-4 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
+      {state.plansRead.failed && <p className="inbox-stale m-0 flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       {sections.stop.length > 0 && (
         <>
           <Band label="멈춤" count={sections.stop.length} hint="Executor가 답을 기다림" />
