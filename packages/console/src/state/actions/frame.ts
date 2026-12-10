@@ -5,7 +5,7 @@ import { formatRoute } from "../route.ts";
 import { type Drawer, type LeftView, MAIN, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { Theme, View } from "../types.ts";
-import { clampWidth, type ResizablePane } from "../widths.ts";
+import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
 import { FINISHED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
@@ -53,6 +53,21 @@ function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
   ctx.store.emit("frame");
 }
 
+/**
+ * Puts a column back the way a first visit has it: the sidebar at its default width, and Main on the body's own width
+ * again, so a drag, an arrow key or a double-click can always come back to the two columns matching.
+ */
+function resetPaneWidth(ctx: Context, pane: ResizablePane): void {
+  if (pane === "sidebar") {
+    setPaneWidth(ctx, pane, PANE_DEFAULT.sidebar);
+    return;
+  }
+  if (ctx.state.mainWidth === undefined) return;
+  ctx.state.mainWidth = undefined;
+  ctx.storage.removeItem(WIDTH_KEY.main);
+  ctx.store.emit("frame");
+}
+
 /** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
 export function showMain(ctx: Context): void {
   setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
@@ -96,6 +111,7 @@ export function open(ctx: Context, view: View): void {
  */
 export function openMainTab(ctx: Context): void {
   const { state, store } = ctx;
+  setDrawer(ctx, undefined);
   if (!state.tabs.some((tab) => tab.kind === "main")) setTabs(ctx, [...state.tabs, MAIN]);
   if (state.view.kind === "main") store.emit("view");
   else open(ctx, MAIN);
@@ -174,8 +190,10 @@ export function frameActions(ctx: Context) {
     /** The phone: lays the left drawer (Inbox and Tickets) or the right one (Main) over the open view, or closes it. */
     setDrawer: (drawer: Drawer) => setDrawer(ctx, drawer),
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
-    /** Sets a column's width from its boundary: a drag, the arrow keys, or the default a double-click restores. */
+    /** Sets a column's width from its boundary: a drag or the arrow keys. */
     setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),
+    /** The width a first visit has: the sidebar's default, Main on the body's own width. A double-click or Enter asks for it. */
+    resetPaneWidth: (pane: ResizablePane) => resetPaneWidth(ctx, pane),
   };
 }
 

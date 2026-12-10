@@ -1,19 +1,21 @@
-// The desktop frame (v29p, the Obsidian-style frame): three columns that each start with their own 36 px first row and
-// nothing spanning the window. The left sidebar holds the Inbox and the Ticket list, the centre holds the tabs, the
-// location bar and the open document, and the right sidebar is Main. Either sidebar folds; a folded one leaves its
-// toggle at that end of the centre's tab bar.
+// The desktop frame (v29p, the Obsidian-style frame): three columns that each start with their own 36 px first row, and
+// nothing spanning the window above them. The left sidebar holds the Inbox and the Ticket list, the centre holds the tabs,
+// the location bar and the open document, and the right sidebar is Main. Either sidebar folds; a folded one leaves its
+// toggle at that end of the centre's tab bar. Below all three runs the frame's status bar, the owner's footer kept from
+// before v29p: the one connection, Health board and tailnet address, as wide as the window.
 
 import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Center } from "../parts/center.tsx";
+import { Connection, Health, Tailnet } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { LeftSide, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { RightSide } from "../parts/right-side.tsx";
 import { MAIN, viewKey } from "../state/store.ts";
-import { BODY_MIN, fitWidths, MAIN_WIDE, maxWidthFor, PANE_DEFAULT, type ResizablePane } from "../state/widths.ts";
+import { BODY_MIN, bodyWidthMain, fitWidths, MAIN_WIDE, maxWidthFor, PANE_DEFAULT, PANE_MIN, type ResizablePane } from "../state/widths.ts";
 import { BODY_PANEL_ID, shownTab, TabBar, tabId } from "./desktop-tabs.tsx";
 
 // At 900 px the default 248 px sidebar and 320 px Main still leave the centre its 330 px. Narrower than that the left
@@ -62,19 +64,24 @@ export function Desktop() {
     return () => observer.disconnect();
   }, []);
 
-  const widths = { sidebar: state.sidebarWidth, main: state.mainWidth } as const;
+  // A column the person dragged keeps the width they chose; Main's, until they do, is the body's own (widths.ts), so it
+  // takes no part in the fit below and the sidebar keeps the room instead.
+  const chosen = state.mainWidth;
+  const widths = { sidebar: state.sidebarWidth, main: chosen ?? PANE_MIN.main } as const;
   const shown = { sidebar: sideShown && !narrow, main: !hidden };
   const room = (frameWidth ?? Number.POSITIVE_INFINITY) - BODY_MIN;
-  const fitted = frameWidth === undefined ? widths : fitWidths(widths, shown, room);
-  // 넓게 widens Main to v29p's 620 px, or 46% of the window when that is less; it is not a resizable width.
-  const mainWidth = wide ? `min(${MAIN_WIDE}px, 46vw)` : `${fitted.main}px`;
+  const fitted = frameWidth === undefined ? widths : fitWidths(widths, { sidebar: shown.sidebar, main: shown.main && chosen !== undefined }, room);
+  // Main's width: 넓게's 620 px or 46% of the window, the width a drag chose, or else the body's own, so Main's chat and
+  // the document beside it read at one width. It is not a resizable width while it is the body's.
+  const mainPixels = chosen !== undefined ? fitted.main : frameWidth === undefined ? PANE_DEFAULT.main : bodyWidthMain(frameWidth, shown.sidebar ? fitted.sidebar : 0);
+  const mainWidth = wide ? `min(${MAIN_WIDE}px, 46vw)` : `${mainPixels}px`;
   const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
     "--side-w": `${fitted.sidebar}px`,
     "--main-w": hidden ? "0px" : mainWidth,
   };
-  const maxOf = (pane: ResizablePane) => maxWidthFor(pane, fitted, shown, room);
+  const maxOf = (pane: ResizablePane) => maxWidthFor(pane, { sidebar: fitted.sidebar, main: mainPixels }, shown, room);
   const resizeTo = (pane: ResizablePane) => (width: number) => actions.setPaneWidth(pane, width);
-  const reset = (pane: ResizablePane) => () => actions.setPaneWidth(pane, PANE_DEFAULT[pane]);
+  const reset = (pane: ResizablePane) => () => actions.resetPaneWidth(pane);
 
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
   const rememberFocus = useCallback(() => {
@@ -177,58 +184,81 @@ export function Desktop() {
   }
 
   return (
-    <div ref={frame} className="frame desk relative flex h-full min-w-0 overflow-hidden bg-chrome" data-narrow={narrow} data-main-wide={wide} style={columns}>
-      <aside
-        aria-label="Workspace"
-        className={cx(
-          "sidebar lside flex min-h-0 min-w-0 flex-none flex-col overflow-hidden border-r border-hair bg-chrome",
-          narrow ? "absolute inset-y-0 left-0 z-20 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.3)]" : "w-(--side-w)",
+    <div ref={frame} className="frame desk relative flex h-full min-w-0 flex-col overflow-hidden bg-chrome" data-narrow={narrow} data-main-wide={wide} style={columns}>
+      {/* The three columns side by side, above the frame's status bar: the bar runs the window's bottom under all of
+          them, as it did before v29p (the owner's footer). A narrow window's sidebar lies over the centre inside this
+          row, so it never reaches the bar. */}
+      <div className="desk-row relative flex min-h-0 min-w-0 flex-1">
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: The rows are native buttons; their keyboard activation emits this same click, which only closes the narrow overlay. */}
+        <aside
+          aria-label="Workspace"
+          className={cx(
+            "sidebar lside flex min-h-0 min-w-0 flex-none flex-col overflow-hidden border-r border-hair bg-chrome",
+            narrow ? "absolute inset-y-0 left-0 z-20 w-[min(18rem,100%)] [box-shadow:0_8px_24px_rgb(0_0_0/0.3)]" : "w-(--side-w)",
+          )}
+          hidden={!sideShown}
+          onClick={(event) => {
+            if (!narrow || !(event.target instanceof Element) || event.target.closest(".nav-item, .inbox-open, .lnav") === null) return;
+            setSidebarShown(false);
+            requestAnimationFrame(() => {
+              const body = frame.current?.querySelector<HTMLElement>(".body");
+              (body?.querySelector<HTMLElement>(".composer-input") ?? body)?.focus();
+            });
+          }}
+        >
+          <LeftSide onFold={() => setSidebarShown(false)} statusInFoot={false} />
+        </aside>
+        <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+          <TabBar
+            start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />}
+            end={hidden ? <SideToggle side="right" onClick={() => actions.setMainHidden(false)} /> : undefined}
+          />
+          <LocationBar view={view} />
+          <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
+            <Center view={view} onMain={focusMain} />
+          </div>
+        </main>
+        <aside aria-label="Main" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} hidden={hidden}>
+          <RightSide onFold={() => actions.setMainHidden(true)} />
+        </aside>
+        {/* The sidebar|centre boundary, straddling the column's border: drag it, arrow keys, double-click default. */}
+        {shown.sidebar && (
+          <PaneGutter
+            pane="sidebar"
+            label="왼쪽 사이드바"
+            edge="right"
+            width={fitted.sidebar}
+            max={maxOf("sidebar")}
+            anchor={{ left: fitted.sidebar - 12 }}
+            onWidth={resizeTo("sidebar")}
+            onReset={reset("sidebar")}
+            onFold={() => setSidebarShown(false)}
+          />
         )}
-        hidden={!sideShown}
-      >
-        <LeftSide onFold={() => setSidebarShown(false)} />
-      </aside>
-      <main aria-label="본문" className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
-        <TabBar
-          start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />}
-          end={hidden ? <SideToggle side="right" onClick={() => actions.setMainHidden(false)} /> : undefined}
-        />
-        <LocationBar view={view} />
-        <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
-          <Center view={view} onMain={focusMain} />
-        </div>
-      </main>
-      <aside aria-label="Main" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} hidden={hidden}>
-        <RightSide onFold={() => actions.setMainHidden(true)} />
-      </aside>
-      {/* The sidebar|centre boundary, straddling the column's border: drag it, arrow keys, double-click default. */}
-      {shown.sidebar && (
-        <PaneGutter
-          pane="sidebar"
-          label="왼쪽 사이드바"
-          edge="right"
-          width={fitted.sidebar}
-          max={maxOf("sidebar")}
-          anchor={{ left: fitted.sidebar - 12 }}
-          onWidth={resizeTo("sidebar")}
-          onReset={reset("sidebar")}
-          onFold={() => setSidebarShown(false)}
-        />
-      )}
-      {/* The centre|Main boundary; a widened Main has a fixed width, so it has none. */}
-      {shown.main && !wide && (
-        <PaneGutter
-          pane="main"
-          label="Main"
-          edge="left"
-          width={fitted.main}
-          max={maxOf("main")}
-          anchor={{ right: fitted.main - 12 }}
-          onWidth={resizeTo("main")}
-          onReset={reset("main")}
-          onFold={() => actions.setMainHidden(true)}
-        />
-      )}
+        {/* The centre|Main boundary; a widened Main has a fixed width, so it has none. */}
+        {shown.main && !wide && (
+          <PaneGutter
+            pane="main"
+            label="Main"
+            edge="left"
+            width={mainPixels}
+            max={maxOf("main")}
+            anchor={{ right: mainPixels - 12 }}
+            onWidth={resizeTo("main")}
+            onReset={reset("main")}
+            onFold={() => actions.setMainHidden(true)}
+          />
+        )}
+      </div>
+      {/* The owner's footer (2026-12-08, kept from before v29p): one 28 px status bar along the frame's bottom, holding the
+          frame's one connection, Health board and tailnet address. The left sidebar's foot above it keeps the brand, the
+          instance, the theme, the job list and settings, so nothing appears twice. */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy status bar's region label. */}
+      <footer className="statusbar flex h-7 min-w-0 flex-none items-center gap-4 overflow-hidden border-t border-hair bg-chrome px-3 font-mono text-xs leading-auto whitespace-nowrap text-mute" aria-label="상태 표시줄">
+        <Connection />
+        <Health />
+        <Tailnet />
+      </footer>
     </div>
   );
 }

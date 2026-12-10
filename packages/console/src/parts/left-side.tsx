@@ -1,7 +1,8 @@
 // v29p's left sidebar, the same on the desktop and in the phone's left drawer: a first row that switches between the
 // Inbox and the Ticket list (and folds the sidebar on the desktop), the Main row that opens Main in the centre, the list
-// itself under its name and count, and a foot with the brand, the theme, the instance and its connection, and the job
-// list and settings.
+// itself under its name and count, and a foot with the brand, the theme, the instance, the job list and settings. The
+// connection, the Health board and the address are the drawer foot's on the phone; the desktop keeps them in the frame's
+// status bar along its bottom, once, not in both (the owner's footer, kept from before v29p).
 
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
@@ -19,7 +20,16 @@ export const RAIL_BUTTON = "grid size-7 flex-none place-items-center rounded-sm 
 export const RAIL_TOP = "rail-top flex h-9 flex-none items-center gap-px border-b border-hair px-2 phone:h-11 phone:px-1";
 
 /** `heading`: the brand is the page's one `h1` on the desktop; the phone names the page in its tab bar instead. */
-export function LeftSide({ onFold, heading = "h1" }: { readonly onFold?: () => void; readonly heading?: "h1" | "p" }) {
+export function LeftSide({
+  onFold,
+  heading = "h1",
+  statusInFoot = true,
+}: {
+  readonly onFold?: () => void;
+  readonly heading?: "h1" | "p";
+  /** The connection, the Health board and the tailnet address in this foot, as the phone's drawer has them. */
+  readonly statusInFoot?: boolean;
+}) {
   const Brand = heading;
   const { state, actions } = useStore("frame", "view", "tabs", "tickets", "inbox-marks", "query", "theme");
   const dark = useMedia("(prefers-color-scheme: dark)");
@@ -86,11 +96,15 @@ export function LeftSide({ onFold, heading = "h1" }: { readonly onFold?: () => v
           </button>
         </div>
         <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
-          <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
-            <Connection />
-            <Health />
-            <Tailnet />
-          </span>
+          {statusInFoot ? (
+            <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
+              <Connection />
+              <Health />
+              <Tailnet />
+            </span>
+          ) : (
+            <span className="flex-1" />
+          )}
           <button type="button" className={cx(RAIL_BUTTON, "toggle-jobs")} title="작업 목록 (본문 탭)" aria-label="작업 목록" onClick={() => actions.open(JOBS)}>
             <Icon name="jobs" size={16} />
           </button>

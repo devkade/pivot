@@ -117,6 +117,8 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const atBottomRef = useRef(true);
   const keepRow = useRef<{ key: string; top: number }>(undefined);
   const restored = useRef(false);
+  // The anchor last measured while visible, with the offset and width it was measured at.
+  const reading = useRef<{ position: ScrollPosition; scrollTop: number; width: number }>({ position: { bottom: true }, scrollTop: 0, width: 0 });
   // The focused Report whose history is being read back; one walk at a time, and it stops when the focus changes.
   const reportPaging = useRef<ReportRef | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
@@ -127,6 +129,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     // A hidden region has no height: it is at no position, so what it last knew stands.
     if (scroller.clientHeight === 0) return;
     atBottomRef.current = atBottom(scroller);
+    if (rowsRef.current) reading.current = { position: anchorOf(scroller, rowsRef.current), scrollTop: scroller.scrollTop, width: scroller.clientWidth };
     if (bottomRef.current) bottomRef.current.hidden = atBottomRef.current;
   }
 
@@ -176,12 +179,35 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   });
   useEffect(() => actions.watch(mountedView), [actions, mountedView]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: This subtree lives for one view key, so `key` and `store` are fixed for it, and `updateBottom` and `restore` read only refs and their arguments.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const rows = rowsRef.current;
     if (!scroller || !rows) return;
+    // A transcript mounted hidden (a closed drawer) has no height to restore into: it restores, or follows the tail,
+    // the first time it is laid out. A scroll made just before it was hidden was never measured, so it stands as it is.
+    // A new width rewraps the rows above, so the line being read is put back in place.
+    const observer = new ResizeObserver(() => {
+      if (scroller.clientHeight === 0) return;
+      const { position, scrollTop, width } = reading.current;
+      const unmeasured = scroller.clientWidth === width && scroller.scrollTop !== scrollTop;
+      if (!restored.current) {
+        restored.current = true;
+        const saved = store.state.scroll.get(key);
+        store.state.scroll.delete(key);
+        restore(scroller, rows, saved);
+      } else if (atBottomRef.current && !unmeasured) scroller.scrollTop = scroller.scrollHeight;
+      else if (scroller.clientWidth !== width) restore(scroller, rows, position);
+      updateBottom(scroller);
+    });
+    observer.observe(scroller);
     return () => {
-      actions.rememberScroll(mountedView, anchorOf(scroller, rows));
+      observer.disconnect();
+      // The last visible anchor stands, since by cleanup the shell may be detached or laid out at a new width. Only a
+      // scroll at the measured width whose event has not fired yet is measured now.
+      const { scrollTop, width } = reading.current;
+      const pending = scroller.clientHeight > 0 && scroller.clientWidth === width && scroller.scrollTop !== scrollTop;
+      actions.rememberScroll(mountedView, pending ? anchorOf(scroller, rows) : reading.current.position);
       restored.current = false;
     };
   }, [actions, mountedView]);
@@ -189,7 +215,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const rows = rowsRef.current;
-    if (!scroller || !rows) return;
+    if (!scroller || !rows || scroller.clientHeight === 0) return;
     if (!restored.current) {
       restored.current = true;
       const saved = state.scroll.get(key);

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BODY_MIN, clampWidth, fitWidths, maxWidthFor, PANE_DEFAULT, PANE_MAX, PANE_MIN } from "../src/state/widths.ts";
+import { BODY_MIN, bodyWidthMain, clampWidth, fitWidths, maxWidthFor, PANE_DEFAULT, PANE_MAX, PANE_MIN } from "../src/state/widths.ts";
 
 const BOTH_SHOWN = { sidebar: true, main: true };
 
@@ -37,4 +37,19 @@ test("a boundary's ceiling is its own cap or what the room leaves after the othe
   assert.equal(maxWidthFor("main", PANE_DEFAULT, BOTH_SHOWN, 1440 - BODY_MIN), PANE_MAX.main, "at 1440 Main may take its own cap");
   assert.equal(maxWidthFor("sidebar", PANE_DEFAULT, BOTH_SHOWN, 400), PANE_MIN.sidebar, "a pane never gets a ceiling under its minimum");
   assert.equal(maxWidthFor("main", PANE_DEFAULT, { sidebar: false, main: true }, 700), PANE_MAX.main, "a hidden pane does not limit it");
+});
+
+test("Main opens on the body's width: half the room the left sidebar leaves, and the body keeps its own", () => {
+  // 1440 with the 248 px sidebar: 596 each, the two columns matching.
+  assert.equal(bodyWidthMain(1440, 248), 596);
+  assert.equal(1440 - 248 - bodyWidthMain(1440, 248), 596, "the body is the other half");
+  // A narrow window's sidebar lies over the centre, so Main keeps half the frame and the body the rest.
+  assert.equal(bodyWidthMain(800, 0), 400);
+  // Main's own cap: past 1240 of room the two stop matching, as far as a resize can go.
+  assert.equal(bodyWidthMain(1440, 200), PANE_MAX.main);
+  // The body reads at BODY_MIN before Main takes its half: at 900 wide the body keeps 330 and Main 322.
+  assert.equal(bodyWidthMain(900, 248), 322);
+  assert.equal(900 - 248 - bodyWidthMain(900, 248), BODY_MIN);
+  assert.equal(bodyWidthMain(700, 0), 350);
+  assert.equal(bodyWidthMain(500, 0), PANE_MIN.main, "Main never goes under its minimum, even on a window this small");
 });

@@ -34,6 +34,7 @@ const rows = ".sidebar .nav-item";
 test("every Ticket in flight is listed, Blocked then Attention first, each row saying its state in a word", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
+    await page.click(".left-tickets");
     await page.waitForSelector(`${rows}:has-text("Old and quiet")`);
     const listed = await page.$$eval(rows, (items) => items.map((item) => [item.querySelector(".nav-title")?.textContent, item.querySelector(".nav-word")?.textContent]));
     // All comes first (Main is the workspace sidebar's, not the list's), then the in-flight section.
@@ -50,6 +51,7 @@ test("the finished section counts every finished Ticket and shows them a page at
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   const finished = `${rows}[data-section="finished"]`;
   try {
+    await page.click(".left-tickets");
     await page.waitForSelector(".sidebar .nav-section-toggle >> text=종료 (45)");
     await page.click(".sidebar .nav-section-toggle");
     await page.waitForSelector(finished);

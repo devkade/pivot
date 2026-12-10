@@ -76,11 +76,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
   sidebar or Inbox overlay no longer reaches it (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
-- Enlarged Main again covers the body from the body's bar down to the status bar, and keeps the line being read: a
-  wider Main re-wraps every row, and the browser's own scroll anchoring cannot follow a scroller whose height changes,
-  so the shell puts the row at Main's top edge back where it was. Before this, Main landed in a second grid row below
-  the body, covering the window's bottom half and cutting the Workspace sidebar in half; the frame names each region's
-  cell again (`desktop.e2e.test.ts`; the row case is #334).
+- Main's sidebar is the body's width: the two columns beside the left sidebar split what it leaves in half, so Main's chat
+  reads at the width the document does, and the body never drops under its 330 px (a 900 px window gives it 330 and Main
+  322). Main's width is not a number until a person drags its boundary, and a double-click or Enter puts it back on the
+  body's width; 넓게 still widens it to 620 px or 46% of the window for one visit, beside the centre and with no
+  boundary, and the line being read at Main's top edge is kept because a re-wrapped column loses the browser's scroll
+  anchoring (#334) (`widths.test.ts`, `state.test.ts`, `resize.e2e.test.ts`, `desktop.e2e.test.ts`).
+- The console's desktop frame keeps its footer after v29p too: the same 28 px status bar runs the window's bottom under
+  all three columns with the connection, the Health board summary and the tailnet address, and v29p's sidebar foot keeps
+  the brand, the instance, the theme, the job list and settings, so nothing appears twice. A narrow window's sidebar lies
+  over the centre inside the columns and never over the bar (`desktop.e2e.test.ts`, `status.e2e.test.ts`; the phone's left
+  drawer keeps the connection in its own foot).
 - The console's desktop frame follows prototype v24p: the Workspace sidebar runs from the top down to the status bar
   and carries the brand, the Ticket search and a footer (job list, settings, theme, instance);
   the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The

@@ -78,7 +78,7 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
   try {
     await page.waitForSelector(".inbox-rows");
     // T2's blocking question keeps it in 정할 것, so its Report does not also take a row (one row per Ticket).
-    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1Executor가 답을 기다림", "새 도착1열어서 처리", "처리됨0"], "the blocking question and the one arrival are listed");
+    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1", "새 도착1", "처리됨0"], "the blocking question and the one arrival are listed");
     assert.equal(await page.locator('.inbox-report:has-text("벤치 B 62%")').count(), 1, "the progress Report is an arrival");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "the arrival is unread");
     await shot(page, "after-inbox");
@@ -103,7 +103,8 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     // 'Main 대화로' shows the arrival in Main and leaves the document open.
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
     await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
-    assert.equal(await doc.isVisible(), true, "the document stays where it was");
+    assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 1, "the document stays open in its tab");
+    assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "main", "Main is now the selected centre tab");
 
     await page.reload();
     await page.waitForSelector(".inbox-rows");
@@ -202,7 +203,7 @@ test("an arrival beyond Main's loaded window is read back into its document, the
     assert.match((await doc.textContent()) ?? "", /로드 창 밖 보고/, "the document read the Report back from Main's older history");
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
     await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="1"][data-report-focus]');
-    const card = page.locator('.conv[data-view="main"] .row.report[data-report-seq="1"]');
+    const card = page.locator('.center .conv[data-view="main"] .row.report[data-report-seq="1"]');
     assert.equal(await card.isVisible(), true, "Main shows the arrival it read back");
     assert.match((await card.textContent()) ?? "", /로드 창 밖 보고/, "it is the Report the Inbox named");
     const row = page.locator('.inbox-report:has-text("로드 창 밖 보고")');

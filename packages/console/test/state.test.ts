@@ -774,6 +774,7 @@ test("the columns' widths are kept for the next visit between their bounds; junk
   const { actions, store, stored } = harness();
   const heard: string[] = [];
   store.on("frame", () => heard.push("frame"));
+  assert.equal(store.state.mainWidth, undefined, "Main opens on the body's width, not on a number the shell picked");
   actions.setPaneWidth("sidebar", 300);
   actions.setPaneWidth("sidebar", 300);
   actions.setPaneWidth("main", 20);
@@ -790,6 +791,22 @@ test("the columns' widths are kept for the next visit between their bounds; junk
   stored.set("pivot.main.width", "999");
   const junk = initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null }));
   assert.deepEqual([junk.sidebarWidth, junk.mainWidth], [248, 620], "unreadable is the default, out of range is clamped");
+});
+
+test("a reset puts each column back to a first visit: the sidebar's default, and Main on the body's width again", () => {
+  const { actions, store, stored } = harness();
+  const heard: string[] = [];
+  store.on("frame", () => heard.push("frame"));
+  actions.setPaneWidth("sidebar", 320);
+  actions.setPaneWidth("main", 500);
+  actions.resetPaneWidth("sidebar");
+  actions.resetPaneWidth("main");
+  assert.deepEqual([store.state.sidebarWidth, store.state.mainWidth], [248, undefined]);
+  assert.equal(stored.has("pivot.main.width"), false, "Main's chosen width is forgotten, not saved as a number");
+  assert.equal(stored.get("pivot.sidebar.width"), "248");
+  assert.deepEqual(heard, ["frame", "frame", "frame", "frame"], "one emit per change");
+  actions.resetPaneWidth("main");
+  assert.equal(heard.length, 4, "a reset that changes nothing says nothing");
 });
 
 test("All shows the open Tickets' entries and never Main's: Main is read in its own sidebar", async () => {

@@ -145,9 +145,10 @@ export interface State {
   inboxListShown: boolean;
   sidebarHidden: boolean;
   // How wide each adjustable desktop column is, in px: the left sidebar and Main. Kept between visits; the shell fits
-  // them to the window (widths.ts), so a saved width never squeezes the body away.
+  // them to the window (widths.ts), so a saved width never squeezes the body away. Main's is `undefined` until a person
+  // drags its boundary: then it is the body's own width (widths.ts, `bodyWidthMain`).
   sidebarWidth: number;
-  mainWidth: number;
+  mainWidth: number | undefined;
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
   // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
@@ -210,7 +211,7 @@ export function initialState(saved: SavedChoices = {}): State {
     inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
-    mainWidth: clampWidth("main", saved.mainWidth ?? PANE_DEFAULT.main),
+    mainWidth: saved.mainWidth === undefined ? undefined : clampWidth("main", saved.mainWidth),
     query: "",
     paletteOpen: false,
     workspaceOpen: false,

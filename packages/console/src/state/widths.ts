@@ -26,6 +26,16 @@ export const MAIN_WIDE = 620;
 /** The room the body keeps to read and write in, whatever the panes ask for. */
 export const BODY_MIN = 330;
 
+/**
+ * Main's width when the person has not dragged it: the body's own, so Main's chat and the document beside it read at one
+ * width (the owner's rule, 2026-12-10). `frameWidth` and the left sidebar's width are what the frame has to give; the
+ * answer is half of the rest, kept above Main's minimum and never so wide that the body loses {@link BODY_MIN}.
+ */
+export function bodyWidthMain(frameWidth: number, sidebar: number): number {
+  const available = Math.max(PANE_MIN.main, Math.round(frameWidth - sidebar));
+  return Math.max(PANE_MIN.main, Math.min(PANE_MAX.main, Math.round(available / 2), available - BODY_MIN));
+}
+
 /** `width`, rounded and kept between the pane's minimum and maximum; a value that is not a number becomes the default. */
 export function clampWidth(pane: ResizablePane, width: number): number {
   const finite = Number.isFinite(width) ? width : PANE_DEFAULT[pane];

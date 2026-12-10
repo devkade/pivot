@@ -9,8 +9,12 @@ export function contentOf(kind: ShellKind, _state: State): HTMLElement | null {
   return document.querySelector(kind === "phone" ? ".phone-item" : ".body");
 }
 
-/** The centre's composer when its open tab has one (a new tab, the job list and a question have none), else Main's. */
+/** The active phone drawer's control, else the centre's composer or the desktop Main fallback. */
 export function inputOf(kind: ShellKind, state: State): HTMLElement | null {
+  if (kind === "phone" && state.drawer !== undefined) {
+    const drawer = document.getElementById(`phone-${state.drawer}`);
+    return drawer?.querySelector<HTMLElement>(".title-search, .composer-input") ?? drawer?.querySelector<HTMLElement>("button") ?? null;
+  }
   const centre = document.querySelector<HTMLElement>(`${kind === "phone" ? ".phone-item" : ".body"} .composer-input`);
   if (centre !== null || kind === "phone" || state.mainHidden) return centre;
   return document.querySelector(".mainbar .composer-input");

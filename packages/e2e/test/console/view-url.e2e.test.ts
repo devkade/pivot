@@ -35,6 +35,7 @@ test("an opened Ticket survives a reload, Back returns to Main and Forward to th
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.waitForFunction(() => document.title === "Main \u00b7 console-test");
+    await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.waitForSelector(T1);
     assert.equal(hashOf(page), "#/ticket/T1");
@@ -66,6 +67,7 @@ test("a pasted Ticket fragment opens that Ticket; an unknown one opens Main once
     await page.waitForFunction(() => location.hash === "#/main");
     assert.equal(await page.title(), "Main \u00b7 console-test");
     // Another view opened and drawn after the fallback: had the page kept asking for the unknown Ticket, it would have.
+    await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.waitForSelector(T1);
     assert.deepEqual(asked.filter((path) => path === "/api/tickets/nope"), ["/api/tickets/nope"], "asked once");

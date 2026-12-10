@@ -1,6 +1,6 @@
 // The Inbox's handling rules on the real page, against the fake core that keeps the marks: one row per Ticket in v29p's
 // bands (정할 것, 새 도착, 처리됨), a progress Report handled by opening its document, a result Report read but kept
-// until its document's 처리, the 처리됨 band with undo, and a question put away under 나중에. The owner asked for these
+// until its document's 확인함, the 처리됨 band with undo, and a question put away under 나중에. The owner asked for these
 // shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR).
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -50,7 +50,7 @@ const fixture = {
   },
 };
 
-test("the Inbox groups by Ticket, handles a progress Report by reading it, and a result one only by 처리", async () => {
+test("the Inbox groups by Ticket, handles a progress Report by reading it, and a result one by 확인함 without messaging Main", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
@@ -60,7 +60,7 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
     assert.match(bands, /정할 것2/, "the blocking question and the open one");
     assert.match(bands, /새 도착2/, "the two Reports");
-    assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.querySelector(".inbox-line span")?.textContent)), ["멈춤", "결정"], "the blocking question first");
+    assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-question"))), ["question:T3:q1", "question:T4:q2"], "the blocking question first");
 
     // A progress Report is handled by opening it, and only once its document draws it.
     await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
@@ -71,23 +71,27 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     // The 처리됨 band names how it was handled and undoes it; it comes back read.
     const handled = page.locator('.inbox-handled[data-inbox-handled="handled:T1"]');
     await handled.waitFor();
-    assert.match((await handled.textContent()) ?? "", /읽음 = 처리/);
+    assert.equal(await handled.getAttribute("data-how"), "read");
     await handled.getByRole("button", { name: /되돌리기/ }).click();
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 0);
     assert.match(await handledBand(), /처리됨0/);
     await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"][data-unread="1"]').count(), 0, "undo returns it read, not fresh");
 
-    // A result Report stays, read, until its document's 처리.
+    // A result Report stays, read, until its document's 확인함.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"][data-unread="1"]').length === 0);
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1, "a result Report stays after opening");
     assert.equal(await page.locator(".inbox-report .inbox-action").count(), 0, "a Report row has no 처리 of its own: the document holds it");
+    const sentBeforeRead = fixtureServer.sent.length;
+    const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/") && request.url().endsWith("/handle") && request.method() === "POST");
     await page.click(".location-bar .report-handle");
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"]').length === 0);
-    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /처리 버튼/);
-    assert.equal(await page.locator(".location-bar .report-handle").count(), 0, "a handled Report offers no second 처리");
+    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "read");
+    assert.equal((await handleRequest).postDataJSON().how, "read");
+    assert.equal(fixtureServer.sent.length, sentBeforeRead, "확인함 sends nothing to Main");
+    assert.equal(await page.locator(".location-bar .report-handle").count(), 0, "a handled Report offers no second 확인함");
     // The handled row keeps the Report's place: from the Ticket's session it opens the same document again.
     await page.click('.location-bar .report-action:has-text("Ticket 세션으로")');
     await page.waitForSelector('.conv[data-view="ticket:T2"]');
@@ -139,8 +143,8 @@ test("a follow-up from a Report's document handles that Report while another is 
 
     // Both leave: T2 because the follow-up handled it, T1 because opening a progress Report does.
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 2);
-    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /Main에 답장/, "the Report the follow-up was sent from is the one it handled");
-    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').textContent()) ?? "", /읽음 = 처리/, "the Report opened while Main was busy was handled by its own opening");
+    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "reply", "the follow-up handled its original Report");
+    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').getAttribute("data-how"), "read", "opening the progress Report handled it by reading");
   } finally {
     await context.close();
     await fixtureServer.close();
@@ -174,7 +178,7 @@ const sweepFixture = {
   ),
 } satisfies ConsoleFixture;
 
-test("a swept backlog's handled rows keep their height, truncate the id and order by Report at 1440 and 1280 (#401)", async () => {
+test("a swept backlog's handled rows fit their content and order by Report at 1440 and 1280 (#401)", async () => {
   const fixtureServer = await startConsole(sweepFixture);
   try {
     for (const viewport of [
@@ -204,17 +208,13 @@ test("a swept backlog's handled rows keep their height, truncate the id and orde
         for (const [index, fit] of fits.entries()) assert.ok(fit.row + 0.5 >= fit.content, `row ${index} is tall enough for its lines`);
 
         const metas = await page.locator(".inbox-handled .inbox-meta").evaluateAll((nodes) =>
-          nodes.map((node) => {
-            const id = node.querySelector("span");
-            return {
-              height: node.getBoundingClientRect().height,
-              idWidth: id?.getBoundingClientRect().width ?? 0,
-              idScroll: id?.scrollWidth ?? 0,
-            };
-          }),
+          nodes.map((node) => ({ height: node.getBoundingClientRect().height, overflow: getComputedStyle(node).overflowX, ellipsis: getComputedStyle(node).textOverflow })),
         );
-        for (const meta of metas) assert.ok(meta.height < 20, "the meta line stays one line");
-        assert.ok(metas.every((meta) => meta.idScroll > meta.idWidth), "a 16-character id ellipsizes instead of wrapping under the button");
+        for (const meta of metas) {
+          assert.ok(meta.height < 20, "the meta line stays one line");
+          assert.equal(meta.overflow, "hidden", "long metadata stays within its row");
+          assert.equal(meta.ellipsis, "ellipsis", "long metadata is visibly truncated");
+        }
         assert.deepEqual(
           await page.locator(".inbox-handled").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-handled"))),
           SWEEP_ROWS.map((row) => `handled:${row.ticketId}`),
