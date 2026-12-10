@@ -87,32 +87,41 @@ export function LeftSide({
         <div className="lscroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">{inbox ? <InboxList /> : <TicketList />}</div>
       </div>
       <footer className="lfoot side-foot grid flex-none gap-px border-t border-hair px-2 pt-1 pb-2">
-        <div className="brandrow flex h-7 items-center gap-2 pl-2">
+        {/* One line: the brand and the instance on the left, the theme and settings on the right. The phone's drawer adds
+            the connection, the Health board summary and the address, which take a row of their own there. */}
+        <div className="brandrow flex h-8 items-center gap-2 pl-2">
           <span className="brand-logo grid size-4 flex-none place-items-center rounded-sm bg-brand text-on-brand" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="size-2.5 fill-current" aria-hidden="true"><path d="M5 5h6v14H5zM13 5h6v6h-6z" /></svg>
           </span>
           <Brand className="brand m-0 text-sm font-semibold text-ink">Pivot</Brand>
           <Identity />
+          <span className="flex-1" />
+          {statusInFoot ? null : (
+            <>
+              <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
+                <Icon name={dark ? "sun" : "moon"} />
+              </button>
+              <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
+                <Icon name="settings" size={16} />
+              </button>
+            </>
+          )}
         </div>
-        <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
-          {statusInFoot ? (
+        {statusInFoot ? (
+          <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
             <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
               <Connection />
               <Health />
               <Tailnet />
             </span>
-          ) : (
-            <span className="flex-1" />
-          )}
-          {/* The theme and settings sit together at the foot's right end; the job list is the right sidebar's own tab
-              now, so its icon is not here. */}
-          <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
-            <Icon name={dark ? "sun" : "moon"} />
-          </button>
-          <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
-            <Icon name="settings" size={16} />
-          </button>
-        </div>
+            <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
+              <Icon name={dark ? "sun" : "moon"} />
+            </button>
+            <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
+              <Icon name="settings" size={16} />
+            </button>
+          </div>
+        ) : null}
       </footer>
     </>
   );

@@ -61,6 +61,25 @@ const mainReadingRow = (page: Page) =>
     return [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1)?.getAttribute("data-row-key");
   }, MAIN_CONV);
 
+test("the sidebar foot keeps the brand, the instance, the theme and settings on one line", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    await page.waitForSelector(".lfoot .brand");
+    const centers = await page.evaluate(() => {
+      const center = (selector: string) => {
+        const rect = document.querySelector(selector)!.getBoundingClientRect();
+        return Math.round(rect.top + rect.height / 2);
+      };
+      return [".lfoot .brand", ".lfoot .identity", ".lfoot .toggle-theme", ".lfoot .toggle-settings"].map(center);
+    });
+    assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, `one line, not stacked: ${centers.join(", ")}`);
+    assert.equal(await page.locator(".lfoot .wsrow").count(), 0, "the desktop's foot is a single row");
+    assert.equal(await page.locator(".lfoot .toggle-jobs").count(), 0, "and carries no job icon");
+  } finally {
+    await context.close();
+  }
+});
+
 for (const viewport of [WIDE, LAPTOP]) {
   test(`${viewport.width} wide: Main opens as a centre tab and the new-tab button opens a new document`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);

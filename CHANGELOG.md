@@ -35,6 +35,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
+  right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
+  the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
+  connection, the Health board summary and the address).
+
 - The right sidebar splits the way the left one does: its first row switches between **Main** and the **job list**, and the
   job list no longer opens as a body tab. The palette's 작업 목록 row shows that sidebar on 작업, and the choice is kept
   between visits (`pivot.right.view`). The left sidebar's foot gives up its job icon and puts the theme next to settings at
