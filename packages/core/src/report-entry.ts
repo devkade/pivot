@@ -1,6 +1,6 @@
 import type { ReportSurface } from "@pivot/extension-api";
 import type { ConversationEntry } from "./api.ts";
-import { readInterviewSurface } from "./interview-surface.ts";
+import { lowerInterviewSurface, readInterviewSurface } from "./interview-surface.ts";
 import { readReportPicture } from "./report-picture.ts";
 import { tryLowerReportSurface } from "./report-surface.ts";
 import { inspectSurface, SURFACE_ID } from "./surface-schema.ts";
@@ -49,6 +49,25 @@ function legacySurface(data: { readonly ticketId: unknown; readonly seq: unknown
   }
 }
 
+/** Plain and pre-Interview questions use the same answer surface; never invent choices from prose. */
+function legacyInterview(data: unknown): ReportSurface | undefined {
+  if (!isRecord(data) || data.interview !== undefined || typeof data.ticketId !== "string" || typeof data.opened !== "string" || typeof data.seq !== "number") return undefined;
+  const text = typeof data.question === "string" ? data.question : data.state === "blocked" && typeof data.text === "string" ? data.text : undefined;
+  if (text === undefined || text.trim() === "") return undefined;
+  const blocking = data.blocking === true || data.state === "blocked";
+  try {
+    return lowerInterviewSurface({
+      ticketId: data.ticketId,
+      seq: data.seq,
+      interview: { questions: [{ text, kind: "text", input: "long", blocking }] },
+      questions: [{ id: data.opened, blocking }],
+    });
+  } catch {
+    // Keep the old text fallback for a legacy implicit question too large for the surface contract.
+    return undefined;
+  }
+}
+
 /**
  * The Report a stored entry serves. A record with no surface is a Report from before surfaces existed and is lowered
  * here, so the page has one way to draw it. A record whose stored surface no longer reads is not regenerated: it is
@@ -69,7 +88,7 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
   if (typeof state !== "string" || typeof text !== "string") return {};
   const drawn = readReportPicture(picture);
   const pictureUnreadable = drawn === undefined ? unreadablePictureType(picture) : undefined;
-  const asked = readInterviewSurface(interview);
+  const asked = readInterviewSurface(interview) ?? legacyInterview(data);
   const hasSurface = surface !== undefined;
   const inspected = hasSurface ? inspectSurface(surface, "report") : undefined;
   const stored = inspected !== undefined && "surface" in inspected ? inspected.surface : undefined;

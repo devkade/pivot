@@ -251,6 +251,8 @@ export type QuestionState = {
   options?: { key: string; label: string; result: string; recommended?: boolean }[];
   input?: "short" | "long" | "number" | "date";
   interviewId?: string;
+  // The latest Report carrying this question's answer surface; absent on older records, where `seq` is its origin.
+  surfaceSeq?: number;
 };
 
 type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };

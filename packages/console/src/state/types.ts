@@ -131,6 +131,7 @@ export interface Entry {
 
 export interface Question {
   readonly id?: string;
+  readonly reportSeq?: number;
   readonly text?: string;
   readonly blocking?: boolean;
   readonly askedAt: number;

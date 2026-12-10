@@ -15,13 +15,14 @@ import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
 import { stateLabel } from "../state/tools.ts";
-import type { SurfaceComponent, View } from "../state/types.ts";
+import type { Picture, SurfaceComponent, View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
 import { Icon } from "./icons.tsx";
-import { INTERVIEW_CATALOG, INTERVIEW_REGISTRY, openQuestions as stillOpen } from "./interview.tsx";
+import { answerText, DECLINE_OPTION, INTERVIEW_CATALOG, INTERVIEW_REGISTRY, openQuestions as stillOpen } from "./interview.tsx";
 import { asText, isRecord, readSurface, resolve, type Surface } from "./surface.tsx";
 import { ReportContent } from "./transcript.tsx";
+import { ReportPicture, type ReadFile } from "./picture.tsx";
 
 type ReportView = View & { kind: "report" };
 
@@ -74,11 +75,11 @@ function answersOf(questions: readonly SurfaceComponent[], draft: { readonly pic
   const own = questions
     .map((question) => {
       const id = asText(question.questionId);
-      return { questionId: id, text: draft.picks[id]?.label ?? (draft.texts[id] ?? "").trim() };
+      return { questionId: id, text: answerText({ choice: draft.picks[id], text: draft.texts[id] ?? "" }) };
     })
     .filter((answer) => answer.text !== "");
   const last = own.at(-1);
-  return own.map((answer) => (answer === last && extra !== "" ? { ...answer, text: `${answer.text} · ${extra}` } : answer));
+  return own.map((answer) => (answer === last && extra !== "" ? { ...answer, text: `${answer.text} / 추가 의견: ${extra}` } : answer));
 }
 
 /** True when every required open question has an answer and at least one does. */
@@ -153,7 +154,9 @@ function useAnswer(view: ReportView, surface: Surface | undefined, openList: rea
 }
 
 /** The options of one question (v29p's `.q`): native radios, so arrows move between them and the composer sends. */
-function QuestionBlock({ surface, question, index, count, closed, draft }: {
+function QuestionBlock({ surface, question, index, count, closed, draft, ticketId, readFile }: {
+  readonly ticketId: string;
+  readonly readFile: ReadFile;
   readonly surface: Surface;
   readonly question: SurfaceComponent;
   readonly index: number;
@@ -177,60 +180,64 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
       <h3 className="m-0 text-base font-semibold text-ink">{text}</h3>
       {Array.isArray(options) ? (
         <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
-          {options.map((option, at) => {
+          {[...options, DECLINE_OPTION].map((option, at) => {
             if (!isRecord(option)) return null;
             const key = asText(option.key);
             const label = asText(option.label);
             const result = asText(option.result);
             const checked = picked?.key === key;
             return (
-              <label
-                // biome-ignore lint/suspicious/noArrayIndexKey: options are positional in the source.
-                key={at}
-                data-interview-option={key}
-                data-selected={checked ? "1" : undefined}
-                className={cx("interview-option opt relative flex items-start gap-3 rounded-sm px-2 py-2 phone:min-h-(--target) has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand", checked ? (closed ? "bg-[color-mix(in_oklch,var(--ok)_12%,transparent)]" : "bg-[color-mix(in_oklch,var(--brand)_14%,transparent)]") : !locked && "hover:bg-block", locked ? "cursor-default" : "cursor-pointer")}
-              >
-                {/* The real radio stays underneath for the keyboard and the form; the ring beside it is what shows. */}
-                <input
-                  type="radio"
-                  className="peer pointer-events-none absolute opacity-0"
-                  name={name}
-                  value={key}
-                  checked={checked}
-                  disabled={locked}
-                  onChange={() => draft.choose(id, { key, label })}
-                />
-                <span
-                  className={cx(
-                    "radio relative mt-0.5 size-4 flex-none rounded-full [box-shadow:inset_0_0_0_1px_var(--line)] peer-checked:after:absolute peer-checked:after:inset-1 peer-checked:after:rounded-full",
-                    closed ? "peer-checked:[box-shadow:inset_0_0_0_2px_var(--ok)] peer-checked:after:bg-ok" : "peer-checked:[box-shadow:inset_0_0_0_2px_var(--brand)] peer-checked:after:bg-brand",
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="flex min-w-0 flex-col">
-                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
-                    {label}
-                    {option.recommended === true ? <span className={cx(CHIP, "bg-block text-brand")}>권장</span> : null}
+              // biome-ignore lint/suspicious/noArrayIndexKey: options are positional in the source.
+              <div key={at} className="flex flex-col gap-1">
+                <label
+                  data-interview-option={key}
+                  data-selected={checked ? "1" : undefined}
+                  className={cx("interview-option opt relative flex items-start gap-3 rounded-sm px-2 py-2 phone:min-h-(--target) has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-brand", checked ? (closed ? "bg-[color-mix(in_oklch,var(--ok)_12%,transparent)]" : "bg-[color-mix(in_oklch,var(--brand)_14%,transparent)]") : !locked && "hover:bg-block", locked ? "cursor-default" : "cursor-pointer")}
+                >
+                  {/* The real radio stays underneath for the keyboard and the form; the ring beside it is what shows. */}
+                  <input
+                    type="radio"
+                    className="peer pointer-events-none absolute opacity-0"
+                    name={name}
+                    value={key}
+                    checked={checked}
+                    disabled={locked}
+                    onChange={() => draft.choose(id, { key, label })}
+                  />
+                  <span
+                    className={cx(
+                      "radio relative mt-0.5 size-4 flex-none rounded-full [box-shadow:inset_0_0_0_1px_var(--line)] peer-checked:after:absolute peer-checked:after:inset-1 peer-checked:after:rounded-full",
+                      closed ? "peer-checked:[box-shadow:inset_0_0_0_2px_var(--ok)] peer-checked:after:bg-ok" : "peer-checked:[box-shadow:inset_0_0_0_2px_var(--brand)] peer-checked:after:bg-brand",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+                      {label}
+                      {option.recommended === true ? <span className={cx(CHIP, "bg-block text-brand")}>권장</span> : null}
+                    </span>
+                    {result === "" ? null : <span className="text-sm text-mute">{result}</span>}
                   </span>
-                  {result === "" ? null : <span className="text-sm text-mute">{result}</span>}
-                </span>
-              </label>
+                </label>
+                {isRecord(option.preview) && typeof option.preview.type === "string" ? <ReportPicture picture={option.preview as unknown as Picture} ticketId={ticketId} readFile={readFile} /> : null}
+              </div>
             );
           })}
         </div>
-      ) : (
+      ) : null}
+      <label className="flex flex-col gap-1 text-xs text-mute">
+        {Array.isArray(options) ? "추가 의견" : "직접 입력"}
         <textarea
           className="answer-text block min-h-14 w-full resize-y rounded-sm bg-paper px-2 py-1 text-sm leading-5 text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] placeholder:text-faint focus:outline-2 focus:outline-brand disabled:text-mute"
           data-interview-text={id}
-          aria-label={text}
+          aria-label={Array.isArray(options) ? `${text} 추가 의견` : text}
           rows={2}
           value={draft.texts[id] ?? ""}
-          placeholder="답을 적어 주세요"
+          placeholder={Array.isArray(options) ? "추가 의견" : "답을 적어 주세요"}
           disabled={locked}
           onChange={(event) => draft.type(id, event.target.value)}
         />
-      )}
+      </label>
     </section>
   );
 }
@@ -357,7 +364,7 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
           <span className="mt-0.5 flex-none text-warn"><Icon name="warn" size={18} /></span>
           <span className="flex flex-col">
             <strong className="font-semibold text-warn">읽음 ≠ 답변</strong>
-            <span className="text-ink">확인함으로 닫을 수 없습니다. 하나를 고르고 아래에서 보내 주세요.</span>
+            <span className="text-ink">확인함으로 닫을 수 없습니다. 질문에 답하고 아래에서 보내 주세요.</span>
           </span>
         </div>
       ) : null}
@@ -371,6 +378,8 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
               count={questions.length}
               closed={!draft.open.includes(question)}
               draft={draft}
+              ticketId={view.ticketId}
+              readFile={readFile}
             />
           ))
         : null}

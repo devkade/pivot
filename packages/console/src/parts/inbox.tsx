@@ -71,7 +71,7 @@ export function InboxList() {
   const reportView = (ticketId: string, seq: number | undefined): View | undefined => (seq === undefined ? undefined : { kind: "report", ticketId, seq });
 
   const questionView = (row: InboxQuestionRow): View => {
-    const seq = askingReportSeq(mainEntries, row.ticket.ticketId, row.question.id);
+    const seq = row.question.reportSeq ?? askingReportSeq(mainEntries, row.ticket.ticketId, row.question.id);
     return seq === undefined ? { kind: "ticket", id: row.ticket.ticketId } : { kind: "report", ticketId: row.ticket.ticketId, seq };
   };
 
@@ -165,6 +165,16 @@ export function InboxList() {
           {group.attention > 0 ? <span className="inbox-attention-count">{`${aside ? "나중에" : "답 필요"} ${group.attention}`}</span> : null}
           {group.unread > 0 ? <span className="inbox-unread-count text-brand">{`안 읽음 ${group.unread}`}</span> : null}
         </div>
+        {!open && group.questions.length > 0 && (
+          <div className="inbox-collapsed-questions flex flex-col gap-1 px-2 pb-1">
+            {group.questions.map((row) => (
+              <button key={row.id} type="button" className="inbox-question-preview min-h-8 rounded-sm px-2 py-1 text-left text-sm text-ink hover:bg-block phone:min-h-(--target)" onClick={() => actions.open(questionView(row))}>
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{row.question.text ?? "답을 기다리는 질문"}</span>
+                <span className="text-xs text-brand">답변하기 →</span>
+              </button>
+            ))}
+          </div>
+        )}
         {open && (
           <div className="inbox-ticket-items ml-2 border-l border-hair pl-1">
             {group.questions.map((row) => question(row, aside ? "aside" : row.question.blocking ? "stop" : "decide"))}

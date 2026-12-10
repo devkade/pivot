@@ -46,10 +46,15 @@ function textOf(surface: Surface, component: SurfaceComponent, prop: string): st
   return asText(resolve(surface, component[prop]));
 }
 
-/** What the Executor reads for one question: the typed words, else the picked option's label. */
-const answerText = (entry: InterviewDraftEntry | undefined): string => {
+/** The empty key cannot collide with the model's nonempty option keys. */
+export const DECLINE_OPTION = { key: "", label: "선택 안함", result: "" };
+
+/** Preserve a deliberate pick and its comment, while accepting free-text-only answers. */
+export const answerText = (entry: InterviewDraftEntry | undefined): string => {
   if (entry === undefined) return "";
-  return entry.text.trim() !== "" ? entry.text.trim() : (entry.choice?.label ?? "");
+  const text = entry.text.trim();
+  if (entry.choice === undefined) return text;
+  return `선택: ${entry.choice.label}${text === "" ? "" : ` / 추가 의견: ${text}`}`;
 };
 
 /**
@@ -91,7 +96,7 @@ function Options({ surface, component, context }: { readonly surface: Surface; r
   const disabled = context.phase === "sending" || context.phase === "sent";
   return (
     <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={textOf(surface, component, "text")}>
-      {options.map((option, index) => {
+      {[...options, DECLINE_OPTION].map((option, index) => {
         if (!isRecord(option)) return null;
         const key = asText(option.key);
         const label = asText(option.label);
@@ -136,7 +141,7 @@ function Options({ surface, component, context }: { readonly surface: Surface; r
 /** The typed half of one question, always available beside a choice. */
 function Input({ component, context, questionId, label }: { readonly component: SurfaceComponent; readonly context: InterviewContext; readonly questionId: string; readonly label?: string }) {
   const prefix = useId();
-  const hint = asText(component.input);
+  const hint = label === "추가 의견" ? "short" : asText(component.input);
   const value = context.draft[questionId]?.text ?? "";
   const disabled = context.phase === "sending" || context.phase === "sent";
   const common = {
@@ -172,7 +177,7 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
       ) : kind === "choice" ? (
         <>
           <Options surface={surface} component={component} context={context} />
-          <Input component={component} context={context} questionId={id} label="직접 입력" />
+          <Input component={component} context={context} questionId={id} label="추가 의견" />
         </>
       ) : (
         <Input component={component} context={context} questionId={id} />
@@ -402,8 +407,8 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
       phase={phase}
       ticketId={ticketId}
       readFile={readFile}
-      onChoose={(questionId, choice) => edit((current) => ({ ...current, [questionId]: { choice, text: "" } }))}
-      onText={(questionId, text) => edit((current) => ({ ...current, [questionId]: { text } }))}
+      onChoose={(questionId, choice) => edit((current) => ({ ...current, [questionId]: { choice, text: current[questionId]?.text ?? "" } }))}
+      onText={(questionId, text) => edit((current) => ({ ...current, [questionId]: { ...current[questionId], text } }))}
       onSubmit={submit}
       onRetry={retry}
       formRef={formRef}

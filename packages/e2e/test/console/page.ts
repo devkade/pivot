@@ -78,7 +78,7 @@ export interface FakeTicket {
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;
   /** Its open questions, oldest first, as the core lists them. */
-  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number; readonly reportSeq?: number }[];
   /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
 }

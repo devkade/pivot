@@ -113,6 +113,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
               questions: interview.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);
                 if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+                item.surfaceSeq = seq;
                 return { id: item.id, blocking: item.blocking };
               }),
             }),

@@ -98,10 +98,10 @@ const submitButton = (root: ReturnType<typeof render>) => {
 
 test("the card draws the title, every question and option, the recommended mark and the free-text field", () => {
   const root = render();
-  for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "즉시 배포", "release/0.4", "안정 버전 유지", "추천", "필수", "릴리스 노트에 남길 한 줄은?", "직접 입력", "답변 보내기"]) {
+  for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "즉시 배포", "release/0.4", "안정 버전 유지", "추천", "필수", "릴리스 노트에 남길 한 줄은?", "선택 안함", "추가 의견", "답변 보내기"]) {
     assert.match(root.textContent, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `the card draws ${text}`);
   }
-  assert.equal(tagged(root, "interview-option").length, 2, "both options are rows");
+  assert.equal(tagged(root, "interview-option").length, 3, "both options plus the automatic decline row");
   assert.equal(walk(root).filter((node) => node.tagName === "textarea").length, 1, "a long text question is a textarea");
   assert.match(root.textContent, /필수 질문에 답해 주세요: 어느 브랜치로 머지할까요\?/, "an empty draft names the required question");
   assert.equal(submitButton(root).props.disabled, true);
@@ -120,6 +120,14 @@ test("choosing an option marks it and enables submit; the required question deci
   assert.ok(selected !== undefined);
   assert.match(selected.className, /border-brand/, "the chosen row is marked");
   assert.equal(submitButton(picked).props.disabled, false, "a required choice answered is enough");
+});
+
+test("a choice keeps its comment, a decline is an answer, and text without a pick remains valid", () => {
+  assert.equal(part.answerText({ choice: { key: "b", label: "release" }, text: " note " }), "선택: release / 추가 의견: note");
+  assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "alternative" }), "선택: 선택 안함 / 추가 의견: alternative");
+  assert.equal(part.answerText({ text: " direct " }), "direct");
+  const root = render({ draft: { q7: { choice: part.DECLINE_OPTION, text: "" } } });
+  assert.equal(submitButton(root).props.disabled, false);
 });
 
 test("a required question left open keeps submit disabled and names it", () => {

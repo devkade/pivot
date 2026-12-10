@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
+  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
+  Interview surface instead of landing only on a Ticket session. Choice questions show previews, a none-of-these
+  row and an independent additional-comment field (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
+  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
 - Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
   tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
   latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded

@@ -309,6 +309,8 @@ export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "compl
 /** An open question of a Ticket (S5). */
 export interface QuestionView {
   readonly id: string;
+  /** The Report carrying its answer surface, even when Main's current page has not loaded that entry. */
+  readonly reportSeq?: number;
   readonly text: string;
   readonly blocking: boolean;
   /** Milliseconds since the Unix epoch. */
