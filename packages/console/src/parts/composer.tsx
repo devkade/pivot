@@ -214,12 +214,15 @@ function Destination({ view, inputId, input, actions, state }: {
   const ticket = ticketOf(state, view);
   const question = answeringQuestion(state, view);
   const choice = ticket && question?.id ? state.answerChoices.get(answerChoiceKey(ticket.ticketId, question.id)) : undefined;
+  const hasQuestions = (ticket?.questions?.length ?? 0) > 0;
+  const recipient = question ? "ticket" : to.to;
+  const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
   // The recipient pill shares the model toolbar on both shells, leaving the writing row clear. A transparent native select
   // retains the platform's picker and keyboard behavior while the visible face matches the other compact controls.
   return (
     <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1">
       {slash.menu}
-      <label className="composer-label sr-only" htmlFor={inputId}>{question ? "질문에 답변 → Executor" : to.label}</label>
+      <label className="composer-label sr-only" htmlFor={inputId}>{question ? "이 Ticket의 Executor에게" : to.label}</label>
       {chips && !question ? (
         <div className="composer-head flex flex-wrap items-center gap-2">
           <button
@@ -234,18 +237,6 @@ function Destination({ view, inputId, input, actions, state }: {
           {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${ticketOf(state, view)?.displayId ?? "Ticket"} · Report #${view.seq}`}</span> : null}
         </div>
       ) : null}
-      {ticket && (ticket.questions?.length ?? 0) > 0 ? (
-        <div className="composer-answer flex min-w-0 items-center gap-2 text-xs text-brand">
-          <label className="min-w-0 flex-1 truncate">{question ? "답변 중: " : "일반 메시지 · "}
-            <select className="answer-target max-w-full bg-transparent text-ink" aria-label="답변할 질문" value={question?.id ?? ""} onChange={({ currentTarget }) => actions.selectAnswer(ticket.ticketId, currentTarget.value || null)}>
-              <option value="">일반 메시지</option>
-              {(ticket.questions ?? []).filter((item) => item.id).map((item) => <option key={item.id} value={item.id}>{item.text ?? item.id}</option>)}
-            </select>
-          </label>
-          {choice ? <span className="answer-picked max-w-28 truncate">{choice.label}</span> : null}
-          {question ? <button type="button" className="answer-cancel flex-none px-2 phone:min-h-(--target) phone:min-w-(--target)" onClick={() => actions.selectAnswer(ticket.ticketId, null)}>취소</button> : null}
-        </div>
-      ) : null}
       <p className="composer-note m-0 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
       <div className="cmp-row flex items-end gap-1">
         <textarea
@@ -254,7 +245,7 @@ function Destination({ view, inputId, input, actions, state }: {
           id={inputId}
           rows={1}
           aria-describedby={view.kind === "report" && !question ? `${inputId}-ref` : undefined}
-          placeholder={question ? "답변 또는 추가 의견을 입력하세요" : to.placeholder}
+          placeholder={view.kind === "report" && question ? "메시지를 입력하세요" : to.placeholder}
           readOnly={sending}
           {...slash.field}
           onInput={({ currentTarget }) => {
@@ -275,27 +266,31 @@ function Destination({ view, inputId, input, actions, state }: {
         </button>
       </div>
       <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
-        {view.kind === "ticket" ? (
+        {view.kind === "ticket" || (view.kind === "report" && hasQuestions) ? (
           <label className="composer-recipient relative flex h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus">
-            <span aria-hidden="true">{to.to === "ticket" ? "Executor" : "Main"}</span>
+            <span aria-hidden="true">{recipient === "ticket" ? "Executor" : "Main"}</span>
             <span aria-hidden="true">⌄</span>
             <select
               className="recipient-select absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
               aria-label="받는 대상"
-              value={to.to}
-              disabled={!to.switchable}
+              value={recipientMode}
+              disabled={view.kind === "ticket" && !to.switchable}
               onChange={({ currentTarget }) => {
-                if (currentTarget.value !== to.to) actions.toggleTarget(view);
+                const mode = currentTarget.value;
+                if (ticket && hasQuestions) actions.selectAnswer(ticket.ticketId, mode === "ticket" ? undefined : null);
+                const target = mode === "main" ? "main" : "ticket";
+                if (view.kind === "ticket" && target !== to.to) actions.toggleTarget(view);
               }}
             >
               <option value="ticket">Executor</option>
+              {view.kind === "ticket" && hasQuestions ? <option value="ticket-message">Executor · 일반 메시지</option> : null}
               <option value="main">Main</option>
             </select>
           </label>
         ) : null}
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
         <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
-          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? " \u00b7 이 질문에 답변합니다" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
+          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
         <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono, view.kind === "ticket" && "phone:order-last phone:basis-full phone:empty:hidden")}>{state.errors.get(key)}</span>
       </div>

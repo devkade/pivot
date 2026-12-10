@@ -32,6 +32,7 @@ interface InterviewContext {
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
   readonly onChoose: (questionId: string, option: { readonly key: string; readonly label: string }) => void;
+  readonly onFocusQuestion: ((questionId: string) => void) | undefined;
 }
 function Question({ surface, component, context }: ComponentProps<InterviewContext>) {
   const prefix = useId();
@@ -40,7 +41,7 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
   const options = resolve(surface, component.options);
   const closed = context.answered.has(id) || (context.open !== undefined && !context.open.has(id));
   return (
-    <section className="interview-question flex flex-col gap-2" data-interview-question={id}>
+    <section className="interview-question flex flex-col gap-2 rounded-sm" data-interview-question={id} tabIndex={closed ? undefined : 0} aria-label={text} onFocus={() => { if (!closed) context.onFocusQuestion?.(id); }}>
       <p className="m-0 text-sm text-ink">{text}{component.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>
       {closed ? <span className="text-xs text-ok">답변함</span> : Array.isArray(options) && options.length > 0 ? (
         <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
@@ -89,7 +90,7 @@ export const INTERVIEW_REGISTRY: SurfaceRegistry<InterviewContext> = {
   AnswerState: { props: ["state", "answeredAt", "by"], draw: AnswerState },
   Submit: { props: ["label", "enabled"], draw: () => null },
 };
-export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose }: {
+export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
   readonly messages: SurfaceMessages | undefined;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
@@ -98,12 +99,13 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
   readonly ticketId?: string | undefined;
   readonly readFile?: ReadFile | undefined;
   readonly onChoose: InterviewContext["onChoose"];
+  readonly onFocusQuestion?: (questionId: string) => void;
   readonly onText?: (questionId: string, text: string) => void;
   readonly onSubmit?: () => void;
   readonly onRetry?: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
-  return <div className="interview-form flex flex-col gap-2 rounded-sm border border-hair bg-paper px-3 py-2"><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ draft, open, answered, phase, ticketId, readFile, onChoose }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
+  return <div className="interview-form flex flex-col gap-2 rounded-sm border border-hair bg-paper px-3 py-2"><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
 }
 export function InterviewCard({ messages, open, ticketId, readFile }: {
   readonly messages: SurfaceMessages | undefined;
@@ -121,5 +123,5 @@ export function InterviewCard({ messages, open, ticketId, readFile }: {
     return [id, { ...(choice ? { choice } : {}), text: "" }];
   }));
   const sending = ticketId !== undefined && [...state.sending].some((key) => key === `ticket:${ticketId}` || key.startsWith(`report:${ticketId}:`));
-  return <InterviewForm messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice); }} />;
+  return <InterviewForm messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onFocusQuestion={(id) => { if (ticketId) actions.selectAnswer(ticketId, id); }} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice); }} />;
 }

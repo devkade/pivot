@@ -8,8 +8,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
-  the Ticket or Report chat composer, switch questions, or cancel to send a normal message; choices and comments keep
-  the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
+  the normal Ticket or Report chat composer, without an answering banner. A staged choice or the last focused question
+  selects the target; otherwise the latest open question is answered. The Ticket recipient menu offers a normal Executor message
+  instead. Choices and comments keep the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
   selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
   cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
   `composer-destination.e2e.test.ts`).

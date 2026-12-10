@@ -131,7 +131,7 @@ for (const { viewport, name } of viewports) {
         assert.deepEqual(answerBodies(server.sent)[0]!.answers, ["q1"]);
         assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 전체 142건 / 추가 의견: 부록에는 연도별로 묶어 주세요.");
         assert.deepEqual(handles, [], "the other question keeps the Report open");
-        await page.selectOption(`${DOC} .answer-target`, "q2");
+        await page.focus(`${DOC} [data-interview-question="q2"]`);
         await page.fill(`${DOC} .composer-input`, "2019년부터");
         await page.press(`${DOC} .composer-input`, "Enter");
         await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · Main에 확인 알림 없음");
@@ -153,7 +153,7 @@ test("a Report choice can be declined with its comment in chat", async () => {
       await page.check(`${DOC} [data-interview-option=""] input`);
       await page.fill(`${DOC} .composer-input`, "다른 범위를 제안합니다");
       await page.click(`${DOC} .composer-send`);
-      await page.waitForFunction(() => !document.querySelector(".answer-target"));
+      await page.waitForSelector(`${DOC} .interview-card[data-interview-state="sent"]`);
       assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 선택 안함 / 추가 의견: 다른 범위를 제안합니다");
     } finally { await context.close(); }
   } finally { await server.close(); }

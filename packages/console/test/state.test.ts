@@ -119,7 +119,7 @@ test("composer answers one selected question, preserves retry identity, and canc
   }, () => `a-${++nextId}`);
   store.state.tickets = [item];
   const view = ticket("T1");
-  assert.equal(answeringQuestion(store.state, view)?.id, "q1");
+  assert.equal(answeringQuestion(store.state, view)?.id, "q2", "the latest open question is the default");
   assert.equal(answeringQuestion(store.state, { kind: "report", ticketId: "T1", seq: 99 }), undefined, "an ordinary Report is not redirected to an unrelated question");
   actions.chooseAnswer("T1", "q1", { key: "", label: "선택 안함" });
   actions.setDraft(view, "other");

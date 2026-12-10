@@ -20,8 +20,8 @@ export function answeringQuestion(state: State, view: View) {
   if (selected === null) return undefined;
   const questions = ticket.questions ?? [];
   const entry = view.kind === "report" ? reportEntry(state, view) : undefined;
-  const own = entry && questions.find((question) => askingReportSeq([entry], ticket.ticketId, question.id) === entry.report?.seq);
-  return questions.find((question) => question.id === selected) ?? own ?? (view.kind === "report" ? undefined : questions.find((question) => question.id !== undefined));
+  const own = entry && questions.findLast((question) => askingReportSeq([entry], ticket.ticketId, question.id) === entry.report?.seq);
+  return questions.find((question) => question.id === selected) ?? own ?? (view.kind === "report" ? undefined : questions.findLast((question) => question.id !== undefined));
 }
 
 async function sendAnswer(ctx: Context, view: View, text: string): Promise<boolean> {
@@ -71,9 +71,10 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
 export function answerActions(ctx: Context) {
   return {
     sendAnswer: (view: View, text: string) => sendAnswer(ctx, view, text),
-    selectAnswer: (ticketId: string, questionId: string | null) => {
-      ctx.state.answerTargets.set(ticketId, questionId);
-      if (questionId !== null) ctx.state.targets.set(viewKey({ kind: "ticket", id: ticketId }), "ticket");
+    selectAnswer: (ticketId: string, questionId: string | null | undefined) => {
+      if (questionId === undefined) ctx.state.answerTargets.delete(ticketId);
+      else ctx.state.answerTargets.set(ticketId, questionId);
+      if (typeof questionId === "string") ctx.state.targets.set(viewKey({ kind: "ticket", id: ticketId }), "ticket");
       ctx.store.emit("tickets");
     },
     chooseAnswer: (ticketId: string, questionId: string, choice: { readonly key: string; readonly label: string }) => {
