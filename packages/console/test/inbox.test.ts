@@ -15,6 +15,30 @@ const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMark
   asOf: AT,
 });
 
+test("only final Reports enter Inbox groups and unread counts; interim questions stay actionable", () => {
+  for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
+    const interim = ticket({ ticketId: state, latestReport: report(state, "interim body", AT, 3) });
+    assert.deepEqual(inboxGroups([interim], marks({})).report, [], state);
+    for (const blocking of [false, true]) {
+      const question = { id: "q1", text: "Which route?", askedAt: AT, reportSeq: 3, blocking };
+      const asking = { ...interim, questions: [question] };
+      const groups = inboxGroups([asking], marks({}));
+      assert.deepEqual(groups.attention[0]?.questions.map((row) => row.question), [question]);
+      assert.equal(groups.attention[0]?.report, undefined, `${state} body is not beside the question`);
+      assert.equal(groups.attention[0]?.unread, 0);
+      const aside = inboxGroups([asking], marks({ [state]: { aside: ["q1"] } }));
+      assert.equal(aside.aside[0]?.questions[0]?.question.id, "q1");
+      assert.deepEqual(aside.report, [], "setting aside a question does not expose the interim body");
+    }
+    const oldMark = marks({ [state]: { handled: { seq: 3, receivedAt: AT, state, text: "old interim", at: AT + 1, how: "read" } } });
+    assert.deepEqual(inboxGroups([interim], oldMark).handled, [], "legacy interim marks stay out too");
+  }
+  for (const state of ["ready", "failed", "dropped"]) {
+    const final = ticket({ ticketId: state, latestReport: report(state, "final body", AT, 4) });
+    assert.equal(inboxGroups([final], marks({})).report[0]?.unread, 1);
+  }
+});
+
 test("every heartbeat is history only: no Inbox group, unread count or report beside a question", () => {
   const kickoff = { ...report("progress", "starting work", AT, 1), heartbeat: true };
   const start = ticket({ ticketId: "start", latestReport: kickoff });
