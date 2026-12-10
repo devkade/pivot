@@ -15,6 +15,21 @@ const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMark
   asOf: AT,
 });
 
+test("kickoff is history only: no Inbox group, unread count or report beside a question", () => {
+  const kickoff = { ...report("progress", "starting work", AT, 1), kickoff: true };
+  const start = ticket({ ticketId: "start", latestReport: kickoff });
+  assert.deepEqual(inboxSections([start], marks({})).report, []);
+  assert.deepEqual(inboxGroups([start], marks({})).report, []);
+  const waiting = { ...start, questions: [{ id: "q1", text: "older question", askedAt: AT - 1 }] };
+  const group = inboxGroups([waiting], marks({})).attention[0]!;
+  assert.equal(group.report, undefined);
+  assert.equal(group.unread, 0);
+  assert.equal(group.attention, 1);
+  const later = { ...start, latestReport: report("progress", "later heartbeat or note", AT + 1, 2) };
+  assert.equal(inboxGroups([later], marks({})).report[0]?.unread, 1);
+  assert.equal(inboxGroups([{ ...start, latestReport: report("progress", "legacy progress", AT, 1) }], marks({})).report.length, 1, "unmarked legacy reports keep their behavior");
+});
+
 test("Ticket groups keep every question and the latest Report under one short-title/alias header", () => {
   const tickets = [
     ticket({ ticketId: "canonical-a", displayId: "T-11", title: "Main 알림 사이드바 표시", questions: [

@@ -39,6 +39,36 @@ const table = {
 
 const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT, seq: 1 };
 
+test("kickoff stays in Main history without an Inbox arrival, unread count or report tab; later progress still arrives", async () => {
+  const kickoff = { state: "progress", text: "inspect then verify", receivedAt: AT, seq: 1, kickoff: true };
+  const fixture = await startConsole({
+    tickets: [{ ticketId: "start", title: "Kickoff work", status: "working", updatedAt: AT, latestReport: kickoff }],
+    entries: { main: [
+      { id: "kickoff", at: AT, kind: "report", text: "kickoff relay", report: { ...kickoff, ticketId: "start" } },
+      { id: "relay", at: AT + 1, kind: "assistant", text: "Main relays: inspect then verify" },
+    ] },
+  });
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
+  try {
+    await page.locator('.conv[data-view="main"] .row.progress .quiet-text').filter({ hasText: "inspect then verify" }).waitFor();
+    assert.equal(await page.locator('.conv[data-view="main"] .row.report').count(), 0, "kickoff is not a Report arrival link");
+    assert.match((await page.locator('.conv[data-view="main"]').textContent()) ?? "", /Main relays: inspect then verify/);
+    assert.equal(await page.locator('.inbox-ticket-group').count(), 0);
+    assert.equal(await page.locator('.inbox-unread-count, .inbox-unread-total').count(), 0);
+    assert.equal(await page.locator('.tab-label[data-view^="report:"]').count(), 0);
+    await page.reload();
+    await page.locator('.conv[data-view="main"] .row.progress .quiet-text').filter({ hasText: "inspect then verify" }).waitFor();
+    assert.equal(await page.locator('.inbox-report').count(), 0, "reload does not invent an arrival");
+    fixture.update("start", { latestReport: { state: "progress", text: "later progress", receivedAt: AT + 1000, seq: 2 } });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.locator('.inbox-report[data-inbox-report="start"][data-unread="1"]').waitFor();
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), "안 읽음 1");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
+
 test("reading another progress Report replaces its predecessor across Tickets and selecting Main retires it, but results stay", async () => {
   const fixture = await startConsole({
     tickets: ["A", "B", "ready"].map((ticketId, index) => ({ ticketId, title: `${ticketId} work report`, status: ticketId === "ready" ? "completed" : "working", updatedAt: AT + index })),

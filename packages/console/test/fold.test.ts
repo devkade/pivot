@@ -7,6 +7,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./kit.ts";
 
+test("kickoff draws as a quiet Main status line, not an arrival link to a Report tab", () => {
+  const start = entry({ id: "kickoff", kind: "report", text: "relay metadata", report: { state: "progress", text: "inspect then verify", kickoff: true, ticketId: "ticket", seq: 1 } });
+  const row = buildRows([start], { role: "main" }).rows[0]!;
+  assert.equal(row.kind, "progress");
+  assert.equal(row.text, "inspect then verify");
+  assert.equal(row.reportTicketId, undefined);
+  assert.equal(row.reportSeq, undefined);
+  assert.equal(buildRows([{ ...start, report: { ...start.report!, kickoff: false } }], { role: "main" }).rows[0]?.kind, "report", "later and legacy progress remain arrivals");
+});
+
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
   entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nand the preview window" }),

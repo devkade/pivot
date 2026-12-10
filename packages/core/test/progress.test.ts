@@ -129,6 +129,8 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     // What the Main Session received: a `progress` Report, never a result.
     const heartbeats = main.calls.map((entry) => entry.text).filter((text) => relayNames(text, ticketId) && text.includes("] state: progress"));
     assert.equal(heartbeats.length, 2);
+    const history = (await core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.report?.ticketId === ticketId);
+    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.kickoff === true), [true, false, false], "only the kickoff is excluded from Inbox; later heartbeats and the result remain arrivals");
     assert.ok(heartbeats[0]!.includes("\nreading the brief\n"), "the heartbeat's own words reach Main");
     assert.ok(heartbeats[1]!.includes("\nrunning the checks — pnpm test (for 16m)\n"));
 
@@ -253,10 +255,12 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
   });
   const { extension } = profileExecutor();
   const telemetry = observedTelemetry();
-  await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ messenger }) => {
+  await withPivot({ main, exec, executor: extension, telemetry, now: () => clock.t }, async ({ core, messenger }) => {
     await messenger.emit({ text: "please write hello.txt" });
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 4);
+    const history = (await core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.kind === "report");
+    assert.deepEqual(history.map((entry) => entry.report?.kickoff === true), [false, false, false], "a note before the first heartbeat makes both ordinary arrivals");
 
     const thread = messenger.openedThreads[0]!.threadKey;
     const [ack, note, heartbeat, result] = afterStart(messenger.posts(thread));

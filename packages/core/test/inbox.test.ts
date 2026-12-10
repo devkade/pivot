@@ -8,9 +8,60 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CTX } from "../src/ctx.ts";
 import { execForQuestions, periodsSettled, QUESTION, rep, viewOf, waitStatus, withAttention } from "./attention-kit.ts";
 import { observedTelemetry, scripted, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { resume } from "./stop-kit.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const latestOf = async (pivot: Parameters<typeof viewOf>[0], ticketId: string) => (await pivot.core.read({ kind: "ticket", ticketId }))?.latestReport;
+
+test("kickoff heartbeats remain in Main and history but cannot become Inbox marks; later notes remain arrivals", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ exec }, async ({ pivot, main, telemetry }) => {
+    const trigger = await pivot.messenger.emit({ text: "start kickoff work", addressed: false });
+    const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "kickoff work" });
+    await exec.whenCalls(1);
+    await pivot.core.progress({ ticketId, step: "inspect then verify" });
+    const latest = await latestOf(pivot, ticketId);
+    assert.equal(latest?.kickoff, true);
+    const cards = await pivot.core.read({ kind: "tickets" });
+    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.kickoff, true);
+    await main.whenRelays(1);
+    assert.match(main.relays()[0]!.body, /inspect then verify/);
+    const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.kickoff, true, "Main history retains the kickoff Report");
+    const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+    assert.equal(seen.marks[ticketId]?.handled ?? null, null);
+    assert.equal(seen.marks[ticketId]?.seen ?? null, null);
+    await pivot.core.progress({ ticketId, step: "inspection", note: "a partial result is ready" });
+    assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+    assert.equal((await pivot.core.inbox({ kind: "seen", ticketId })).marks[ticketId]?.handled?.seq, 2);
+    await pivot.core.report({ ticketId, state: "ready", text: "finished first period" });
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "first period sealed");
+    await resume(pivot, ticketId, startThread);
+    await exec.whenCalls(2);
+    await pivot.core.progress({ ticketId, step: "starting the follow-up" });
+    assert.ok((await latestOf(pivot, ticketId))!.seq! > 3, "the ticket-wide sequence does not restart at one");
+    assert.equal((await latestOf(pivot, ticketId))?.kickoff, true, "a resumed period gets its own kickoff despite the ticket-wide sequence");
+  });
+});
+
+test("a note or an explicit Report before the first heartbeat prevents kickoff classification", TEST_OPTIONS, async () => {
+  for (const first of ["note", "report"] as const) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, telemetry, ticket }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      if (first === "note") await pivot.core.progress({ ticketId, step: "inspect", note: "the premise changed" });
+      else await pivot.core.report({ ticketId, state: "progress", text: "explicit progress" });
+      assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+      // Explicit reports do not restart the heartbeat throttle; a note does. The classification is independent of it.
+      if (first === "report") {
+        await pivot.core.progress({ ticketId, step: "first heartbeat after report" });
+        await telemetry.waitFor(async () => (await latestOf(pivot, ticketId))?.seq === 2, "later heartbeat");
+        assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+      }
+    });
+  }
+});
 
 test("IN1: a progress Report is handled by opening it, and only a result Report waits for 처리", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));

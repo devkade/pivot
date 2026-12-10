@@ -232,6 +232,8 @@ export type StoredReport = {
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
+  // First accepted Report of the period, a heartbeat without a note: history and Main only, not an Inbox arrival.
+  kickoff?: boolean;
   // True when the Report is a news report from the progress tool's `note` field (S11): `progress` like a heartbeat, but it
   // carries something the person should hear, so the relay line says so. It does not count as the run having answered
   // either. Exactly one of `heartbeat` and `note` is set on a Report the progress tool sends.

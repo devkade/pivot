@@ -99,6 +99,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
             ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,
+            ...(latest.kickoff === true ? { kickoff: true } : {}),
             ...(latest.seq === undefined ? {} : { seq: latest.seq }),
           },
         }
