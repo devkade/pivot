@@ -81,6 +81,23 @@ test("non-editable globals and thinking are confined to their approved scopes", 
   assert.equal(pageShortcut({ code: "KeyW", ctrlKey: true }, { ...outside, hasTab: false }), undefined);
   assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, editor, true), "palette");
 });
+test("E handles only a targeted result Report, outside editing and composition", () => {
+  const result = { ...outside, hasReport: true };
+  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }]) {
+    assert.equal(pageShortcut(event, result), "handle-report");
+    assert.equal(pageShortcut(event, { ...result, editable: true }), undefined, "input, textarea and contenteditable keep their text");
+    assert.equal(pageShortcut(event, outside), undefined, "questions, handled Reports and no target have no action");
+    for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
+      assert.equal(pageShortcut({ ...event, ...guard }, result), undefined);
+    }
+    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker", "drawer"] as const) {
+      assert.equal(pageShortcut(event, { ...result, overlay }), undefined);
+    }
+  }
+  assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), undefined, "the typed key, not a physical layout position");
+  assert.equal(tagged(list("보고 확인", true), "shortcut-keys")[0]?.textContent, "E", "help includes the registered shortcut");
+});
+
 test("IME, Safari 229 and already-consumed events precede every scope", () => {
   for (const guard of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
     for (const entry of SHORTCUTS) {
