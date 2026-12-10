@@ -120,6 +120,7 @@ for (const { viewport, name } of viewports) {
       const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
         await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
         assert.match((await page.locator('.inbox-band').first().textContent()) ?? "", /정할 것1/);
         await page.click('.inbox-report[data-inbox-report="T1"]');
