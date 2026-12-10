@@ -89,11 +89,16 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
-    // the Executor wrote the parts, the core owns the layout and the Ticket facts. Text and evidence are not capped by
-    // the Report contract, so a legacy Report whose surface cannot fit them is stored without one and draws as text.
-    // Explicit parts are the new write contract: if they cannot be stored as a surface, the call is refused before the
-    // Ticket state changes so the Executor can shorten the content in the same call (design #4.5).
-    const lowered = tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+    // the Executor wrote the parts, the core owns the layout and the Ticket facts. Only a Report with parts or an
+    // interview needs one: a plain Report draws from its own text, evidence and picture, so storing its surface would
+    // pay for a drawing nothing reads. Text and evidence are not capped by the Report contract, so a legacy Report
+    // whose surface cannot fit them is stored without one and draws as text. Explicit parts are the new write
+    // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
+    // Executor can shorten the content in the same call (design #4.5).
+    const lowered =
+      parts === undefined && interview === undefined
+        ? undefined
+        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, picture: normalized });
     if (lowered === undefined && parts !== undefined) {
       throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
@@ -110,8 +115,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             lowerInterviewSurface({
               ticketId: input.ticketId,
               seq,
-              state: input.state,
-              at: now,
               interview,
               questions: interview.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);
@@ -132,9 +135,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
       ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
-      ...(surface === undefined ? {} : { surface }),
+      // Ordinary Reports keep surfaces only in their entry; a judged attempt needs them until it can create that entry.
+      ...(judgedPlan && surface !== undefined ? { pendingSurface: surface } : {}),
+      ...(judgedPlan && interviewSurface !== undefined ? { pendingInterviewSurface: interviewSurface } : {}),
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
-      ...(interviewSurface === undefined ? {} : { interviewSurface }),
       ...(picture === undefined ? {} : { picture }),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),

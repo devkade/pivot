@@ -11,7 +11,7 @@ import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
-import { ReportPicture, type ReadFile } from "./picture.tsx";
+import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
 import { InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
@@ -254,12 +254,14 @@ function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInter
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      {row.reportSurface === undefined && row.reportSurfaceUnreadable !== true ? (
+      {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
         <>
           <div className={REPORT_TEXT_CLASS}>
             <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
           </div>
-          {row.reportPicture === undefined ? null : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
+          {row.reportPicture === undefined
+            ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
+            : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
           {row.reportEvidence && (
             <details className="report-evidence">
               <summary className={SUMMARY_CLASS}>근거</summary>
@@ -268,7 +270,16 @@ function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInter
           )}
         </>
       ) : (
-        <ReportSurface messages={row.reportSurface} text={row.reportBody ?? text} evidence={row.reportEvidence} ticketId={ticketId} readFile={readFile} markdownKey={markdownKey} />
+        <ReportSurface
+          messages={row.reportSurface}
+          unreadable={row.reportSurfaceUnreadable}
+          traceKey={row.key ?? row.id}
+          text={row.reportBody}
+          evidence={row.reportEvidence}
+          ticketId={ticketId}
+          readFile={readFile}
+          markdownKey={markdownKey}
+        />
       )}
       {row.reportInterview === undefined || ticketId === undefined ? null : (
         <InterviewCard

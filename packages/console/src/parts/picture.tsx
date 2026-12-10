@@ -461,8 +461,25 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
   );
 }
 
-/** The picture a Report carries, drawn by its kind; an unknown kind is the caller's to drop before it gets here. */
+/** The note a picture outside the nine draws: the card names its kind instead of rendering nothing. */
+export function UnreadablePicture({ type }: { readonly type: string }) {
+  return (
+    <Figure kind="unknown">
+      <p className="m-0 text-xs text-faint">{`표시할 수 없는 그림입니다 (${type}).`}</p>
+    </Figure>
+  );
+}
+
+/** The picture a Report carries, drawn by its kind; a type outside the nine is named rather than dropped. */
 export function ReportPicture({ picture, ticketId, readFile }: { readonly picture: Picture; readonly ticketId?: string; readonly readFile?: ReadFile }) {
+  // The stored type, before the union narrows: the marker and the default branch are where it can be outside the nine.
+  const type: string = picture.type;
+  // A refused stored picture lowers to this marker, whose kind may be a known type with an old representation: name it,
+  // never choose that kind's renderer from a payload that cannot feed it.
+  if (type === "unreadable") {
+    const kind: unknown = "kind" in picture ? picture.kind : undefined;
+    return <UnreadablePicture type={typeof kind === "string" ? kind : "unknown"} />;
+  }
   switch (picture.type) {
     case "tree":
     case "diff":
@@ -484,5 +501,8 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
       );
     case "file":
       return <FilePicture picture={picture} ticketId={ticketId} readFile={readFile} />;
+    default:
+      // Older or tampered storage can carry a type outside the nine the core validates: name it, never vanish.
+      return <UnreadablePicture type={type} />;
   }
 }

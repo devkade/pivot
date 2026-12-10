@@ -26,6 +26,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `off` starts a Ticket with its plan approved instead of rejecting the settings file at startup. Required completion
   checks still apply (`config.test.ts`, `config-schema.test.ts`, `registry.test.ts`, #449).
 
+- Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
+  markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
+  (`prompt-files.test.ts` pins the wording; model compliance is untested).
+
+- A Report whose surface the page cannot read no longer falls back silently: the browser console gets one line naming the
+  surface id, the catalog and the reason, and a stored picture kind the page does not know is named in the card instead
+  of vanishing. The core also stops writing the unused `records` object into every surface, and core's report catalog and
+  the page's registry now fail a test when a component or a prop exists on one side only
+  (`report-surface.test.ts`, `surface.test.ts`, `report-catalog.test.ts`, `report-surface.e2e.test.ts`, #442).
+
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
@@ -43,6 +53,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
 ### Changed
+
+- A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
+  longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
+  plain Report from its summary, evidence and picture as it did, and a Report with parts draws its surface as before.
+  A Report row also stops carrying the lead, evidence and picture beside the surface that binds them. The report tool's
+  description stops restating field rules its JSON Schema carries, so the text and schema an Executor reads fell from
+  20,277 to 19,244 characters (#443).
 
 - An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
   and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended

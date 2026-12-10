@@ -7,8 +7,8 @@ import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
-import { asStrings, asText, isRecord, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
-import type { Picture, SurfaceComponent, SurfaceMessages } from "../state/types.ts";
+import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
+import type { Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
 const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
 
@@ -120,53 +120,72 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
   );
 }
 
-const REGISTRY: SurfaceRegistry<ReportContext> = {
-  Report({ surface, component, render }) {
-    const children = resolve(surface, component.children);
-    if (!Array.isArray(children)) return null;
-    return (
-      <div className="report-surface flex flex-col gap-2">
-        {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
-      </div>
-    );
+/** The report catalog's components and the props each draws. `report-catalog.test.ts` compares both lists with core's. */
+export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
+  Report: {
+    props: ["children"],
+    draw({ surface, component, render }) {
+      const children = resolve(surface, component.children);
+      if (!Array.isArray(children)) return null;
+      return (
+        <div className="report-surface flex flex-col gap-2">
+          {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
+        </div>
+      );
+    },
   },
-  Lead({ surface, component, context }) {
-    return (
-      <div className={REPORT_TEXT_CLASS}>
-        <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
-      </div>
-    );
+  Lead: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <div className={REPORT_TEXT_CLASS}>
+          <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
+        </div>
+      );
+    },
   },
-  How({ surface, component, context }) {
-    return (
-      <Section title="방법">
-        <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-      </Section>
-    );
+  How: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <Section title="방법">
+          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
+        </Section>
+      );
+    },
   },
-  Changed,
-  Picture({ surface, component, context }) {
-    const picture = resolve(surface, component.picture);
-    if (!isRecord(picture) || typeof picture.type !== "string") return null;
-    // The core validated this shape; the picture renderer draws only the kinds it knows and hides an unknown one.
-    return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
+  Changed: { props: ["lines", "files"], draw: Changed },
+  Picture: {
+    props: ["picture"],
+    draw({ surface, component, context }) {
+      const picture = resolve(surface, component.picture);
+      if (!isRecord(picture) || typeof picture.type !== "string") return null;
+      // The core validated this shape; an unknown picture type is named by the renderer rather than dropped.
+      return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
+    },
   },
-  Commands,
-  Evidence({ surface, component }) {
-    return (
-      <details className="report-evidence">
-        <summary className={SUMMARY_CLASS}>근거</summary>
-        <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
-      </details>
-    );
+  Commands: { props: ["items"], draw: Commands },
+  Evidence: {
+    props: ["text"],
+    draw({ surface, component }) {
+      return (
+        <details className="report-evidence">
+          <summary className={SUMMARY_CLASS}>근거</summary>
+          <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
+        </details>
+      );
+    },
   },
-  Next,
-  Differences({ surface, component, context }) {
-    return (
-      <Section title="브리프와 차이">
-        <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-      </Section>
-    );
+  Next: { props: ["question", "options"], draw: Next },
+  Differences: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return (
+        <Section title="브리프와 차이">
+          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
+        </Section>
+      );
+    },
   },
 };
 
@@ -186,22 +205,40 @@ function Fallback({ text, evidence, markdownKey }: { readonly text: string; read
   );
 }
 
+/** The lead and evidence a stored surface binds, for a whole-surface fallback that carries no plain copy of its own. */
+function boundPlain(messages: SurfaceMessages | undefined): { readonly text: string; readonly evidence?: string } {
+  const data = messages?.find((message) => message.updateDataModel !== undefined)?.updateDataModel;
+  const content = data === undefined ? undefined : valueAt(data.value ?? {}, "/content");
+  const evidence = isRecord(content) ? content.evidence : undefined;
+  return {
+    text: isRecord(content) ? asText(content.lead) : "",
+    ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
+  };
+}
+
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
-export function ReportSurface({ messages, text, evidence, ticketId, readFile, markdownKey = "" }: {
+export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "" }: {
   readonly messages: SurfaceMessages | undefined;
-  readonly text: string;
+  /** The core refused the stored surface: its id and why, never its payload. */
+  readonly unreadable?: SurfaceUnreadable;
+  /** The Report's own key, so the fallback trace names one Report and not a shared surface id. */
+  readonly traceKey?: string;
+  readonly text?: string;
   readonly evidence?: string;
   readonly ticketId?: string;
   readonly readFile?: ReadFile;
   readonly markdownKey?: string;
 }) {
+  const bound = boundPlain(messages);
   return (
     <SurfaceFrame
       messages={messages}
+      unreadable={unreadable}
+      traceKey={traceKey}
       catalogId={REPORT_CATALOG}
-      registry={REGISTRY}
+      registry={REPORT_REGISTRY}
       context={{ ticketId, readFile, markdownKey }}
-      fallback={<Fallback text={text} evidence={evidence} markdownKey={markdownKey} />}
+      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
     />
   );
 }

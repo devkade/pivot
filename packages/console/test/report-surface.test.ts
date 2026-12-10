@@ -1,6 +1,7 @@
 // The Report macro: the lead and every part the core lowered in #165's order, the display-only next choices, and the
 // whole-surface fallback when a component or a path is outside the report catalog.
 import assert from "node:assert/strict";
+import { reportOf } from "@pivot/core";
 import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
@@ -13,7 +14,7 @@ after(closeLoader);
 const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
   { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
   { version: "1.0", updateComponents: { surfaceId: "report:T1:1", components } },
-  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content, records: { ticketId: "T1", state: "ready", at: 1 } } } },
+  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content } } },
 ];
 
 const full = surface(
@@ -38,8 +39,8 @@ const full = surface(
     next: {
       question: "Ship it?",
       options: [
-        { key: "a", label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
-        { key: "b", label: "Hold", result: "waits" },
+        { label: "Ship", result: "merges after review", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
+        { label: "Hold", result: "waits" },
       ],
     },
     differences: "None.",
@@ -74,6 +75,21 @@ test("a surface with an unknown component falls back to the whole summary", () =
   assert.doesNotMatch(root.textContent, /The build passes\./, "the broken surface is not half-drawn");
 });
 
+test("a fallback with no plain copy reads the lead and evidence the surface binds", () => {
+  const unknown = surface(
+    [
+      { id: "root", component: "Report", children: ["lead", "mystery"] },
+      { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+      { id: "mystery", component: "Mystery", text: "not in this catalog" },
+    ],
+    { lead: "The build passes.", evidence: "the whole test log" },
+  );
+  const root = draw(createElement(part.ReportSurface, { messages: unknown }));
+  assert.match(root.textContent, /The build passes\./);
+  assert.match(root.textContent, /the whole test log/);
+  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
 test("a surface with a dangling binding falls back whole", () => {
   const dangling = surface(
     [
@@ -86,6 +102,70 @@ test("a surface with a dangling binding falls back whole", () => {
   const root = render(dangling);
   assert.match(root.textContent, /fallback summary/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
+test("a fallback leaves one trace naming the surface id, the catalog and the reason", () => {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => {
+    warnings.push(parts.map((part) => String(part)).join(" "));
+  };
+  try {
+    const broken = surface(
+      [
+        { id: "root", component: "Report", children: ["lead", "ghost"] },
+        { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+        { id: "ghost", component: "Ghost", text: "not in this catalog" },
+      ],
+      { lead: "The build passes." },
+    );
+    assert.match(render(broken).textContent, /구조화된 부분을 표시할 수 없습니다/);
+    render(broken);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warnings.length, 1, "one trace per surface and reason, however often the row redraws");
+  assert.match(warnings[0] ?? "", /surface=report:T1:1/);
+  assert.match(warnings[0] ?? "", /catalog=https:\/\/example\.org\/pivot\/catalogs\/report\/v1/);
+  assert.match(warnings[0] ?? "", /reason=component:Ghost/);
+});
+
+test("a stored surface the core refused is traced with its id and the Report that fell back", () => {
+  // The real read boundary: the core refuses the stored surface and serves only its id and reason.
+  const refused = {
+    messages: [
+      { version: "1.0", createSurface: { surfaceId: "report:T2:9", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+      { version: "1.0", updateComponents: { surfaceId: "report:T2:9", components: [{ id: "root", component: "Mystery" }] } },
+      { version: "1.0", updateDataModel: { surfaceId: "report:T2:9", path: "/", value: { content: {} } } },
+    ],
+  };
+  const served = reportOf({ ticketId: "T2", state: "ready", text: "fallback summary", evidence: "fallback evidence", seq: 9, at: 1, surface: refused }).report;
+  const messages = served?.surface?.messages;
+  assert.equal(served?.surface, undefined, "the refused payload never reaches the page");
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => {
+    warnings.push(parts.map((part) => String(part)).join(" "));
+  };
+  try {
+    const root = draw(createElement(part.ReportSurface, { messages, unreadable: served?.surfaceUnreadable, traceKey: "9.1", text: served?.text ?? "", evidence: served?.evidence }));
+    assert.match(root.textContent, /fallback summary/);
+    assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /surface=report:T2:9/);
+  assert.match(warnings[0] ?? "", /reason=invalid/);
+  assert.match(warnings[0] ?? "", /report=9\.1/);
+});
+
+test("a legacy Report's old picture form draws the unreadable note, not an empty picture", () => {
+  const served = reportOf({ ticketId: "T2", state: "ready", text: "old picture summary", seq: 4, at: 1, picture: { type: "tree" } }).report;
+  const root = draw(createElement(part.ReportSurface, { messages: served?.surface?.messages, unreadable: served?.surfaceUnreadable, traceKey: "4", text: served?.text ?? "" }));
+  assert.match(root.textContent, /old picture summary/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
+  assert.equal(tagged(root, "picture-line").length, 0, "the tree renderer did not run on a payload without lines");
 });
 
 test("a missing surface falls back to the summary and evidence with a note", () => {

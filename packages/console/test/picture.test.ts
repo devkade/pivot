@@ -75,6 +75,19 @@ test("a mermaid picture shows its source until the renderer has an SVG", () => {
   assert.equal(tagged(root, "picture-mermaid").length, 1);
 });
 
+test("a picture type outside the nine is named instead of vanishing", () => {
+  const root = render({ type: "holo", lines: [] } as unknown as Picture);
+  assert.match(root.textContent, /holo/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다/);
+});
+
+test("a refused picture marker names its kind instead of choosing that kind's renderer", () => {
+  // A known kind in an old representation has no data for its renderer; the marker must route to the note.
+  const root = render({ type: "unreadable", kind: "tree" } as unknown as Picture);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
+  assert.equal(tagged(root, "picture-line").length, 0, "the tree renderer did not run on a payload without lines");
+});
+
 test("a file picture says it cannot read one when the page has no reader", () => {
   const root = render({ type: "file", path: "out/report.html", kind: "html" });
   assert.match(root.textContent, /out\/report\.html/);

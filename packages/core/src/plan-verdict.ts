@@ -99,11 +99,13 @@ async function complete(rt: Runtime, ticketId: string, seq: number, taskId: numb
     await relayReport(rt, tx, found, { ...stored, ticketId, state: "ready" }, {
       evidence: stored.evidence,
       picture: stored.picture,
-      surface: stored.surface,
-      interviewSurface: stored.interviewSurface,
+      surface: stored.pendingSurface,
+      interviewSurface: stored.pendingInterviewSurface,
       seq,
       at: now,
     }, effect, state);
+    state.latestReport.pendingSurface = undefined;
+    state.latestReport.pendingInterviewSurface = undefined;
     return found.id as number;
   }, CTX);
   if (completed === undefined) return { result: "ignored", stage: "open" };

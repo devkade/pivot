@@ -19,12 +19,10 @@ interface StoredSurface {
 const base = lowerReportSurface({
   ticketId: "T1",
   seq: 1,
-  state: "ready",
   text: "The build passes.",
   evidence: "2065 pass",
   parts: { how: "Rebuilt the wrapper." },
   picture: { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] },
-  at: 1_790_000_000_000,
 });
 
 const copy = (): StoredSurface => JSON.parse(JSON.stringify(base)) as StoredSurface;

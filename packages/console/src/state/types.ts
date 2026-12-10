@@ -53,6 +53,12 @@ export type SurfaceValue =
   | { readonly [key: string]: SurfaceValue }
   | SurfacePath;
 
+/** A stored surface the core refused: its id when still well formed, and why. The refused payload never reaches the page. */
+export interface SurfaceUnreadable {
+  readonly surfaceId?: string;
+  readonly reason: "invalid" | "limits";
+}
+
 /** One entry of the flat A2UI component list the core stored with a Report. */
 export interface SurfaceComponent {
   readonly id: string;
@@ -100,7 +106,9 @@ export interface Entry {
     readonly picture?: Picture;
     readonly surface?: { readonly messages: SurfaceMessages };
     /** The core stored a surface that no longer reads; draw the whole-surface fallback, never a regenerated one. */
-    readonly surfaceUnreadable?: boolean;
+    readonly surfaceUnreadable?: SurfaceUnreadable;
+    /** The kind a stored picture claimed when the core could not validate it; the page names it as unreadable. */
+    readonly pictureUnreadable?: string;
     /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
     readonly interview?: { readonly messages: SurfaceMessages };
     /** The accepted Report's place in the Ticket's count, and when the core accepted it (core ConversationEntry.report). */

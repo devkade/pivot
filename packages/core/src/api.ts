@@ -777,10 +777,17 @@ export interface ConversationEntry {
     readonly surface?: ReportSurface;
     /**
      * The entry carried a stored surface that no longer reads (tampered, or written by a broken version). The page drops
-     * the structured parts whole and keeps the summary and evidence. An absent surface without this flag is a Report
-     * from before surfaces, or one whose optional surface was too large to store, and draws as plain text.
+     * the structured parts whole and keeps the summary and evidence. `surfaceId` is the stored id when it is still well
+     * formed and `reason` is the inspection's refusal, so a trace names the Report it fell back from. The refused
+     * payload itself never reaches the page. An absent surface without this field is a Report from before surfaces, or
+     * one whose optional surface was too large to store, and draws as plain text.
      */
-    readonly surfaceUnreadable?: boolean;
+    readonly surfaceUnreadable?: { readonly surfaceId?: string; readonly reason: "invalid" | "limits" };
+    /**
+     * The kind a stored top-level `picture` claimed, bounded, when the core cannot validate it (tampered, or written by
+     * a broken version). The page names it as unreadable instead of drawing nothing; absent when the picture read.
+     */
+    readonly pictureUnreadable?: string;
     /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
     readonly interview?: ReportSurface;
     /**

@@ -257,8 +257,19 @@ function Submit({ surface, component, context }: ComponentProps<InterviewContext
   );
 }
 
-/** The six components the interview catalog declares; a name outside this map drops the surface whole. */
-const REGISTRY: SurfaceRegistry<InterviewContext> = { Interview, Question, Option, FreeText, AnswerState, Submit };
+/** The six components the interview catalog declares and the props each draws; a name outside this map drops the
+ * surface whole. The props match the core's interview catalog, as the report registry does with `report-catalog.test.ts`. */
+export const INTERVIEW_REGISTRY: SurfaceRegistry<InterviewContext> = {
+  Interview: { props: ["title", "children"], draw: Interview },
+  Question: {
+    props: ["questionId", "kind", "text", "options", "selection", "value", "input", "state", "blocking", "required", "recommended"],
+    draw: Question,
+  },
+  Option: { props: ["key", "label", "result", "recommended", "preview"], draw: Option },
+  FreeText: { props: ["questionId", "value", "placeholder"], draw: FreeText },
+  AnswerState: { props: ["state", "answeredAt", "by"], draw: AnswerState },
+  Submit: { props: ["label", "enabled"], draw: Submit },
+};
 
 const FALLBACK_NOTE = "구조화된 부분을 표시할 수 없습니다.";
 
@@ -277,7 +288,7 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
   readonly onRetry: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
-  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
+  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
   const questions = surface === undefined ? [] : openQuestions(surface, open, answered);
   const canSubmit = surface !== undefined && questions.length > 0 && missingReason(questions, surface, draft) === undefined;
   const send = () => {
@@ -306,7 +317,7 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
       <SurfaceFrame
         messages={messages}
         catalogId={INTERVIEW_CATALOG}
-        registry={REGISTRY}
+        registry={INTERVIEW_REGISTRY}
         context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onText, onSubmit, onRetry }}
         fallback={<p className="m-0 text-xs text-faint">{FALLBACK_NOTE}</p>}
       />
@@ -334,7 +345,7 @@ export function InterviewCard({ messages, open, ticketId, readFile, onAnswer, ne
   const attempt = useRef<{ readonly key: string; readonly id: string; readonly answers: readonly InterviewAnswer[] } | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
   const openSet = open === undefined ? undefined : new Set(open);
-  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(REGISTRY));
+  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
   const questions = surface === undefined ? [] : openQuestions(surface, openSet, answered);
   const answers = questions
     .map((component) => ({ questionId: asText(component.questionId), text: answerText(draft[asText(component.questionId)]) }))

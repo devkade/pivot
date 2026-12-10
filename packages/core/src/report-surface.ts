@@ -4,7 +4,7 @@ import { SURFACE_CATALOGS, type ReportParts, type ReportPicture, type ReportSurf
 import { CoreError } from "./errors.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
-import { checkSurface, inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
+import { inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
 
 const validator = compile(reportPartsSchema);
 
@@ -47,12 +47,12 @@ export function checkReportParts(value: unknown, picture: ReportPicture | undefi
 type ReportLoweringInput = {
   readonly ticketId: string;
   readonly seq: number;
-  readonly state: string;
   readonly text: string;
   readonly evidence: string | null;
   readonly parts: ReportParts | undefined;
   readonly picture: ReportPicture | undefined;
-  readonly at: number;
+  /** The kind of a stored source picture the core refused, bounded: lowered so the page names it instead of dropping it. */
+  readonly pictureUnreadable?: string;
 };
 
 /** One Report's surface: the lead and evidence are always bound; a part that the Report did not carry is not a component. */
@@ -62,18 +62,22 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
 
   const parts = input.parts;
   const picture = parts?.picture ?? input.picture;
+  // A refused stored picture still names its kind, so the page draws its unreadable note rather than nothing. The marker
+  // type cannot collide with a drawable kind: a known kind in an old representation must not pick that kind's renderer.
+  const pictureValue: SurfaceValue | undefined =
+    picture !== undefined ? (picture as unknown as SurfaceValue) : input.pictureUnreadable === undefined ? undefined : { type: "unreadable", kind: input.pictureUnreadable };
   const evidence = input.evidence === "" ? null : input.evidence;
   const content: Record<string, SurfaceValue> = { lead: input.text };
   if (parts?.how !== undefined) content.how = parts.how;
   if (parts?.changed !== undefined) content.changed = { lines: [...parts.changed.lines], files: [...parts.changed.files] };
-  if (picture !== undefined) content.picture = picture as unknown as SurfaceValue;
+  if (pictureValue !== undefined) content.picture = pictureValue;
   if (parts?.commands !== undefined) content.commands = parts.commands.map((item) => ({ command: item.command, output: [...item.output] }));
   if (evidence !== null) content.evidence = evidence;
   if (parts?.next !== undefined) {
     content.next = {
       question: parts.next.question,
+      // The display card draws a label, a result and one recommendation; the option's key stays a parts-only field.
       options: parts.next.options.map((option) => ({
-        key: option.key,
         label: option.label,
         result: option.result,
         ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
@@ -92,7 +96,7 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   };
   if (parts?.how !== undefined) add({ id: "how", component: "How", text: { "@path": "/content/how" } });
   if (parts?.changed !== undefined) add({ id: "changed", component: "Changed", lines: { "@path": "/content/changed/lines" }, files: { "@path": "/content/changed/files" } });
-  if (picture !== undefined) add({ id: "picture", component: "Picture", picture: { "@path": "/content/picture" } });
+  if (pictureValue !== undefined) add({ id: "picture", component: "Picture", picture: { "@path": "/content/picture" } });
   if (parts?.commands !== undefined) add({ id: "commands", component: "Commands", items: { "@path": "/content/commands" } });
   if (evidence !== null) add({ id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } });
   if (parts?.next !== undefined) add({ id: "next", component: "Next", question: { "@path": "/content/next/question" }, options: { "@path": "/content/next/options" } });
@@ -106,10 +110,7 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
       updateDataModel: {
         surfaceId,
         path: "/",
-        value: {
-          content,
-          records: { ticketId: input.ticketId, state: input.state, at: input.at },
-        },
+        value: { content },
       },
     },
   ];
@@ -133,11 +134,6 @@ export function lowerReportSurface(input: ReportLoweringInput): ReportSurface {
   const surface = tryLowerReportSurface(input);
   if (surface === undefined) throw invalid("does not fit the stored surface limits");
   return surface;
-}
-
-/** A stored surface if it still reads as one, else `undefined`: one bad entry never costs a conversation its rows. */
-export function readReportSurface(value: unknown): ReportSurface | undefined {
-  return checkSurface(value, "report");
 }
 
 /** The stored form: a JSON object a Durable document can hold, with no `undefined` or readonly arrays left. */
