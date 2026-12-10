@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import type * as SheetModule from "../src/parts/sheet.tsx";
-import { filterShortcuts, isSendKey, isSheetKey } from "../src/parts/shortcuts.ts";
+import { filterShortcuts, isCloseTabKey, isSendKey, isSheetKey } from "../src/parts/shortcuts.ts";
 import { closeLoader, draw, load, tagged } from "./tree.ts";
 
 const sheet = await load<typeof SheetModule>("parts/sheet.tsx");
@@ -26,6 +26,16 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ shiftKey: true, code: "Slash", key: "?" }), false, "typing a question mark");
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, altKey: true, code: "Slash", key: "?" }), false);
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
+});
+
+test("Ctrl+W closes a tab only as an unmodified, non-composing Control chord, never Cmd+W", () => {
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyW" }), true);
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "", key: "w" }), true);
+  for (const extra of [{ metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyW", ...extra }), false);
+  assert.equal(isCloseTabKey({ metaKey: true, code: "KeyW" }), false);
+  assert.equal(isCloseTabKey({ key: "w" }), false);
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), false);
+  assert.equal(tagged(list("현재 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
 });
 
 test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
@@ -48,6 +58,7 @@ test("the sheet lists only keys the page answers: each one appears in the handle
     "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
     "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
     "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
+    "현재 탭 닫기 (브라우저가 허용할 때)": [app, /isCloseTabKey\(event\)/],
     "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
     "명령 팔레트": [app, /event\.code === "KeyK" && \(event\.metaKey \|\| event\.ctrlKey\)/],
     "Inbox 목록 접기 또는 펴기": [app, /event\.key === "\]" && !event\.metaKey/],

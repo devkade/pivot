@@ -1002,6 +1002,53 @@ test("read ordinary progress tabs replace each other across Tickets, but results
   await settle();
 });
 
+test("moving to Main retires read progress tabs through direct, centre-tab and confirmation navigation", async () => {
+  for (const navigation of ["direct", "centre", "already-main", "persisted-read", "confirm"] as const) {
+    const confirmed = { seq: 1, receivedAt: 700 };
+    const { actions, store, stored } = harness((call) => call.path === "/api/inbox/confirmed/handle" ? { status: 200, body: { marks: { confirmed: { seen: confirmed, handled: { ...confirmed, state: "ready", text: "done", at: 701, how: "read" }, aside: [] } }, asOf: 701 } } : undefined);
+    const reports: Entry[] = [
+      ...["read", "unread", "ready", "failed", "blocked", "confirmed"].map((id): Entry => ({ id, at: 1, kind: "report", text: id, report: { ticketId: id, seq: 1, state: id === "read" || id === "unread" ? "progress" : id === "confirmed" ? "ready" : id, text: id, ...(id === "confirmed" ? { receivedAt: 700 } : {}) } })),
+      { id: "question", at: 2, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
+      { id: "legacy", at: 3, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy", seq: 1, state: "progress", text: "question" } },
+    ];
+    store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
+    const view = (ticketId: string) => ({ kind: "report" as const, ticketId, seq: 1 });
+    const preserved = ["unread", "ready", "failed", "blocked", "question", "legacy", "not-loaded"];
+    actions.open(ticket("work"));
+    for (const id of preserved) {
+      actions.open(view(id));
+      if (id !== "unread" && id !== "not-loaded") actions.reportRead(view(id));
+    }
+    if (navigation === "already-main") actions.openMainTab();
+    actions.open(view("read"));
+    if (navigation === "persisted-read") store.state.inbox = { ...store.state.inbox, marks: { ...store.state.inbox.marks, read: { seen: { seq: 1, receivedAt: 600 }, handled: null, aside: [] } } };
+    else actions.reportRead(view("read"));
+    assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "report:read:1"), "the read progress tab starts open");
+    actions.setDraft(MAIN, "keep Main's draft");
+    const caret = { start: 2, end: 7, focused: false };
+    store.state.caret.set("main", caret);
+    const selections = store.version("view", "main");
+    if (navigation === "direct" || navigation === "persisted-read") actions.open(MAIN);
+    else if (navigation === "already-main") {
+      store.state.view = MAIN; // A restored Main selection can coexist with an old read progress tab.
+      actions.openMainTab();
+    } else if (navigation === "centre") actions.openMainTab();
+    else {
+      actions.open(view("confirmed"));
+      actions.confirmReport(view("confirmed"));
+    }
+    await settle();
+    assert.deepEqual(store.state.view, MAIN, navigation);
+    assert.ok(store.version("view", "main") > selections, `${navigation}: Main selection requests composer focus`);
+    assert.equal(actions.draftOf(MAIN), "keep Main's draft");
+    assert.deepEqual(store.state.caret.get("main"), caret, "navigation does not reset the caret");
+    assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:read:1"), false, `${navigation}: read progress closes`);
+    for (const id of preserved) assert.ok(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), `${navigation}: ${id} stays`);
+    assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "ticket:work"), `${navigation}: Ticket sessions stay`);
+    assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), `${navigation}: the saved tabs cannot resurrect retired progress`);
+  }
+});
+
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {
   const inbox = { marks: { T1: { seen: { seq: 7, receivedAt: 500 }, handled: null, aside: [] } }, asOf: 1 };
   const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen" ? { status: 200, body: inbox } : undefined);

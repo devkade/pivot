@@ -9,6 +9,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
 - The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).
+- Moving to Main now closes already-read ordinary progress Report tabs, not just opening another progress Report.
+  Unread, unloaded, result and question tabs stay. Selecting Main focuses its composer without resetting the draft or
+  caret. Ctrl+W closes the current centre tab when the browser delivers the key; the palette also offers a close action
+  and the shortcuts sheet lists it. Browser-reserved Ctrl+W cannot be intercepted (`state.test.ts`, `shortcuts.test.ts`,
+  `desktop.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
 - Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
   ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
   paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
