@@ -10,280 +10,39 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console centre tabs can be pinned from their pin control or the command palette. Pins stay first and survive reloads, including linked Main tabs; automatic progress cleanup and 확인함 preserve them. The close button explicitly closes a pin; Ctrl+W/Delete leave it open. Phone shows the same pin control (`state.test.ts`, `tab-pin.e2e.test.ts`).
 - A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
 
-### Fixed
-
-- Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
-
-- Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
-
-- Report composers ignore staged questions from other Reports of the same Ticket and keep follow-ups tied to the displayed Report. Sending waits for that Report's reference to load; a guarded send preserves the draft instead of posting without context (`state.test.ts`, `report-answer.e2e.test.ts`).
-
-- Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
-  the normal Ticket or Report chat composer, without an answering banner. A staged choice or the last focused question
-  selects the target; otherwise the latest open question is answered. The Ticket recipient menu offers a normal Executor message
-  instead. Choices and comments keep the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
-  selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
-  cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
-  `composer-destination.e2e.test.ts`).
-- The phone console uses compact typography and spacing, with a shorter composer and a compact recipient pill
-  beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
-  remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
-- Console shortcuts share one registry for dispatch, help and palette hints, including divider, picture and slash-menu keys. Ctrl+W and Option+M no longer intercept editable fields, Shift+Tab changes thinking only inside a composer textarea, and Mac Control+K keeps its native editing meaning. Only plain Enter sends from the composer; exact modifiers, IME/Safari 229, consumed events, action repeats and topmost overlays are guarded (`shortcuts.test.ts`, console browser tests).
-- Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
-- The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).
-- Moving to Main now closes already-read ordinary progress Report tabs, not just opening another progress Report.
-  Unread, unloaded, result and question tabs stay. Selecting Main focuses its composer without resetting the draft or
-  caret. Ctrl+W closes the current centre tab when the browser delivers the key; the palette also offers a close action
-  and the shortcuts sheet lists it. Browser-reserved Ctrl+W cannot be intercepted (`state.test.ts`, `shortcuts.test.ts`,
-  `desktop.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
-- Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
-  ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
-  paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
-  the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
-- Choice questions automatically offer 선택 안함 and a per-question 추가 의견 field in both the Interview card and
-  Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
-  without a pick still works. Plain-text relays list the options and explain the same reply format
-  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
-- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
-  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
-  Interview surface instead of landing only on a Ticket session. Choice questions show previews, a none-of-these
-  row and an independent additional-comment field (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
-  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
-
-- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
-  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
-  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
-  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
-  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
-  (`inbox.test.ts`, `state.test.ts`).
-  Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
-  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
-  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
-  Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
-
-
-- Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
-  markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
-  (`prompt-files.test.ts` pins the wording; model compliance is untested).
-
-- A Report whose surface the page cannot read no longer falls back silently: the browser console gets one line naming the
-  surface id, the catalog and the reason, and a stored picture kind the page does not know is named in the card instead
-  of vanishing. The core also stops writing the unused `records` object into every surface, and core's report catalog and
-  the page's registry now fail a test when a component or a prop exists on one side only
-  (`report-surface.test.ts`, `surface.test.ts`, `report-catalog.test.ts`, `report-surface.e2e.test.ts`, #442).
-
-- The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
-  of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
-  key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
-
-- A Ticket's Executor runs pnpm in its own worktree with its own `HOME`: the host reads the store its install came from
-  and hands it to every shell as `pnpm_config_store_dir`, so pnpm no longer reads the worktree as a tree from another
-  store, which aborted an install with no terminal (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`) or warmed a second
-  store of the same packages in a fresh one (41.4 s and 729 MB measured; 17.5 s from the person's store with the fix).
-  `pnpm-store.test.ts` reads the manifest and `bash.test.ts` proves the named store reaches a child and that pnpm answers
-  it rather than a store under the shell's `HOME`.
-
-- An Inbox report row now opens its Report even when the card sits outside Main's loaded history: the console reads
-  older pages back until the exact accepted Report arrives, then focuses it and marks it read. The row's place in the
-  Ticket's count is the only thing that names the card; a row from before the count opens Main without focusing one
-  (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
-
-### Changed
-
-- The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
-  right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
-  the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
-  connection, the Health board summary and the address).
-
-- The right sidebar splits the way the left one does: its first row switches between **Main** and the **job list**, and the
-  job list no longer opens as a body tab. The palette's 작업 목록 row shows that sidebar on 작업, and the choice is kept
-  between visits (`pivot.right.view`). The left sidebar's foot gives up its job icon and puts the theme next to settings at
-  its right end. Main counts its unread answers only while its own tab is the one shown (`desktop.e2e.test.ts`,
-  `phone.e2e.test.ts`, `state.test.ts`).
-
-- The new tab's third way in is `Main`, not `Main에게`, and it opens Main's own tab in the centre instead of reaching for
-  the sidebar's composer (`desktop.e2e.test.ts`).
-
-- The left sidebar's Main row sits like the rows under it: the same 20 px mark column, the same 8 px gap to its label and
-  the same vertical padding, where it was a squat row whose icon started 4 px left of every dot below it
-  (`sidebar.e2e.test.ts`, measured in the browser).
-
-- The composer is as wide as the transcript column it answers (`max-w-184`, 736 px) in every tab, so in Main's tab the
-  field and the messages above it line up edge to edge instead of the field taking the whole pane
-  (`desktop.e2e.test.ts`).
-
-- What the Inbox handled is folded under 처리됨, as the Ticket list folds 종료, and the band no longer offers 되돌리기: a
-  handled Report cannot be handled again, so the list is there to look back through. The fold is kept between visits
-  (`inbox-handling.e2e.test.ts`, `state.test.ts`; the console's `unhandleReport` action is gone with its button).
-
-- The Ticket list no longer carries an `전체` row: the All transcript is still at `#/all`, with no entry of its own
-  (`sidebar.e2e.test.ts`).
-
-- An answer from Main is no longer a popup over the page: the status line now carries only the page's own local
-  confirmations (a copy, a stop, a change of the connection), and Main's answers reach the person as a count on Main's
-  own rows — the left sidebar's Main row and the phone's Main drawer button, in the Inbox count's shape — until they open
-  or look at Main. A screen reader still hears each answer, once per batch, in the page's one live region
-  (`announce.e2e.test.ts`, `state.test.ts`).
-
-- 확인함 now ends the document it was pressed on: the Report is handled quietly as before, its tab closes and Main comes
-  forward, where the work goes on (`inbox-handling.e2e.test.ts`, `state.test.ts`).
-
-- Main's tab takes Main's place: opening Main as a centre tab folds Main's column, so the same conversation is not
-  twice on screen, and a person who opens the column again keeps it open. Closing the tab gives the column back. The
-  tab also draws the usage line a Ticket's session has, its composer is as wide as the transcript column, and the `연동`
-  chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
-
-- A Ticket row's state dot says what it is: work in flight is the live colour and a Ticket that ended is the quiet one,
-  where the two were swapped (`sidebar.e2e.test.ts`).
-
-- A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
-  longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
-  plain Report from its summary, evidence and picture as it did, and a Report with parts draws its surface as before.
-  A Report row also stops carrying the lead, evidence and picture beside the surface that binds them. The report tool's
-  description stops restating field rules its JSON Schema carries, so the text and schema an Executor reads fell from
-  20,277 to 19,244 characters (#443).
-
-- An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
-  and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended
-  Ticket draws no head above the transcript, and the summary appears once, after the last entry
-  (`ended-ticket.e2e.test.ts`, `ticket-stop.e2e.test.ts`, #422).
-
-- The bar above the body runs on to the window's right edge while Main is enlarged, so the frame no longer leaves a
-  44 px strip of its bare background along the top-right corner; Main's header starts on the bar's underside as before
-  (`desktop.e2e.test.ts`, #413).
-
-- A Report's screenshot can be read: an image in a file picture is now a button, and a click, Enter or Space opens it
-  large over the page, fitted to the window and back at 1:1, where a wheel or pinch zooms it and a drag pans it. A file
-  picture's HTML document opens full window from its label row, in the same frame that runs no script, and a click beside
-  the picture closes either one as Escape and the close button do, with focus back on the card that opened it. The
-  diagram viewer keeps its own behaviour and gains the 1:1 button and the click beside the picture
-  (`report-picture.e2e.test.ts`).
-- npm is no longer the package manager: the repository installs and runs with pnpm 11, pinned in the root
-  `package.json`, and `package-lock.json` gives way to a `pnpm-lock.yaml` generated from it. One content-addressed store
-  per user makes a worktree's install about ten seconds and 18 MB, and a package imported without being declared now
-  fails the type check instead of resolving by npm's hoisting (`110-release-bump.test.ts`, `pivot.test.ts`). npm
-  installs pnpm itself, once per machine, where `docs/environments.md` says so.
-- The worktree script is gone: a new worktree is `git worktree add <path> -b <branch> origin/dev` followed by
-  `pnpm install --frozen-lockfile` in it, the same install a second checkout uses (5.9 s measured on 2026-12-09).
-  fails the type check instead of resolving by npm's hoisting (`worktree.test.ts`, `110-release-bump.test.ts`,
-  `pivot.test.ts`). npm installs pnpm itself, once per machine, where `docs/environments.md` says so.
-- Every internal dependency now says `workspace:*` instead of the tree's version, and the pnpm setting that existed only
-  to make the old pins resolve locally is gone. A release raises ten versions and no pins: pnpm links this tree's
-  package at whatever number it carries, so the bump stops rewriting pins and proves the committed lock against the
-  bumped manifests instead, while `pnpm run check:release` refuses a pin written by hand as an exact version
-  (`110-release-bump.test.ts`, `check-release.test.ts`, `new.test.ts`). `fast-check` is pinned to the exact `4.11.0` it
-  already resolved to, and so is the console's `mermaid` at `12.4.1` (`CODING_STANDARD.md`).
-- The console's desktop frame keeps its footer: a 28 px status bar runs the window's bottom under all three columns
-  with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
-  keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
-  sidebar or Inbox overlay no longer reaches it (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
-- Main's sidebar is the body's width: the two columns beside the left sidebar split what it leaves in half, so Main's chat
-  reads at the width the document does, and the body never drops under its 330 px (a 900 px window gives it 330 and Main
-  322). Main's width is not a number until a person drags its boundary, and a double-click or Enter puts it back on the
-  body's width; 넓게 still widens it to 620 px or 46% of the window for one visit, beside the centre and with no
-  boundary, and the line being read at Main's top edge is kept because a re-wrapped column loses the browser's scroll
-  anchoring (#334) (`widths.test.ts`, `state.test.ts`, `resize.e2e.test.ts`, `desktop.e2e.test.ts`).
-- The console's desktop frame keeps its footer after v29p too: the same 28 px status bar runs the window's bottom under
-  all three columns with the connection, the Health board summary and the tailnet address, and v29p's sidebar foot keeps
-  the brand, the instance, the theme, the job list and settings, so nothing appears twice. A narrow window's sidebar lies
-  over the centre inside the columns and never over the bar (`desktop.e2e.test.ts`, `status.e2e.test.ts`; the phone's left
-  drawer keeps the connection in its own foot).
-- The console's desktop frame follows prototype v24p: the Workspace sidebar runs from the top down to the status bar
-  and carries the brand, the Ticket search and a footer (job list, settings, theme, instance);
-  the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The
-  full-width title bar is gone, and an enlarged Main covers the body below that bar, so its toggles
-  stay reachable (`desktop.e2e.test.ts`, `look.e2e.test.ts`).
-- The console's sidebar footer no longer offers the swap-sides button: the Workspace sidebar stays on the left of the
-  body and Main on the right, and no stored choice can move them (`desktop.e2e.test.ts`, `state.test.ts`).
-- The console's bottom panel is removed, closing the Inbox squeeze in #393: Models and Extensions are a full-page
-  **설정** window opened by the sidebar footer's settings button or `Cmd/Ctrl+,` and left by `← 돌아가기` or Esc, which
-  returns to the exact view it covered; the job list is a body tab opened from the sidebar footer; the phone reaches
-  both from its drawer footer. No panel is drawn at 1440, 1280 or 390 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`,
-  `look.e2e.test.ts`).
-- The console can hold its appearance: the sidebar footer's theme button cycles system → light → dark and the choice
-  is kept for the next visit; with no choice the page follows the system as before (`desktop.e2e.test.ts`).
-- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
-  natural size. The card's label row carries an expand icon on hover or keyboard focus (always on a phone), and a click
-  over the drawing opens it over the page, where a bottom pill zooms, fits and goes full screen, a drag pans, and Escape
-  or the top-right close closes it (`report-picture.e2e.test.ts`).
-- The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
-  Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
-  or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
-- The console's Workspace sidebar no longer offers **새 Workspace 구성해 보기**, nor the hint under the Workspace list, nor
-  the **새 Workspace** `+`: the list is Inbox and Main, nothing stands between it and the Ticket list, and the palette's
-  **새 Workspace…** row is the only entry to the stub dialog (`desktop.e2e.test.ts`).
-- The console's Ticket/session rows moved from the Inbox pane into the Workspace sidebar, under the Workspace list
-  (a deliberate reversal of the step-3 placement, the owner's v24p decision); the Inbox pane is now the minimal Inbox -
-  each blocking question of a blocked or attention Ticket as a 결정 row - and its 40 px rail counts those decisions.
-  At 390 the list overlay became the sidebar drawer: the Workspace list over the Ticket search and Ticket list. The
-  new-Workspace dialog returns focus to a visible phone control (the drawer's search or the conversation). The aggregate
-  Inbox-item source is #373 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`, `sidebar.e2e.test.ts`).
-- The command palette's Inbox list row moves the list the mounted shell actually shows: a wide desktop's rail, a
-  narrow window's overlay, or the phone's list over the conversation, and its label reads that list's visibility. The
-  palette's Inbox row opens the phone's list too, and the phone's palette no longer offers Main's sidebar toggle, which
-  the phone does not have; `]` folds and unfolds the phone's list. Unfolding the list while Main is enlarged brings Main back to its column first, so the list is in sight at both widths (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
-- `verification/ticket-periods/sync-check.sh` finds the commit a rebase merge rewrote, by the patch it carries (`git patch-id`), instead of asking for a follow-up change that only renames the SHA. A merge used to invalidate the `Sync commit` line on every branch, and #356, #359, #362 and #364 existed only to repair it. The check now prints `REWRITTEN` and the commit it used; `UNRESOLVED` remains for a commit whose patch is not in the checkout (`scripts/sync-check.test.ts`).
-- A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
-  `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's
-  record, so a read costs one document and one task per Ticket whatever its history. An upgrade writes the list for the
-  Tickets a store already holds, in the same migration that writes their records (`recovery-ticket-record.test.ts`).
-- A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
-  is the only counter, and a relay key stays unique across generations because the record carries the count
-  (`report.ts`, `period.ts`).
-- The Inbox's 처리됨 list no longer draws one row's second line over the next row: a row keeps the height its lines need,
-  the meta line truncates a 16-character Ticket id before it wraps under 되돌리기, and the rows a deploy sweep handled at
-  one time order by their Report's arrival, newest first (#401; `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
-
-### Added
-
 - Console: drag Inbox or Tickets into the lower sidebar to show both in resizable stacked panes, or back onto the top tab strip to merge. The sidebar layout menu offers the same actions by keyboard; mode, order and divider position survive reloads. Phone drawers remain tabbed (`left-layout.e2e.test.ts`, `state.test.ts`).
-- A Report's Interview now has a screen: the card under the report draws its questions, every option with its predicted
-  result and the recommendation mark, and a free-text field, and one submit answers the named questions without a chat
-  message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; only the
-  questions still open decide submit, so a question answered on another card reads answered and never blocks this one,
-  and a send that closes only some leaves the rest editable. A failed or lost response keeps the choice and retries the
-  same request id, which the core records once, and a surface outside the interview catalog drops the whole card with
-  the existing note (`interview.test.ts`, `interview.e2e.test.ts`, `interview-surface.test.ts`, `server-request.test.ts`,
-  `server-http.test.ts`, #441).
+- A Report's Interview draws its questions, every option with its predicted result and the recommendation mark.
+  Choices and comments are answered through the normal Ticket or Report composer, not a separate form submit.
+  The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; a question answered
+  on another card reads answered, and questions still open remain answerable. A failed or lost response keeps the
+  choice and retries the same request id, which the core records once. A surface outside the interview catalog drops
+  the whole card with the existing note (`interview.test.ts`, `interview.e2e.test.ts`, `interview-surface.test.ts`,
+  `server-request.test.ts`, `server-http.test.ts`, `report-answer.e2e.test.ts`, #441).
 
-- The console's desktop columns can be resized: drag the Workspace sidebar's, the Inbox list's or Main's boundary, move
+- The console's desktop columns can be resized: drag the left sidebar's or Main's boundary, move
   it 24 px at a time with ← →, or double-click for the default width. Each width is kept between visits, a drag stops at
   the pane's minimum and folds it 40 px past, and no drag squeezes the body below its 330 px to read and write in. The
-  Inbox column now runs the body's full height with its head beside the tab bar, which spans the Ticket column only
+  left sidebar and Main run the body's full height beside the centre column
   (`resize.e2e.test.ts`, `widths.test.ts`, `state.test.ts`).
 - A Report can carry structured `parts` (how, changed, picture, commands, next choices, differences) and the core lowers
   them, with the summary and evidence, into one stored A2UI surface. The console draws the parts in a fixed order; a
   surface outside its catalog falls back to the whole summary and evidence. An older `picture` is lowered on read, so
   existing Reports keep drawing (`report-surface.test.ts`, `surface.test.ts`, `report-surface.e2e.test.ts`).
 - A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
-  every question as a Ticket attention item and lowers the questions into their own stored Interview surface; the answer
-  route and the decision UI follow (`interview-surface.test.ts`).
-- The console's Inbox lists each Ticket's newest Report as an arrival beside the decisions that wait on a person: a
-  fresh report has an unread mark and its state, opening it marks it read, opens the Ticket on that report's card - the
-  newest one, with its diagram, chart, table or file - and a newer report than the mark is fresh again. Read reports
-  stay under a folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest
-  report's state, clipped text and time (`read-tickets.test.ts`, `inbox.test.ts`, `state.test.ts`,
-  `inbox-reports.e2e.test.ts`).
-  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
-  its A2UI surface (or its picture, on a Report from before surfaces), where the core admitted the report - and
-  becomes read only once the card is drawn; a newer report than the mark is fresh again. Read reports stay under a
-  folded **읽은 보고**, and the marks survive a reload. A Ticket's list summary now carries its newest report's state,
-  clipped text, accept time and place in the Ticket's report count, and the Main entry carries the same pair so a card
-  is matched to the report it names (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`,
-  `inbox-reports.e2e.test.ts`).
-  fresh report has an unread mark and its state, opening it opens Main on that Report's card - the newest one, with
-  its diagram, chart, table or file, where the core admitted the report - and becomes read only once the card is
-  drawn; a newer report than the mark is fresh again. Read reports stay under a folded **읽은 보고**, and the marks
-  survive a reload. A Ticket's list summary now carries its newest report's state, clipped text, accept time and place
-  in the Ticket's report count, and the Main entry carries the same pair so a card is matched to the report it names
+  every question as a Ticket attention item and lowers the questions into their own stored Interview surface
+  (`interview-surface.test.ts`).
+- The console's Inbox groups every active question and the latest unhandled Report under its Ticket. Ordinary
+  progress without questions stays out of the Inbox. A fresh Report has an unread mark and its state; opening it
+  reads the exact accepted Report into its own document tab and marks it read only once it is drawn. The stored
+  marks survive reloads, and a newer Report is fresh again. Ticket summaries and Main entries carry the Report's
+  accept time and place in its Ticket's report count so a card is matched to the Report it names
   (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
-- The Inbox handles and groups: one row per Ticket in **멈춤**, **결정** or **보고** (a waiting question wins over
-  the Report), a progress Report is handled by opening it, a result Report (Ready, Failed, Dropped) is read on opening
-  and leaves only on **처리** or a reply to Main, a **처리됨 N** header view lists handled Reports with undo, and
-  questions can be put away under **나중에** still unanswered. The marks live in the core (`pivot.inbox-marks`), not the
-  browser, so the phone and the desktop read one list; handling tells Main and, while its period is open, the Ticket's
-  Executor, and the deploy marks the Reports already waiting handled once as bulk (`inbox.test.ts`, `state.test.ts`,
-  `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The folded **읽은 보고** and `pivot.inbox.read` are gone.
+- The Inbox's handled Reports are kept under the folded **처리됨** band, without undo. Questions can be put away under
+  **나중에** still unanswered. Marks live in the core (`pivot.inbox-marks`), not the browser, so the phone and desktop
+  read one list. Opening a non-result Report is quiet; handling a result or replying to Main tells Main and, while
+  its period is open, the Ticket's Executor. The upgrade marks Reports already waiting handled once as bulk
+  (`inbox.test.ts`, `state.test.ts`, `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The older folded
+  **읽은 보고** list and `pivot.inbox.read` are gone.
 - A Report carries one picture beside its summary and the console draws it: a sequence diagram, boxes in columns, a
   table, a bar, line or scatter chart with a table view of its values, or a Mermaid diagram in strict mode. The kinds
   are data (the core refuses an unknown kind, a malformed chart or table, and a file path outside the Ticket's working
@@ -305,7 +64,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - An answer appears in the console while Main or an Executor writes it: the follow stream carries the in-flight text as
   blocks, a provisional assistant row grows under the transcript, and the committed entry replaces it without a
   duplicate. The console's Markdown is now drawn from marked's tokens as React elements (GFM tables, nested lists,
-  task lists and CJK bold; raw HTML stays text and no image is fetched), with closed code blocks highlighted and a wide
+  task lists and CJK bold; raw HTML stays text and supported Markdown images render inline), with closed code blocks highlighted and a wide
   table scrolling sideways at phone width. `#284`, `#285` (`stream.e2e.test.ts`, `markdown.test.ts`,
   `partial-answer.test.ts`, `entries.test.ts`).
 - An answer still being written draws the markers it has not closed yet as what they will become: `**bold` is bold,
@@ -332,11 +91,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   accepts `reply` as well as `create` holds its creates to at most one, since a reply-only answer is right there but
   three creates are not. These scenes guard the harness's scoring, not Main's behaviour: a real-model run is still not
   wired (`packages/e2e/eval/routing/{scenes,classify,score,run}.ts`).
-- `npm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
+- `pnpm run check` and the other test scripts (`check:dev`, `check:changed`, `test`, `test:unit`, `test:e2e`) wait
   for one slot per machine instead of running alongside another session's check, and print who holds it and for how
   long. The slot is a port on 127.0.0.1 that the kernel frees when its holder exits, so two runs can no longer overlap
   while a dead holder's lock is recovered (#319). `PIVOT_CHECK_LOCK=off` skips it (`machine-slot.test.ts`).
-- The bash tool puts a test run that Main or an Executor starts (`npm test`, `npm run test*` or `check*`, `node --test`,
+- The bash tool puts a test run that Main or an Executor starts (`pnpm test`, `pnpm run test*` or `check*`, npm equivalents, `node --test`,
   `tsx --test`, `vitest`, `jest`, `mocha`) in the same slot, so two Tickets' test runs no longer run at once; other
   commands do not wait (`shell-runner.test.ts`).
 - A run that holds the machine's test slot for more than an hour (`PIVOT_CHECK_LOCK_MAX_SECONDS`) is stopped with
@@ -349,9 +108,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `grep -r` or `find` over a large tree (`prompt-files.test.ts`).
 - The pre-commit hook no longer repeats `check:changed` when the last passing run in that worktree already checked
   exactly what is being committed (`scripts/checked-tree.test.ts`).
-- `npm run worktree -- <path> <branch> [--base <ref>]` makes a worktree from the latest `origin/dev` and, when its
-  `package-lock.json` matches the checkout's, clones the checkout's `node_modules` copy-on-write instead of running
-  `npm ci` (`scripts/worktree.test.ts`).
 - `create_ticket` takes a `workspace`: the git repository the work is in, which Main names from the person's request.
   The Ticket gets its own worktree of it under its directory, on a new branch (`pivot/<display id>`, or one the person
   names). The branch starts from the remote's default branch, fetched first, and tracks nothing. The Executor starts
@@ -365,7 +121,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (default 10 MiB) is copied to `<name>.1` (older copies shift, `logs.keep` of them are kept, default 5) and emptied
   in place, so launchd keeps writing to the same file. A supervisor started by hand should append its output (`>>`)
   (`log-rotate.test.ts`, `config.test.ts`).
-- `npm run dev-flow [-- --limit N]` reports the development flow from GitHub, read-only: per pull request how long it
+- `pnpm run dev-flow --limit N` reports the development flow from GitHub, read-only: per pull request how long it
   was open, how long its CI took, reruns, failed runs and runs that failed within 10 s (for example on a billing stop), and
   the independent review's findings from the body's `Review findings: high N, medium N, low N` line. A run counts for the
   PR GitHub links it to, or the one PR whose head repository, branch and open window it fits; any other is reported as
@@ -375,7 +131,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `disable-model-invocation: true` (one written for a person to type) unless `include` names it too; an explicit list
   without `"*"` behaves as before. The skills loader also follows a skill folder that is a symbolic link and reads a
   YAML block description (`>`, `>-`, `|`) instead of showing the marker (`extensions/agent-skills/test/skills.test.ts`).
-- `npm run usage -w @pivot/host [-- --days N]` (default 7, `0` for everything kept) prints, read-only from snapshots:
+- `pnpm --filter @pivot/host run usage [--days N]` (default 7, `0` for everything kept) prints, read-only from snapshots:
   each Ticket's wall time, runs, time to its first Report and first ready, model turns, tool calls and errors, cost,
   blocked Reports, time it waited on a person and the skills its Executor read; spend per day for Main and the
   Executors; per role and model the call duration, time to first chunk, tokens per second, prompt size and cost per
@@ -411,7 +167,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `core/answer-not-delivered:<messageId>`) can be closed once a person has seen it:
   `POST /api/receipts/<messageId>/dismiss`, a person's write, calls the new core `dismissReceipt`. It records when and
   by whom on the Receipt, keeps the Receipt and its text, sends nothing, and takes the entry off the health board and
-  `npm run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
+  `pnpm --filter @pivot/host run status`. A Receipt that is not `failed` is refused (`packages/core/test/dismiss-receipt.test.ts`,
   `server-request.test.ts`, `server-http.test.ts`).
 - The console's composer takes `/model [provider/model]` and `/thinking [level]` (open the picker, or change to the
   one named), `/copy` (the newest answer onto the clipboard, as written) and `/session` (model, message counts, tokens
@@ -462,6 +218,136 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
+  right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
+  the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
+  connection, the Health board summary and the address).
+
+- The right sidebar splits the way the left one does: its first row switches between **Main** and the **job list**, and the
+  job list no longer opens as a body tab. The palette's 작업 목록 row shows that sidebar on 작업, and the choice is kept
+  between visits (`pivot.right.view`). Main counts its unread answers only while its own tab is the one shown
+  (`desktop.e2e.test.ts`,
+  `phone.e2e.test.ts`, `state.test.ts`).
+
+- The new tab's third way in is `Main`, not `Main에게`, and it opens Main's own tab in the centre instead of reaching for
+  the sidebar's composer (`desktop.e2e.test.ts`).
+
+- The left sidebar's Main row sits like the rows under it: the same 20 px mark column, the same 8 px gap to its label and
+  the same vertical padding, where it was a squat row whose icon started 4 px left of every dot below it
+  (`sidebar.e2e.test.ts`, measured in the browser).
+
+- The composer is as wide as the transcript column it answers (`max-w-184`, 736 px) in every tab, so in Main's tab the
+  field and the messages above it line up edge to edge instead of the field taking the whole pane
+  (`desktop.e2e.test.ts`).
+
+- What the Inbox handled is folded under 처리됨, as the Ticket list folds 종료, and the band no longer offers 되돌리기: a
+  handled Report cannot be handled again, so the list is there to look back through. The fold is kept between visits
+  (`inbox-handling.e2e.test.ts`, `state.test.ts`; the console's `unhandleReport` action is gone with its button).
+
+- The Ticket list no longer carries an `전체` row: the All transcript is still at `#/all`, with no entry of its own
+  (`sidebar.e2e.test.ts`).
+
+- An answer from Main is no longer a popup over the page: the status line now carries only the page's own local
+  confirmations (a copy, a stop, a change of the connection), and Main's answers reach the person as a count on Main's
+  own rows — the left sidebar's Main row and the phone's Main drawer button, in the Inbox count's shape — until they open
+  or look at Main. A screen reader still hears each answer, once per batch, in the page's one live region
+  (`announce.e2e.test.ts`, `state.test.ts`).
+
+- 확인함 now ends the document it was pressed on: the Report is handled quietly as before, its tab closes and Main comes
+  forward, where the work goes on (`inbox-handling.e2e.test.ts`, `state.test.ts`).
+
+- Main's tab takes Main's place: opening Main as a centre tab folds Main's column, so the same conversation is not
+  twice on screen, and a person who opens the column again keeps it open. Closing the tab gives the column back. The
+  tab also draws the usage line a Ticket's session has, its composer is as wide as the transcript column, and the `연동`
+  chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
+
+- A Ticket row's state dot says what it is: work in flight is the live colour and a Ticket that ended is the quiet one,
+  where the two were swapped (`sidebar.e2e.test.ts`).
+
+- A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
+  longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
+  plain Report from its summary, evidence and picture as it did, and a Report with parts draws its surface as before.
+  A Report row also stops carrying the lead, evidence and picture beside the surface that binds them. The report tool's
+  description stops restating field rules its JSON Schema carries, so the text and schema an Executor reads fell from
+  20,277 to 19,244 characters (#443).
+
+- An ended Ticket's summary — its state, when it ended and how long it ran, its Assignments and cost, the outcome text
+  and its 근거 — now ends the transcript instead of pinning over it and cutting the outcome off mid-line. An ended
+  Ticket draws no head above the transcript, and the summary appears once, after the last entry
+  (`ended-ticket.e2e.test.ts`, `ticket-stop.e2e.test.ts`, #422).
+
+- The bar above the body runs on to the window's right edge, so the frame no longer leaves a 44 px strip of its bare
+  background along the top-right corner (`desktop.e2e.test.ts`, #413).
+
+- A Report's screenshot can be read: an image in a file picture is now a button, and a click, Enter or Space opens it
+  large over the page, fitted to the window and back at 1:1, where a wheel or pinch zooms it and a drag pans it. A file
+  picture's HTML document opens full window from its label row, in the same frame that runs no script, and a click beside
+  the picture closes either one as Escape and the close button do, with focus back on the card that opened it. The
+  diagram viewer keeps its own behaviour and gains the 1:1 button and the click beside the picture
+  (`report-picture.e2e.test.ts`).
+- npm is no longer the package manager: the repository installs and runs with pnpm 11, pinned in the root
+  `package.json`, and `package-lock.json` gives way to a `pnpm-lock.yaml` generated from it. One content-addressed store
+  per user makes a worktree's install about ten seconds and 18 MB, and a package imported without being declared now
+  fails the type check instead of resolving by npm's hoisting (`110-release-bump.test.ts`, `pivot.test.ts`). npm
+  installs pnpm itself, once per machine, where `docs/environments.md` says so.
+- A new worktree is `git worktree add <path> -b <branch> origin/dev` followed by
+  `pnpm install --frozen-lockfile` in it, the same install a second checkout uses (5.9 s measured on 2026-12-09).
+- Every internal dependency now says `workspace:*` instead of the tree's version, and the pnpm setting that existed only
+  to make the old pins resolve locally is gone. A release raises ten versions and no pins: pnpm links this tree's
+  package at whatever number it carries, so the bump stops rewriting pins and proves the committed lock against the
+  bumped manifests instead, while `pnpm run check:release` refuses a pin written by hand as an exact version
+  (`110-release-bump.test.ts`, `check-release.test.ts`, `new.test.ts`). `fast-check` is pinned to the exact `4.11.0` it
+  already resolved to, and so is the console's `mermaid` at `12.4.1` (`CODING_STANDARD.md`).
+- Main's sidebar is the body's width: the two columns beside the left sidebar split what it leaves in half, so Main's chat
+  reads at the width the document does, and the body never drops under its 330 px (a 900 px window gives it 330 and Main
+  322). Main's width is not a number until a person drags its boundary, and a double-click or Enter puts it back on the
+  body's width; 넓게 still widens it to 620 px or 46% of the window for one visit, beside the centre and with no
+  boundary, and the line being read at Main's top edge is kept because a re-wrapped column loses the browser's scroll
+  anchoring (#334) (`widths.test.ts`, `state.test.ts`, `resize.e2e.test.ts`, `desktop.e2e.test.ts`).
+- The console's desktop frame keeps a 28 px status bar across the bottom under all three columns with the connection,
+  the Health board summary and the tailnet address. The sidebar footer above it keeps the brand, instance, theme and
+  settings; the job list is in the right sidebar. A narrow window's sidebar lies over the centre inside the columns,
+  never over the bar (`desktop.e2e.test.ts`, `status.e2e.test.ts`; the phone's left drawer keeps the connection in its
+  own foot).
+- The console's desktop frame has a full-height left sidebar down to the status bar, a centre with tabs and a location
+  bar, and a right sidebar for Main and jobs. Sidebar toggles remain reachable above the body. The left sidebar holds
+  the Ticket search and its brand, instance, theme and settings footer (`desktop.e2e.test.ts`, `look.e2e.test.ts`).
+- The console's sidebar footer no longer offers the swap-sides button: the Workspace sidebar stays on the left of the
+  body and Main on the right, and no stored choice can move them (`desktop.e2e.test.ts`, `state.test.ts`).
+- The console's bottom panel is removed, closing the Inbox squeeze in #393: Models and Extensions are a full-page
+  **설정** window opened by the sidebar footer's settings button or `Cmd/Ctrl+,` and left by `← 돌아가기` or Esc, which
+  returns to the exact view it covered. The job list is in the right sidebar on desktop and the right drawer on phone;
+  the phone reaches settings from its left drawer's footer. No panel is drawn at 1440, 1280 or 390 (`desktop.e2e.test.ts`, `phone.e2e.test.ts`,
+  `look.e2e.test.ts`).
+- The console can hold its appearance: the sidebar footer's theme button cycles system → light → dark and the choice
+  is kept for the next visit; with no choice the page follows the system as before (`desktop.e2e.test.ts`).
+- The console fits a Mermaid diagram, chart or sequence picture to its card's width, whole, instead of cropping it at its
+  natural size. The card's label row carries an expand icon on hover or keyboard focus (always on a phone), and a click
+  over the drawing opens it over the page, where a bottom pill zooms, fits and goes full screen, a drag pans, and Escape
+  or the top-right close closes it (`report-picture.e2e.test.ts`).
+- The console's palette returns focus to a visible control after its action hides the one it would have used - hiding
+  Main from the palette lands on the Main toggle - and `]` no longer changes the background while the command palette
+  or the new-Workspace dialog owns focus (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
+- The left sidebar no longer offers **새 Workspace 구성해 보기**, its hint or the **새 Workspace** `+`.
+  The palette's **새 Workspace…** row is the only entry to the stub dialog (`desktop.e2e.test.ts`).
+- The left sidebar holds Inbox and Tickets as tabs, with an optional persisted split to show both. On a phone they
+  stay tabbed in a drawer. The new-Workspace dialog returns focus to a visible phone control, either the drawer's
+  search or the conversation (`desktop.e2e.test.ts`, `phone.e2e.test.ts`, `sidebar.e2e.test.ts`,
+  `left-layout.e2e.test.ts`).
+- The palette's Inbox row and `]` act on the mounted shell's Inbox: the desktop sidebar or overlay, or the phone's
+  left drawer. The action's label follows that list's visibility (`desktop.e2e.test.ts`, `phone.e2e.test.ts`).
+- `verification/ticket-periods/sync-check.sh` finds the commit a rebase merge rewrote, by the patch it carries (`git patch-id`), instead of asking for a follow-up change that only renames the SHA. A merge used to invalidate the `Sync commit` line on every branch, and #356, #359, #362 and #364 existed only to repair it. The check now prints `REWRITTEN` and the commit it used; `UNRESOLVED` remains for a commit whose patch is not in the checkout (`scripts/sync-check.test.ts`).
+- A Ticket read no longer walks every `pivot.ticket` task the store ever held. The Health board, `open-tickets` and
+  `searchTickets` read a session-scoped list of Ticket ids (`TicketIndexDoc`), written in the same commit as each Ticket's
+  record, so a read costs one document and one task per Ticket whatever its history. An upgrade writes the list for the
+  Tickets a store already holds, in the same migration that writes their records (`recovery-ticket-record.test.ts`).
+- A period's state no longer mirrors the Report counter. `TicketStateValue.reportSeq` had no reader: the Ticket's record
+  is the only counter, and a relay key stays unique across generations because the record carries the count
+  (`report.ts`, `period.ts`).
+- The Inbox's 처리됨 list no longer draws one row's second line over the next row: a row keeps the height its lines
+  need, long identity text truncates, and Reports an upgrade sweep handled at one time order by arrival, newest first
+  (#401; `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
+
 - A Ticket's follow-up or retry no longer walks every task the store ever held. Each Ticket keeps one record of its own
   (`pivot.ticket-record`): the newest generation's task, the Assignment count, the Executor conversation and the Report
   relay counter. A follow-up, a retry, a stop and a read resolve a Ticket through that record, and the separate Assignment
@@ -474,23 +360,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
   person does changes, and an upgrade moves every in-flight period onto the new wait before Durable opens it, ending the
   old latch records, so a Ticket open during the upgrade still finishes (`follow-lifecycle.test.ts` DR1, `recovery/recovery-report.test.ts`,
   `recovery/recovery-latch.test.ts`, `verification/ticket-periods`).
-- The console's Ticket send takes the decided v24p shape: it ends the composer's bottom row 16 px from the pane's edge,
+- The console's Ticket send ends the composer's bottom row 16 px from the pane's edge,
   in line with Main's, as a 28 px brand button inside the one 12 px shell. Sending keeps no undo; the message only
   appears in the transcript (`look.e2e.test.ts`).
-- Main is hidden and shown from one button: the title bar's toggle keeps one glyph in both states, and its pressed
-  background says whether Main is open, the way the sidebar's button already did. Main's own header carried a second
-  control on the close glyph for the same state, so one action read as two; it is gone (`desktop.e2e.test.ts`).
-- The console's sidebar is now the Workspace list, Inbox and Main, and the Ticket list moved into its own 288 px Inbox
-  pane inside the body; the 48 px activity bar is gone. A fresh open shows the Inbox with Main docked instead of Main
-  enlarged, and on a window narrower than 1230 px the Workspace sidebar and the Inbox list each lie over the body
-  (`desktop.e2e.test.ts`, `sidebar.e2e.test.ts`, `look.e2e.test.ts`).
-- The console's Inbox list folds to a 40 px rail that keeps the number of Tickets waiting on a person and one dot per
-  in-flight Ticket. The pane's header button, a double-click on the list's edge, and `]` fold and unfold it, and the
-  choice is kept for the next visit (`desktop.e2e.test.ts`).
-- The console has a command palette on Cmd/Ctrl+K: a search field over the frame's actions (Inbox, Main, the Inbox
-  fold, Main's toggle, the panel), run with Enter and closed with Escape (`desktop.e2e.test.ts`,
+- Main's right-sidebar header hides that sidebar, and the tab bar shows its toggle when it is hidden. The same
+  conversation can also open in a linked centre tab (`desktop.e2e.test.ts`).
+- The console has a command palette on Cmd/Ctrl+K: a search field over the frame's actions (Inbox, Main, new Workspace,
+  pin or close tab, Inbox and Main visibility, jobs and settings), run with Enter and closed with Escape (`desktop.e2e.test.ts`,
   `packages/console/test/shortcuts.test.ts`).
-- The console takes the decided v24p look: one palette in oklch at hue 270 for both schemes with a single violet
+- The console uses one palette in oklch at hue 270 for both schemes with a single violet
   accent on the things a person acts with, and a type scale of 11 / 13 / 15 / 19 / 22 px instead of 12 / 13.5 / 15 /
   18 / 22. The page keeps following the system's light or dark setting and its four rules the look test measures:
   contrast at 4.5:1 on every pair, spacing on the 4 px grid, 24 px targets (44 px on a phone) and no sideways
@@ -536,18 +414,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the old rule). Over the last 200 commits on dev that takes the median selection from 54 test files to 12. A changed
   prompt file now runs its package's tests, which pin the wording, and a file nothing imports still runs its package's
   tests.
-- `npm run typecheck` keeps the compiler's build info under `node_modules/.cache/pivot-tsc`, so a check with nothing
+- `pnpm run typecheck` keeps the compiler's build info under `node_modules/.cache/pivot-tsc`, so a check with nothing
   changed typechecks in about 10 s instead of 27 s, and one after an edit in about 12 s (`scripts/typecheck.ts`;
   `--fresh` re-checks everything).
-- For contributors: the pre-commit hook runs only `npm run check:static` (no tests), so a failing-test-first
+- For contributors: the pre-commit hook runs only `pnpm run check:static` (no tests), so a failing-test-first
   commit needs no `--no-verify`; the pre-push hook runs the static checks and the unit tests the pushed branch reaches,
   under the check lock (`scripts/pre-push.test.ts`). `CHANGELOG.md` merges with Git's union driver, so two pull
   requests that add lines under one heading rebase without a conflict (`scripts/changelog-union.test.ts`).
-  `npm run check:internal-config` also flags a skill inside a person's own agent folder and, when
+  `pnpm run check:internal-config` also flags a skill inside a person's own agent folder and, when
   `$PIVOT_PRIVATE_WORDS` or `~/.config/pivot/private-words.txt` exists, the words it lists
   (`scripts/check-internal-config.test.ts`).
 - A per-change e2e run (`check:dev`, a pull request's CI) leaves out the console browser suite; `--with-console` or
-  `PIVOT_E2E_CONSOLE=1` includes it, and `npm run check` and a push still run it (`scripts/e2e-affected.test.ts`).
+  `PIVOT_E2E_CONSOLE=1` includes it, and `pnpm run check` and a push still run it (`scripts/e2e-affected.test.ts`).
 
 - Main can acknowledge a saved Ticket while Discord opens its thread, and a saved delivery before the Executor receives it (`create-ticket.test.ts`, `follow-deliver.test.ts`).
 - `write` and `edit` now take any path, absolute or `../`, in every role: an Executor is no longer held to its
@@ -580,7 +458,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`executor`, `main` or `both`, also switchable on the Entries panel) and serves the Executor alone when the setting is
   absent. A settings file that names no scope, as every one written before this does, stops giving Main the list at its
   next start; set `"scope": "both"` to keep it. On the dev instance the list was about 19.5k characters of Main's
-  prompt on every request. `npm run prompts -w @pivot/host` now prints each role's skills
+  prompt on every request. `pnpm --filter @pivot/host run prompts` now prints each role's skills
   (`extensions/agent-skills/test/contract.test.ts`, `packages/host/test/agent-entries.test.ts`,
   `packages/core/test/main-agent-entry.test.ts`).
 - A resumed Ticket re-selects its Executor's extensions from the current settings instead of keeping the ones its
@@ -606,28 +484,28 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The console is now a React 19, TypeScript and Tailwind app built with Vite (`packages/console`), replacing the
   hand-written ES modules under `packages/host/src/server/static/`. What a person sees and does is meant to be
   unchanged: the same layout at desktop and phone widths, the same URLs, keys and Korean wording. What changes is how
-  the page reaches the host: it is built, to `packages/console/dist/` (`npm run build:console`), and the host serves
+  the page reaches the host: it is built, to `packages/console/dist/` (`pnpm run build:console`), and the host serves
   those three files. A checkout builds it before the supervisor starts and in the gate of every change (so
-  `npm start`, `npm run start:dev` and the dev loop keep working), and a release carries the page built from its
-  tag (`scripts/build-release.mjs`), so an installed Pivot needs no toolchain. `npm run start:direct` builds the
+  `pnpm start`, `pnpm run start:dev` and the dev loop keep working), and a release carries the page built from its
+  tag (`scripts/build-release.mjs`), so an installed Pivot needs no toolchain. `pnpm run start:direct` builds the
   page first in a checkout and starts at once where `pivot-release.json` is present. The gate builds into a
   directory of its own and replaces the files in `dist/` only after the type checks and the config check have passed,
   each by a rename, so a change that fails the gate keeps the old process and the old page, and the host never
   reads half of a file. The host sends the page with `Cache-Control: no-cache` and an ETag. **One restart of the
   supervisor is needed once:** a checkout whose supervisor started before this change has no page build in its gate,
-  so install the dependencies (`npm ci`) and restart the supervisor when you pull it (docs/environments.md). For work on the page alone,
-  `PIVOT_URL=http://127.0.0.1:<port> npm run dev -w @pivot/console` serves it with hot reload against a running host
+  so install the dependencies (`pnpm install --frozen-lockfile`) and restart the supervisor when you pull it (docs/environments.md). For work on the page alone,
+  `PIVOT_URL=http://127.0.0.1:<port> pnpm --filter @pivot/console run dev` serves it with hot reload against a running host
   on 127.0.0.1 only; its `/api` proxy lends the host's Origin to the dev page alone and refuses a write with a
   missing, `null` or foreign Origin with 403 (`packages/console/test/dev-proxy.test.ts`,
   `packages/host/test/console-page.test.ts`, `packages/e2e/test/console/`).
 
-- `runtime.compaction` tunes Main only, including when an existing Main Session reopens. Executors use Durable's defaults
+- `runtime.compaction` tunes Main only, including when an existing Main Session reopens. Executors use the shared window-aware defaults
   (`packages/core/test/136-compaction-policy.test.ts`).
 
-- The console's status line, its one live region, now announces finished answers in one update per stream event,
-  with the first line of each answer, and announces each change in connection state. It does not announce answers
-  loaded from history or repeated failures in the same connection state. Browser tests also check that glyph-only
-  buttons have accessible names in both layouts.
+- The console's live region announces finished answers once per batch and each change in connection state. It does
+  not announce answers loaded from history or repeated failures in the same connection state; Main's visible unread
+  count is separate from the status line's local confirmations. Browser tests also check that glyph-only buttons have
+  accessible names in both layouts (`announce.e2e.test.ts`, `status.e2e.test.ts`).
 
 - The console's sidebar lists every Ticket in flight, however many newer ones there are: it reads them by status and
   follows the list's cursor to its end, where it used to read one page of 20 and lose a quiet Ticket past it. Blocked
@@ -645,13 +523,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   it was read, and no longer marks the connection down (`packages/console/test/connection.test.ts`, `packages/console/test/state.test.ts`,
   `packages/e2e/test/console/status.e2e.test.ts` at 1280 wide).
 
-- The console's composer names one destination. The chip says where the text goes now ("받는 곳: Executor" or
-  "받는 곳: Main") and a click switches it; the label, the hint and the placeholder name the same place. A Stopped
-  Ticket's composer sends to Main, cannot switch, and says that the Ticket does not resume, instead of a delivery the
-  core refuses. `POST /api/say` about a Ticket that another source started no longer answers 400: Main gets it in the
+- The composer on a Ticket, or on a Report with open questions, names one destination through the footer recipient
+  menu; the label, hint and placeholder name the same place. A Stopped Ticket's composer sends to Main, cannot switch,
+  and says the Ticket does not resume, instead of a delivery the core refuses. `POST /api/say` about a Ticket that
+  another source started no longer answers 400: Main gets it in the
   console's home Thread, its first line naming the Ticket, so Main never answers in a Thread another source owns
   (`packages/console/test/destination.test.ts`, `packages/console/test/state.test.ts`, `server-http.test.ts`,
-  `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide).
+  `packages/e2e/test/console/composer-destination.e2e.test.ts` at 1280 and 390 wide, `report-answer.e2e.test.ts`).
 
 - The console's tab title names the open view first, then the instance (`Main · <instance>`, `<Ticket title> ·
   <instance>`, a long title cut at 60 characters), so tabs and the history list tell views apart. A reload while the
@@ -665,16 +543,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   view is in the address (`#/main`, `#/all`, `#/ticket/<id>`), so a reload, Back and a copied link open the same
   thing in either layout; a link to a Ticket the host does not know opens Main (`packages/console/test/state.test.ts`,
   `packages/e2e/test/console/shells.e2e.test.ts`).
-- The console's desktop layout is an editor-like frame: a title bar with the search entry and the toggles, an activity
-  bar, the Ticket list in a sidebar that collapses and can sit on either side, a body of tabs, Main in its own sidebar
-  on the other side, the Jobs, Models and Extensions panel under the body, and a status bar. Main stays in sight
-  while a Ticket is read, and its conversation is never opened as a tab; Alt+M or the title bar's Main toggle hides
-  and shows it with its draft and reading position kept. A Ticket or All opens as a tab (opening it again focuses
-  that tab), the tab strip answers ArrowLeft, ArrowRight and Delete, closing the open tab opens its neighbour, and a
-  reload restores the tabs and the open one. All now shows the open Tickets only, without Main's entries. In a
-  window under 1100 px the Ticket list lies over the body while opened and closes on a pick, and Main's sidebar
-  narrows, so the body keeps room to read and write in down to 721 px. The composer's input has a visible label, and
-  its placeholder is an example (`packages/console/test/tabs.test.ts`, `packages/console/test/state.test.ts`, `packages/console/test/shortcuts.test.ts`,
+- The console's desktop layout keeps a Ticket or Report in a centre tab while Main can stay visible in the right
+  sidebar. Main can also open as a linked centre tab. Opening an existing tab focuses it; ArrowLeft, ArrowRight and
+  Delete navigate or close tabs, closing the open tab selects its neighbour, and reload restores tabs and selection.
+  All remains at `#/all` for open Tickets, without Main's entries. At narrow desktop widths the left sidebar overlays
+  the body and closes on a pick. Composer inputs have a visible label and an example placeholder
+  (`packages/console/test/tabs.test.ts`, `packages/console/test/state.test.ts`, `packages/console/test/shortcuts.test.ts`,
   `packages/e2e/test/console/desktop.e2e.test.ts` at 1440, 1280, 800, 768 and 721 wide).
 - An opt-in loop stop for Main (`main.loopRounds`, off by default): with a count N set, a Main run that sends the same
   tool calls with the same arguments N rounds in a row, with no new input, is told it is repeating itself, and if it
@@ -688,29 +562,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `pivot: main loop stopped` are best-effort notices, not proof of either effect. Executors are not covered: the
   built-in Executor keeps its `maxTurns` policy (`packages/core/test/140-loop-stop.test.ts`).
 - The console reads in Korean, with Pivot's own nouns (Ticket, Executor, Main, Report and the rest of the glossary)
-  kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, after the
-  system's appearance: a five-step type scale (nothing under 12 px, 13 px on a phone, 16 px phone inputs), spacing
+  kept in English; ages read "n분 전", "어제" for yesterday. Its look follows fixed rules in light and dark, with a
+  system, light or dark theme choice: a five-step type scale (11 / 13 / 15 / 19 / 22 px, 16 px phone inputs), spacing
   in steps of 4 px, text at 4.5:1 contrast or more, targets of 24 px (44 px on a phone), a 2 px focus ring inside
   every control, and no animation under reduced motion; red marks only errors. A skip link is the first stop, one
   status line says what a send, a stop, a model change or a job kill did, icon buttons are named, the model and
-  thinking toggles name the picker they open, and Escape closes a picker or the panel from any focus and returns
+  thinking toggles name the picker they open, and Escape closes an open picker or settings view and returns
   focus to what opened it (`packages/e2e/test/console/look.e2e.test.ts` at 1440, 1280 and 390 wide in light and
   dark, `packages/console/test/state.test.ts`, `packages/console/test/time.test.ts`).
-- On the desktop, Main's header has an Enlarge button ("크게 보기", pressed while enlarged) that spreads Main over the
-  body and back; the tabs, the open tab, Main's draft and the line being read stay as they were. Opening a tab while
-  Main is enlarged shrinks it so the tab shows; nothing enlarges Main by itself. The Jobs, Models and Extensions
-  panel and an enlarged Main exclude each other: opening the panel (its toggle or Cmd/Ctrl+.) shrinks Main, and
-  enlarging Main closes the panel. A fresh open with nothing in the address shows Main enlarged; an address that names
-  a view opens that view (`packages/console/test/state.test.ts`, `packages/e2e/test/console/desktop.e2e.test.ts` at 1440 and 1280
-  wide).
-- On the phone, the console's top bar holds the navigation: the list of conversations at its left, then the open
-  view's name, Main, the connection and the panel toggle. Under it one thing shows at a time at the full width, with
-  no column beside it: the open Ticket, All or Main, or the list over it with the search entry. Opening anything
-  takes the list away, the list button brings it back at the same scroll position, the list and Main buttons close
-  the panel when it is open, and whatever lies under the list or the panel cannot be reached until it closes. The
-  composer stays above the on-screen keyboard, long words and the line under an answer (model, thinking level,
-  tokens, cost) wrap inside the screen instead of running past its edge, and every control is a 44 px target. A bare
-  address opens Main first (decision D10) (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
+- On the phone, the tab bar has an Inbox/Ticket drawer button on the left and a Main drawer button on the right,
+  above the location bar and the open document. The right drawer has Main and jobs; the left keeps Inbox and Tickets
+  tabbed. Opening a document closes the drawer, and the document under an open drawer cannot be reached until it
+  closes. The composer stays above the on-screen keyboard, long words and usage lines wrap inside the screen, and
+  touch targets stay 44 px (`packages/console/test/state.test.ts`, `packages/e2e/test/console/phone.e2e.test.ts` at
   390×844 and 320×640 in light and dark, `look.e2e.test.ts`).
 - Stop now cancels Main's run through Durable's conversation abort instead of aborting tasks one by one. It still
   leaves background work running and keeps queued Triggers, Reports, job results and reply nudges for the next run,
@@ -730,6 +594,81 @@ message says why and which tests or runs stand behind it. Releases are identifie
   context-use share keeps one decimal (`packages/console/test/status.test.ts`).
 
 ### Fixed
+
+- Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
+
+- Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
+
+- Report composers ignore staged questions from other Reports of the same Ticket and keep follow-ups tied to the displayed Report. Sending waits for that Report's reference to load; a guarded send preserves the draft instead of posting without context (`state.test.ts`, `report-answer.e2e.test.ts`).
+
+- Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
+  the normal Ticket or Report chat composer, without an answering banner. A staged choice or the last focused question
+  selects the target; otherwise the latest open question is answered. The Ticket recipient menu offers a normal Executor message
+  instead. Choices and comments keep the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
+  selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
+  cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
+  `composer-destination.e2e.test.ts`).
+- The phone console uses compact typography and spacing, with a shorter composer and a compact recipient pill
+  beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
+  remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
+- Console shortcuts share one registry for dispatch, help and palette hints, including divider, picture and slash-menu keys. Ctrl+W and Option+M no longer intercept editable fields, Shift+Tab changes thinking only inside a composer textarea, and Mac Control+K keeps its native editing meaning. Only plain Enter sends from the composer; exact modifiers, IME/Safari 229, consumed events, action repeats and topmost overlays are guarded (`shortcuts.test.ts`, console browser tests).
+- Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).
+- Moving to Main now closes already-read ordinary progress Report tabs, not just opening another progress Report.
+  Unread, unloaded, result and question tabs stay. Selecting Main focuses its composer without resetting the draft or
+  caret. Ctrl+W closes the current centre tab when the browser delivers the key; the palette also offers a close action
+  and the shortcuts sheet lists it. Browser-reserved Ctrl+W cannot be intercepted (`state.test.ts`, `shortcuts.test.ts`,
+  `desktop.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
+  ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
+  paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
+  the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
+- Choice questions automatically offer 선택 안함 in both the Interview card and Report document. The shared composer
+  accepts an additional comment without replacing the selected option; declining can also carry a comment, and typing
+  without a pick still works. Plain-text relays list the options and explain the same reply format
+  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
+  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
+  Interview surface instead of landing only on a Ticket session. Choice questions show previews and a none-of-these
+  row, with additional comments entered in the shared composer (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
+  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
+- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
+  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
+  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  (`inbox.test.ts`, `state.test.ts`).
+- Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
+  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
+- Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
+
+- Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
+  markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
+  (`prompt-files.test.ts` pins the wording; model compliance is untested).
+
+- A Report whose surface the page cannot read no longer falls back silently: the browser console gets one line naming the
+  surface id, the catalog and the reason, and a stored picture kind the page does not know is named in the card instead
+  of vanishing. The core also stops writing the unused `records` object into every surface, and core's report catalog and
+  the page's registry now fail a test when a component or a prop exists on one side only
+  (`report-surface.test.ts`, `surface.test.ts`, `report-catalog.test.ts`, `report-surface.e2e.test.ts`, #442).
+
+- The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
+  of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
+  key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
+
+- A Ticket's Executor runs pnpm in its own worktree with its own `HOME`: the host reads the store its install came from
+  and hands it to every shell as `pnpm_config_store_dir`, so pnpm no longer reads the worktree as a tree from another
+  store, which aborted an install with no terminal (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`) or warmed a second
+  store of the same packages in a fresh one (41.4 s and 729 MB measured; 17.5 s from the person's store with the fix).
+  `pnpm-store.test.ts` reads the manifest and `bash.test.ts` proves the named store reaches a child and that pnpm answers
+  it rather than a store under the shell's `HOME`.
+
+- An Inbox Report row opens the exact Report's document tab without depending on Main's loaded history. The
+  `Main 대화로` action can read older Main pages back until that accepted Report is found and focused. Its place in
+  the Ticket's Report count identifies it; a legacy row from before the count opens Main without focusing a card
+  (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
 - Opening a Report that is not a result (progress, idle, blocked) in the Inbox no longer sends a note to Main or to the
   Ticket's Executor. The Inbox still marks the Report read and handled, but a reading is quiet, so an Executor that
@@ -803,7 +742,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   reply again (`extensions/messenger/test/send-retry.test.ts`, `packages/core/test/ticket-start.test.ts`).
 - Retrying a failed send to a Ticket reuses the original message ID, so a hand-over interrupted by a restart can
   finish without sending the text twice (`packages/console/test/state.test.ts`, `packages/core/test/receive-deliver-to.test.ts`).
-- `npm run usage` counts a messenger message as answered by a `reply` only once that reply's Receipt was sent, and
+- `pnpm --filter @pivot/host run usage` counts a messenger message as answered by a `reply` only once that reply's Receipt was sent, and
   measures the person's wait to the first reply that was sent; a reply still pending, or into a Thread that was gone,
   no longer counts (`packages/core/test/usage.test.ts`).
 - A long Discord answer whose fenced code block is cut between two messages no longer leaves one message with an
