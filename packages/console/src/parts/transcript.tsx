@@ -274,7 +274,7 @@ function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInter
           messages={row.reportSurface}
           unreadable={row.reportSurfaceUnreadable}
           traceKey={row.key ?? row.id}
-          text={row.reportBody ?? text}
+          text={row.reportBody}
           evidence={row.reportEvidence}
           ticketId={ticketId}
           readFile={readFile}

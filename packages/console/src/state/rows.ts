@@ -202,14 +202,16 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  const surface = entry.report.surface?.messages;
   return {
     ...base,
     reportState: entry.report.state,
-    reportBody: entry.report.text,
-    reportEvidence: entry.report.evidence,
-    reportPicture: entry.report.picture,
-    reportPictureUnreadable: entry.report.pictureUnreadable,
-    reportSurface: entry.report.surface?.messages,
+    // The surface binds the Report's own lead, evidence and picture: copying them onto the row as well would carry the
+    // Report twice. The plain fields stay for a row the surface cannot draw (a legacy Report, or a stored one that no
+    // longer reads); the whole-surface fallback reads the bound lead and evidence for the rest.
+    ...(surface === undefined
+      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
+      : { reportSurface: surface }),
     reportSurfaceUnreadable: entry.report.surfaceUnreadable,
     reportInterview: entry.report.interview?.messages,
     reportTicketId: entry.report.ticketId,

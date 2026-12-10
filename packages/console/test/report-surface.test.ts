@@ -75,6 +75,21 @@ test("a surface with an unknown component falls back to the whole summary", () =
   assert.doesNotMatch(root.textContent, /The build passes\./, "the broken surface is not half-drawn");
 });
 
+test("a fallback with no plain copy reads the lead and evidence the surface binds", () => {
+  const unknown = surface(
+    [
+      { id: "root", component: "Report", children: ["lead", "mystery"] },
+      { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+      { id: "mystery", component: "Mystery", text: "not in this catalog" },
+    ],
+    { lead: "The build passes.", evidence: "the whole test log" },
+  );
+  const root = draw(createElement(part.ReportSurface, { messages: unknown }));
+  assert.match(root.textContent, /The build passes\./);
+  assert.match(root.textContent, /the whole test log/);
+  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
 test("a surface with a dangling binding falls back whole", () => {
   const dangling = surface(
     [

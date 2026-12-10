@@ -125,6 +125,38 @@ test("a report's state comes from its header, and what was written is the body",
   assert.equal(reportBody("just a note"), "just a note");
 });
 
+test("a Report row carries its surface once, not the plain copy it binds", () => {
+  const messages = [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "report:T1:1",
+        components: [
+          { id: "root", component: "Report", children: ["lead"] },
+          { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+        ],
+      },
+    },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content: { lead: "Write-up: done", evidence: "ran it" } } } },
+  ] as const;
+  const withSurface = buildRows(
+    [entry({ id: "9", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", picture: { type: "tree", lines: ["x"] }, surface: { messages } } })],
+    { role: "main" },
+  ).rows[0];
+  assert.equal(withSurface?.reportSurface?.length, 3, "the surface is the row's one copy");
+  assert.equal(withSurface?.reportBody, undefined, "the bound lead is not copied beside it");
+  assert.equal(withSurface?.reportEvidence, undefined);
+  assert.equal(withSurface?.reportPicture, undefined);
+
+  const unreadable = buildRows(
+    [entry({ id: "10", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", surfaceUnreadable: { surfaceId: "report:T1:1", reason: "invalid" } } })],
+    { role: "main" },
+  ).rows[0];
+  assert.equal(unreadable?.reportBody, "Write-up: done", "a row the surface cannot draw keeps its fallback copy");
+  assert.equal(unreadable?.reportEvidence, "ran it");
+});
+
 test("a row that is not a run carries no items, so nothing can be drawn from a fold that has none", () => {
   const { rows } = buildRows([entry({ id: "1", kind: "assistant", text: "hello" })], { role: "main" });
   assert.equal(rows.length, 1);
