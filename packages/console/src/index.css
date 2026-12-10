@@ -247,8 +247,6 @@
 .picture-table tr:last-child td { border-bottom: 0; }
 .picture-table .table-cell-label { display: none; }
 .picture-table .table-cell-value { overflow-wrap: anywhere; }
-.picture-table .table-cell-value > :first-child { margin-top: 0; }
-.picture-table .table-cell-value > :last-child { margin-bottom: 0; }
 @container report-table (max-width: 560px) {
   .picture-table .tablewrap { overflow: visible; border: 0; }
   .picture-table .table-hint { display: none; }
@@ -359,7 +357,6 @@
 .imagewrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: calc(var(--target) + 8px) 0 0; border: 0; background: none; cursor: zoom-in; }
 .imagewrap img { display: block; }
 .file-image { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
-.file-markdown { max-height: 480px; overflow-y: auto; }
 .file-note { margin: 0; font-size: var(--fs-2); color: var(--mute); }
 /* sugar-high writes color:var(--sh-<type>) inline and a sh__token-- class; without these the declarations are invalid
    and every token inherits the body colour. */

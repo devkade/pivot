@@ -313,6 +313,8 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
   try {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
     try {
+      const markdownReads: string[] = [];
+      page.on("request", (request) => { if (request.url().includes("/file?path=notes.md")) markdownReads.push(request.url()); });
       // The reports arrive after the shell is up: their file reads are expected to log the refusals the assertions are
       // about, and the shell's own load must stay error-free.
       server.push("T1", [
@@ -342,6 +344,7 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
       await documentCard.waitFor();
       assert.equal(await page.locator(`${TICKET} .file-markdown`).count(), 0, "the Markdown body is not embedded in its Report");
       assert.equal(await documentCard.locator("a").getAttribute("href"), "#/document/T1/notes.md");
+      assert.equal(markdownReads.length, 0, "a Markdown card does not fetch the document before it is opened");
 
       await page.waitForSelector(`${TICKET} .row.report[data-row-key="f5"] .file-missing`);
       assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f5"]`)) ?? "", /no file missing\.html/);
@@ -355,6 +358,14 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
       await page.reload();
       await page.waitForSelector(".document-page .document-content li");
       assert.match(page.url(), /#\/document\/T1\/notes.md$/);
+      assert.equal(markdownReads.length, 2, "opening and reloading each read the document once");
+      await page.goto(`${server.url}#/document/T1/report.html`);
+      await page.waitForSelector('.document-page [role="alert"]');
+      assert.match((await page.textContent(".document-page")) ?? "", /Markdown 문서가 아닙니다/);
+      assert.equal(await page.locator(".document-page iframe").count(), 0);
+      await page.goto(`${server.url}#/document/T1/missing.md`);
+      await page.waitForSelector('.document-page [role="alert"]');
+      assert.match((await page.textContent(".document-page")) ?? "", /no file missing\.md/);
     } finally {
       await context.close();
     }

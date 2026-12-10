@@ -177,7 +177,7 @@ function TablePicture({ picture }: { readonly picture: Extract<Picture, { readon
                 {row.map((cell, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
                   <td key={index}>
-                    <span className="table-cell-label" aria-hidden="true">{picture.columns[index]}</span>
+                    <span className="table-cell-label">{picture.columns[index]}</span>
                     <div className="table-cell-value prose"><InlineMarkdown text={cell} /></div>
                   </td>
                 ))}
