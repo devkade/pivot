@@ -162,12 +162,14 @@ test("the body bar spans above the Inbox and the Ticket column, and both start u
     const body = await boxOf("main.body");
     const bar = await boxOf(".body-bar");
     const inbox = await boxOf("aside.inbox");
-    const content = await boxOf(".body-content");
-    assert.ok(body !== null && bar !== null && inbox !== null && content !== null);
+    const content = await boxOf(".body-col");
+    const location = await boxOf(".location-bar");
+    assert.ok(body !== null && bar !== null && inbox !== null && content !== null && location !== null);
     assert.ok(near(bar.y, body.y) && near(bar.x, body.x), "the bar is the body's top row");
     assert.ok(near(inbox.y, bar.y + bar.height), "the Inbox column starts under the bar");
     assert.ok(near(content.y, bar.y + bar.height), "the Ticket column starts under the bar too");
     assert.ok(near(content.x, inbox.x + inbox.width), "the Ticket column begins after the Inbox list");
+    assert.ok(near(location.y, content.y), "the location bar heads the Ticket column");
 
     // Folded to the rail, the rail is still under the bar and the bar keeps its place.
     await page.click(".inbox-fold");

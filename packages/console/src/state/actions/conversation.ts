@@ -13,7 +13,7 @@ import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { replyHandled } from "./inbox.ts";
 import { draftKey } from "./saved.ts";
-import { conversationIn, destinationOf, entriesOfView, targetOf } from "./selectors.ts";
+import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
 
 // At most this many manual expansions are remembered; the oldest go first, so a long session cannot grow without end.
 const OVERRIDE_MAX = 200;
@@ -25,10 +25,14 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
 }
 
 
-/** Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). */
+/**
+ * Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). A
+ * message to Main from a Ticket or one of its Reports names that Ticket, so Main reads what it is about.
+ */
 async function post(ctx: Context, view: View, body: string, clientMessageId: string, toExecutor: boolean): Promise<boolean> {
   if (!toExecutor) {
-    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(view.kind === "ticket" ? { ticketId: view.id } : {}) });
+    const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
+    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(about === undefined ? {} : { ticketId: about }) });
     return false;
   }
   const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
@@ -74,7 +78,9 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
   const toExecutor = destinationOf(state, view).to === "ticket";
   // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
-  const reply = toExecutor ? undefined : state.replyTarget;
+  // A Report's own document answers that Report.
+  const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
+  const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   try {
     const previous = toExecutor ? storage.getItem(retryKey) : null;
@@ -86,11 +92,13 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     const resumed = await post(ctx, view, body, clientMessageId, toExecutor);
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
-    // A message to Main from a Report the Inbox just opened is the reply the Report was waiting for.
+    // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
-    // The conversation that was written to shows its newest entry, where the answer will land.
+    // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
+    // lands in Main.
     store.emit("sent", key);
-    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : "Main에게 보냈습니다");
+    if (view.kind === "report") store.emit("sent", viewKey(MAIN));
+    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
     if (resumed) void refreshTickets(ctx);
     return true;
   } catch (error) {
@@ -103,7 +111,7 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
 }
 
 async function loadOlder(ctx: Context, view: View): Promise<void> {
-  if (view.kind === "all") return;
+  if (view.kind === "all" || view.kind === "report") return;
   const conversation = conversationIn(ctx.state, view);
   if (conversation.exhausted) return;
   const before = conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : "";
@@ -111,6 +119,21 @@ async function loadOlder(ctx: Context, view: View): Promise<void> {
   conversation.oldest = page.next;
   if (page.next === undefined) conversation.exhausted = true;
   addEntries(ctx, view, page.items);
+}
+
+/**
+ * Reads Main's history back page by page while `wanted()` holds, until `found()`: a Report's card can sit before the
+ * window Main has read. It stops before Main's first read, at Main's first entry, and on a page that moved nothing,
+ * which would otherwise ask for itself forever.
+ */
+async function readMainBack(ctx: Context, found: () => boolean, wanted: () => boolean): Promise<void> {
+  while (wanted()) {
+    const conversation = ctx.state.conversations.get(viewKey(MAIN));
+    if (conversation === undefined || !conversation.loaded || conversation.exhausted || found()) return;
+    const oldest = conversation.oldest;
+    await loadOlder(ctx, MAIN);
+    if (ctx.state.conversations.get(viewKey(MAIN))?.oldest === oldest) return;
+  }
 }
 
 /** Stops Main's own run; Main answers its waiting messages next. */
@@ -144,6 +167,7 @@ export function conversationActions(ctx: Context) {
   return {
     send: (view: View, text: string) => send(ctx, view, text),
     loadOlder: (view: View) => loadOlder(ctx, view),
+    readMainBack: (found: () => boolean, wanted: () => boolean) => readMainBack(ctx, found, wanted),
     stopMain: () => stopMain(ctx),
     stopTicket: (view: View & { kind: "ticket" }) => stopTicket(ctx, view),
     toggleTarget(view: View) {

@@ -68,6 +68,8 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
+  /** The Report's own text, whatever draws its body: Main's arrival line names a Report by its first line. */
+  readonly reportText?: string | undefined;
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
   readonly reportPicture?: Picture | undefined;
@@ -213,6 +215,7 @@ function plainRow(entry: Entry, role: string): Row {
       ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
       : { reportSurface: surface }),
     reportSurfaceUnreadable: entry.report.surfaceUnreadable,
+    reportText: entry.report.text,
     reportInterview: entry.report.interview?.messages,
     reportTicketId: entry.report.ticketId,
     reportSeq: entry.report.seq,

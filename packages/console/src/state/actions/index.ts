@@ -18,14 +18,18 @@ import { inboxActions } from "./inbox.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
 
 export { savedChoices } from "./saved.ts";
-export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
+export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, reportEntry, reportRefOf, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
 export type { ActionDeps } from "./context.ts";
 
-/** `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket opens Main. */
+/**
+ * `view`, or Main when it names a Ticket the host does not know: a link to a deleted or mistyped Ticket, or to one of
+ * its Reports, opens Main.
+ */
 async function resolve(ctx: Context, view: View): Promise<View> {
-  if (view.kind !== "ticket" || ctx.state.tickets.some((ticket) => ticket.ticketId === view.id)) return view;
+  const id = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
+  if (id === undefined || ctx.state.tickets.some((ticket) => ticket.ticketId === id)) return view;
   try {
-    await ctx.client.request(`/api/tickets/${encodeURIComponent(view.id)}`);
+    await ctx.client.request(`/api/tickets/${encodeURIComponent(id)}`);
     return view;
   } catch (error) {
     // Only the host's answer about the id (no such Ticket, or not an id at all) sends the link to Main; a host that

@@ -92,6 +92,22 @@ export function reportEntryOf(entries: readonly Entry[], ref: ReportRef): Entry 
   return found;
 }
 
+/**
+ * The place in its Ticket's count of the newest Report the entries hold that asked `questionId`: its Interview surface
+ * names the question. `undefined` when none of the entries read so far asked it; the question then opens its Ticket.
+ */
+export function askingReportSeq(entries: readonly Entry[], ticketId: string, questionId: string | undefined): number | undefined {
+  if (questionId === undefined) return undefined;
+  let found: number | undefined;
+  for (const entry of entries) {
+    const report = entry.kind === "report" ? entry.report : undefined;
+    if (report?.ticketId !== ticketId || report.seq === undefined) continue;
+    const asks = report.interview?.messages.some((message) => message.updateComponents?.components.some((component) => component.questionId === questionId) === true);
+    if (asks === true) found = report.seq;
+  }
+  return found;
+}
+
 const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
   id: `question:${ticket.ticketId}:${question.id ?? question.askedAt}`,
   kind: "question",

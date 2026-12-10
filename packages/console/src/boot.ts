@@ -29,13 +29,29 @@ export async function boot({ store, actions }: Console): Promise<void> {
   void actions.refreshUpdate();
   void actions.refreshBuild();
 
-  // The URL names the open view; opening a view writes the URL.
+  // The URL names the open view; opening a view writes the URL. Each entry this page pushes carries its place in the
+  // page's own run of visits, so the location bar's back and forward know whether there is a visit to go to.
   function writeRoute(push: boolean) {
     const hash = formatRoute(state.view);
     if (location.hash === hash) return;
-    if (push) history.pushState(null, "", hash);
-    else history.replaceState(null, "", hash);
+    if (!push) history.replaceState({ visit: state.visit.at }, "", hash);
+    else {
+      const at = state.visit.at + 1;
+      history.pushState({ visit: at }, "", hash);
+      actions.setVisit(at, at);
+    }
   }
+
+  // The entry's own place, as this page wrote it (history state is the browser's, so it is read as unknown).
+  function visitOf(): number | undefined {
+    const entry: unknown = history.state;
+    return typeof entry === "object" && entry !== null && "visit" in entry && typeof entry.visit === "number" ? entry.visit : undefined;
+  }
+
+  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off.
+  const reloadedAt = visitOf() ?? 0;
+  history.replaceState({ visit: reloadedAt }, "");
+  actions.setVisit(reloadedAt, reloadedAt);
 
   // With no route named, the Inbox is the first screen: Main docked on the desktop, full screen on the phone.
   const named = parseRoute(location.hash);
@@ -51,5 +67,15 @@ export async function boot({ store, actions }: Console): Promise<void> {
     open: actions.open,
     write: () => writeRoute(false),
   });
-  window.addEventListener("hashchange", () => void followHash());
+  window.addEventListener("hashchange", () => {
+    // Back or forward lands on an entry this page wrote; a typed fragment is a new entry, placed after the last one.
+    const at = visitOf();
+    if (at !== undefined) actions.setVisit(at, Math.max(at, state.visit.last));
+    else {
+      const next = state.visit.at + 1;
+      history.replaceState({ visit: next }, "");
+      actions.setVisit(next, next);
+    }
+    void followHash();
+  });
 }

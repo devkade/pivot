@@ -6,6 +6,7 @@ import { Fragment, type MouseEventHandler, type ReactNode, useState } from "reac
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
+import { reportTitle } from "../state/inbox.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
@@ -64,6 +65,8 @@ interface RowListProps extends CardProps {
   /** Sends one Interview card's answers; the card names the retry key, and a repeat is a duplicate in the core. */
   readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newAnswerId: () => string;
+  /** Opens a Report's own document; absent, a Report row draws no link to it. */
+  readonly onOpenReport?: (ticketId: string, seq: number) => void;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
@@ -233,31 +236,27 @@ function Tag({ label }: { label: string | undefined }) {
   return label ? <span className={cx("tag text-mute", MONO)}>{label}</span> : null;
 }
 
-/** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInterview, newAnswerId }: RowProps & {
+type ReportContentProps = {
+  readonly row: Row;
+  readonly markdownKey?: string;
   readonly readFile?: ReadFile;
   readonly openQuestions: RowListProps["openQuestions"];
   readonly answerInterview: RowListProps["answerInterview"];
   readonly newAnswerId: RowListProps["newAnswerId"];
-}) {
-  const state = row.reportState;
-  const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
-  const error = tone === "failed" || tone === "blocked" || tone === "attention";
-  const text = row.text ?? "";
+};
+
+/**
+ * A Report's own body: its surface (or its text, picture and evidence) and the Interview it asked with. Main's row and
+ * the Report's document draw the same body, so the two never disagree about what the Report said.
+ */
+export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId }: ReportContentProps) {
   const ticketId = row.reportTicketId;
   return (
-    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={row.reportSeq} data-report-at={row.reportReceivedAt} title={(text.split("\n")[0] ?? "").trim()}>
-      <div className="report-meta flex items-center gap-2">
-        <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
-          {state === undefined ? "Report" : stateLabel(state)}
-        </span>
-        <Tag label={row.tag} />
-        <Stamp at={row.at} now={now} />
-      </div>
+    <>
       {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
         <>
           <div className={REPORT_TEXT_CLASS}>
-            <Markdown text={row.reportBody ?? text} cacheKey={markdownKey} />
+            <Markdown text={row.reportBody ?? row.text ?? ""} cacheKey={markdownKey} />
           </div>
           {row.reportPicture === undefined
             ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
@@ -290,6 +289,43 @@ function ReportRow({ row, now, markdownKey, readFile, openQuestions, answerInter
           onAnswer={(answers, clientMessageId) => answerInterview(ticketId, answers, clientMessageId)}
           newId={newAnswerId}
         />
+      )}
+    </>
+  );
+}
+
+/**
+ * The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. In Main a
+ * Report with its place in the count is an arrival line (v29p): its body lives in its own document, which the row
+ * opens, so the Report is read in one place.
+ */
+function ReportRow({ row, now, onOpenReport, ...content }: RowProps & ReportContentProps & { readonly onOpenReport?: RowListProps["onOpenReport"] }) {
+  const state = row.reportState;
+  const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
+  const error = tone === "failed" || tone === "blocked" || tone === "attention";
+  const text = row.text ?? "";
+  const ticketId = row.reportTicketId;
+  const seq = row.reportSeq;
+  const arrival = onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
+  return (
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} data-report-arrival={arrival ? "1" : undefined} title={(text.split("\n")[0] ?? "").trim()}>
+      <div className="report-meta flex items-center gap-2">
+        <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
+          {state === undefined ? "Report" : stateLabel(state)}
+        </span>
+        {arrival ? <span className={cx("text-mute", MONO)}>{`${ticketId} Executor`}</span> : null}
+        <Tag label={row.tag} />
+        <Stamp at={row.at} now={now} />
+      </div>
+      {arrival ? (
+        <>
+          <p className="report-arrival m-0 line-clamp-2 text-sm text-ink">{reportTitle(row.reportText ?? text)}</p>
+          <button type="button" className={cx("report-open min-h-6 self-start rounded-sm border border-soft bg-paper px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
+            {`${ticketId} / Report #${seq} 열기 \u2197`}
+          </button>
+        </>
+      ) : (
+        <ReportContent row={row} {...content} />
       )}
     </div>
   );
@@ -364,13 +400,13 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId, onOpenReport }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} />;
     default: return <QuietRow key={key} row={row} now={now} />;

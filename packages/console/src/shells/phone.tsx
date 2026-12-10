@@ -5,11 +5,14 @@ import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, StopMain, Tailnet, Update, ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
+import { InboxList } from "../parts/inbox.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
+import { LocationBar } from "../parts/location-bar.tsx";
+import { ReportPage } from "../parts/report-page.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
-import { JOBS, MAIN } from "../state/store.ts";
+import { JOBS, MAIN, viewKey } from "../state/store.ts";
 
 const LIST_ID = "phone-list";
 
@@ -63,6 +66,10 @@ export function Phone() {
   useStoreEvent("inbox", () => {
     actions.setPhoneList(true);
   });
+  // A Report's 'Main 대화로': the phone shows Main by opening it, full screen, at the card it was asked to show.
+  useStoreEvent("report-focus", () => {
+    actions.open(MAIN);
+  });
   // The palette's list row toggles the same list as the top bar's button.
   useStoreEvent("inbox-list", () => {
     actions.setPhoneList(!store.state.phoneList);
@@ -110,6 +117,11 @@ export function Phone() {
         <section ref={item} className="phone-item flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={listShown}>
           {state.view.kind === "jobs" ? (
             <JobsPane />
+          ) : state.view.kind === "report" ? (
+            <>
+              <LocationBar view={state.view} />
+              <ReportPage key={viewKey(state.view)} view={state.view} />
+            </>
           ) : (
             <>
               <div className={CONVERSATION_CLASS}>
@@ -149,6 +161,11 @@ export function Phone() {
               <Icon name="main" />
               <span className="truncate">Main</span>
             </button>
+          </div>
+          {/* v29p's left drawer is the Inbox: its bands sit over the Ticket list, each scrolling on its own. */}
+          <div className="drawer-inbox flex max-h-[45%] min-h-0 flex-none flex-col border-b border-hair">
+            <h2 className="m-0 px-4 pt-2 text-xs font-semibold text-mute">Inbox</h2>
+            <InboxList />
           </div>
           <input
             className="phone-search mx-3 my-2 block w-[calc(100%-24px)] flex-none rounded-sm border border-line bg-paper px-3 py-0 text-base"

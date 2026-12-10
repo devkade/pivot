@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
-import { Icon } from "../parts/icons.tsx";
+import { Icon, type IconName } from "../parts/icons.tsx";
 import { titleOf } from "../state/actions/index.ts";
 import { sameView, viewKey } from "../state/store.ts";
 import { stepTab } from "../state/tabs.ts";
@@ -9,6 +9,9 @@ import type { View } from "../state/types.ts";
 
 export const BODY_PANEL_ID = "body-panel";
 export const tabId = (view: View) => `tab-${viewKey(view).replace(/[^\w-]/g, "_")}`;
+
+// Each tab names its kind with a glyph before its title (v29p). Main is never a tab, but the map covers every view.
+const TAB_ICON: Readonly<Record<View["kind"], IconName>> = { report: "report", ticket: "ticket", all: "tickets", jobs: "jobs", main: "main" };
 
 export function TabStrip() {
   const { store, actions, state } = useStore("tabs", "view", "tickets");
@@ -59,7 +62,7 @@ export function TabStrip() {
           >
             <button
               type="button"
-              className="tab-label min-w-0 flex-1 truncate py-2 pr-1 pl-3 text-left text-sm text-inherit"
+              className="tab-label flex min-w-0 flex-1 items-center gap-2 py-2 pr-1 pl-3 text-left text-sm text-inherit"
               id={tabId(view)}
               data-view={viewKey(view)}
               role="tab"
@@ -68,7 +71,8 @@ export function TabStrip() {
               tabIndex={selected || (active === undefined && index === 0) ? 0 : -1}
               onClick={() => actions.open(view)}
             >
-              {title}
+              <Icon name={TAB_ICON[view.kind]} size={14} />
+              <span className="min-w-0 truncate">{title}</span>
             </button>
             <button
               type="button"

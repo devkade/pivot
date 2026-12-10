@@ -13,7 +13,7 @@ import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/r
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
 import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "ticket"; id: string };
+type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
 const MAIN: View = { kind: "main" };
 const ticket = (id: string) => ({ kind: "ticket", id }) as const;
 
@@ -884,15 +884,21 @@ test("the Inbox workspace returns to the Ticket it had open and tells the shell 
   assert.deepEqual(heard, ["inbox", "inbox"], "even a round trip that changes nothing opens the shell's overlay");
 });
 
-test("an Inbox report row opens Main on the card and sends the read mark to the core once that card is drawn", async () => {
+test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {
   const inbox = { marks: { T1: { seen: { seq: 7, receivedAt: 500 }, handled: null, aside: [] } }, asOf: 1 };
   const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen" ? { status: 200, body: inbox } : undefined);
   const { actions, store, calls } = harness(route);
   actions.open(ticket("T2"));
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
-  assert.deepEqual(store.state.view, MAIN, "Main opens, where the core admitted the report");
+  actions.openReport("T1", { receivedAt: 500, seq: 7 });
+  const report: View = { kind: "report", ticketId: "T1", seq: 7 };
+  assert.deepEqual(store.state.view, report, "the Report opens as its own document");
+  assert.deepEqual(store.state.tabs.map(viewKey), ["ticket:T2", "report:T1:7"], "in a body tab of its own, beside the Ticket");
+  assert.equal(store.state.reportFocus, undefined, "Main is not asked for its card yet");
+
+  actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
+  assert.deepEqual(store.state.view, report, "the document stays open while Main shows the card");
   assert.deepEqual(store.state.reportFocus, { ticketId: "T1", receivedAt: 500, seq: 7 }, "Main is asked to show that exact card");
-  assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "the opened Report is the one a Main message answers");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "the shown Report is the one a Main message answers");
   assert.equal(calls.some((call) => call.method === "POST" && call.path.startsWith("/api/inbox/")), false, "nothing is sent before the card is drawn");
 
   actions.reportShown("T2");
@@ -908,7 +914,7 @@ test("an Inbox report row opens Main on the card and sends the read mark to the 
   assert.equal(store.state.inbox.marks.T1?.seen?.seq, 7, "and the marks it answers with are the ones the page reads");
 });
 
-test("a message to Main after opening a Report is the reply that handles it; another view ends the offer", async () => {
+test("a message to Main after showing a Report there is the reply that handles it; another view ends the offer", async () => {
   let handled: unknown;
   const route: Route = (call) => {
     if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
@@ -918,7 +924,7 @@ test("a message to Main after opening a Report is the reply that handles it; ano
     return undefined;
   };
   const { actions, store } = harness(route);
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
   await actions.send(MAIN, "보고 잘 봤습니다");
   await settle();
   assert.deepEqual(handled, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "Main's reply handled the Report it answered");
@@ -926,9 +932,37 @@ test("a message to Main after opening a Report is the reply that handles it; ano
   assert.equal(store.state.inbox.marks.T1?.handled?.how, "reply");
 
   handled = undefined;
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
   actions.open(ticket("T2"));
   assert.equal(store.state.replyTarget, undefined, "opening another view ends the offer");
+});
+
+test("a Report row from before the count names no document and shows Main instead", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T2"));
+  actions.openReport("T1", { receivedAt: 400 });
+  assert.deepEqual(store.state.view, MAIN, "Main opens, where the core admitted it");
+  assert.equal(store.state.reportFocus, undefined, "no card can be named without its place in the count");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T1", report: { receivedAt: 400 } }, "a message to Main still answers it");
+});
+
+test("a follow-up from a Report's document goes to Main about its Ticket and handles that Report", async () => {
+  const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
+  const route: Route = (call) => {
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") return { status: 200, body: { marks: {}, asOf: 900 } };
+    return listed(tickets, call);
+  };
+  const { actions, store, calls } = harness(route);
+  await actions.refreshTickets();
+  const report: View = { kind: "report", ticketId: "T1", seq: 7 };
+  actions.open(report);
+  await actions.send(report, "운영 반영 전에 실패 로그 예시도 추가해 줘");
+  await settle();
+  const say = calls.find((call) => call.method === "POST" && call.path === "/api/say");
+  assert.deepEqual(say?.body, { text: "운영 반영 전에 실패 로그 예시도 추가해 줘", clientMessageId: "m-1", ticketId: "T1" }, "Main hears it about that Ticket");
+  const handle = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
+  assert.deepEqual(handle?.body, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "and the Report it answers is handled by that reply");
+  assert.equal(store.state.status, "Main에게 보냈고, 이 보고는 처리됩니다");
 });
 
 test("a reply handles the Report it was sent for, even if another is opened while it is in flight", async () => {
@@ -952,22 +986,22 @@ test("a reply handles the Report it was sent for, even if another is opened whil
     return undefined;
   };
   const { actions, store } = harness(route);
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
   const sending = actions.send(MAIN, "보고 잘 봤습니다");
   await settle();
-  // While Main is busy, the person opens another Report: T2 becomes the offer for the next message.
-  actions.openReport(ticket("T2"), { receivedAt: 600, seq: 8 });
+  // While Main is busy, the person shows another Report there: T2 becomes the offer for the next message.
+  actions.showReportInMain("T2", { receivedAt: 600, seq: 8 });
   releaseSay?.();
   await sending;
   await settle();
   assert.deepEqual(handled, [{ how: "reply", report: { seq: 7, receivedAt: 500 } }], "the Report the reply was sent for is the one handled");
-  assert.deepEqual(store.state.replyTarget, { ticketId: "T2", report: { seq: 8, receivedAt: 600 } }, "the Report opened since keeps its offer");
+  assert.deepEqual(store.state.replyTarget, { ticketId: "T2", report: { seq: 8, receivedAt: 600 } }, "the Report shown since keeps its offer");
 });
 
 test("a message to a Ticket's Executor is not a reply to Main, and the handle action sends the explicit 처리", async () => {
   const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : undefined);
   const { actions, store, calls } = harness(route);
-  actions.openReport(ticket("T1"), { receivedAt: 500, seq: 7 });
+  actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
   await actions.send(ticket("T1"), "이 Ticket에 보냅니다");
   await settle();
   assert.equal(calls.some((call) => call.path === "/api/inbox/T1/handle"), false, "the Executor's answer is not Main's reply");

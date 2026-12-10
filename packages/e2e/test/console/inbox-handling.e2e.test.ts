@@ -1,6 +1,7 @@
-// The Inbox's handling rules on the real page, against the fake core that keeps the marks: one row per Ticket, a progress
-// Report handled by opening it, a result Report read but kept until 처리, the 처리됨 view with undo, and a question put
-// away under 나중에. The owner asked for these shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR).
+// The Inbox's handling rules on the real page, against the fake core that keeps the marks: one row per Ticket in v29p's
+// bands (정할 것, 새 도착, 처리됨), a progress Report handled by opening its document, a result Report read but kept
+// until its document's 처리, the 처리됨 band with undo, and a question put away under 나중에. The owner asked for these
+// shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR).
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -52,47 +53,46 @@ const fixture = {
 test("the Inbox groups by Ticket, handles a progress Report by reading it, and a result one only by 처리", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
+  const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
   try {
     await page.waitForSelector(".inbox-rows");
     assert.equal(await page.locator(".inbox-row").count(), 4, "one row per Ticket");
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
-    assert.match(bands, /멈춤1/, "the blocking question");
-    assert.match(bands, /결정1/, "the open question");
-    assert.match(bands, /보고2/, "the two Reports");
+    assert.match(bands, /정할 것2/, "the blocking question and the open one");
+    assert.match(bands, /새 도착2/, "the two Reports");
+    assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.querySelector(".inbox-line span")?.textContent)), ["멈춤", "결정"], "the blocking question first");
 
-    // A progress Report is handled by opening it, and only once its card is drawn.
+    // A progress Report is handled by opening it, and only once its document draws it.
     await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
+    await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
-    assert.match((await page.locator(".inbox-handled-toggle").textContent()) ?? "", /처리됨 1/);
+    assert.match(await handledBand(), /처리됨1/);
 
-    // The 처리됨 view names how it was handled and undoes it; it comes back read.
-    await page.click(".inbox-handled-toggle");
+    // The 처리됨 band names how it was handled and undoes it; it comes back read.
     const handled = page.locator('.inbox-handled[data-inbox-handled="handled:T1"]');
     await handled.waitFor();
     assert.match((await handled.textContent()) ?? "", /읽음 = 처리/);
     await handled.getByRole("button", { name: /되돌리기/ }).click();
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 0);
-    assert.match((await page.locator(".inbox-handled-toggle").textContent()) ?? "", /처리됨 0/);
-    await page.click(".inbox-handled-toggle");
+    assert.match(await handledBand(), /처리됨0/);
     await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"][data-unread="1"]').count(), 0, "undo returns it read, not fresh");
 
-    // A result Report stays, read, until 처리.
+    // A result Report stays, read, until its document's 처리.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T2"][data-report-focus]');
+    await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"][data-unread="1"]').length === 0);
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1, "a result Report stays after opening");
-    await page.click('.inbox-report[data-inbox-report="T2"] .inbox-action');
+    assert.equal(await page.locator(".inbox-report .inbox-action").count(), 0, "a Report row has no 처리 of its own: the document holds it");
+    await page.click(".location-bar .report-handle");
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"]').length === 0);
-    await page.click(".inbox-handled-toggle");
     assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /처리 버튼/);
-    // The handled row keeps the Report's place, so its card is still the one Main focuses. Wait out the focus the
-    // active row left on that same card first, so this click is what sets the attribute.
-    await page.waitForFunction(() => document.querySelectorAll(".row.report[data-report-focus]").length === 0);
+    assert.equal(await page.locator(".location-bar .report-handle").count(), 0, "a handled Report offers no second 처리");
+    // The handled row keeps the Report's place: from the Ticket's session it opens the same document again.
+    await page.click('.location-bar .report-action:has-text("Ticket 세션으로")');
+    await page.waitForSelector('.conv[data-view="ticket:T2"]');
     await page.click('.inbox-handled[data-inbox-handled="handled:T2"] .inbox-open');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T2"][data-report-focus]');
-    await page.click(".inbox-handled-toggle");
+    await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
 
     // A question can be put away under 나중에, still unanswered, and brought back.
     await page.click('.inbox-question-row:has-text("staging DB 비밀번호") .inbox-action');
@@ -102,45 +102,44 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     assert.match((await page.locator(".inbox-aside").textContent()) ?? "", /staging DB 비밀번호/);
     await page.click(".inbox-aside .inbox-question-row .inbox-action");
     await page.waitForFunction(() => document.querySelectorAll(".inbox-aside").length === 0);
-    assert.match((await page.locator(".inbox-band").allTextContents()).join("|"), /멈춤1/, "the question is back where it was");
+    assert.match((await page.locator(".inbox-band").allTextContents()).join("|"), /정할 것2/, "the question is back where it was");
 
     // The marks are the core's: a reload reads the same list.
     await page.reload();
     await page.waitForSelector(".inbox-rows");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 1, "the undone progress Report is back");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 0, "the handled result Report is still gone");
-    assert.match((await page.locator(".inbox-handled-toggle").textContent()) ?? "", /처리됨 1/);
+    assert.match(await handledBand(), /처리됨1/);
   } finally {
     await context.close();
     await fixtureServer.close();
   }
 });
 
-test("a reply handles the Report it was sent for while another is opened", async () => {
+test("a follow-up from a Report's document handles that Report while another is opened", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   try {
     await page.waitForSelector(".inbox-rows");
-    // The person opens the Ready Report: that is the Report a Main message would answer.
+    // The person opens the Ready Report: its document's composer asks Main for follow-up work about it.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T2"][data-report-focus]');
+    await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
+    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T2 · Report #4/, "the composer names the Report it answers");
 
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();
     const sayRequest = page.waitForRequest((request) => request.url().endsWith("/api/say") && request.method() === "POST");
-    const field = page.locator('.composer[data-view="main"] .composer-input');
-    await field.fill("보고 잘 봤습니다");
+    const field = page.locator('.composer[data-view="report:T2:4"] .composer-input');
+    await field.fill("운영 반영 전에 로그 예시도 추가해 줘");
     await field.press("Enter");
-    await sayRequest;
+    assert.equal((await sayRequest).postDataJSON().ticketId, "T2", "Main hears the message about that Ticket");
     await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
+    await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     fixtureServer.say.release();
 
-    // Both leave: T2 because the reply handled it, T1 because opening a progress Report does.
-    await page.waitForFunction(() => (document.querySelector(".inbox-handled-toggle")?.textContent ?? "").includes("처리됨 2"));
-    await page.click(".inbox-handled-toggle");
-    await page.waitForSelector('.inbox-handled[data-inbox-handled="handled:T2"]');
-    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /Main에 답장/, "the Report the reply was sent for is the one the reply handled");
+    // Both leave: T2 because the follow-up handled it, T1 because opening a progress Report does.
+    await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 2);
+    assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').textContent()) ?? "", /Main에 답장/, "the Report the follow-up was sent from is the one it handled");
     assert.match((await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').textContent()) ?? "", /읽음 = 처리/, "the Report opened while Main was busy was handled by its own opening");
   } finally {
     await context.close();
@@ -184,7 +183,6 @@ test("a swept backlog's handled rows keep their height, truncate the id and orde
     ] as const) {
       const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport);
       try {
-        await page.click(".inbox-handled-toggle");
         await page.waitForSelector(".inbox-handled");
         assert.equal(await page.locator(".inbox-handled").count(), 40, "one row per handled Report");
 
@@ -242,8 +240,6 @@ test("the handled backlog's screenshots at 1440 light and dark and 1280 light (#
     ] as const) {
       const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport, media);
       try {
-        await page.waitForSelector(".inbox-handled-toggle");
-        await page.click(".inbox-handled-toggle");
         await page.waitForSelector(".inbox-handled");
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await page.evaluate(() => {

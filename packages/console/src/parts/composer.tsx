@@ -210,13 +210,23 @@ function Destination({ view, inputId, input, actions, state }: {
   return (
     <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-lg bg-paper [box-shadow:inset_0_0_0_1px_var(--soft)]">
       {slash.menu}
-      <label className="composer-label block px-3 pt-2 text-xs text-mute" htmlFor={inputId}>{to.label}</label>
+      {/* v29p: who the message goes to, and what rides along with it, sit inside the box as chips. */}
+      <div className="composer-head flex flex-wrap items-center gap-2 px-3 pt-2">
+        <label className="composer-label rounded-sm bg-block px-2 font-mono text-xs leading-5 text-ink" htmlFor={inputId}>{to.label}</label>
+        {view.kind === "report" ? (
+          <>
+            <span className="composer-ref rounded-sm border border-soft px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${view.ticketId} · Report #${view.seq}`}</span>
+            <span className="composer-ref-note text-xs text-mute">보내면 이 보고는 처리됩니다</span>
+          </>
+        ) : null}
+      </div>
       <p className="composer-note m-0 px-3 pt-0.5 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
       <textarea
         ref={input}
         className="composer-input block max-h-80 w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-1 text-base leading-[1.5] text-ink focus:outline-none phone:text-[16px]"
         id={inputId}
         rows={1}
+        aria-describedby={view.kind === "report" ? `${inputId}-ref` : undefined}
         placeholder={to.placeholder}
         readOnly={sending}
         {...slash.field}

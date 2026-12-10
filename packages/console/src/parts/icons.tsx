@@ -28,6 +28,12 @@ const PATHS = {
   compose: "M4 20h4L20 8l-3-3L5 17zM14 6l4 4",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+  // A body tab's kind (v29p): a Report's document, and a Ticket's session.
+  report: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  ticket: "M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 9a9 9 0 0 1-9 9",
+  // The location bar's back and forward.
+  back: "M15 6l-6 6 6 6",
+  forward: "M9 6l6 6-6 6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

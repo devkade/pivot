@@ -1,8 +1,16 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
-/** The views a person can open: Main, All, one Ticket, or the job list as a body tab. */
-export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "jobs" } | { readonly kind: "ticket"; readonly id: string };
+/**
+ * The views a person can open: Main, All, one Ticket, the job list as a body tab, or one accepted Report as its own
+ * document. A Report is named by its Ticket and its place in that Ticket's count, which the core never repeats.
+ */
+export type View =
+  | { readonly kind: "main" }
+  | { readonly kind: "all" }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "ticket"; readonly id: string }
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
 
 /** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
 export type Theme = "system" | "light" | "dark";

@@ -7,8 +7,10 @@ import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Health, Identity, StopMain, Tailnet, Update } from "../parts/header.tsx";
 import { Icon, type IconName } from "../parts/icons.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
+import { LocationBar } from "../parts/location-bar.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { InboxList } from "../parts/inbox.tsx";
+import { ReportPage } from "../parts/report-page.tsx";
 import { inboxRows, inboxSections } from "../state/inbox.ts";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
@@ -441,15 +443,6 @@ export function Desktop() {
           >
             <div className="inbox-head flex h-9 flex-none items-center gap-2 pr-1 pl-4">
               <h2 className={cx("inbox-title flex-1", REGION_TITLE)}>Inbox</h2>
-              <button
-                type="button"
-                className={cx("inbox-handled-toggle font-mono text-xs leading-auto", state.handledOpen ? "text-ink" : "text-mute hover:text-ink")}
-                aria-pressed={state.handledOpen}
-                title={state.handledOpen ? "처리할 목록으로 돌아가기" : "처리한 보고 보기"}
-                onClick={() => actions.setHandledOpen(!state.handledOpen)}
-              >
-                처리됨 {sections.handled.length}
-              </button>
               <button type="button" className={cx(TB, "inbox-fold")} title="레일로 접기 (])" aria-label="Inbox 목록을 레일로 접기" onClick={foldInbox}>
                 <Icon name="panel" />
               </button>
@@ -470,9 +463,13 @@ export function Desktop() {
             />
           )}
           <div className="body-col flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* v29p's location bar: back, forward, where the open view sits, and a Report's fixed actions. */}
+            <LocationBar view={state.view} />
             <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
               {jobs ? (
                 <JobsPane />
+              ) : state.view.kind === "report" ? (
+                <ReportPage key={viewKey(state.view)} view={state.view} />
               ) : (
                 <>
                   <div className="body-empty m-auto max-w-96 p-6 text-center text-mute" hidden={tab}>

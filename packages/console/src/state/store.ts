@@ -9,16 +9,23 @@ import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 export const MAIN: View = Object.freeze({ kind: "main" });
 export const ALL: View = Object.freeze({ kind: "all" });
 export const JOBS: View = Object.freeze({ kind: "jobs" });
-export const viewKey = (view: View): string => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
+export const viewKey = (view: View): string =>
+  view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
 /** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
 export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "main") return MAIN;
   if (key === "all") return ALL;
   if (key === "jobs") return JOBS;
-  return typeof key === "string" && key.startsWith("ticket:") && key.length > "ticket:".length ? { kind: "ticket", id: key.slice("ticket:".length) } : undefined;
+  if (typeof key !== "string") return undefined;
+  if (key.startsWith("ticket:") && key.length > "ticket:".length) return { kind: "ticket", id: key.slice("ticket:".length) };
+  const report = /^report:(.+):(\d+)$/.exec(key);
+  return report === null ? undefined : { kind: "report", ticketId: report[1] ?? "", seq: Number(report[2]) };
 }
 export const sameView = (a: View | undefined, b: View | undefined): boolean => a !== undefined && b !== undefined && viewKey(a) === viewKey(b);
-/** The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no conversation. */
+/**
+ * The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no
+ * conversation; a Report's document reads Main's, where the core admitted it.
+ */
 export const conversationParam = (view: View): string => (view.kind === "ticket" ? view.id : "main");
 
 const FINISHED = new Set(["completed", "dropped", "stopped", "faulted", "failed"]);
@@ -110,14 +117,15 @@ export interface State {
   inbox: InboxMarks;
   // Whether the latest read of the marks failed, and when the marks shown were read: a failed read keeps them.
   inboxRead: { failed: boolean; readAt: number | undefined };
-  // The Inbox's second view: the handled Reports, newest first, kept till the person presses 처리됨 again.
-  handledOpen: boolean;
-  // The Report a person opened from the Inbox and has not answered yet: a message to Main from here about it counts as
-  // the reply that handles it. Cleared by the send, by another Inbox row, and by opening another view.
+  // The Report a person showed in Main and has not answered yet: a message to Main from there about it counts as the
+  // reply that handles it. Cleared by the send, by another Report, and by opening another view.
   replyTarget: { readonly ticketId: string; readonly report: InboxReportRef } | undefined;
-  // The accepted Report the Inbox opened: the conversation reads Main back to that card, scrolls it into view, marks
-  // it read once drawn, and clears this. Only `seq` names the card; a row from before the count opens Main and stops.
+  // The accepted Report shown in Main: the conversation reads Main back to that card, scrolls it into view, marks it
+  // read once drawn, and clears this. Only `seq` names the card; a row from before the count opens Main and stops.
   reportFocus: ReportRef | undefined;
+  // Where the page stands in its own run of visits (the browser history entries this page pushed): the location bar's
+  // back and forward are live only while there is a visit of this page to go to.
+  visit: { at: number; last: number };
   // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
   // the last tab.
   inboxView: View | undefined;
@@ -184,9 +192,9 @@ export function initialState(saved: SavedChoices = {}): State {
     listHidden: saved.listHidden === true,
     inbox: { marks: {}, asOf: 0 },
     inboxRead: { failed: false, readAt: undefined },
-    handledOpen: false,
     replyTarget: undefined,
     reportFocus: undefined,
+    visit: { at: 0, last: 0 },
     inboxView: undefined,
     phoneList: false,
     inboxListShown: true,
@@ -208,11 +216,11 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `sheet`, `diagram`, `status`, `echo` (viewKey).
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "sheet" | "picture" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "echo";
 
 export interface Store {
   readonly state: State;

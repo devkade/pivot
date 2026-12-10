@@ -47,9 +47,15 @@ function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
   ctx.store.emit("frame");
 }
 
+/** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
+export function showMain(ctx: Context): void {
+  setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
+  setUnsaved(ctx, "mainWide", false);
+}
+
 /**
- * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket or All also opens as a body
- * tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
+ * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket, All or a Report also opens as
+ * a body tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
  */
 export function open(ctx: Context, view: View): void {
   const { state, store } = ctx;
@@ -84,6 +90,12 @@ export function frameActions(ctx: Context) {
   const { state, store } = ctx;
   return {
     open: (view: View) => open(ctx, view),
+    /** Where the page now stands in the visits it pushed, as the router reads it from the browser's history. */
+    setVisit(at: number, last: number): void {
+      if (state.visit.at === at && state.visit.last === last) return;
+      state.visit = { at, last };
+      store.emit("visit");
+    },
     /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
      * tab returns to the view it covered when that view is still open. */
     closeTab: (view: View): void => {
