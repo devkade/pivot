@@ -169,8 +169,7 @@ from pathlib import Path
 root = Path("/logs/verifier")
 try:
     result = json.loads((root / "grader.json").read_text(encoding="utf-8"))
-    # The bench rewards a perfect outcome only: every case, every gate, full weight.
-    success = float(result.get("outcome_score") or 0) >= 1.0 - 1e-9
+    success = result.get("task_success") is True
 except (OSError, json.JSONDecodeError, TypeError, ValueError):
     result, success = {}, False
 (root / "reward.txt").write_text(("1" if success else "0") + "\\n", encoding="utf-8")

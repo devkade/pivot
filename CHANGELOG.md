@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Harness-Bench rewards now follow the dataset grader's `task_success`, including its core-case and safety gates,
+  instead of requiring a perfect score. Regenerate task bundles to use the policy; saved runs retain their original
+  rewards. Verified by the generated reward-writer smoke check.
+
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
