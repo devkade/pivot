@@ -70,7 +70,9 @@ const TOOL_PINS: Record<string, string> = {
   // question kinds, next/free-text rules); it keeps the rules a schema cannot state (the working-folder path, the plan's
   // table row, one picture, the summary). The tool falls from 20,277 to 19,244 characters, measured as its description
   // plus the parts, picture and interview schemas (#443).
-  report: "d6beafd2544875f81b3f16b03026df36101d706e2f30b0f7a7a02c7715248cf0",
+  // 20: append concrete A2UI part-selection guidance, including code changes and the preview boundary.
+  // report.md grows from 1,545 to 3,086 bytes (+240 words); the existing prompt remains an exact prefix.
+  report: "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
