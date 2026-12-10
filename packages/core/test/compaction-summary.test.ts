@@ -108,6 +108,9 @@ test("compaction keeps a requested model for open and ended Tickets without chan
   const model = { provider: "test-provider", model: "requested-model" };
   const chosen = renderSummary({ ...base, open: base.open.map((entry) => ({ ...entry, model })), ended: base.ended.map((entry) => ({ ...entry, model })) });
   assert.equal(chosen.split("  model: test-provider/requested-model").length - 1, 2);
+  const parsed = parseSummary(chosen);
+  assert.equal(parsed.open[0]?.model, "test-provider/requested-model");
+  assert.equal(parsed.ended[0]?.model, "test-provider/requested-model");
   assert.equal(chosen.replaceAll("\n  model: test-provider/requested-model", ""), unchanged);
 });
 

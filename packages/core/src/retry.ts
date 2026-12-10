@@ -47,6 +47,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
 
           if (ended === "faulted" || ended === "failed") {
             const switching = requested !== undefined && requested !== rt.executors.idOf(previous);
+            if (switching && previous.model !== undefined) rt.executors.checkModel(requested, "retry");
             const previousLane = await laneIn(tx, latest);
             // A switch starts a fresh Executor conversation: the old one was set up for the other Executor's profile.
             const lane = switching ? null : previousLane;

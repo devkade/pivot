@@ -163,9 +163,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     const executor = rt.executors.choose(input.executor, "createTicket");
     const model = input.model;
     if (model !== undefined) {
-      if (rt.executors.of({ executor })?.extension.agentProfile === undefined) {
-        throw new CoreError("invalid_input", `createTicket: executor "${executor}" manages its own model; a Ticket model requires a Pivot-managed Executor conversation`);
-      }
+      rt.executors.checkModel(executor, "createTicket");
       if (model === null || typeof model !== "object" || typeof model.provider !== "string" || model.provider === "" || typeof model.model !== "string" || model.model === "") {
         throw new CoreError("invalid_input", "createTicket: model must name a provider and a model id");
       }
