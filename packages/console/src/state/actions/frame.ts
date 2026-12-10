@@ -7,14 +7,27 @@ import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
+import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
   state.tabs = tabs;
   storage.setItem(TABS_KEY, JSON.stringify(tabs.map(formatRoute)));
   if (emit) store.emit("tabs");
+}
+
+/** Across Tickets, a new ordinary progress document replaces only progress tabs already read. */
+export function replaceReadProgressTabs(ctx: Context, view: View): void {
+  if (!isOrdinaryProgress(ctx.state, view)) return;
+  const tabs = ctx.state.tabs.filter((tab) => {
+    if (sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
+    const mark = ctx.state.inbox.marks[tab.ticketId];
+    const read = ctx.state.readProgressTabs.has(viewKey(tab)) || mark?.seen?.seq === tab.seq || mark?.handled?.seq === tab.seq;
+    return !read;
+  });
+  if (tabs.length !== ctx.state.tabs.length) setTabs(ctx, tabs);
 }
 
 // One of the desktop frame's on/off choices, kept for the next visit.
@@ -116,6 +129,7 @@ export function open(ctx: Context, view: View): void {
   setDrawer(ctx, undefined);
   // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
   if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
+  replaceReadProgressTabs(ctx, view);
   if (sameView(view, state.view)) return;
   state.view = view;
   // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
@@ -288,6 +302,16 @@ export function uiActions(ctx: Context) {
       if (state.handledOpen === shown) return;
       state.handledOpen = shown;
       storage.setItem(HANDLED_OPEN_KEY, shown ? "1" : "0");
+      store.emit("sidebar");
+    },
+    setInboxGroupsCollapsed(collapsed: boolean) {
+      state.inboxGroupsCollapsed = collapsed;
+      state.inboxGroupOpen.clear();
+      storage.setItem(INBOX_GROUPS_COLLAPSED_KEY, collapsed ? "1" : "0");
+      store.emit("sidebar");
+    },
+    setInboxGroupOpen(ticketId: string, open: boolean) {
+      state.inboxGroupOpen.set(ticketId, open);
       store.emit("sidebar");
     },
     setPaletteOpen(shown: boolean) {

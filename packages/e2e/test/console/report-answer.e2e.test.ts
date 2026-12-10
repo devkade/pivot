@@ -147,13 +147,13 @@ for (const { viewport, name } of viewports) {
         await send.click();
 
         await page.waitForSelector(`${DOC} .report-sent`);
-        assert.match((await page.textContent(`${DOC} .report-sent`)) ?? "", /전달됨.*T1 Executor · 전체 142건/);
+        assert.match((await page.textContent(`${DOC} .report-sent`)) ?? "", /전달됨.*T-1 Executor · 전체 142건/);
         const answers = answerBodies(server.sent);
         assert.equal(answers.length, 1, "one answer request");
         assert.deepEqual(answers[0]!.answers, ["q1"], "the question id reaches the core");
         assert.equal(answers[0]!.trigger.text, "전체 142건 · 부록에는 연도별로 묶어 주세요.", "the picked label and the note are what the Executor reads");
         assert.equal(server.sent.some((each) => each.route === "say"), false, "nothing goes to Main");
-        await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T1 Executor · Main에 확인 알림 없음");
+        await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · Main에 확인 알림 없음");
         assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } }, "the Report is handled quietly");
       } finally {
         await context.close();
@@ -200,7 +200,7 @@ test("answering one of two questions closes that one; the other is still answere
       await page.waitForSelector(`${DOC} .report-question[data-interview-question="q2"]`);
       await page.click(`${DOC} [data-interview-option="b"]`);
       await page.click(`${DOC} .answer-send`);
-      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T1 Executor · 남은 질문 1개");
+      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · 남은 질문 1개");
       assert.deepEqual(answerBodies(server.sent).map((body) => body.answers), [["q1"]], "only the answered question is sent");
       assert.match((await page.textContent(`${DOC} [data-interview-question="q1"]`)) ?? "", /답함/, "the answered question closes");
       assert.equal(await page.locator(`${DOC} [data-interview-question="q2"] input[value="t"]`).isDisabled(), false, "the other stays open");

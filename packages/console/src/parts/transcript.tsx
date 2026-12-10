@@ -6,7 +6,6 @@ import { Fragment, type MouseEventHandler, type ReactNode, useState } from "reac
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
-import { reportTitle } from "../state/inbox.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
@@ -69,6 +68,7 @@ interface RowListProps extends CardProps {
   readonly newAnswerId: () => string;
   /** Opens a Report's own document; absent, a Report row draws no link to it. */
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
+  readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
   /** Who answers in this conversation, as a turn's head names it (v29p): Main, or a Ticket's Executor. */
   readonly speaker?: string;
 }
@@ -318,13 +318,16 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
  * Report with its place in the count is an arrival line (v29p): its body lives in its own document, which the row
  * opens, so the Report is read in one place.
  */
-function ReportRow({ row, now, onOpenReport, ...content }: RowProps & ReportContentProps & { readonly onOpenReport?: RowListProps["onOpenReport"] }) {
+function ReportRow({ row, now, onOpenReport, ticketNames, ...content }: RowProps & ReportContentProps & Pick<RowListProps, "onOpenReport" | "ticketNames">) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
   const text = row.text ?? "";
   const ticketId = row.reportTicketId;
   const seq = row.reportSeq;
+  const ticket = ticketId === undefined ? undefined : ticketNames?.get(ticketId);
+  const shown = ticket?.displayId ?? "Ticket";
+  const title = ticket?.title ?? "Ticket work report";
   const arrival = onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
   const chip = (
     <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
@@ -335,13 +338,13 @@ function ReportRow({ row, now, onOpenReport, ...content }: RowProps & ReportCont
     // v29p's arrival turn: the Executor's name, one line saying what arrived, and the way into its document. A failure
     // keeps its chip, so it never reads as quiet as a finished Report; a question says so in its own line.
     return (
-      <div className={cx(ROW, "report arrival flex flex-col gap-1", `report-${tone}`)} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} data-report-arrival="1" title={(text.split("\n")[0] ?? "").trim()}>
-        <TurnHead who={`${ticketId} Executor`} tag={row.tag} at={row.at} now={now} />
-        <p className="report-arrival m-0 line-clamp-2 text-base text-ink">{`Report 도착 · ${reportTitle(row.reportText ?? text)}`}</p>
+      <div className={cx(ROW, "report arrival flex flex-col gap-1", `report-${tone}`)} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} data-report-arrival="1" title={title}>
+        <TurnHead who={`${shown} Executor`} tag={row.tag} at={row.at} now={now} />
+        <p className="report-arrival m-0 line-clamp-2 text-base text-ink">{`Report 도착 · ${title}`}</p>
         <div className="report-meta flex flex-wrap items-center gap-2">
           {tone === "failed" || tone === "attention" ? chip : null}
           <button type="button" className={cx("report-open report-ref min-h-6 rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
-            {`${ticketId} / Report #${seq} \u2197`}
+            {`${shown} / Report #${seq} \u2197`}
           </button>
         </div>
       </div>
@@ -423,13 +426,13 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId, onOpenReport, speaker }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
     default: return <QuietRow key={key} row={row} now={now} />;

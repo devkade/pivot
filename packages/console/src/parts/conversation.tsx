@@ -246,7 +246,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const working = built.working || ticket?.status === "working";
   const hideOlder = view.kind === "all" || state.conversations.get(key)?.exhausted === true;
   // Who answers here, as each turn's head names it (v29p): Main, or the Ticket's Executor.
-  const speaker = view.kind === "main" ? "Main" : view.kind === "ticket" ? `${view.id} Executor` : "Executor";
+  const speaker = view.kind === "main" ? "Main" : view.kind === "ticket" ? `${ticket?.displayId ?? "Ticket"} Executor` : "Executor";
   return (
     <>
       <div className="conv-scroller flex-1 overflow-y-auto" ref={scrollerRef} onScroll={(event) => updateBottom(event.currentTarget)}>
@@ -254,7 +254,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
-            {built.rows.length || partials.length ? <RowList rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             {echoes.tail}
             {view.kind === "ticket" ? <TicketTail view={view} /> : null}

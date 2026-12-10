@@ -11,7 +11,7 @@ import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, Entry, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "new" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
 const MAIN: View = { kind: "main" };
@@ -64,7 +64,7 @@ type Route = (call: Call) => Answer | Promise<Answer>;
 
 // The host's answer to the page's list reads, `status=` filter applied: one page, no cursor. A Ticket given without a
 // status is in flight.
-function listed(tickets: readonly { ticketId: string; status?: string }[], call: Call): Answer {
+function listed(tickets: readonly { ticketId: string; displayId?: string; status?: string }[], call: Call): Answer {
   const url = new URL(call.path, "http://console.test");
   if (url.pathname !== "/api/tickets") return undefined;
   const statuses = url.searchParams.getAll("status");
@@ -391,7 +391,7 @@ test("loading older assistant history keeps the answer that is still being writt
 });
 
 test("a partial answer draws only prose, and All tags each Ticket's answer with its Ticket", async () => {
-  const { actions, store } = harness((call) => listed([{ ticketId: "T1", status: "working" }], call));
+  const { actions, store } = harness((call) => listed([{ ticketId: "T1", displayId: "T-11", status: "working" }], call));
   await actions.refreshTickets();
   const partial: StreamingAnswer = {
     gen: "task-1:0:1",
@@ -403,7 +403,7 @@ test("a partial answer draws only prose, and All tags each Ticket's answer with 
     ],
   };
   store.state.conversations.set("ticket:T1", { entries: new Map(), oldest: undefined, exhausted: false, loaded: true, error: undefined, partial });
-  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-T1" }]);
+  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-11" }]);
   assert.deepEqual(partialsOfView(store.state, MAIN), [], "Main's answer is not part of All");
 });
 
@@ -717,6 +717,24 @@ test("the settings page leaves the view it covers exactly as it was, and the the
   assert.equal(initialState().handledOpen, false, "and folded by default");
 });
 
+test("Inbox group folding has a persisted default and independent per-Ticket session choices", () => {
+  const { actions, store, stored } = harness();
+  assert.equal(store.state.inboxGroupsCollapsed, false, "the off/default preference leaves groups expanded");
+  assert.equal(store.state.inboxGroupOpen.size, 0);
+  actions.setInboxGroupOpen("canonical-a", false);
+  actions.setInboxGroupOpen("canonical-b", true);
+  assert.equal(store.state.inboxGroupOpen.get("canonical-a"), false);
+  assert.equal(store.state.inboxGroupOpen.get("canonical-b"), true);
+  actions.setInboxGroupsCollapsed(true);
+  assert.equal(stored.get("pivot.inbox.groupsCollapsed"), "1");
+  assert.equal(store.state.inboxGroupOpen.size, 0, "a new default clears the session overrides");
+  const read = () => initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null }));
+  assert.equal(read().inboxGroupsCollapsed, true, "the next visit opens folded");
+  actions.setInboxGroupsCollapsed(false);
+  assert.equal(read().inboxGroupsCollapsed, false, "changing the saved preference takes effect on reopen");
+  assert.equal(read().handledOpen, false, "the handled section's own fold is independent");
+});
+
 test("the right sidebar switches between Main and the job list, keeps the choice, and its foot button brings it into sight", () => {
   const { actions, store, stored } = harness();
   assert.equal(store.state.rightView, "main", "Main's conversation is what a first visit shows");
@@ -934,6 +952,37 @@ test("the Inbox, from any entry point, puts the left sidebar on its bands and te
   assert.deepEqual(store.state.view, ticket("T1"), "the open document stays where it is");
   actions.openInbox();
   assert.deepEqual(heard, ["inbox", "inbox"], "even a repeat that changes nothing shows the sidebar");
+});
+
+test("read ordinary progress tabs replace each other across Tickets, but results, questions and unread documents stay", async () => {
+  const { actions, store, stored } = harness();
+  const reports: Entry[] = [
+    { id: "a", at: 1, kind: "report", text: "heartbeat", report: { ticketId: "A", seq: 1, state: "progress", text: "heartbeat" } },
+    { id: "b", at: 2, kind: "report", text: "news note", report: { ticketId: "B", seq: 1, state: "progress", text: "news note" } },
+    { id: "c", at: 3, kind: "report", text: "next heartbeat", report: { ticketId: "B", seq: 2, state: "progress", text: "next heartbeat" } },
+    ...["ready", "failed", "blocked"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
+    { id: "question", at: 7, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
+    { id: "legacy-question", at: 8, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy-question", seq: 1, state: "progress", text: "progress" } },
+  ];
+  store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
+  const view = (ticketId: string, seq = 1) => ({ kind: "report" as const, ticketId, seq });
+  const protectedIds = ["ready", "failed", "blocked", "question", "legacy-question", "unknown"];
+  for (const id of protectedIds) {
+    actions.open(view(id));
+    actions.reportRead(view(id));
+  }
+  actions.open(view("A"));
+  actions.reportRead(view("A"));
+  actions.open(view("B"));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:A:1"), false, "a read progress tab closes when another Ticket's progress opens");
+  actions.open(view("B", 2));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:1"), true, "an unread progress document is not silently discarded");
+  actions.reportRead(view("B", 2));
+  actions.open(view("B"));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:2"), false, "the same replacement also works within one Ticket");
+  for (const id of protectedIds) assert.ok(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), `${id} stays open`);
+  assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), "the retired tab does not return on reload");
+  await settle();
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {

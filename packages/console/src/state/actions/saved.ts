@@ -8,6 +8,7 @@ import type { View } from "../types.ts";
 
 export const THEME_KEY = "pivot.theme";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
+export const INBOX_GROUPS_COLLAPSED_KEY = "pivot.inbox.groupsCollapsed";
 export const HANDLED_OPEN_KEY = "pivot.inbox.handledOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
@@ -45,6 +46,7 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
     handledOpen: storage.getItem(HANDLED_OPEN_KEY) === "1",
+    inboxGroupsCollapsed: storage.getItem(INBOX_GROUPS_COLLAPSED_KEY) === "1",
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
     leftView: storage.getItem(LEFT_VIEW_KEY) === "tickets" ? "tickets" : "inbox",

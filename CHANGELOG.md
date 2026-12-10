@@ -7,6 +7,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
+  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
+  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  (`inbox.test.ts`, `state.test.ts`).
+  Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
+  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`; browser verification not run).
+
+
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
   (`prompt-files.test.ts` pins the wording; model compliance is untested).

@@ -15,7 +15,7 @@ const ACTION = "report-action inline-flex min-h-7 flex-none items-center justify
 /** The path of the open view: what it belongs to, then its own name. */
 function Path({ view, title }: { readonly view: View | undefined; readonly title: string }) {
   const parent = view?.kind === "report" ? "Inbox" : view?.kind === "ticket" || view?.kind === "all" ? "Tickets" : undefined;
-  const name = view === undefined ? "새 탭" : view.kind === "report" ? `${view.ticketId} / Report #${view.seq}` : view.kind === "ticket" ? `${title} · 세션` : title;
+  const name = view === undefined ? "새 탭" : view.kind === "report" ? `${title} / #${view.seq}` : view.kind === "ticket" ? `${title} · 세션` : title;
   return (
     <p className="location-path m-0 flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-2 text-sm whitespace-nowrap text-faint phone:min-h-10">
       {parent === undefined ? null : (

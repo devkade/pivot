@@ -1,4 +1,4 @@
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
 type CardDelivery = "continue" | "resume" | "refused";

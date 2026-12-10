@@ -56,7 +56,8 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
   try {
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator(".inbox-row").count(), 4, "one row per Ticket");
+    assert.equal(await page.locator(".inbox-ticket-group").count(), 4, "one active group per Ticket");
+    assert.equal(await page.locator(".inbox-row").count(), 5, "questions and Reports stay together inside their groups");
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
     assert.match(bands, /정할 것2/, "the blocking question and the open one");
     assert.match(bands, /새 도착2/, "the two Reports");

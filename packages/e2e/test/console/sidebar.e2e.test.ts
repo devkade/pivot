@@ -41,7 +41,7 @@ test("every Ticket in flight is listed, Blocked then Attention first, each row s
     assert.deepEqual(listed.slice(0, 3), [["Waits on a person", "답 필요"], ["Carries on with a question", "질문 있음"], ["Busy 0", "진행 중"]]);
     assert.equal(listed.filter(([title]) => title?.startsWith("Busy")).length, 30, "past the list's first page");
     assert.deepEqual(listed.find(([title]) => title === "Old and quiet"), ["Old and quiet", "대기 중"], "a quiet Ticket in flight never drops off");
-    assert.match((await page.getAttribute(`${rows}:has-text("Waits on a person")`, "aria-label")) ?? "", /^Waits on a person, 답 필요, \d+시간 전$/);
+    assert.match((await page.getAttribute(`${rows}:has-text("Waits on a person")`, "aria-label")) ?? "", /^Waits on a person, T-32, 답 필요, \d+시간 전$/);
   } finally {
     await context.close();
   }

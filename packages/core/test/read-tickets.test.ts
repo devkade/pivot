@@ -215,7 +215,7 @@ test("RT8: title, startedAt and updatedAt follow every kind of activity, with ex
     clock.set(T0);
     const { ticketId, startThread } = await world.ticket("Fields check", "working");
     let view = await viewOf(world, ticketId);
-    assert.equal(view.title, "Fields check");
+    assert.equal(view.title, "Ticket work report");
     assert.equal(view.startedAt, T0, "the start Trigger's receivedAt");
     assert.equal(view.updatedAt, T0);
 

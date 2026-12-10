@@ -5,9 +5,9 @@ import { driveDeliveries } from "./deliver.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, threadChannelOf } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { CoreError } from "./errors.ts";
-import { faultText, titleOf } from "./messages.ts";
+import { faultText } from "./messages.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
+import { shortTitle, shownIn } from "./ticket-names.ts";
 import { deliverReceipt, endFailedReceipt, isOpeningReceipt, sweepOpenings, type OpeningCounts } from "./outbox.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { carryOutStop } from "./stop.ts";
@@ -93,7 +93,7 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
       if (await tx.submissionByRequest(rt.root.id, requestId)) return;
       await rt.root.admit(tx, {
         type: "input",
-        content: faultText(displayIdOf(input.ticketId, slugOfTicket(input)), input.startThread, titleOf(input.brief), rt.channel(input.source.entry) !== undefined),
+        content: faultText(await shownIn(tx, input.ticketId), input.startThread, shortTitle(input.title, input.brief), rt.channel(input.source.entry) !== undefined),
         requestId,
         whenBusy: "followUp",
         onAbort: "keep",

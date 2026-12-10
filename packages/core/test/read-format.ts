@@ -1,6 +1,6 @@
 // Parsers for the machine-consumed text of the read tools (S8 contract, section 1.3). Unknown lines throw, so a format change fails loudly.
 // A ticket id in that text is `<slug>-<ticketId>`; the parsers return the bare id, so a test can compare it with what the core recorded.
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 interface ListedQuestion {
   readonly id: string;

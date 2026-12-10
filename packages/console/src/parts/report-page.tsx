@@ -236,14 +236,14 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
 }
 
 /** The composer a question Report answers through: to its Executor, with the picked answer and an optional note. */
-function AnswerFoot({ view, draft }: { readonly view: ReportView; readonly draft: AnswerDraft }) {
+function AnswerFoot({ draft, shown }: { readonly draft: AnswerDraft; readonly shown: string }) {
   const inputId = useId();
   const picked = draft.open.flatMap((question) => draft.picks[asText(question.questionId)]?.label ?? []).join(" · ");
   if (draft.phase === "sent") {
     return (
       <div className="report-sent mx-auto flex w-full max-w-180 items-center gap-2 border-t border-hair py-2 text-sm">
         <span className={OK_CHIP}>전달됨</span>
-        <span className={cx("min-w-0 truncate", META)}>{`${view.ticketId} Executor · ${draft.sent}`}</span>
+        <span className={cx("min-w-0 truncate", META)}>{`${shown} Executor · ${draft.sent}`}</span>
       </div>
     );
   }
@@ -256,9 +256,9 @@ function AnswerFoot({ view, draft }: { readonly view: ReportView; readonly draft
       }}
     >
       <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-180 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)]">
-        <label className="composer-label sr-only" htmlFor={inputId}>{`${view.ticketId} Executor에게 답변`}</label>
+        <label className="composer-label sr-only" htmlFor={inputId}>{`${shown} Executor에게 답변`}</label>
         <div className="composer-head flex flex-wrap items-center gap-2">
-          <span className="target-chip composer-to rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 font-medium text-brand">{`→ ${view.ticketId} Executor`}</span>
+          <span className="target-chip composer-to rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 font-medium text-brand">{`→ ${shown} Executor`}</span>
           {picked === "" ? null : <span className="answer-picked rounded-full bg-block px-2 text-xs leading-5 text-ink">{`고른 답 · ${picked}`}</span>}
         </div>
         <div className="cmp-row flex items-end gap-1">
@@ -380,11 +380,11 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
   return (
     <div className="report-page flex min-h-0 flex-1 flex-col" data-report-view={key}>
       <div className="report-scroller flex-1 overflow-y-auto">
-        <article className="report-doc th mx-auto flex w-full max-w-180 flex-col px-5 pt-5 pb-6 phone:px-4 phone:pt-2" aria-label={`${view.ticketId} Report #${view.seq}`}>
+        <article className="report-doc th mx-auto flex w-full max-w-180 flex-col px-5 pt-5 pb-6 phone:px-4 phone:pt-2" aria-label={`${ticket?.displayId ?? "Ticket"} Report #${view.seq}`}>
           <header className="report-doc-head flex flex-col">
-            <h2 className="m-0 text-lg leading-[1.35] font-semibold tracking-[-0.012em] text-ink">{ticket?.title || view.ticketId}</h2>
+            <h2 className="m-0 text-lg leading-[1.35] font-semibold tracking-[-0.012em] text-ink">{ticket?.title || "Ticket work report"}</h2>
             <p className="m-0 mt-2 flex items-baseline gap-2">
-              <span className="text-sm font-medium text-ink">{`${view.ticketId} Executor`}</span>
+              <span className="text-sm font-medium text-ink">{`${ticket?.displayId ?? "Ticket"} Executor`}</span>
               {report?.receivedAt === undefined ? null : <time className={cx("ml-auto", META)} dateTime={new Date(report.receivedAt).toISOString()}>{clock(report.receivedAt, Date.now())}</time>}
             </p>
             <p className={cx("m-0", META)}>{`to you · via Main · Report #${view.seq}`}</p>
@@ -404,7 +404,7 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
       <div className="report-foot docfoot flex-none bg-paper">
         {answering ? (
           <div className="px-5 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:px-3">
-            <AnswerFoot view={view} draft={draft} />
+            <AnswerFoot shown={ticket?.displayId ?? "Ticket"} draft={draft} />
           </div>
         ) : asking ? null : (
           <div className="center-composer">

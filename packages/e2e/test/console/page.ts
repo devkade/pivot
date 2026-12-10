@@ -65,6 +65,7 @@ export interface FakeEntry {
 
 export interface FakeTicket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;
@@ -349,7 +350,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const stopped: string[] = [];
   const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
-  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = Object.fromEntries(

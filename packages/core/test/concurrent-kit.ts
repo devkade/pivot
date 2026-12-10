@@ -27,7 +27,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { fell, shield, type Crash } from "./recovery-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 export const TEST_OPTIONS = { timeout: 90_000 };
 

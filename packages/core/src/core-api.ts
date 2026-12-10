@@ -20,6 +20,7 @@ import { report } from "./report.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { stop } from "./stop.ts";
+import { resolveTicketId } from "./ticket-names.ts";
 
 function translate(error: unknown, ended: boolean): unknown {
   if (error instanceof CoreError) return error;
@@ -59,13 +60,13 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
   return {
     receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
     createTicket: (request) => guarded(() => createTicket(runtime, request)),
-    deliver: (request) => guarded(() => deliver(runtime, request)),
+    deliver: (request) => guarded(async () => deliver(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     reply: (request) => guarded(() => reply(runtime, request)),
     report: (request) => guarded(() => report(runtime, request)),
     progress: (request) => guarded(() => progress(runtime, request)),
-    stop: (request) => guarded(() => stop(runtime, request)),
-    retry: (request) => guarded(() => retry(runtime, request)),
-    read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
+    stop: (request) => guarded(async () => stop(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
+    retry: (request) => guarded(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
+    read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
     watchEntries: (input, listener, partialListener, blockListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener)),
     setAgent: (input) => guarded(() => setAgent(runtime, input)),

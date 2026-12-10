@@ -194,7 +194,7 @@ async function rollbackScenario(file: string): Promise<void> {
 
 // The title is the person's language and names the thread; the id's readable half is English, from the English name Main
 // passes. Before `slug`, a Korean title left no slug at all and the Ticket showed as a bare hex id.
-test("C15: a Korean title names the thread while the English slug names the Ticket", OPTIONS, async () => {
+test("C15: a Korean title names the thread and listing while the sequential alias names the Ticket", OPTIONS, async () => {
   await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({
@@ -208,27 +208,27 @@ test("C15: a Korean title names the thread while the English slug names the Tick
     assert.equal(messenger.openedThreads.length, 1);
     assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리", "the messenger names the thread with the title as written");
 
-    const shown = `thread-title-${result.ticketId}`;
+    const shown = "T-1";
     const view = await core.read({ kind: "ticket", ticketId: result.ticketId });
-    assert.equal(view?.displayId, shown, "the listing and every card name it by the English slug");
-    assert.equal(view?.title, "스레드 제목을 사람의 언어로 정리", "the brief's first line is the title a listing shows, in the person's language");
+    assert.equal(view?.displayId, shown, "the listing and every card name it by the sequential alias");
+    assert.equal(view?.title, "스레드 제목 정리", "the stored short title, not the brief, names the listing");
     const page = await core.read({ kind: "tickets" });
     assert.equal(page.items[0]?.displayId, shown);
     // The held fallback line names the Ticket the same way; it is held, never sent at creation.
     const held = await core.read({ kind: "receipt", messageId: openingMessageId(result.ticketId) });
     assert.equal(held?.status, "pending");
-    assert.ok(held?.text.includes(shown), "the held line carries the slugged id");
+    assert.ok(held?.text.includes(shown), "the held line carries the alias");
     assert.deepEqual(messenger.sent, [], "creation posted nothing");
   });
 });
 
-test("C16: a Korean title with no slug keeps the bare id, in the held line and in the listing", OPTIONS, async () => {
+test("C16: a Korean title with no slug still shows a sequential alias", OPTIONS, async () => {
   await withPivot({ main: mainThatStartsWork(), executor: createFakeExecutor() }, async ({ core, messenger }) => {
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const result = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "스레드 제목 정리", title: "스레드 제목 정리" });
     const held = await core.read({ kind: "receipt", messageId: openingMessageId(result.ticketId) });
-    assert.ok(held?.text.includes(result.ticketId), "no English name, no slug: the bare id");
-    assert.equal((await core.read({ kind: "ticket", ticketId: result.ticketId }))?.displayId, result.ticketId);
+    assert.ok(held?.text.includes("T-1"), "the alias does not depend on an English slug");
+    assert.equal((await core.read({ kind: "ticket", ticketId: result.ticketId }))?.displayId, "T-1");
     assert.equal(messenger.openedThreads[0]!.title, "스레드 제목 정리");
   });
 });
