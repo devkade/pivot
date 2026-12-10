@@ -340,14 +340,14 @@ test("a fresh open shows a new tab, Main in its sidebar and Inbox on the left", 
     assert.ok(await page.isVisible(".new-tab"));
     assert.deepEqual(await tabNames(page), []);
     assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
-    assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
     assert.equal(await page.textContent(".lview h2"), "Inbox");
     await page.click(".left-tickets");
     assert.equal(await page.textContent(".lview h2"), "Tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.reload();
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    assert.equal(await page.getAttribute(".left-tickets", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute(".left-tickets", "aria-selected"), "true");
   } finally {
     await context.close();
   }
@@ -532,7 +532,7 @@ for (const width of [721, 768, 800]) {
       assert.equal(await page.isVisible(".sidebar"), false, "picking a Ticket closes the sidebar");
       await page.click('.body .toggle-sidebar');
       await page.click(".left-inbox");
-      assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
+      assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
       assert.deepEqual(await room(), first, "the Inbox uses the same overlay");
       await page.click('.sidebar .toggle-sidebar');
       assert.equal(await page.isVisible(".sidebar"), false);
@@ -646,7 +646,7 @@ for (const width of [1280, 800]) {
       await page.keyboard.press("Control+KeyK");
       await page.fill(".palette-query", "Inbox 열기");
       await page.keyboard.press("Enter");
-      assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
+      assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
       assert.equal(await selectedTab(page), "T-1 · Fix the build");
       await page.focus('.composer[data-view="ticket:T1"] .composer-input');
       await page.keyboard.press("]");

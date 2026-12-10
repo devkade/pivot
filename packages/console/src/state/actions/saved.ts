@@ -1,5 +1,6 @@
 // What a person chose is kept in storage under these keys, and read back for the next visit's first state.
 
+import { readLeftLayout } from "../left-layout.ts";
 import { parseRoute } from "../route.ts";
 import type { SavedChoices } from "../store.ts";
 import { viewKey } from "../store.ts";
@@ -12,6 +13,7 @@ export const INBOX_GROUPS_COLLAPSED_KEY = "pivot.inbox.groupsCollapsed";
 export const HANDLED_OPEN_KEY = "pivot.inbox.handledOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
+export const LEFT_LAYOUT_KEY = "pivot.left.layout";
 export const LEFT_VIEW_KEY = "pivot.left.view";
 export const RIGHT_VIEW_KEY = "pivot.right.view";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
@@ -49,6 +51,7 @@ export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
     inboxGroupsCollapsed: storage.getItem(INBOX_GROUPS_COLLAPSED_KEY) === "1",
     tabs: readTabs(storage.getItem(TABS_KEY)),
     mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
+    leftLayout: readLeftLayout(storage.getItem(LEFT_LAYOUT_KEY)),
     leftView: storage.getItem(LEFT_VIEW_KEY) === "tickets" ? "tickets" : "inbox",
     rightView: storage.getItem(RIGHT_VIEW_KEY) === "jobs" ? "jobs" : "main",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",

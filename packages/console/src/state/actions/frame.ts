@@ -1,6 +1,7 @@
 // What a person does to the frame: open a view, close a tab, show or hide a region, open the panel or the sheet. Each
 // writes the store and emits the topic that changed.
 
+import { type LeftLayout, leftLayout } from "../left-layout.ts";
 import { formatRoute } from "../route.ts";
 import { type Drawer, type LeftView, MAIN, type RightView, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
@@ -9,7 +10,7 @@ import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -217,6 +218,11 @@ export function frameActions(ctx: Context) {
       // Emitted every time, as `openInbox` does: the phone lays the right drawer over the centre, which the desktop's
       // frame toggle cannot say.
       store.emit("jobs");
+    },
+    setLeftLayout: (layout: LeftLayout): void => {
+      state.leftLayout = leftLayout(layout);
+      ctx.storage.setItem(LEFT_LAYOUT_KEY, JSON.stringify(state.leftLayout));
+      store.emit("frame");
     },
     setLeftView: (view: LeftView): void => {
       if (state.leftView === view) return;

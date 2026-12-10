@@ -53,7 +53,7 @@ const kept = (page: Page) =>
     const input = document.querySelector<HTMLTextAreaElement>(selector)!;
     return {
       hash: location.hash,
-      title: document.querySelector('[role="tab"][aria-selected="true"], .view-title')?.textContent,
+      title: document.querySelector('.body-tabs [role="tab"][aria-selected="true"], .view-title')?.textContent,
       draft: input.value,
       selection: [input.selectionStart, input.selectionEnd],
       focused: document.activeElement === input,

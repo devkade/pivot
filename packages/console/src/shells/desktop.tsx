@@ -147,7 +147,7 @@ export function Desktop() {
   useStoreEvent("inbox", () => setSidebarShown(true));
   // `]` and the palette's row: the Inbox in sight folds the sidebar; anything else shows the sidebar on the Inbox.
   useStoreEvent("inbox-list", () => {
-    const showing = (narrow ? peek : !store.state.sidebarHidden) && store.state.leftView === "inbox";
+    const showing = (narrow ? peek : !store.state.sidebarHidden) && (store.state.leftLayout.mode === "split" || store.state.leftView === "inbox");
     if (showing) setSidebarShown(false);
     else actions.openInbox();
   });
@@ -160,7 +160,7 @@ export function Desktop() {
     }
   });
   // The palette's label says what its row would do.
-  const inboxListShown = sideShown && state.leftView === "inbox";
+  const inboxListShown = sideShown && (state.leftLayout.mode === "split" || state.leftView === "inbox");
   useLayoutEffect(() => {
     actions.setInboxListShown(inboxListShown);
   }, [inboxListShown, actions]);

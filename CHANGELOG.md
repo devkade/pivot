@@ -207,6 +207,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console: drag Inbox or Tickets into the lower sidebar to show both in resizable stacked panes, or back onto the top tab strip to merge. The sidebar layout menu offers the same actions by keyboard; mode, order and divider position survive reloads. Phone drawers remain tabbed (`left-layout.e2e.test.ts`, `state.test.ts`).
 - A Report's Interview now has a screen: the card under the report draws its questions, every option with its predicted
   result and the recommendation mark, and a free-text field, and one submit answers the named questions without a chat
   message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; only the

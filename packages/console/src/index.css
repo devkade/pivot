@@ -351,6 +351,18 @@
 .sh__token--comment { color: var(--faint); font-style: italic; }
 .sh__token--function, .sh__token--class { color: var(--brand); }
 
+/* Left sidebar tabs, split divider and drag targets; phone sizing stays in the existing frame rules. */
+.left-layout-tab { display: flex; width: auto; gap: 4px; padding-inline: 4px; }
+.left-layout-tab[aria-selected="true"] { background: var(--selection); color: var(--ink); }
+.left-tab-row { position: relative; }
+.left-layout-menu summary { cursor: pointer; list-style: none; padding: 4px 8px; }
+.left-layout-options { position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; padding: 8px; border: 1px solid var(--hair); background: var(--chrome); box-shadow: 0 4px 12px rgb(0 0 0 / 20%); }
+.left-layout-options button { padding: 4px; }
+.left-split-gutter { flex: none; height: 9px; cursor: row-resize; touch-action: none; border-block: 1px solid var(--hair); }
+.left-split-gutter:hover, .left-split-gutter:focus-visible { background: var(--selection); outline: 1px solid var(--brand); }
+.left-split-drop { position: absolute; inset: 50% 6px 6px; z-index: 10; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink); background: var(--chrome); border: 2px dashed var(--brand); border-radius: 4px; }
+.left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
+
 /* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
 .row.report[data-report-focus] {
   animation: report-focus 2s ease-out;

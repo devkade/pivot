@@ -239,7 +239,7 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
     await page.keyboard.press("Enter");
     await page.waitForSelector("#phone-left", { state: "visible" });
-    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-selected"), "true");
     await page.keyboard.press("Control+KeyK");
     await page.fill(".palette-query", "Inbox 목록");
     await page.keyboard.press("Enter");
@@ -252,7 +252,7 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
     await page.waitForSelector('.phone-item .conv[data-view="main"]');
     assert.equal(await page.isVisible("#phone-left"), false);
     assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
-    assert.equal(await page.locator('[role="tab"][aria-selected="true"]').textContent(), "Main");
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
   } finally {
     await context.close();
   }
@@ -318,7 +318,7 @@ test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens 
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 390, height: 844 });
   try {
     await page.click(listToggle);
-    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-selected"), "true");
     assert.equal(await page.isVisible("#phone-left .lfoot .brand"), true);
     assert.equal(await page.isVisible("#phone-left .lfoot .toggle-settings"), true);
     await page.click("#phone-left .left-tickets");
@@ -329,7 +329,7 @@ test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens 
     await page.click('#phone-left .lnav');
     assert.equal(await page.isVisible("#phone-left"), false);
     assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
-    assert.equal(await page.locator('[role="tab"][aria-selected="true"]').textContent(), "Main");
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
     // The right drawer splits Main and the job list, as the left one splits Inbox and Tickets.
     await page.click(".drawer-right-toggle");
     assert.equal(await page.getAttribute("#phone-right .right-main", "aria-pressed"), "true");
@@ -384,7 +384,7 @@ for (const viewport of PHONES) {
       await page.waitForSelector('.phone-item .conv[data-view="main"]');
       assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
       assert.equal(await page.isVisible("#phone-right"), false, "Main opens as a centre tab");
-      assert.equal(await page.locator('[role="tab"][aria-selected="true"]').textContent(), "Main");
+      assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
     } finally {
       await context.close();
       await fixture.close();

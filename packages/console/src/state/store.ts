@@ -52,6 +52,7 @@ export interface SavedChoices {
   readonly handledOpen?: boolean;
   readonly inboxGroupsCollapsed?: boolean;
   readonly mainHidden?: boolean;
+  readonly leftLayout?: import("./left-layout.ts").LeftLayout;
   readonly leftView?: LeftView;
   readonly rightView?: RightView;
   readonly sidebarHidden?: boolean;
@@ -132,6 +133,7 @@ export interface State {
   mainHidden: boolean;
   mainWide: boolean;
   // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
+  leftLayout: import("./left-layout.ts").LeftLayout;
   leftView: LeftView;
   // What the right sidebar shows: Main's conversation or the job list, the two tabs its first row switches. Kept.
   rightView: RightView;
@@ -236,6 +238,7 @@ export function initialState(saved: SavedChoices = {}): State {
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
     mainHidden: saved.mainHidden === true,
     mainWide: false,
+    leftLayout: saved.leftLayout ?? { mode: "tabs", top: "inbox", ratio: 0.5 },
     leftView: saved.leftView === "tickets" ? "tickets" : "inbox",
     rightView: saved.rightView === "jobs" ? "jobs" : "main",
     inbox: { marks: {}, asOf: 0 },

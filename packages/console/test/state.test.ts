@@ -108,6 +108,23 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
 
+test("sidebar layout persists mode, order and bounded ratio across reopening", () => {
+  const { actions, stored } = harness();
+  const reopen = () => initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null })).leftLayout;
+  actions.setLeftLayout({ mode: "split", top: "tickets", ratio: 0.65 });
+  assert.deepEqual(reopen(), { mode: "split", top: "tickets", ratio: 0.65 });
+  actions.setLeftLayout({ ...reopen(), mode: "tabs", ratio: 9 });
+  assert.deepEqual(reopen(), { mode: "tabs", top: "tickets", ratio: 0.8 });
+  stored.set("pivot.left.layout", '{"mode":"other","top":"other","ratio":"bad"}');
+  assert.deepEqual(reopen(), { mode: "tabs", top: "inbox", ratio: 0.5 });
+  stored.set("pivot.left.layout", "{broken");
+  assert.deepEqual(reopen(), { mode: "tabs", top: "inbox", ratio: 0.5 });
+  actions.setLeftLayout({ mode: "split", top: "inbox", ratio: Number.NaN });
+  assert.equal(reopen().ratio, 0.5);
+  actions.setLeftLayout({ mode: "split", top: "inbox", ratio: -1 });
+  assert.equal(reopen().ratio, 0.2);
+});
+
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
 const settle = () => setImmediate();
 
