@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { after, test } from "node:test";
 import type { Picture } from "../src/state/types.ts";
 import type * as PictureModule from "../src/parts/picture.tsx";
-import { classes, closeLoader, draw, load, only, tagged } from "./tree.ts";
+import { classes, closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof PictureModule>("parts/picture.tsx");
 after(closeLoader);
@@ -39,6 +39,28 @@ test("a table keeps every row and cell inside a sideways scroller", () => {
   assert.equal(tagged(root, "tablewrap").length, 1);
   assert.equal(tagged(root, "tableblock").length, 1);
   assert.equal(root.textContent.match(/[abcd]/g)?.length, 4);
+});
+
+test("table cells render safe Markdown links, bare URLs, code and emphasis without injecting HTML", () => {
+  const root = render({ type: "table", columns: ["Source"], rows: [
+    ["[PR](https://example.org/pr/1) and https://example.org/bare"],
+    ["`path.ts` and **fixed**"],
+    ['<img src=x onerror="alert(1)"><script>alert(1)</script> [unsafe](javascript:alert%281%29)'],
+  ] });
+  const nodes = walk(root);
+  const links = nodes.filter((node) => node.tagName === "a");
+  assert.deepEqual(links.map((node) => node.getAttribute("href")), ["https://example.org/pr/1", "https://example.org/bare"]);
+  for (const link of links) assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+  assert.ok(nodes.some((node) => node.tagName === "code" && node.textContent === "path.ts"));
+  assert.ok(nodes.some((node) => node.tagName === "strong" && node.textContent === "fixed"));
+  assert.equal(nodes.filter((node) => node.tagName === "img" || node.tagName === "script").length, 0);
+  assert.match(root.textContent, /<img src=x/);
+});
+
+test("table rows carry the column labels for their compact card view", () => {
+  const root = render({ type: "table", columns: ["Step", "Result"], rows: [["build", "pass"], ["test", "pass"]] });
+  assert.deepEqual(tagged(root, "table-cell-label").map((node) => node.textContent), ["Step", "Result", "Step", "Result"]);
+  assert.deepEqual(tagged(root, "table-cell-value").map((node) => node.textContent), ["build", "pass", "test", "pass"]);
 });
 
 test("a chart draws an SVG with its series and offers the values as a table", () => {
