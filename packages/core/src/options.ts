@@ -31,8 +31,8 @@ export interface BuiltinExecutorOptions {
   // HOME of every Executor shell.
   readonly agentHome: string;
   readonly maxTurns?: number;
-  // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`). A Ticket's stored model
-  // is what a Resume configures, so this is the only place the choice is made.
+  // Overrides `executorModel` for Tickets on the built-in Executor (`executors.builtin.model`), unless the Ticket
+  // carries a model the person requested.
   readonly model?: ModelRef;
   // Overrides the host's thinking level for the built-in Executor's Tickets (`executors.builtin.thinking`).
   readonly thinkingLevel?: ModelThinkingLevel;

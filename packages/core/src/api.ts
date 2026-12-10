@@ -884,7 +884,7 @@ export interface Core {
 
   /**
    * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
-   * field, and an unknown model is the host's to refuse (the core has no registry). Durable applies an agent only when it
+   * field, and this conversation-setting path leaves an unknown model for the host to refuse. Durable applies an agent only when it
    * creates a conversation, so this writes the stored `pi.agent` explicitly; what a later open re-applies on top is the
    * host's setting (the Main Session's model and level every open, a Ticket's model at each period's start), and an
    * Executor's thinking level this call set survives both.
