@@ -1,5 +1,5 @@
 // The URL names what is open, never where a shell places it: `#/main`, `#/all`, `#/jobs`, `#/new`, `#/ticket/<id>`,
-// `#/report/<ticket id>/<seq>`. Both shells map the same fragment to their own placement, so a link copied on the phone
+// `#/report/<ticket id>/<seq>`, `#/document/<ticket id>/<encoded path>`. Both shells map the same fragment to their own placement, so a link copied on the phone
 // opens the same thing on the laptop. A fragment needs no server change: the server answers `/` with the page whatever
 // follows the `#`.
 import { ALL, JOBS, MAIN, NEW, sameView } from "./store.ts";

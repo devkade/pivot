@@ -57,6 +57,13 @@ test("table cells render safe Markdown links, bare URLs, code and emphasis witho
   assert.match(root.textContent, /<img src=x/);
 });
 
+test("table cell formatting never embeds images or block diagrams", () => {
+  const root = render({ type: "table", columns: ["Notes"], rows: [["![remote](https://example.org/shot.png) **![local](/private/shot.png)** [![nested](data:image/png;base64,AAAA)](https://example.org/source)"], ["```mermaid\nflowchart LR\nA-->B\n```"]] });
+  assert.equal(walk(root).filter((node) => node.tagName === "img" || node.tagName === "svg").length, 0);
+  assert.match(root.textContent, /remote.*local.*nested/s);
+  assert.equal(tagged(root, "code-block").length, 0);
+});
+
 test("table rows carry the column labels for their compact card view", () => {
   const root = render({ type: "table", columns: ["Step", "Result"], rows: [["build", "pass"], ["test", "pass"]] });
   assert.deepEqual(tagged(root, "table-cell-label").map((node) => node.textContent), ["Step", "Result", "Step", "Result"]);
