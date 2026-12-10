@@ -5,6 +5,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- Tickets can carry a plan card with a goal, deliverables, acceptance checks, stop condition, non-goals and assumptions.
+  The core's `planApproval` option defaults to `on`: a card waits for a person's revision-bound decision before the first
+  Assignment starts. `off` approves it immediately. Rejected cards can be rewritten without opening another Ticket.
+  A ready Report completes only when every required check is met; failed checks return twice, then open an Inbox
+  question. Checks that cannot run and owner criteria keep completion pending (`plan-card.test.ts`, including
+  014/153/213; `plan-approval.test.ts`; `plan-approval-recovery.test.ts`).
+
 ### Fixed
 
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves

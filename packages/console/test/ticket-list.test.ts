@@ -7,7 +7,7 @@ import type { TicketStatus } from "@pivot/core";
 import { collectPages, joinReads, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/state/model.ts";
 
 // Every status the core has, as a record, so a status added to the core and not here fails to compile.
-const EVERY: Record<TicketStatus, true> = { working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true, failed: true };
+const EVERY: Record<TicketStatus, true> = { approval: true, working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true, failed: true };
 
 test("every Ticket status has exactly one section, one glyph, one tone and one word, and no two share a word", () => {
   const statuses = Object.keys(EVERY).sort();

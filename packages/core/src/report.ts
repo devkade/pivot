@@ -3,7 +3,7 @@ import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
@@ -15,6 +15,7 @@ import { displayIdOf, slugOfTicket } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
+import { settleCard } from "./plan-verdict.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
@@ -25,6 +26,8 @@ type Committed = {
   readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
+  // A ready Report whose Assignment started with an approved card: the sequence judged after this commit (settleCard).
+  readonly judged?: { readonly seq: number; readonly taskId: number };
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -67,6 +70,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (isEnded(record)) return { kind: "ignored", stage: stageOf(record, null) };
 
     const checkpoint = checkpointOf(record);
+    // The card this Assignment's ready Report is judged by, read before any write in this commit.
+    const recordDoc = await tx.doc(TicketRecordDoc, input.ticketId, null);
+    const judgedCard = input.state === "ready" && recordDoc.plan?.state === "approved" && recordDoc.plan.criteria.length > 0;
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     // A stop was decided: nothing new reaches the Main Session, and no RESULT is ever posted for this period.
     if (state.stopping === true) return { kind: "ignored", stage: "stopped" };
@@ -78,7 +84,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const recorded = state.result;
     if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
-    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
+    if (sameReport(latest, checked)) return judgedCard && latest?.seq !== undefined
+      ? { kind: "ignored", stage: "open", judged: { seq: latest.seq, taskId: settle } }
+      : { kind: "ignored", stage: "open" };
 
     const now = rt.now();
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
@@ -93,7 +101,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
-    const effect = applyReport(state, checked, seq, now);
+    // A ready attempt that still awaits judgement cannot withdraw the Ticket's open questions as an ending Report.
+    const effect = applyReport(state, judgedCard ? { ...checked, state: "progress" } : checked, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
     // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
@@ -133,7 +142,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
+    // A judged ready Report records no result here: settleCard decides it after this commit, once the criteria ran.
+    if (ending !== undefined && !judgedCard) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -154,6 +164,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
         : [];
+    // A judged ready Report reaches Main only when its judgement accepts it (settleCard relays the completion); a rejected
+    // or held attempt is the Executor's alone.
+    if (judgedCard) return { kind: "accepted", stage: "open", judged: { seq, taskId: settle } };
     await rt.root.admit(tx, {
       type: "input",
       content: [
@@ -180,6 +193,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     };
   }, CTX);
 
+  if (committed.judged !== undefined) return await settleCard(rt, input.ticketId, committed.judged.seq, committed.judged.taskId);
   if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit, so a Report

@@ -39,6 +39,7 @@ export function reportBody(text: unknown): string {
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> = {
+  approval: "inFlight",
   working: "inFlight",
   attention: "inFlight",
   blocked: "inFlight",
@@ -65,6 +66,7 @@ interface TicketLook {
 // Blocked waits for a person's answer (GLOSSARY: Blocked); Attention has a question but carries on with its
 // recommendation (GLOSSARY: Attention): they share neither glyph nor tone.
 export const TICKET_LOOK: Readonly<Record<string, TicketLook>> = {
+  approval: { icon: "\u25d1", tone: "attention", word: "승인 대기" },
   working: { icon: "\u25cf", tone: "working", word: "진행 중" },
   idle: { icon: "\u25cb", tone: "muted", word: "대기 중" },
   attention: { icon: "?", tone: "attention", word: "질문 있음" },

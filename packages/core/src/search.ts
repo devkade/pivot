@@ -15,8 +15,8 @@ const LIST_DEFAULT_LIMIT = 10;
 export const LIST_MAX_LIMIT = 25;
 const TERMS_MAX = 8;
 
-export const TICKET_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "completed", "dropped", "stopped", "faulted", "failed"];
-export const LIVE_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted", "failed"];
+export const TICKET_STATUSES: readonly TicketStatus[] = ["approval", "working", "attention", "blocked", "idle", "completed", "dropped", "stopped", "faulted", "failed"];
+export const LIVE_STATUSES: readonly TicketStatus[] = ["approval", "working", "attention", "blocked", "idle", "faulted", "failed"];
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `read tickets: ${message}`);
 

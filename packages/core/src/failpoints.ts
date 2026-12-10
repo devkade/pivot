@@ -40,6 +40,10 @@ export const FAILPOINTS = [
   "compact.after-record",
   "compact.after-admit",
   "job.after-kill-commit",
+  "plan.before-commit",
+  "plan.after-commit",
+  "planDecision.before-commit",
+  "planDecision.after-commit",
   "loop-stop.before-commit",
   "loop-stop.after-commit",
 ] as const;

@@ -28,7 +28,10 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  main: "f1efe44739e63934ed4804a8bd89edcd09fdfba8ce4b6261c3ebcfecfd3af00a",
+  // 16: a card rule (what it carries, approval on by default, no secret/deploy/delete in a criterion without the person's
+  // word, assumptions) and the plan tool for a rejected card. Scripted card lifecycle tests cover tool use;
+  // live model behaviour has not been measured.
+  main: "cab7a4e8b37d5b9f55ebbd4a6c41e65d920c418bff39d025bf25dd3fa6d2cf65",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
@@ -52,7 +55,10 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  create_ticket: "bf238144e89168531ba18f2abcef61a33a946ce52fcb3d27945f4e5a3a4be747",
+  // 16: the card paragraph: what each criterion's check is, approval on/off, and the secrets/deploy/delete rule.
+  create_ticket: "7165876f6c1b8ebdb8a7aa2107cae69618373141002aeb4e6c8ba45625665053",
+  // 16: a replacement card while approval waits.
+  plan: "7e181b833c25c0a1904ca9e733d12211cbf42c34b2a0887fba2e529343707a11",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",

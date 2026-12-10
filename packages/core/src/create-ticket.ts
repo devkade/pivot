@@ -1,12 +1,14 @@
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { Tx } from "@earendil-works/pi-durable";
-import type { CreateTicketInput, CreateTicketResult } from "./api.ts";
+import type { CreateTicketInput, CreateTicketResult, PlanCardValue } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import {
   OutboxDoc,
   ReceiptDoc,
   SourceDoc,
   ThreadDoc,
+  TicketIndexDoc,
+  TicketRecordDoc,
   TicketThreadsDoc,
   TriggerDoc,
 } from "./docs.ts";
@@ -15,6 +17,7 @@ import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { openingText, titleOf } from "./messages.ts";
 import { openingBoundary, threadSendLock } from "./outbox.ts";
+import { validateCard } from "./plan.ts";
 import { createFirstPeriod } from "./period.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -42,7 +45,7 @@ type Created = { readonly created: boolean; readonly startThread: string; readon
 // just did (the create_ticket tool result carries the same facts into the same turn, which is what Main answers from), and
 // the only message a Ticket's Thread may get on the core's behalf is the held opening line `hasChannel` controls: with no
 // messenger nothing could ever send one, so none is written (pi-durable 1.5.0 needs no new mechanism for this).
-async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined, openingAfter: string | null | undefined, plan?: { readonly open: boolean }): Promise<Created> {
+async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: string, hasChannel: boolean, answerEntry: string | undefined, openingAfter: string | null | undefined, plan?: { readonly open: boolean }, card?: PlanCardValue): Promise<Created> {
   const existing = await findTicketIn(tx, ticket.ticketId);
   if (existing) return { created: false, startThread: inputOf(existing).startThread };
 
@@ -74,7 +77,33 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
     }, { ownership: { kind: "conversation" }, conversationId: rt.root.id, background: true });
     if (plan.open && thread.opening !== "ready") thread.opening = "pending";
   }
-  await createFirstPeriod(rt, tx, ticket);
+  if (card !== undefined && card.state === "pending") {
+    // The Ticket waits for a person: the record exists (so the list shows it in approval), the start facts are kept here
+    // because no task exists yet, and no period starts until the card is approved.
+    const record = await tx.doc(TicketRecordDoc, ticket.ticketId, null);
+    record.ticketId = ticket.ticketId;
+    record.latestTaskId = 0;
+    record.generations = 0;
+    record.lane = ticket.lane;
+    record.reportSeq = 0;
+    record.plan = card;
+    record.pendingStart = {
+      ticketId: ticket.ticketId,
+      source: ticket.source,
+      triggerId: ticket.triggerId,
+      index: ticket.index,
+      startThread: ticket.startThread,
+      brief: ticket.brief,
+      ...(ticket.slug === undefined ? {} : { slug: ticket.slug }),
+      ...(ticket.executor === undefined ? {} : { executor: ticket.executor }),
+      ...(ticket.workspace === undefined ? {} : { workspace: ticket.workspace }),
+    };
+    const index = await tx.doc(TicketIndexDoc);
+    if (!index.ticketIds.includes(ticket.ticketId)) index.ticketIds = [...index.ticketIds, ticket.ticketId];
+  } else {
+    await createFirstPeriod(rt, tx, ticket);
+    if (card !== undefined) (await tx.doc(TicketRecordDoc, ticket.ticketId, null)).plan = card;
+  }
 
   if (thread.threadKey === "") {
     thread.threadKey = ticket.startThread;
@@ -177,8 +206,11 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // through `...previous` in deliver and retry.
     const title = input.title?.trim() || titleOf(input.brief);
     const slug = slugFor(title, input.slug);
-    // Checked before a thread opens, so a workspace Main got wrong costs nothing and Main can ask the person.
+    // Checked before a thread opens, so a workspace or a card Main got wrong costs nothing and Main can ask the person.
     const workspace = input.workspace === undefined ? undefined : await resolveWorkspace(rt, input.workspace, `pivot/${displayIdOf(ticketId, slug)}`);
+    const approval = rt.options.planApproval ?? "on";
+    const draft = input.card === undefined ? undefined : validateCard(input.card);
+    const card: PlanCardValue | undefined = draft === undefined ? undefined : { ...draft, rev: 1, state: approval === "off" ? "approved" : "pending", ...(approval === "off" ? { approvedAt: rt.now() } : {}) };
 
     // Neither the source nor a home channel can answer: the core makes the Ticket's thread key itself.
     const plan = channel?.planThread?.(trigger);
@@ -209,7 +241,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           lane: null,
           base: 0,
           resume: null,
-        }, title, channel !== undefined, answerEntry, openingAfter, plan),
+        }, title, channel !== undefined, answerEntry, openingAfter, plan, card),
         CTX,
       ));
     const created = plan !== undefined ? await persist(undefined) : await rt.lock(threadSendLock(startThread), async () =>

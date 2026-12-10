@@ -57,9 +57,24 @@ export async function findTicketIn(tx: Tx, ticketId: string): Promise<TicketReco
   return (await ticketPairIn(tx, ticketId))?.record;
 }
 
+// Pending Tickets have no task yet. Copy their start facts while the document overlay is live: callers may use this
+// read after the transaction settles (including during executor reconciliation on reopen).
+function pendingRecordOf(start: Omit<TicketInput, "prev" | "lane" | "base" | "resume">): TicketRecord {
+  const input: TicketInput = {
+    ...start,
+    source: { ...start.source },
+    ...(start.workspace === undefined ? {} : { workspace: { ...start.workspace } }),
+    prev: null,
+    lane: null,
+    base: 0,
+    resume: null,
+  };
+  return { id: 0, input, state: { status: "open" } } as unknown as TicketRecord;
+}
+
 async function ticketPairIn(tx: Tx, ticketId: string): Promise<TicketPair | undefined> {
   const doc = await tx.doc(TicketRecordDoc, ticketId, null);
-  if (doc.latestTaskId === 0) return undefined;
+  if (doc.latestTaskId === 0) return doc.pendingStart === undefined ? undefined : { record: pendingRecordOf(doc.pendingStart), generations: 0 };
   const record = (await tx.task(doc.latestTaskId as TaskId)) as TicketRecord | undefined;
   return record === undefined ? undefined : { record, generations: doc.generations };
 }
@@ -72,7 +87,8 @@ export async function findTicketRead(harness: Harness, ticketId: string): Promis
 
 export async function ticketPairRead(harness: Harness, ticketId: string): Promise<TicketPair | undefined> {
   const doc = await harness.snapshot(TicketRecordDoc, ticketId, CTX);
-  if (doc === undefined || doc.latestTaskId === 0) return undefined;
+  if (doc === undefined) return undefined;
+  if (doc.latestTaskId === 0) return doc.pendingStart === undefined ? undefined : { record: pendingRecordOf(doc.pendingStart), generations: 0 };
   const record = (await harness.getTask(doc.latestTaskId as TaskId, CTX)) as TicketRecord | undefined;
   return record === undefined ? undefined : { record, generations: doc.generations };
 }

@@ -1,7 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId, ReportState } from "@pivot/extension-api";
-import type { InboxHow, InboxReportRef } from "./api.ts";
+import type { InboxHow, InboxReportRef, PlanCardValue } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -271,6 +271,10 @@ export type TicketStateValue = {
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
   idle: boolean;
+  // Returns of a judged ready Report whose required criteria failed, within this period: the third goes to the Inbox.
+  cardReturns?: number;
+  // The sequence of the attempt already returned for its failed criteria, so a retried call does not return it twice.
+  lastRejectedSeq?: number;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
   deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
@@ -357,6 +361,22 @@ type TicketRecordValue = {
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
+  // The plan card, fixed at approval. `pending` waits for a person (the Ticket has no period yet), `rejected` waits for
+  // Main to write a new card, `approved` is what completion is judged by and never changes again. Absent: no card.
+  plan?: PlanCardValue;
+  // A Ticket whose card waits for approval: the start facts its first period needs, kept here because no task exists yet.
+  // Removed in the commit that approves the card and creates the period.
+  pendingStart?: {
+    ticketId: string;
+    source: { entry: EntryId };
+    triggerId: string;
+    index: number;
+    startThread: string;
+    brief: string;
+    slug?: string;
+    executor?: string;
+    workspace?: { root: string; branch: string; base: string | null };
+  };
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";

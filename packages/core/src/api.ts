@@ -95,6 +95,108 @@ export interface ReceiveResult {
   readonly delivery?: DeliverResult["result"];
 }
 
+/** How one criterion is judged. An owner criterion names why a command cannot express it. */
+export type PlanCardCheck =
+  | { readonly cmd: string[]; readonly expect?: number; readonly pattern?: string }
+  | { readonly path?: string; readonly sha256?: string; readonly pr?: number }
+  | { readonly reason: string };
+
+export type PlanCardCriterion = {
+  /** Short id the reports and the console name (`C1`, `C2`, …); unique within the card. */
+  readonly id: string;
+  /** The acceptance criterion in one sentence a person can check. */
+  readonly statement: string;
+  readonly kind: "command" | "artifact" | "owner";
+  readonly check: PlanCardCheck;
+  /** A required criterion must be met for the Ticket to complete; an optional one never blocks. */
+  readonly required: boolean;
+};
+
+export type PlanCardDeliverable = { readonly path: string; readonly kind: "file" | "dir" | "pr" };
+
+/** `pending`: waits for a person's approval; `approved`: in force and never changed again; `rejected`: Main writes a new one. */
+export type PlanCardState = "pending" | "approved" | "rejected";
+
+/** The card as stored on the Ticket: what the work must produce, and how completion is judged. */
+export type PlanCardValue = {
+  /** Internal only: the number a decision names, so an approval applies to the card the person saw. Never shown. */
+  readonly rev: number;
+  readonly state: PlanCardState;
+  readonly goal: string;
+  readonly deliverables: PlanCardDeliverable[];
+  readonly nonGoals: string[];
+  readonly criteria: PlanCardCriterion[];
+  readonly stop: string;
+  /** What Main decided alone, shown in the approval window; empty is allowed. */
+  readonly assumptions: string[];
+  readonly approvedAt?: number;
+  readonly rejectedAt?: number;
+  readonly rejectedReason?: string;
+};
+
+export type PlanCriterionStatus = "pending" | "met" | "unmet";
+
+/** One criterion's verdict from a ready Report's judgement; the detail says why a pending one could not run. */
+export type PlanCriterionResult = { readonly status: PlanCriterionStatus; readonly detail?: string };
+
+/** What a model hands over for the card, before the core checks it (a tool schema is not the last word). */
+export type PlanCardCheckInput = {
+  readonly cmd?: readonly string[] | undefined;
+  readonly expect?: number | undefined;
+  readonly pattern?: string | undefined;
+  readonly path?: string | undefined;
+  readonly sha256?: string | undefined;
+  readonly pr?: number | undefined;
+  readonly reason?: string | undefined;
+};
+
+export type PlanCardCriterionInput = {
+  readonly id: string;
+  readonly statement: string;
+  readonly kind: string;
+  readonly check: PlanCardCheckInput;
+  readonly required?: boolean | undefined;
+};
+
+export type PlanCardDeliverableInput = { readonly path: string; readonly kind: string };
+
+export type PlanCardInput = {
+  readonly goal: string;
+  readonly deliverables: readonly PlanCardDeliverableInput[];
+  readonly nonGoals?: readonly string[] | undefined;
+  readonly criteria: readonly PlanCardCriterionInput[];
+  readonly stop: string;
+  readonly assumptions?: readonly string[] | undefined;
+};
+
+/** The card a person approves or rejects. */
+export interface PlanDecisionInput {
+  readonly ticketId: TicketId;
+  /** The revision on screen: a decision whose card moved is refused rather than applied to another card. */
+  readonly rev: number;
+  readonly decision: "approve" | "reject";
+  /** A reject's reason, handed to Main so the next card can fix it. Required for `reject`. */
+  readonly reason?: string;
+}
+
+/** Main's replacement card for a Ticket still waiting for approval. */
+export interface PlanInput {
+  readonly ticketId: TicketId;
+  readonly card: PlanCardInput;
+}
+
+export interface PlanWriteResult {
+  readonly rev: number;
+  readonly state: PlanCardState;
+}
+
+export interface PlanDecisionResult {
+  readonly ticketId: TicketId;
+  /** The revision the decision confirmed, so the acknowledgement names what was approved rather than what it showed. */
+  readonly rev: number;
+  readonly state: PlanCardState;
+}
+
 /** @slice S1a */
 export interface CreateTicketInput {
   /** The start Trigger: the pair identifies it, and the core must have received it already. */
@@ -121,6 +223,11 @@ export interface CreateTicketInput {
    * there. A path that is not in a repository, or a Pivot without workspaces, is `invalid_input`.
    */
   readonly workspace?: { readonly path: string; readonly branch?: string; readonly base?: string };
+  /**
+   * The plan card. With `planApproval` on (the default) the Ticket waits in `approval` until a person approves it; off
+   * starts it at once. Absent: no card (a Ticket without one is not judged).
+   */
+  readonly card?: PlanCardInput;
 }
 
 /** @slice S1a */
@@ -226,6 +333,28 @@ export type ReportResult =
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
    * also ignored, with `stage: "stopped"` (S6).
    */
+  /**
+   * A ready Report whose card judgement failed a required criterion: the period stays open, no result is recorded, and
+   * the failed criteria with their reasons are the call's result. `retry` says whether the Executor may report again
+   * (`returned`, within two returns) or the Ticket went to the Inbox (`escalated`, `question` naming it).
+   */
+  | {
+      readonly result: "rejected";
+      readonly stage: Extract<TicketStage, "open">;
+      readonly unmet: readonly { readonly id: string; readonly text: string; readonly detail: string }[];
+      readonly retry: "returned" | "escalated";
+      readonly question?: string;
+    }
+  /**
+   * A ready Report whose card judgement left a required criterion pending (a person's owner criterion, or a check the
+   * core could not run): the period stays open, no result is recorded, and the Ticket waits in the Inbox on a blocking
+   * question. `awaiting` names each criterion and why.
+   */
+  | {
+      readonly result: "held";
+      readonly stage: Extract<TicketStage, "open">;
+      readonly awaiting: readonly { readonly id: string; readonly text: string; readonly detail: string }[];
+    }
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
 /**
@@ -304,7 +433,7 @@ export type TicketStage = "open" | "completed" | "dropped" | "stopped";
  * statuses; `failed` is a period the Executor ended with a `failed` Report and `faulted` one whose restart limit was hit,
  * both retryable. `stage` stays the coarser lifecycle.
  */
-export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
+export type TicketStatus = "approval" | "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 
 /** An open question of a Ticket (S5). */
 export interface QuestionView {
@@ -365,6 +494,8 @@ export interface TicketView {
   readonly brief: string;
   /** `titleOf(brief)`: the first line of the brief, at most 80 characters. @slice S8 */
   readonly title: string;
+  /** The plan card, when the Ticket has one: its state and what completion is judged by. */
+  readonly plan?: PlanCardValue;
   /** The start Trigger's `receivedAt` (milliseconds since the Unix epoch); 0 when the Trigger's record is absent. @slice S8 */
   readonly startedAt: number;
   /** The newest known activity of the Ticket (milliseconds since the Unix epoch). A Stopped or faulted Ticket has no stored end time. @slice S8 */
@@ -533,7 +664,9 @@ export type ReadQuery =
   /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
   | { readonly kind: "compaction"; readonly conversation: ConversationRef }
   /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
-  | { readonly kind: "inbox" };
+  | { readonly kind: "inbox" }
+  /** Plan cards waiting for a person's approval, newest first. Reads only. */
+  | { readonly kind: "plans" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -556,7 +689,16 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                   ? CompactionStatus | undefined
                   : Q extends { readonly kind: "inbox" }
                     ? InboxMarks
-                    : never;
+                    : Q extends { readonly kind: "plans" }
+                      ? readonly PendingCardView[]
+                      : never;
+
+/** A plan card waiting for a person, as the console's approval list reads it. */
+export type PendingCardView = PlanCardValue & {
+  readonly ticketId: TicketId;
+  readonly displayId: string;
+  readonly title: string;
+};
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 interface JobSummary {
@@ -746,6 +888,21 @@ export interface Core {
    * @slice S1a
    */
   createTicket(input: CreateTicketInput): Promise<CreateTicketResult>;
+
+  /**
+   * A person's decision on a Ticket's waiting plan card, bound to the revision on screen: approving starts the first
+   * period in the same commit, rejecting records the reason and wakes Main to write a new card for the same Ticket.
+   * Repeating the same decision for the same revision is safe. Rejects `invalid_input` (no card, a conflicting decision,
+   * the card moved, a reject without its reason) and `unknown_ticket`.
+   */
+  planDecision(input: PlanDecisionInput): Promise<PlanDecisionResult>;
+
+  /**
+   * Writes a replacement card while the Ticket waits for approval. An identical pending write stores nothing;
+   * resubmitting a rejected card creates a new pending revision. A Ticket that already started refuses.
+   * Rejects `invalid_input` and `unknown_ticket`.
+   */
+  plan(input: PlanInput): Promise<PlanWriteResult>;
 
   /**
    * Hands a received Trigger to a Ticket's Executor Session. Delivering to an ended (Completed or Dropped) Ticket
@@ -959,6 +1116,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox" | "planDecision" | "plan";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

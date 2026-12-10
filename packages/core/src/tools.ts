@@ -113,10 +113,43 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
 async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
   const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
   const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
-  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel, result.opening);
+  const view = await runtime.api.read({ kind: "ticket", ticketId: result.ticketId });
+  const opening = createdText(view?.displayId ?? result.ticketId, result.created, result.startThread, title, hasChannel, result.opening);
+  return view?.status === "approval" ? `${opening}\nThe card is waiting for approval; no Assignment has started. Announce the approval wait.` : opening;
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
+// The plan card's fields, shared by create_ticket (the first card) and plan (a new card after a rejection): one shape a
+// model learns once, and one place the refusal rules in validateCard are mirrored.
+const CARD_SCHEMA = obj({
+  goal: str({ description: "What is different when the work is done, in one sentence a person can judge" }),
+  deliverables: arr(
+    obj({ path: str({ description: "Where the work appears: a path inside the working directory, or a label for a pull request" }), kind: oneOf(["file", "dir", "pr"] as const) }),
+    { description: "What the work produces; at least one" },
+  ),
+  criteria: arr(
+    obj({
+      id: str({ description: "Short unique id (C1, C2, ...)" }),
+      statement: str({ description: "The acceptance criterion in one sentence a person can check" }),
+      kind: oneOf(["command", "artifact", "owner"] as const, { description: "How it is judged: a command, an artifact, or a person" }),
+      check: obj({
+        cmd: opt(arr(str(), { description: "command: argv, run as given (no shell)" })),
+        expect: opt(int({ description: "command: the exit code that passes; default 0" })),
+        pattern: opt(str({ description: "command: text the output must contain" })),
+        path: opt(str({ description: "artifact: a path inside the working directory; give this or pr" })),
+        sha256: opt(str({ description: "artifact: the file's hash, 64 hexadecimal characters; needs path" })),
+        pr: opt(int({ minimum: 1, description: "artifact: a pull request number that must be open; give this or path" })),
+        reason: opt(str({ description: "owner: why a command cannot check this; a person answers in the Inbox" })),
+      }),
+      required: opt(bool({ description: "Whether completion needs it; default true" })),
+    }),
+    { description: "How completion is judged; at least one, each with its check" },
+  ),
+  stop: str({ description: "When the work is done, and what must not be done" }),
+  nonGoals: opt(arr(str(), { description: "What this card deliberately leaves out" })),
+  assumptions: opt(arr(str(), { description: "What you decided alone because the request did not say; shown in the approval window" })),
+});
+
   const createTicketTool = defineTool({
     name: "create_ticket",
     description: readPrompt("tools/create_ticket.md"),
@@ -134,6 +167,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           base: opt(str({ description: "The commit or ref the branch starts from; default the remote's default branch, fetched first" })),
         }),
       ),
+      card: opt(CARD_SCHEMA),
     }),
     replay: "safe",
     async execute(args) {
@@ -150,10 +184,30 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
+          ...(args.card === undefined ? {} : { card: args.card }),
         });
         return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
+      }
+    },
+  });
+
+  const planTool = defineTool({
+    name: "plan",
+    description: readPrompt("tools/plan.md"),
+    parameters: obj({
+      ticketId: str({ description: "The Ticket whose card was rejected, as slug-id or its bare id" }),
+      card: CARD_SCHEMA,
+    }),
+    replay: "safe",
+    async execute(args) {
+      const runtime = runtimeOf();
+      try {
+        const card = await runtime.api.plan({ ticketId: ticketIdFrom(args.ticketId), card: args.card });
+        return text(`The new card for ${args.ticketId} is waiting for the person: revision ${card.rev}, ${card.state}.`);
+      } catch (error) {
+        return text(error instanceof Error ? error.message : String(error), true);
       }
     },
   });
@@ -333,6 +387,18 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
+        if (result.result === "rejected") {
+          const unmet = result.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+          return text(
+            result.retry === "escalated"
+              ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the required checks failed again: ${unmet}; wait for the person's answer before reporting ready again`
+              : `report rejected: the ticket is still open and its result was not recorded; unmet required checks: ${unmet}; fix the work and report ready again. If a criterion itself is wrong, say so in your report: the card belongs to its owner, and you cannot change it`,
+          );
+        }
+        if (result.result === "held") {
+          const awaiting = result.awaiting.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+          return text(`report held: the ticket is not complete because required criteria could not be judged — ${awaiting}. A person decides in the Inbox; do not report ready again until they do`);
+        }
         const view = await runtime.api.read({ kind: "ticket", ticketId });
         const tail =
           view === undefined
@@ -427,7 +493,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, planTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),

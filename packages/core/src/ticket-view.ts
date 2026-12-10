@@ -47,10 +47,15 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),
+    ...(recordDoc?.plan === undefined ? {} : { plan: recordDoc.plan }),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };
 
+  // A Ticket whose card waits for a person has no period yet: its status is the wait itself, not a Report state.
+  if (recordDoc?.plan !== undefined && recordDoc.plan.state !== "approved" && recordDoc.latestTaskId === 0) {
+    return { ...base, updatedAt: Math.max(...known), stage: stageOf(record, null), status: "approval", questions: [], assignments: generations };
+  }
   if (isEnded(record)) {
     const result = resultOf(record);
     const status = statusOf(endedOf(record), null);

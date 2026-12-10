@@ -17,7 +17,8 @@ import { assertMainNoDuplicates, crashAt, fell, shield, stopAndReopen } from "./
 import type { ExecQ } from "./attention-kit.ts";
 
 export const COMPACTING = {
-  mainContextWindow: 8000,
+  // Leave room for Main's tool schemas so these scenes compact conversation history, not the fixed tool budget.
+  mainContextWindow: 16000,
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 

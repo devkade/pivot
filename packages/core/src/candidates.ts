@@ -2,7 +2,7 @@ import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { ChannelAPI, Trigger, TriggerAPI } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, findTicketIn, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -61,6 +61,11 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
   const card = { ticketId: input.ticketId, displayId: displayIdOf(input.ticketId, slugOfTicket(input)), vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const recordDoc = await tx.doc(TicketRecordDoc, input.ticketId, null);
+  const cardValue = recordDoc.plan;
+  if (cardValue !== undefined && cardValue.state !== "approved" && recordDoc.latestTaskId === 0) {
+    return { ...card, stage: "open", delivery: "refused", status: "approval", questions: [] };
+  }
   const ended = endedOf(record);
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
