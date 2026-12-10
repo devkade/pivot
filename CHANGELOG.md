@@ -16,6 +16,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The host accepts `runtime.planApproval: "on" | "off"` and passes it to the core. Omitting it keeps approval on;
+  `off` starts a Ticket with its card approved instead of rejecting the settings file at startup. Required completion
+  checks still apply (`config.test.ts`, `config-schema.test.ts`, `registry.test.ts`, #449).
+
 - The Health board lists one row per part. A Discord messenger reports `connection` and `catch-up` through both halves
   of its surface, so both rows appeared twice and the header's count said 5 parts where there are 3; two reports for one
   key are now one row, and the worse status wins (`read-health.test.ts`, RH4).
