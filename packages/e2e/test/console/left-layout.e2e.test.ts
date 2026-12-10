@@ -43,6 +43,7 @@ for (const bottom of ["tickets", "inbox"] as const) {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 1440, height: 900 });
     try {
       assert.equal(await page.locator('.sidebar [role="tablist"]').count(), 1);
+      assert.equal(await page.locator('.left-tickets .lview-count').textContent(), "1", "only the working Ticket, not the blocked one");
       await shot(page, "tabbed");
       await beginDrag(page, bottom);
       await lowerDrop(page);
@@ -51,6 +52,8 @@ for (const bottom of ["tickets", "inbox"] as const) {
       await page.waitForSelector(`${area}[data-layout="split"]`);
       assert.equal(await page.locator('.sidebar [role="tablist"]').count(), 2);
       assert.equal(await page.locator('.sidebar [role="tabpanel"]').count(), 2);
+      assert.equal(await page.locator('.left-tickets .lview-count').textContent(), "1", "split tab still counts running work");
+      assert.equal(await page.locator('#left-panel-tickets .lview-h .lview-count').textContent(), "2", "heading keeps the total");
       assert.equal(await page.locator(".sidebar .left-pane").last().locator('[role="tabpanel"]').getAttribute("id"), `left-panel-${bottom}`);
       await shot(page, "split");
       const gutter = page.getByRole("separator", { name: "사이드바 높이", exact: true });
@@ -107,6 +110,8 @@ test("keyboard menu splits and merges, tabs navigate, splitter arrows resize, ph
     await page.setViewportSize({ width: 390, height: 844 });
     await page.click(".drawer-left-toggle");
     await page.waitForSelector('#phone-left .left-pane-area[data-layout="tabs"]');
+    assert.equal(await page.locator('#phone-left .left-tickets .lview-count').textContent(), "1", "phone tab uses the same running count");
+    assert.equal(await page.locator('#phone-left #left-panel-tickets .lview-h .lview-count').textContent(), "2", "phone heading keeps the total");
     assert.equal(await page.locator("#phone-left .left-layout-menu").count(), 0);
     assert.equal(await page.locator('#phone-left [draggable="true"]').count(), 0);
     await page.setViewportSize({ width: 1280, height: 800 });

@@ -50,6 +50,11 @@ export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> =
   stopped: "finished",
 };
 
+/** Working and non-blocking Attention carry on; Blocked, Idle and ended/error states are not running work. */
+export function runningTicketCount(tickets: readonly Pick<Ticket, "status">[]): number {
+  return tickets.filter((ticket) => ticket.status === "working" || ticket.status === "attention").length;
+}
+
 const statusesOf = (section: "inFlight" | "finished"): string[] => Object.keys(TICKET_SECTION).filter((status) => TICKET_SECTION[status] === section);
 
 /** The statuses of each section, for the list's reads: `status=` filters of `/api/tickets`. */

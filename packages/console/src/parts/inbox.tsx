@@ -1,5 +1,6 @@
 // Ticket groups within priority bands: every active question and the latest unhandled Report stay together.
-// Folded groups keep attention/unread counts visible. 나중에 and 처리됨 retain independent section folds.
+// Attention groups keep their counts when folded; new arrivals combine unread counts on their band.
+// 나중에 and 처리됨 retain independent section folds.
 // A group header opens the Ticket session; each item still opens the Report that owns it.
 
 import { useStore, useTick } from "../lib/hooks.ts";
@@ -34,11 +35,12 @@ function Dot({ tone }: { readonly tone: string }) {
   );
 }
 
-function Band({ label, count }: { readonly label: string; readonly count: number }) {
+function Band({ label, count, unread = 0 }: { readonly label: string; readonly count: number; readonly unread?: number }) {
   return (
     <h3 className={cx(BAND, "m-0 font-normal")}>
       <span>{label}</span>
       <span className="inbox-count ml-auto">{count}</span>
+      {unread > 0 ? <span className="inbox-unread-total text-brand">{`안 읽음 ${unread}`}</span> : null}
     </h3>
   );
 }
@@ -149,7 +151,7 @@ export function InboxList() {
     </div>
   );
 
-  const ticketGroup = (group: InboxTicketGroup, aside = false) => {
+  const ticketGroup = (group: InboxTicketGroup, aside = false, showUnread = true) => {
     const open = state.inboxGroupOpen.get(group.ticketId) ?? !state.inboxGroupsCollapsed;
     return (
       <section key={group.ticketId} className="inbox-ticket-group flex min-w-0 flex-col pb-1" data-inbox-ticket={group.ticketId} aria-label={`${group.displayId ?? "Ticket"} · ${group.title}`}>
@@ -161,10 +163,10 @@ export function InboxList() {
             <span className="inbox-ticket-title line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{`${group.displayId ?? "Ticket"} · ${group.title}`}</span>
           </button>
         </div>
-        <div className="inbox-ticket-counts flex flex-wrap gap-2 px-2 pb-1 font-mono text-xs text-faint">
+        {group.attention > 0 || (showUnread && group.unread > 0) ? <div className="inbox-ticket-counts flex flex-wrap gap-2 px-2 pb-1 font-mono text-xs text-faint">
           {group.attention > 0 ? <span className="inbox-attention-count">{`${aside ? "나중에" : "답 필요"} ${group.attention}`}</span> : null}
-          {group.unread > 0 ? <span className="inbox-unread-count text-brand">{`안 읽음 ${group.unread}`}</span> : null}
-        </div>
+          {showUnread && group.unread > 0 ? <span className="inbox-unread-count text-brand">{`안 읽음 ${group.unread}`}</span> : null}
+        </div> : null}
         {!open && group.questions.length > 0 && (
           <div className="inbox-collapsed-questions flex flex-col gap-1 px-2 pb-1">
             {group.questions.map((row) => (
@@ -191,9 +193,8 @@ export function InboxList() {
       {state.inboxRead.failed && <p className="inbox-stale m-0 flex-none px-2 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       <Band label="정할 것" count={groups.attention.length} />
       {groups.attention.map((group) => ticketGroup(group))}
-      <Band label="새 도착" count={groups.report.length} />
-      {groups.report.map((group) => ticketGroup(group))}
-      {groups.attention.length === 0 && groups.report.length === 0 ? <p className="inbox-empty m-0 px-2 py-4 text-sm text-mute">모두 처리했습니다.</p> : null}
+      <Band label="새 도착" count={groups.report.length} unread={groups.report.reduce((total, group) => total + group.unread, 0)} />
+      {groups.report.map((group) => ticketGroup(group, false, false))}
       {groups.aside.length > 0 && (
         <details className="inbox-aside group/aside flex-none">
           <summary className={cx(BAND, "cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden")}>

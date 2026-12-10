@@ -1,6 +1,7 @@
 // Inbox and Tickets share a tab strip, or each own one above independently scrolling panes.
 import { type ReactNode, useRef, useState } from "react";
 import { useStore } from "../lib/hooks.ts";
+import { runningTicketCount } from "../state/model.ts";
 import type { LeftView } from "../state/store.ts";
 import { Count, RAIL_BUTTON, RAIL_TOP } from "./rail.tsx";
 import { cx } from "../lib/cx.ts";
@@ -13,6 +14,7 @@ export function LeftPanes({ children, pending, onFold }: { readonly children: Re
   // Only the desktop supplies folding; the phone keeps its drawer tabbed even with a saved split.
   const desktop = onFold !== undefined;
   const layout = state.leftLayout;
+  const running = runningTicketCount(state.tickets);
   const split = desktop && layout.mode === "split";
   const other = (view: LeftView): LeftView => view === "inbox" ? "tickets" : "inbox";
   const top = split ? layout.top : state.leftView;
@@ -43,7 +45,7 @@ export function LeftPanes({ children, pending, onFold }: { readonly children: Re
             actions.setLeftView(next);
             event.currentTarget.parentElement?.querySelector<HTMLElement>(`.left-${next}`)?.focus();
           }}>
-          <Icon name={view === "inbox" ? "tray" : "list"} /><Count value={view === "inbox" ? pending : state.tickets.length} />
+          <Icon name={view === "inbox" ? "tray" : "list"} /><Count value={view === "inbox" ? pending : running} title={view === "tickets" ? "진행 중인 Ticket (질문 있음 포함)" : undefined} />
         </button>)}
       </div>
       <span className="flex-1" />

@@ -139,7 +139,7 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
   try {
     await page.waitForSelector(".inbox-rows");
     // T2's question and Report stay together in 정할 것; T1 is the one group in 새 도착.
-    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1", "새 도착1", "›처리됨0"], "the blocking question and the one arrival are listed");
+    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1", "새 도착1안 읽음 1", "›처리됨0"], "the blocking question and the one arrival are listed");
     assert.equal(await page.locator('.inbox-ticket-title:has-text("T-1 · 벤치 B 실행")').count(), 1, "the group uses the short title and sequential alias");
     assert.doesNotMatch((await page.locator('.inbox-report[data-inbox-report="T1"]').textContent()) ?? "", /62%|08:45/, "report prose is not a list title");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 2, "both groups' Reports are unread");
