@@ -21,18 +21,18 @@ test("kickoff heartbeats remain in Main and history but cannot become Inbox mark
     await exec.whenCalls(1);
     await pivot.core.progress({ ticketId, step: "inspect then verify" });
     const latest = await latestOf(pivot, ticketId);
-    assert.equal(latest?.kickoff, true);
+    assert.equal(latest?.heartbeat, true);
     const cards = await pivot.core.read({ kind: "tickets" });
-    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.kickoff, true);
+    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.heartbeat, true);
     await main.whenRelays(1);
     assert.match(main.relays()[0]!.body, /inspect then verify/);
     const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
-    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.kickoff, true, "Main history retains the kickoff Report");
+    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.heartbeat, true, "Main history retains the kickoff Report");
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
     assert.equal(seen.marks[ticketId]?.handled ?? null, null);
     assert.equal(seen.marks[ticketId]?.seen ?? null, null);
     await pivot.core.progress({ ticketId, step: "inspection", note: "a partial result is ready" });
-    assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
     assert.equal((await pivot.core.inbox({ kind: "seen", ticketId })).marks[ticketId]?.handled?.seq, 2);
     await pivot.core.report({ ticketId, state: "ready", text: "finished first period" });
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "first period sealed");
@@ -40,11 +40,11 @@ test("kickoff heartbeats remain in Main and history but cannot become Inbox mark
     await exec.whenCalls(2);
     await pivot.core.progress({ ticketId, step: "starting the follow-up" });
     assert.ok((await latestOf(pivot, ticketId))!.seq! > 3, "the ticket-wide sequence does not restart at one");
-    assert.equal((await latestOf(pivot, ticketId))?.kickoff, true, "a resumed period gets its own kickoff despite the ticket-wide sequence");
+    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, true, "a resumed period gets its own kickoff despite the ticket-wide sequence");
   });
 });
 
-test("a note or an explicit Report before the first heartbeat prevents kickoff classification", TEST_OPTIONS, async () => {
+test("a note or an explicit Report before the first heartbeat still arrives, but never makes a later heartbeat an arrival", TEST_OPTIONS, async () => {
   for (const first of ["note", "report"] as const) {
     const exec = execForQuestions(() => say("working"));
     await withAttention({ exec }, async ({ pivot, telemetry, ticket }) => {
@@ -52,12 +52,14 @@ test("a note or an explicit Report before the first heartbeat prevents kickoff c
       await exec.whenCalls(1);
       if (first === "note") await pivot.core.progress({ ticketId, step: "inspect", note: "the premise changed" });
       else await pivot.core.report({ ticketId, state: "progress", text: "explicit progress" });
-      assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+      assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
       // Explicit reports do not restart the heartbeat throttle; a note does. The classification is independent of it.
       if (first === "report") {
         await pivot.core.progress({ ticketId, step: "first heartbeat after report" });
         await telemetry.waitFor(async () => (await latestOf(pivot, ticketId))?.seq === 2, "later heartbeat");
-        assert.equal((await latestOf(pivot, ticketId))?.kickoff, undefined);
+        assert.equal((await latestOf(pivot, ticketId))?.heartbeat, true);
+        const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+        assert.equal(seen.marks[ticketId]?.handled?.seq, 1, "the earlier explicit report stays eligible; the heartbeat is not the mark target");
       }
     });
   }

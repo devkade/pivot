@@ -232,8 +232,6 @@ export type StoredReport = {
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
   // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
   heartbeat?: boolean;
-  // First accepted Report of the period, a heartbeat without a note: history and Main only, not an Inbox arrival.
-  kickoff?: boolean;
   // True when the Report is a news report from the progress tool's `note` field (S11): `progress` like a heartbeat, but it
   // carries something the person should hear, so the relay line says so. It does not count as the run having answered
   // either. Exactly one of `heartbeat` and `note` is set on a Report the progress tool sends.
@@ -263,6 +261,8 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
+  // Most recent non-heartbeat Report: a later heartbeat must not erase an unread substantive arrival.
+  inboxReport?: StoredReport;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
   // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
   result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;

@@ -39,30 +39,42 @@ const table = {
 
 const PROGRESS = { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT, seq: 1 };
 
-test("kickoff stays in Main history without an Inbox arrival, unread count or report tab; later progress still arrives", async () => {
-  const kickoff = { state: "progress", text: "inspect then verify", receivedAt: AT, seq: 1, kickoff: true };
+test("first and later heartbeats show full Main content without Inbox arrivals or tabs; notes still arrive", async () => {
+  const text = `Inspect then verify.\n\n${"The finding and its context stay readable. ".repeat(12)}\n\nFinal line stays visible.`;
+  const heartbeat = { state: "progress", text, receivedAt: AT, seq: 1, heartbeat: true };
+  const later = { ...heartbeat, text: `Later heartbeat.\n\n${text}`, receivedAt: AT + 1000, seq: 7 };
   const fixture = await startConsole({
-    tickets: [{ ticketId: "start", title: "Kickoff work", status: "working", updatedAt: AT, latestReport: kickoff }],
+    tickets: [{ ticketId: "start", title: "Progress work", status: "working", updatedAt: AT, latestReport: heartbeat }],
     entries: { main: [
-      { id: "kickoff", at: AT, kind: "report", text: "kickoff relay", report: { ...kickoff, ticketId: "start" } },
-      { id: "relay", at: AT + 1, kind: "assistant", text: "Main relays: inspect then verify" },
+      { id: "kickoff", at: AT, kind: "report", text: "kickoff relay", report: { ...heartbeat, ticketId: "start" } },
+      { id: "later", at: AT + 1000, kind: "report", text: "later relay", report: { ...later, ticketId: "start" } },
     ] },
   });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
   try {
-    await page.locator('.conv[data-view="main"] .row.progress .quiet-text').filter({ hasText: "inspect then verify" }).waitFor();
-    assert.equal(await page.locator('.conv[data-view="main"] .row.report').count(), 0, "kickoff is not a Report arrival link");
-    assert.match((await page.locator('.conv[data-view="main"]').textContent()) ?? "", /Main relays: inspect then verify/);
+    const progress = page.locator('.conv[data-view="main"] .row.progress');
+    await progress.nth(1).waitFor();
+    assert.equal(await progress.count(), 2);
+    assert.match((await progress.nth(0).textContent()) ?? "", /Inspect then verify\.[\s\S]*Final line stays visible\./);
+    assert.match((await progress.nth(1).textContent()) ?? "", /Later heartbeat\.[\s\S]*Final line stays visible\./);
+    assert.equal(await progress.nth(0).locator("p").count(), 3, "paragraphs are preserved, not a clipped status line");
     assert.equal(await page.locator('.inbox-ticket-group').count(), 0);
     assert.equal(await page.locator('.inbox-unread-count, .inbox-unread-total').count(), 0);
-    assert.equal(await page.locator('.tab-label[data-view^="report:"]').count(), 0);
+    assert.equal(await page.locator('.tab-label[data-view^="report:"], .report-open').count(), 0);
+    fixture.update("start", { latestReport: later });
     await page.reload();
-    await page.locator('.conv[data-view="main"] .row.progress .quiet-text').filter({ hasText: "inspect then verify" }).waitFor();
-    assert.equal(await page.locator('.inbox-report').count(), 0, "reload does not invent an arrival");
-    fixture.update("start", { latestReport: { state: "progress", text: "later progress", receivedAt: AT + 1000, seq: 2 } });
+    await progress.nth(1).waitFor();
+    assert.equal(await page.locator('.inbox-report').count(), 0, "later heartbeats stay excluded after reload");
+    const note = { state: "progress", text: "Note: inspection found a compatibility risk; keep the old path.", receivedAt: AT + 2000, seq: 8 };
+    fixture.update("start", { latestReport: note });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.locator('.inbox-report[data-inbox-report="start"][data-unread="1"]').waitFor();
     assert.equal(await page.locator('.inbox-unread-total').textContent(), "안 읽음 1");
+    fixture.update("start", { latestReport: { ...later, seq: 9 }, inboxReport: note });
+    await page.reload();
+    await page.locator('.inbox-report[data-inbox-report="start"][data-unread="1"]').waitFor();
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), "안 읽음 1", "a newer heartbeat does not hide the unread note");
+    assert.equal(await page.locator('.tab-label[data-view^="report:"]').count(), 0);
   } finally {
     await context.close();
     await fixture.close();

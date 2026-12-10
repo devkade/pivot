@@ -416,6 +416,18 @@ export function StreamingRow({ partial, tag, now, speaker }: { readonly partial:
   );
 }
 
+function ProgressRow({ row, now, markdownKey, ticketNames }: RowProps & Pick<ReportContentProps, "markdownKey"> & Pick<RowListProps, "ticketNames">) {
+  const ticket = row.reportTicketId === undefined ? undefined : ticketNames?.get(row.reportTicketId);
+  return (
+    <div className={cx(ROW, "progress", COLUMN)} data-row-key={row.key ?? row.id}>
+      <TurnHead who={`${ticket?.displayId ?? "Ticket"} Executor · 진행`} tag={row.tag} at={row.at} now={now} />
+      <div className={REPORT_TEXT_CLASS}>
+        <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
+      </div>
+    </div>
+  );
+}
+
 function QuietRow({ row, now }: RowProps) {
   return (
     <div className={cx(ROW, "quiet flex flex-row items-baseline gap-2 text-xs text-mute", row.kind)} data-row-key={row.key ?? row.id}>
@@ -432,6 +444,7 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
+    case "progress": return <ProgressRow key={key} row={row} now={now} markdownKey={markdownKey} ticketNames={ticketNames} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;

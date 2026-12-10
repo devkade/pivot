@@ -109,7 +109,7 @@ export interface Entry {
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
   readonly report?: {
-    readonly kickoff?: boolean;
+    readonly heartbeat?: boolean;
     readonly state: string;
     readonly text: string;
     readonly evidence?: string;
@@ -168,7 +168,8 @@ export interface Ticket {
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly kickoff?: boolean };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
+  readonly inboxReport?: NonNullable<Ticket["latestReport"]>;
   readonly questions?: readonly Question[];
 }
 
