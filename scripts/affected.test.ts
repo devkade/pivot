@@ -124,7 +124,8 @@ test("the default file-level selection keeps the launcher test for a file its te
 test("run from a commit hook in a linked worktree, the tests cannot reach the shared repository's config or HEAD", (t) => {
   const fixture = hookFixture();
   t.after(fixture.remove);
-  assert.equal(runUnitTests([fixture.probe], ["--test-reporter=dot", "--test-reporter-destination=/dev/null"], fixture.hook), 0);
+  // Node flushes reporter files with fsync, which Linux rejects for /dev/null.
+  assert.equal(runUnitTests([fixture.probe], ["--test-reporter=dot", `--test-reporter-destination=${join(fixture.root, "report.txt")}`], fixture.hook), 0);
   assert.equal(fixture.git("-C", fixture.shared, "config", "--bool", "core.bare"), "false", "the shared repository stays a work tree");
   assert.equal(fixture.git("-C", fixture.worktree, "rev-parse", "HEAD"), fixture.head, "the fixture's commit is not the worktree's");
   assert.equal(fixture.git("-C", fixture.seed, "log", "-1", "--format=%s"), "fixture", "the probe ran, and committed into its own repository");
