@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { CoreError } from "../src/index.ts";
+import { ticketIdOf } from "../src/ids.ts";
+import { formatTicket } from "../src/view-text.ts";
+import { execForFollowUps, periodsSettled } from "./follow-kit.ts";
+import { call, CONSOLE_SOURCE as SOURCE, consoleTrigger, deferred, observedTelemetry, parseTrigger, say, scripted, startPivot, withPivot } from "./kit.ts";
+import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
+
+const MODEL = { provider: "faux-exec", model: "exec-2" };
+const quietMain = () => scripted(() => say("ok"));
+
+test("without a Ticket model the Executor's session settings are unchanged", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  const hold = deferred();
+  await withPivot({ main: quietMain(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension }, async ({ core, probe }) => {
+    try {
+      await core.receive(consoleTrigger("default", "work"));
+      const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: "default", brief: "work" });
+      await executor.whenStarted(1);
+      assert.deepEqual(await core.read({ kind: "agent", conversation: { ticketId } }), { model: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "medium" });
+      assert.equal((await probe.executorSettings(ticketId)).model, "faux-exec/exec-1");
+      const view = await core.read({ kind: "ticket", ticketId });
+      assert.ok(view);
+      assert.doesNotMatch(formatTicket(view, 0), /\nmodel:/, "no new text when the option is omitted");
+    } finally {
+      hold.resolve();
+    }
+  });
+});
+
+test("create_ticket passes the person's model to the Executor session and Ticket detail", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  const hold = deferred();
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "work", model: MODEL }) : say("ok");
+  });
+  await withPivot({ main, exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension }, async ({ core, probe }) => {
+    try {
+      await core.receive(consoleTrigger("chosen", "use exec-2"));
+      await executor.whenStarted(1);
+      const ticketId = ticketIdOf(SOURCE, "chosen", 0);
+      assert.equal((await probe.executorSettings(ticketId)).model, "faux-exec/exec-2");
+      const view = await core.read({ kind: "ticket", ticketId });
+      assert.ok(view);
+      assert.match(formatTicket(view, 0), /\nmodel: faux-exec\/exec-2/);
+      assert.equal((await core.read({ kind: "agent", conversation: "main" }))?.model?.model, "main-1");
+    } finally {
+      hold.resolve();
+    }
+  });
+});
+
+test("createTicket refuses unknown or malformed models before making a Ticket or opening a thread", TEST_OPTIONS, async () => {
+  await withPivot({ main: quietMain(), executor: profileExecutor({ submit: false }).extension }, async ({ core, messenger }) => {
+    await core.receive(consoleTrigger("bad", "work"));
+    for (const model of [{ provider: "unknown", model: "nope" }, { provider: "faux-exec", model: "nope" }, { provider: "", model: "exec-2" }, null, "faux-exec/exec-2"]) {
+      await assert.rejects(core.createTicket({ source: SOURCE, triggerId: "bad", brief: "work", ...{ model: model as never } }), (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /model/.test(error.message));
+      assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, "bad", 0) }), undefined);
+      assert.equal(messenger.openedThreads.length, 0);
+    }
+  });
+});
+
+test("an invalid model is a clear create_ticket tool error and creates no Ticket", TEST_OPTIONS, async () => {
+  const result = deferred<string>();
+  const main = scripted((last) => {
+    if (last.role === "toolResult") { result.resolve(last.text); return say("ok"); }
+    const trigger = parseTrigger(last.text);
+    return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "work", model: { provider: "faux-exec", model: "missing" } }) : say("ok");
+  });
+  await withPivot({ main, executor: profileExecutor({ submit: false }).extension }, async ({ core, messenger }) => {
+    await core.receive(consoleTrigger("bad-tool", "use missing"));
+    assert.match(await result.promise, /^invalid_input: .*model/);
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, "bad-tool", 0) }), undefined);
+    assert.equal(messenger.openedThreads.length, 0);
+  });
+});
+
+test("reopen with a changed Executor default and resume keep the Ticket's requested model", TEST_OPTIONS, async () => {
+  const storage = shield(new MemoryStorage());
+  const telemetry = observedTelemetry();
+  const executor = profileExecutor({ submit: true });
+  const first = await startPivot({ main: quietMain(), exec: execForFollowUps(), executor: executor.extension, storage, telemetry });
+  let ticketId: string;
+  try {
+    await first.core.receive(consoleTrigger("resume", "use exec-2"));
+    ({ ticketId } = await first.core.createTicket({ source: SOURCE, triggerId: "resume", brief: "work", ...{ model: MODEL } }));
+    await telemetry.waitFor(periodsSettled(first, ticketId, 1), "the first period to seal");
+  } finally {
+    await first.stop();
+  }
+  const hold = deferred();
+  const second = await startPivot({ main: quietMain(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension, storage, telemetry });
+  try {
+    await second.pivot.reconfigure({ executorModel: { provider: "faux-exec", modelId: "exec-1" } });
+    const resumed = await second.core.receive(consoleTrigger("resume-again", "carry on"), { deliverTo: ticketId });
+    assert.equal(resumed.delivery, "resumed");
+    await telemetry.waitFor(async () => (await second.core.read({ kind: "agent", conversation: { ticketId } }))?.model !== undefined, "the resumed model to configure");
+    assert.equal((await second.probe.executorSettings(ticketId)).model, "faux-exec/exec-2");
+    const view = await second.core.read({ kind: "ticket", ticketId });
+    assert.ok(view);
+    assert.match(formatTicket(view, 0), /\nmodel: faux-exec\/exec-2/);
+  } finally {
+    hold.resolve();
+    await second.stop();
+  }
+});
