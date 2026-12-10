@@ -5,14 +5,16 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement } from "react";
-import { inboxRows, inboxSections, planRowId, samePlan } from "../src/state/inbox.ts";
+import { inboxEmptyView, inboxRows, inboxSections, planRowId, samePlan } from "../src/state/inbox.ts";
 import type { InboxMark, InboxMarks, PlanCard, Ticket } from "../src/state/types.ts";
 import type * as InboxModule from "../src/parts/inbox.tsx";
 import type * as PlansModule from "../src/parts/plans.tsx";
+import type * as PlanActionsModule from "../src/state/actions/plans.ts";
 import { closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
 
 const inboxPart = await load<typeof InboxModule>("parts/inbox.tsx");
 const plansPart = await load<typeof PlansModule>("parts/plans.tsx");
+const planActionsPart = await load<typeof PlanActionsModule>("state/actions/plans.ts");
 after(closeLoader);
 
 const AT = 1_790_000_000_000;
@@ -32,10 +34,11 @@ const card = (over: Partial<PlanCard> = {}): PlanCard => ({
   deliverables: [{ path: "packages/console/src/parts/plans.tsx", kind: "file", mustExist: true }],
   stop: "Done when a waiting plan opens as a card",
   criteria: [
-    { id: "C1", statement: "the static checks pass", kind: "command", required: true, status: "met" },
-    { id: "C2", statement: "the console still builds", kind: "command", required: true, status: "pending" },
-    { id: "C4", statement: "the criteria are checkboxes", kind: "owner", required: false, status: "waived" },
+    { id: "C1", statement: "the static checks pass", kind: "command", required: true, status: "met", check: { cmd: ["pnpm", "run", "check:static"], expect: 0 } },
+    { id: "C2", statement: "the console still builds", kind: "command", required: true, status: "pending", check: { cmd: ["pnpm", "run", "build"], expect: 0, pattern: "built" } },
+    { id: "C4", statement: "the criteria are checkboxes", kind: "owner", required: false, status: "waived", check: { evidence: "a screenshot of the card" } },
   ],
+  verification: [{ cmd: ["pnpm", "run", "check:static"], expect: 0 }],
   nonGoals: ["no plan schema change"],
   assumptions: ["the host sends a criterion status"],
   risks: ["an opened card outlives its row"],
@@ -131,6 +134,11 @@ test("the opened card shows every field of the plan, its criteria as checkboxes,
   assert.equal(criteria.length, 3, "one row per criterion");
   assert.match(criteria[0]?.textContent ?? "", /C1 · command · 필수 · 충족/);
   assert.match(criteria[2]?.textContent ?? "", /C4 · owner · 선택 · 면제/, "kind, required and the core's verdict");
+  // The exact checks a person is approving, read-only beside each criterion.
+  assert.match(criteria[0]?.textContent ?? "", /\$ pnpm run check:static · exit 0/);
+  assert.match(criteria[1]?.textContent ?? "", /\$ pnpm run build · exit 0 · output matches "built"/);
+  assert.match(criteria[2]?.textContent ?? "", /evidence: a screenshot of the card/);
+  assert.match(only(root, "plan-verification").textContent, /\$ pnpm run check:static · exit 0/, "the card's own verification is shown");
   const boxes = walk(pane).filter((node) => node.tagName === "input");
   assert.equal(boxes.length, 3, "each criterion is a checkbox");
   assert.deepEqual(boxes.map((box) => box.props.checked), [true, false, false], "a box is ticked where the core says met");
@@ -143,6 +151,38 @@ test("the opened card shows every field of the plan, its criteria as checkboxes,
   assert.deepEqual(decisions, [[2, "approve"], [2, "reject"]], "the decision goes out with the card's revision");
   only(root, "plan-close").click();
   assert.equal(closed, 1, "and the card can be put away without deciding it");
+});
+
+test("an artifact criterion shows its path, hash and pull request", () => {
+  const plan = card({
+    criteria: [
+      { id: "C1", statement: "the file is gone", kind: "artifact", required: true, status: "unmet", check: { path: "packages/console/src/app.tsx", sha256: "a".repeat(64), pr: 7 } },
+    ],
+  });
+  const root = draw(createElement(plansPart.PlanCardPane, { plan, decide: async () => undefined, close: () => undefined }));
+  const check = only(root, "plan-criterion").textContent;
+  assert.match(check, /path packages\/console\/src\/app\.tsx/);
+  assert.match(check, new RegExp(`sha256 ${"a".repeat(64)}`));
+  assert.match(check, /PR #7/);
+});
+
+test("an empty Inbox still shows a failed plan read, in a quiet shell too", () => {
+  const empty = { stop: [], plan: [], decide: [], report: [], aside: [], handled: [] };
+  assert.equal(inboxEmptyView(empty, true, false), "plan-read-failed", "a failed read is not 'nothing to handle'");
+  assert.equal(inboxEmptyView(empty, true, true), "plan-read-failed", "quiet shells show it too");
+  assert.equal(inboxEmptyView(empty, false, true), "quiet");
+  assert.equal(inboxEmptyView(empty, false, false), "empty");
+  assert.equal(inboxEmptyView({ ...empty, plan: [{}] } as never, true, false), "rows", "rows draw above the failure line");
+});
+
+test("picking the already-open card still closes the phone list", () => {
+  const plan = card();
+  const state = { planOpen: plan, phoneList: true };
+  const emitted: string[] = [];
+  const actions = planActionsPart.planActions({ state, store: { emit: (topic: string) => emitted.push(topic) } } as never);
+  actions.openPlan(plan);
+  assert.equal(state.phoneList, false, "the drawer closes even when the card is the same");
+  assert.deepEqual(emitted, ["frame"], "and the shell redraws once");
 });
 
 test("a host that sends no criterion status leaves the boxes a review aid, and says so", () => {

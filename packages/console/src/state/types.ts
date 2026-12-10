@@ -174,7 +174,7 @@ export interface PlanCard {
   readonly inputs: readonly string[];
   readonly deliverables: readonly { readonly path: string; readonly kind: string; readonly mustExist?: boolean }[];
   readonly stop: string;
-  /** One row each: the id the reports name it by, how it is judged, whether it must pass, and the core's verdict. */
+  /** One row each: the id the reports name it by, how it is judged, the exact check, whether it must pass, and the core's verdict. */
   readonly criteria: readonly {
     readonly id: string;
     readonly statement: string;
@@ -182,7 +182,19 @@ export interface PlanCard {
     readonly required?: boolean;
     /** `pending`, `met`, `unmet` or `waived`; absent on a card from a host that does not send it. */
     readonly status?: string;
+    /** The check the core runs: command argv/expect/pattern, artifact path/hash/PR, or owner evidence. Read-only here. */
+    readonly check?: {
+      readonly cmd?: readonly string[];
+      readonly expect?: number;
+      readonly pattern?: string;
+      readonly path?: string;
+      readonly sha256?: string;
+      readonly pr?: number;
+      readonly evidence?: string;
+    };
   }[];
+  /** The card's own verification commands, shown read-only with the criteria. */
+  readonly verification?: readonly { readonly cmd: readonly string[]; readonly expect: number }[];
   /** What the card deliberately leaves out, what it assumes, and what could go wrong; a host may send none. */
   readonly nonGoals?: readonly string[];
   readonly assumptions?: readonly string[];

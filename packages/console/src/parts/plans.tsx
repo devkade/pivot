@@ -20,6 +20,22 @@ const WHERE = "plan-where flex flex-wrap items-baseline gap-2 font-mono text-xs 
 
 const STATUS: Readonly<Record<string, string>> = { pending: "판정 전", met: "충족", unmet: "미충족", waived: "면제" };
 
+// The check the core will run, as the person approving the card reads it: the exact argv and expected result for a
+// command, the path/hash/PR for an artifact, the evidence a person must judge for an owner criterion.
+function checkText(check: NonNullable<PlanCard["criteria"][number]["check"]>): string | undefined {
+  if (check.cmd !== undefined) {
+    const parts = [`$ ${check.cmd.join(" ")}`, `exit ${check.expect ?? 0}`];
+    if (check.pattern !== undefined) parts.push(`output matches ${JSON.stringify(check.pattern)}`);
+    return parts.join(" · ");
+  }
+  if (check.evidence !== undefined) return `evidence: ${check.evidence}`;
+  const parts: string[] = [];
+  if (check.path !== undefined) parts.push(`path ${check.path}`);
+  if (check.sha256 !== undefined) parts.push(`sha256 ${check.sha256}`);
+  if (check.pr !== undefined) parts.push(`PR #${check.pr}`);
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
 function Bullets({ label, items, name }: { readonly label: string; readonly items: readonly string[] | undefined; readonly name: string }) {
   if (items === undefined || items.length === 0) return null;
   return (
@@ -113,6 +129,10 @@ export function PlanCardPane({ plan, decide, close }: { readonly plan: PlanCard;
                     {criterion.status === undefined ? "" : ` · ${STATUS[criterion.status] ?? criterion.status}`}
                   </span>
                   <span className="plan-criterion-statement block text-sm text-ink">{criterion.statement}</span>
+                  {(() => {
+                    const check = criterion.check === undefined ? undefined : checkText(criterion.check);
+                    return check === undefined ? null : <code className="plan-criterion-check block font-mono text-xs leading-auto text-faint">{check}</code>;
+                  })()}
                 </span>
               </li>
             ))}
@@ -121,6 +141,19 @@ export function PlanCardPane({ plan, decide, close }: { readonly plan: PlanCard;
             {judged ? "체크는 코어의 판정입니다. 카드에 대한 결정은 승인과 거절로 합니다." : "체크는 검토용 표시입니다. 카드에 대한 결정은 승인과 거절로 합니다."}
           </p>
         </section>
+        {plan.verification === undefined || plan.verification.length === 0 ? null : (
+          <section className={SECTION}>
+            <h3 className={HEADING}>검증 {plan.verification.length}</h3>
+            <ul className={cx(LIST, "plan-verification")}>
+              {plan.verification.map((item, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a card's own verification list has no id and is drawn in order.
+                <li key={`verification:${index}`} className="plan-verification-item">
+                  <code className="font-mono text-xs">$ {item.cmd.join(" ")} · exit {item.expect}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <Bullets label="하지 않는 것" items={plan.nonGoals} name="plan-non-goals" />
         <Bullets label="가정" items={plan.assumptions} name="plan-assumptions" />
         <Bullets label="위험" items={plan.risks} name="plan-risks" />

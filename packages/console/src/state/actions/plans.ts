@@ -18,7 +18,14 @@ export function planActions(ctx: Context) {
     /** Opens `plan` in the body pane, whichever shell is mounted. The phone's list lies over the body, so it closes with
      * the row that was picked; the desktop's narrow overlay closes the same way. */
     openPlan(plan: PlanCard): void {
-      if (samePlan(state.planOpen, plan)) return;
+      if (samePlan(state.planOpen, plan)) {
+        // Picking the row whose card is already open still closes the phone's list, which lies over the body.
+        if (state.phoneList) {
+          state.phoneList = false;
+          store.emit("frame");
+        }
+        return;
+      }
       state.planOpen = plan;
       state.phoneList = false;
       store.emit("plans");

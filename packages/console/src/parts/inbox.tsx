@@ -5,7 +5,7 @@
 
 import { useStore, useTick } from "../lib/hooks.ts";
 import { cx } from "../lib/cx.ts";
-import { inboxSections, isResult, reportTitle, samePlan, type InboxHandledRow, type InboxPlanRow, type InboxQuestionRow, type InboxReportRow } from "../state/inbox.ts";
+import { inboxEmptyView, inboxSections, isResult, reportTitle, samePlan, type InboxHandledRow, type InboxPlanRow, type InboxQuestionRow, type InboxReportRow } from "../state/inbox.ts";
 import { stateLabel } from "../state/tools.ts";
 import { ago, clock } from "../state/time.ts";
 import type { InboxHow, PlanCard } from "../state/types.ts";
@@ -118,9 +118,19 @@ export function InboxList({ quiet = false }: { readonly quiet?: boolean } = {}) 
     return <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">{sections.handled.map(handled)}</div>;
   }
 
-  if (sections.stop.length === 0 && sections.plan.length === 0 && sections.decide.length === 0 && sections.report.length === 0 && sections.aside.length === 0) {
+  const empty = inboxEmptyView(sections, state.plansRead.failed, quiet);
+  if (empty !== "rows") {
+    // A failed plan read is shown before the empty decision, quiet shell or not: "nothing to handle" must never stand in
+    // for a list that could not be read.
+    if (empty === "plan-read-failed") {
+      return (
+        <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
+          <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>
+        </div>
+      );
+    }
     // A shell that folds the Inbox beside other lists draws nothing rather than a line saying there is nothing.
-    return quiet ? null : <div className="inbox-empty px-4 py-2 text-mute">처리할 것이 없습니다</div>;
+    return empty === "quiet" ? null : <div className="inbox-empty px-4 py-2 text-mute">처리할 것이 없습니다</div>;
   }
 
   const question = (row: InboxQuestionRow, section: "stop" | "decide" | "aside") => {

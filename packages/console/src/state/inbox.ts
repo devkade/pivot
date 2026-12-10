@@ -215,3 +215,13 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks, pla
 export function inboxRows(sections: InboxSections): readonly InboxWaitingRow[] {
   return [...sections.stop, ...sections.plan, ...sections.decide];
 }
+
+/** What the open Inbox draws when no row is left: a failed plan read is a failure first (quiet or not), then the empty
+ * line, or nothing in a shell that folds the Inbox. */
+export type InboxEmptyView = "rows" | "plan-read-failed" | "empty" | "quiet";
+export function inboxEmptyView(sections: InboxSections, plansReadFailed: boolean, quiet: boolean): InboxEmptyView {
+  const rows = sections.stop.length + sections.plan.length + sections.decide.length + sections.report.length + sections.aside.length;
+  if (rows > 0) return "rows";
+  if (plansReadFailed) return "plan-read-failed";
+  return quiet ? "quiet" : "empty";
+}
