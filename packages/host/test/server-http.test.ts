@@ -410,9 +410,16 @@ test("say refuses a missing Ticket; about another source's Ticket it reaches Mai
     assert.equal(sayOther.status, 200);
     const sayMine = await post("/api/say", { text: "and this one?", clientMessageId: "m5", ticketId: "mine1" });
     assert.equal(sayMine.status, 200);
+    // A follow-up from one Report's document names that Report, not only its Ticket: the Ticket may have sent several.
+    assert.equal((await post("/api/say", { text: "add the old flags too", clientMessageId: "m6", ticketId: "mine1", report: { seq: 2, receivedAt: 1_700_000_000_000 } })).status, 200);
+    assert.equal((await post("/api/say", { text: "and the docs", clientMessageId: "m7", ticketId: "forge1", report: { seq: 4, receivedAt: 1_700_000_000_000 } })).status, 200);
+    const orphan = await post("/api/say", { text: "x", clientMessageId: "m8", report: { seq: 1, receivedAt: 1_700_000_000_000 } });
+    assert.equal(orphan.status, 400, "a Report names the Ticket it belongs to");
     assert.deepEqual(received, [
       { threadKeys: ["user:home"], text: "About Ticket forge1:\nwhy did it stop?" },
       { threadKeys: ["user:t-mine1"], text: "and this one?" },
+      { threadKeys: ["user:t-mine1"], text: "About Ticket mine1, Report #2:\nadd the old flags too" },
+      { threadKeys: ["user:home"], text: "About Ticket forge1, Report #4:\nand the docs" },
     ], "Main never answers in a Thread another source owns; the console's own Ticket keeps its Thread");
 
     const deliverMissing = await post("/api/deliver", { text: "hi", clientMessageId: "m3", ticketId: "nope" });

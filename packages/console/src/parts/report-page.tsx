@@ -37,35 +37,48 @@ const TONE: Readonly<Record<string, string>> = { ready: OK_CHIP, failed: BAD_CHI
 type Pick = { readonly key: string; readonly label: string };
 type Phase = "editing" | "sending" | "sent" | { readonly failed: string };
 
-/** The answer a question Report's composer is writing: one pick per question and one note for them all. */
+/**
+ * The answer a question Report is writing: one pick per question with options, one typed answer per question without,
+ * and one optional note for the composer. `open` is what is still open once this page's own sends are counted.
+ */
 interface AnswerDraft {
   readonly picks: Readonly<Record<string, Pick>>;
+  readonly texts: Readonly<Record<string, string>>;
   readonly note: string;
   readonly phase: Phase;
+  readonly open: readonly SurfaceComponent[];
   /** What the last send delivered, for the foot that says so. */
   readonly sent: string;
   readonly choose: (questionId: string, pick: Pick) => void;
+  readonly type: (questionId: string, text: string) => void;
   readonly write: (note: string) => void;
   readonly submit: () => void;
   readonly retry: () => void;
   readonly ready: boolean;
 }
 
+/** One send's request: named, with its answers and the questions it leaves open snapshotted before it leaves. */
+interface AnswerRequest {
+  readonly key: string;
+  readonly id: string;
+  readonly answers: readonly InterviewAnswer[];
+  readonly remaining: readonly string[];
+}
+
 /**
- * What one send carries: each question's picked label, and the note added to the last picked one. A question that
- * offers no options is answered by the note itself.
+ * What one send carries: each open question's own answer (its picked label, or what was typed for it), and the note
+ * added to the last answered one. The note alone answers nothing.
  */
-function answersOf(questions: readonly SurfaceComponent[], picks: AnswerDraft["picks"], note: string): InterviewAnswer[] {
-  const extra = note.trim();
-  const ids = questions.map((question) => asText(question.questionId));
-  const lastPicked = ids.findLast((id) => picks[id] !== undefined);
-  const answers: InterviewAnswer[] = [];
-  for (const id of ids) {
-    const pick = picks[id];
-    if (pick !== undefined) answers.push({ questionId: id, text: id === lastPicked && extra !== "" ? `${pick.label} · ${extra}` : pick.label });
-    else if (extra !== "" && lastPicked === undefined) answers.push({ questionId: id, text: extra });
-  }
-  return answers;
+function answersOf(questions: readonly SurfaceComponent[], draft: { readonly picks: AnswerDraft["picks"]; readonly texts: AnswerDraft["texts"]; readonly note: string }): InterviewAnswer[] {
+  const extra = draft.note.trim();
+  const own = questions
+    .map((question) => {
+      const id = asText(question.questionId);
+      return { questionId: id, text: draft.picks[id]?.label ?? (draft.texts[id] ?? "").trim() };
+    })
+    .filter((answer) => answer.text !== "");
+  const last = own.at(-1);
+  return own.map((answer) => (answer === last && extra !== "" ? { ...answer, text: `${answer.text} · ${extra}` } : answer));
 }
 
 /** True when every required open question has an answer and at least one does. */
@@ -75,25 +88,31 @@ function canSend(questions: readonly SurfaceComponent[], answers: readonly Inter
 }
 
 /**
- * The draft and the send for a question Report. The request is named and its answers snapshotted before it leaves,
- * so a lost response retries the same request rather than a second answer.
+ * The draft and the send for a question Report, as the Interview card keeps them: a send closes only the questions it
+ * answered, the rest stay open to answer in the document, and the document is done once none are left. A lost
+ * response retries the same request rather than a second answer.
  */
-function useAnswer(view: ReportView, questions: readonly SurfaceComponent[]): AnswerDraft {
+function useAnswer(view: ReportView, surface: Surface | undefined, openList: readonly string[] | undefined): AnswerDraft {
   const { actions } = useStore();
   const [picks, setPicks] = useState<AnswerDraft["picks"]>({});
+  const [texts, setTexts] = useState<AnswerDraft["texts"]>({});
   const [note, setNote] = useState("");
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [phase, setPhase] = useState<Phase>("editing");
   const [sent, setSent] = useState("");
-  const attempt = useRef<{ readonly key: string; readonly id: string; readonly answers: readonly InterviewAnswer[] } | undefined>(undefined);
-  const answers = answersOf(questions, picks, note);
-  const ready = canSend(questions, answers);
-  const send = (request: { readonly key: string; readonly id: string; readonly answers: readonly InterviewAnswer[] }) => {
+  const attempt = useRef<AnswerRequest | undefined>(undefined);
+  const open = surface === undefined ? [] : stillOpen(surface, openList === undefined ? undefined : new Set(openList), answered);
+  const answers = answersOf(open, { picks, texts, note });
+  const ready = canSend(open, answers);
+  const send = (request: AnswerRequest) => {
     setPhase("sending");
-    actions.answerReport(view, request.answers, request.id).then(
+    actions.answerReport(view, request.answers, request.id, request.remaining).then(
       () => {
-        setSent(Object.values(picks).map((pick) => pick.label).join(" · ") || note.trim());
+        const closed = request.answers.map((answer) => answer.questionId);
+        setAnswered((current) => new Set([...current, ...closed]));
+        setSent(request.answers.map((answer) => answer.text).join(" · "));
         setNote("");
-        setPhase("sent");
+        setPhase(request.remaining.length === 0 ? "sent" : "editing");
       },
       (error: unknown) => setPhase({ failed: message(error) }),
     );
@@ -101,12 +120,18 @@ function useAnswer(view: ReportView, questions: readonly SurfaceComponent[]): An
   const unfail = () => setPhase((current) => (typeof current === "object" ? "editing" : current));
   return {
     picks,
+    texts,
     note,
     phase,
+    open,
     sent,
     ready,
     choose: (questionId, pick) => {
       setPicks((current) => ({ ...current, [questionId]: pick }));
+      unfail();
+    },
+    type: (questionId, text) => {
+      setTexts((current) => ({ ...current, [questionId]: text }));
       unfail();
     },
     write: (text) => {
@@ -116,7 +141,8 @@ function useAnswer(view: ReportView, questions: readonly SurfaceComponent[]): An
     submit: () => {
       if (phase === "sending" || phase === "sent" || !ready) return;
       const key = JSON.stringify(answers);
-      const request = attempt.current?.key === key ? attempt.current : { key, id: actions.newAnswerId(), answers };
+      const remaining = open.map((question) => asText(question.questionId)).filter((id) => !answers.some((answer) => answer.questionId === id));
+      const request = attempt.current?.key === key ? attempt.current : { key, id: actions.newAnswerId(), answers, remaining };
       attempt.current = request;
       send(request);
     },
@@ -193,8 +219,17 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
             );
           })}
         </div>
-      ) : closed ? null : (
-        <p className="m-0 text-sm text-mute">아래 입력란에 답을 적어 보내 주세요.</p>
+      ) : (
+        <textarea
+          className="answer-text block min-h-14 w-full resize-y rounded-sm bg-paper px-2 py-1 text-sm leading-5 text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] placeholder:text-faint focus:outline-2 focus:outline-brand disabled:text-mute"
+          data-interview-text={id}
+          aria-label={text}
+          rows={2}
+          value={draft.texts[id] ?? ""}
+          placeholder="답을 적어 주세요"
+          disabled={locked}
+          onChange={(event) => draft.type(id, event.target.value)}
+        />
       )}
     </section>
   );
@@ -203,7 +238,7 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
 /** The composer a question Report answers through: to its Executor, with the picked answer and an optional note. */
 function AnswerFoot({ view, draft }: { readonly view: ReportView; readonly draft: AnswerDraft }) {
   const inputId = useId();
-  const picked = Object.values(draft.picks).map((pick) => pick.label).join(" · ");
+  const picked = draft.open.flatMap((question) => draft.picks[asText(question.questionId)]?.label ?? []).join(" · ");
   if (draft.phase === "sent") {
     return (
       <div className="report-sent mx-auto flex w-full max-w-180 items-center gap-2 border-t border-hair py-2 text-sm">
@@ -253,7 +288,7 @@ function AnswerFoot({ view, draft }: { readonly view: ReportView; readonly draft
         </div>
         <div className="composer-foot flex min-w-0 items-center gap-2">
           <span className={cx("composer-hints min-w-0 truncate", META)}>
-            {draft.ready ? "Enter 보내기 · Shift+Enter 줄바꿈 · 보내면 이 질문도 처리됩니다" : "위에서 답을 고르면 보낼 수 있습니다 · 보내면 이 질문도 처리됩니다"}
+            {draft.ready ? "Enter 보내기 · Shift+Enter 줄바꿈 · 보내면 답한 질문이 닫힙니다" : "위에서 답을 고르거나 적으면 보낼 수 있습니다 · 보내면 답한 질문이 닫힙니다"}
           </span>
           {typeof draft.phase === "object" ? (
             <span className="composer-error flex min-w-0 flex-1 items-center gap-2 font-mono text-xs text-error">
@@ -274,19 +309,21 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
   const { readFile, openQuestions } = useReportReaders(actions, state);
   const entry = reportEntry(state, view);
   const missing = entry === undefined;
+  // Main's first page decides where reading back starts: a document opened cold waits for it, then reads on.
+  const mainLoaded = state.conversations.get("main")?.loaded === true;
 
   // Main is followed for as long as the document is open: the Report's arrival is one of its entries.
   useEffect(() => actions.watch(view), [actions, view]);
   // The arrival may sit before the window Main has read; read back until it is in, while this document is open.
   useEffect(() => {
-    if (!missing) return;
+    if (!missing || !mainLoaded) return;
     let open = true;
     // A failed page leaves the document saying it is still loading; reopening it reads again.
     actions.readMainBack(() => reportEntry(store.state, view) !== undefined, () => open).catch(() => undefined);
     return () => {
       open = false;
     };
-  }, [actions, store, view, missing]);
+  }, [actions, store, view, missing, mainLoaded]);
   // Drawn is read: once per document.
   const read = useRef<string>(undefined);
   useEffect(() => {
@@ -304,9 +341,7 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
   const row = entry === undefined ? undefined : buildRows([entry]).rows[0];
   const surface = readSurface(row?.reportInterview, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
   const questions = surface === undefined ? [] : [...surface.components.values()].filter((component) => component.component === "Question");
-  const openList = openQuestions(view.ticketId);
-  const open = surface === undefined ? [] : stillOpen(surface, openList === undefined ? undefined : new Set(openList), new Set());
-  const draft = useAnswer(view, open);
+  const draft = useAnswer(view, surface, openQuestions(view.ticketId));
   // The document answers its own questions; a Report whose Interview this page cannot read keeps the old card.
   const answering = surface !== undefined && (asking || draft.phase === "sent");
   const body = row === undefined ? undefined : answering ? { ...row, reportInterview: undefined } : row;
@@ -334,7 +369,7 @@ export function ReportPage({ view }: { readonly view: ReportView }) {
               question={question}
               index={index}
               count={questions.length}
-              closed={!open.includes(question)}
+              closed={!draft.open.includes(question)}
               draft={draft}
             />
           ))

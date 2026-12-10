@@ -49,7 +49,8 @@ export type Request =
   | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
-  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
+  // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
+  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
   | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
@@ -394,11 +395,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
+        const report = reportRefField(body);
+        if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
         return {
           kind: "say",
           text: textField(body, "text", BOUNDS.text),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
           ...(ticketId === undefined ? {} : { ticketId }),
+          ...(report === undefined ? {} : { report }),
         };
       }
       if (path === "/api/deliver") {

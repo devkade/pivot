@@ -6,7 +6,7 @@ import { defaultLevel, toggleFold } from "../model.ts";
 import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
-import type { Caret, Entry, Page, ScrollPosition, View } from "../types.ts";
+import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
@@ -25,14 +25,19 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
 }
 
 
+/** Where one composer message goes: the Ticket's Executor, or Main, about the Report the document shows when it shows one. */
+type Destination = { readonly executor: true } | { readonly executor: false; readonly report: InboxReportRef | undefined };
+
 /**
  * Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). A
- * message to Main from a Ticket or one of its Reports names that Ticket, so Main reads what it is about.
+ * message to Main from a Ticket or one of its Reports names that Ticket, and one from a Report's document names that
+ * Report too, so Main reads which of the Ticket's Reports it follows up.
  */
-async function post(ctx: Context, view: View, body: string, clientMessageId: string, toExecutor: boolean): Promise<boolean> {
-  if (!toExecutor) {
+async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination): Promise<boolean> {
+  if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
-    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(about === undefined ? {} : { ticketId: about }) });
+    const report = about === undefined ? undefined : to.report;
+    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(about === undefined ? {} : { ticketId: about }), ...(report === undefined ? {} : { report }) });
     return false;
   }
   const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
@@ -89,7 +94,7 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
       ? previous.slice(0, separator)
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
-    const resumed = await post(ctx, view, body, clientMessageId, toExecutor);
+    const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef });
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
