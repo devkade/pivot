@@ -110,7 +110,7 @@ export function InboxList() {
   const report = (row: InboxReportRow) => {
     const tone = Object.hasOwn(REPORT_DOT, row.state) ? (REPORT_DOT[row.state] ?? "bg-mute") : "bg-mute";
     return (
-      <div key={row.id} className={cx(ROW, "inbox-report", !row.read && "unread")} data-inbox-report={row.ticket.ticketId} data-unread={row.read ? undefined : "1"} aria-current={current(reportView(row.ticket.ticketId, row.seq))}>
+      <div key={row.id} className={cx(ROW, "inbox-report", !row.read && "unread")} data-inbox-report={row.ticket.ticketId} data-inbox-seq={row.seq} data-unread={row.read ? undefined : "1"} aria-current={current(reportView(row.ticket.ticketId, row.seq))}>
         <button
           type="button"
           className={OPEN}
