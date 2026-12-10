@@ -148,8 +148,8 @@ for (const viewport of [WIDE, LAPTOP]) {
       await focusedMain();
       assert.equal(await mainInput.inputValue(), "a Main draft kept intact");
       await page.reload();
-      await page.waitForSelector(".new-tab");
-      assert.ok(!(await tabNames(page)).includes("Main"), "Main tabs are not restored");
+      await page.waitForSelector('main.body .conv[data-view="main"]');
+      assert.ok((await tabNames(page)).includes("Main"), "explicit Main tabs are restored");
     } finally {
       await context.close();
     }

@@ -4,18 +4,18 @@
 import { type LeftLayout, leftLayout } from "../left-layout.ts";
 import { formatRoute } from "../route.ts";
 import { type Drawer, type LeftView, MAIN, type RightView, sameView, viewKey } from "../store.ts";
-import { closeTab as closeTabIn, withTab } from "../tabs.ts";
-import type { Theme, View } from "../types.ts";
+import { closeTab as closeTabIn, toggleTabPin, withTab } from "../tabs.ts";
+import type { Tab, Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
 import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
-function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
+function setTabs({ state, storage, store }: Context, tabs: readonly Tab[], emit = true): void {
   if (tabs === state.tabs) return;
   state.tabs = tabs;
-  storage.setItem(TABS_KEY, JSON.stringify(tabs.map(formatRoute)));
+  storage.setItem(TABS_KEY, JSON.stringify(tabs.map((tab) => tab.pinned ? { route: formatRoute(tab), pinned: true } : formatRoute(tab))));
   if (emit) store.emit("tabs");
 }
 
@@ -23,7 +23,7 @@ function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit
 export function replaceReadProgressTabs(ctx: Context, view: View): void {
   if (view.kind !== "main" && !isOrdinaryProgress(ctx.state, view)) return;
   const tabs = ctx.state.tabs.filter((tab) => {
-    if (sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
+    if (tab.pinned || sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
     const mark = ctx.state.inbox.marks[tab.ticketId];
     const read = ctx.state.readProgressTabs.has(viewKey(tab)) || mark?.seen?.seq === tab.seq || mark?.handled?.seq === tab.seq;
     return !read;
@@ -172,12 +172,13 @@ export function openMainTab(ctx: Context): void {
  * Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job tab
  * returns to the view it covered when that view is still open. The actions that end a document (확인함) close it too.
  */
-export function closeTab(ctx: Context, view: View): void {
+export function closeTab(ctx: Context, view: View, explicit = false): void {
   const { state, store } = ctx;
+  if (!explicit && state.tabs.some((tab) => sameView(tab, view) && tab.pinned)) return;
   const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
   const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
   const shown = state.tabs.some((tab) => sameView(tab, state.view)) ? state.view : undefined;
-  const next = back === undefined ? closeTabIn(state.tabs, shown, view) : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
+  const next = back === undefined ? closeTabIn(state.tabs, shown, view, explicit) : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
   if (next.tabs === state.tabs) return;
   if (view.kind === "jobs") state.jobsReturnTo = undefined;
   // Closing Main's tab gives Main back to its column: the conversation is still there, in its own place.
@@ -203,6 +204,8 @@ export function frameActions(ctx: Context) {
     /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
      * tab returns to the view it covered when that view is still open. */
     closeTab: (view: View) => closeTab(ctx, view),
+    closeTabFromButton: (view: View) => closeTab(ctx, view, true),
+    toggleTabPin: (view: View): void => setTabs(ctx, toggleTabPin(state.tabs, view)),
     openMainTab: () => openMainTab(ctx),
     /** Widens Main's sidebar (넓게) or puts it back (기본). Not kept between visits. */
     setMainWide: (wide: boolean): void => {

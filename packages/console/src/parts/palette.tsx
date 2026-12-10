@@ -33,11 +33,15 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   const item = (id: string, run: () => void, label = shortcutById(id).description): PaletteItem => ({
     id, run, label, group: shortcutById(id).group, keys: shortcutKeys(id).join("") || undefined,
   });
+  const currentTab = state.tabs.find((tab) => sameView(tab, state.view));
   const items: PaletteItem[] = [
     item("inbox", () => actions.openInbox()),
     item("main", () => actions.openMainTab()),
     item("new-workspace", () => actions.setWorkspaceOpen(true)),
-    ...(state.tabs.some((tab) => sameView(tab, state.view)) ? [item("close-tab", () => actions.closeTab(state.view))] : []),
+    ...(currentTab ? [
+      item("pin-tab", () => actions.toggleTabPin(state.view), currentTab.pinned ? "현재 탭 고정 해제" : "현재 탭 고정"),
+      ...(!currentTab.pinned ? [item("close-tab", () => actions.closeTab(state.view))] : []),
+    ] : []),
     item("fold-inbox", () => actions.toggleInboxList(), state.inboxListShown ? "Inbox 목록 접기" : "Inbox 목록 펴기"),
     // A phone has no Main sidebar to hide.
     ...(shell === "desktop" ? [item("fold-main", () => actions.setMainHidden(!state.mainHidden), state.mainHidden ? "Main 표시" : "Main 숨기기")] : []),

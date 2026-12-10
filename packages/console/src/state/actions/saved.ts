@@ -2,10 +2,8 @@
 
 import { readLeftLayout } from "../left-layout.ts";
 import { parseRoute } from "../route.ts";
-import type { SavedChoices } from "../store.ts";
-import { viewKey } from "../store.ts";
-import { withTab } from "../tabs.ts";
-import type { View } from "../types.ts";
+import { type SavedChoices, sameView, viewKey } from "../store.ts";
+import type { Tab, View } from "../types.ts";
 
 export const THEME_KEY = "pivot.theme";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
@@ -30,12 +28,18 @@ function readWidth(storage: Pick<Storage, "getItem">, key: string): number | und
 }
 
 // The tabs as the routes that name them; anything stored that names no view is dropped.
-function readTabs(raw: string | null): readonly View[] {
+function readTabs(raw: string | null): readonly Tab[] {
   try {
     const routes: unknown = JSON.parse(raw ?? "[]");
-    // Each saved route stands alone: one that is not a string or not a route is dropped, not the whole list.
-    const views = Array.isArray(routes) ? routes.filter((route): route is string => typeof route === "string").map(parseRoute) : [];
-    return views.filter((view): view is View => view !== undefined).reduce<readonly View[]>(withTab, []);
+    // Legacy route strings and pin records coexist; an invalid entry never discards its neighbours.
+    const tabs: Tab[] = [];
+    for (const entry of Array.isArray(routes) ? routes : []) {
+      const route: unknown = typeof entry === "string" ? entry : entry?.route;
+      const view = typeof route === "string" ? parseRoute(route) : undefined;
+      if (view === undefined || tabs.some((tab) => sameView(tab, view))) continue;
+      tabs.push(typeof entry === "object" && entry?.pinned === true ? { ...view, pinned: true } : view);
+    }
+    return [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)];
   } catch {
     return [];
   }

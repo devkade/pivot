@@ -14,6 +14,9 @@ export type View =
   | { readonly kind: "ticket"; readonly id: string }
   | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
 
+/** Tab-local metadata, independent of the view's route and identity. */
+export type Tab = View & { readonly pinned?: boolean };
+
 /** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
 export type Theme = "system" | "light" | "dark";
 

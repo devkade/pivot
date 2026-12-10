@@ -101,6 +101,7 @@ function TabStrip() {
             key={viewKey(view)}
             className={cx("tab group/tab flex h-8 max-w-52 flex-none items-center rounded-t-lg phone:max-w-37", selected ? "active bg-paper text-ink" : "text-mute hover:bg-block hover:text-ink")}
             role="presentation"
+            data-pinned={view.pinned || undefined}
           >
             {icon === undefined ? null : (
               <span className={cx("tico ml-2 grid flex-none place-items-center", selected ? "text-mute" : "text-faint")}>
@@ -122,11 +123,21 @@ function TabStrip() {
             </button>
             <button
               type="button"
+              className={cx("tab-pin grid size-6 flex-none place-items-center rounded-sm hover:bg-block focus-visible:opacity-100", view.pinned ? "text-brand" : "text-faint opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100")}
+              aria-label={`${title} ${view.pinned ? "고정 해제" : "고정"}`}
+              aria-pressed={!!view.pinned}
+              title={view.pinned ? "탭 고정 해제" : "탭 고정"}
+              onClick={() => actions.toggleTabPin(view)}
+            >
+              <Icon name="pin" size={14} />
+            </button>
+            <button
+              type="button"
               className={cx("tab-close mr-1 grid size-6 flex-none place-items-center rounded-sm text-faint hover:bg-block hover:text-ink focus-visible:opacity-100", selected ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100")}
               tabIndex={-1}
               aria-label={`${title} 닫기`}
               title={`${title} 닫기`}
-              onClick={() => actions.closeTab(view)}
+              onClick={() => actions.closeTabFromButton(view)}
             >
               <Icon name="close" size={14} />
             </button>

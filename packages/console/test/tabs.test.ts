@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closeTab, stepTab, withTab } from "../src/state/tabs.ts";
+import { closeTab, stepTab, toggleTabPin, withTab } from "../src/state/tabs.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "new" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
 const MAIN: View = { kind: "main" };
@@ -16,6 +16,21 @@ test("opening a Ticket that already has a tab keeps the tabs as they are, so tha
   assert.deepEqual(ids(tabs), ["T1", "T2"]);
   assert.equal(withTab(tabs, ticket("T1")), tabs, "the same array: no second tab, no new order");
   assert.deepEqual(ids(withTab(tabs, ALL)), ["T1", "T2", "all"]);
+});
+
+test("every tab kind can be pinned, pins lead in stable order and only explicit close removes them", () => {
+  const views: View[] = [ticket("A"), ALL, { kind: "jobs" }, { kind: "new" }, MAIN, { kind: "report", ticketId: "A", seq: 1 }];
+  let tabs = withTab([], ticket("other"));
+  for (const view of views) {
+    tabs = toggleTabPin([...tabs, view], view);
+    assert.equal(tabs.at(-1)?.kind, "ticket", "ordinary tabs stay behind all pins");
+    assert.equal(closeTab(tabs, view, view).tabs, tabs, "keyboard and automatic close preserve pins");
+    assert.equal(closeTab(tabs, view, view, true).tabs.length, tabs.length - 1, "the close button is intentional");
+  }
+  assert.deepEqual(ids(tabs.slice(0, views.length)), ids(views));
+  tabs = toggleTabPin(tabs, MAIN);
+  assert.deepEqual(ids(tabs.slice(-2)), ["main", "other"], "unpin moves to the ordinary group without reordering its existing tabs");
+  assert.equal(toggleTabPin(tabs, ticket("missing")), tabs);
 });
 
 test("Main never becomes a tab", () => {

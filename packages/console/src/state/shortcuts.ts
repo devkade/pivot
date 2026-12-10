@@ -28,6 +28,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("inbox", "Inbox 열기", "Workspace", "global", [], []),
   shortcut("main", "Main 열기", "Workspace", "global", [], []),
   shortcut("new-workspace", "새 Workspace…", "Workspace", "global", [], []),
+  shortcut("pin-tab", "현재 탭 고정", "탭", "global", [], []),
   shortcut("jobs", "작업 목록 열기", "보기", "global", [], []),
   shortcut("send", "보내기", "메시지 작성", "composer", ["↵"], [key("Enter")], { risk: "send", condition: "Composer can submit" }),
   shortcut("newline", "줄바꿈", "메시지 작성", "composer", ["⇧", "↵"], [key("Enter", { shift: true })], { repeat: true }),

@@ -2,7 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
@@ -45,7 +45,7 @@ export type Drawer = "left" | "right" | undefined;
 
 /** What the person chose on an earlier visit, read from storage by the caller. */
 export interface SavedChoices {
-  readonly tabs?: readonly View[];
+  readonly tabs?: readonly Tab[];
   readonly theme?: Theme;
   readonly finishedOpen?: boolean;
   /** Whether the Inbox's 처리됨 band shows what it holds. */
@@ -72,8 +72,8 @@ export interface State {
   // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
   view: View;
   // The views open as body tabs on the desktop, in their order. Main is one only when a person opens it in the centre
-  // (v29p's linked Main tab); it lives in its own sidebar either way. Kept between visits, without Main.
-  tabs: readonly View[];
+  // (v29p's linked Main tab); it lives in its own sidebar either way. Kept between visits, pinned tabs first.
+  tabs: readonly Tab[];
   // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
   // a fresh open has no job tab.
   jobsReturnTo: View | undefined;

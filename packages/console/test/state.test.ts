@@ -889,7 +889,7 @@ test("the tabs and the frame's choices are read back on the next visit; junk in 
   const state = initialState(saved);
   assert.deepEqual([state.mainHidden, state.sidebarHidden, state.leftView], [true, true, "tickets"]);
   stored.set("pivot.tabs", JSON.stringify(["#/main", "#/ticket/T1", "#/ticket/T1", "#/nope", 7]));
-  assert.deepEqual(savedChoices(storage).tabs, [ticket("T1")], "Main, a repeat and what is not a route are dropped");
+  assert.deepEqual(savedChoices(storage).tabs, [MAIN, ticket("T1")], "explicit Main tabs survive; repeats and invalid routes are dropped");
   stored.set("pivot.tabs", "{not json");
   assert.deepEqual(savedChoices(storage).tabs, []);
 });
@@ -1091,6 +1091,37 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
     assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "ticket:work"), `${navigation}: Ticket sessions stay`);
     assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), `${navigation}: the saved tabs cannot resurrect retired progress`);
   }
+});
+
+test("pinned tabs survive progress replacement, Main navigation, confirmation and reload until explicitly unpinned", async () => {
+  const { actions, store, stored } = harness((call) => call.path === "/api/inbox/A/handle" ? { status: 200, body: { marks: {}, asOf: 10 } } : undefined);
+  const a = { kind: "report", ticketId: "A", seq: 1 } as const;
+  const b = { kind: "report", ticketId: "B", seq: 1 } as const;
+  const entries: Entry[] = [a, b].map((view) => ({ id: view.ticketId, at: 1, kind: "report", text: "progress", report: { ...view, state: "progress", text: "progress", receivedAt: 1 } }));
+  store.state.conversations.set("main", { entries: new Map(entries.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
+  actions.open(ticket("work"));
+  actions.open(a);
+  actions.toggleTabPin(a);
+  actions.reportRead(a);
+  actions.open(b);
+  actions.openMainTab();
+  actions.toggleTabPin(MAIN);
+  actions.closeTab(a);
+  actions.closeTab(MAIN);
+  actions.open(a);
+  actions.confirmReport(a);
+  await settle();
+  assert.equal(store.state.view.kind, "main");
+  assert.deepEqual(store.state.tabs.slice(0, 2), [{ ...a, pinned: true }, { ...MAIN, pinned: true }]);
+  const restored = savedChoices({ getItem: (key) => stored.get(key) ?? null });
+  assert.deepEqual(restored.tabs, store.state.tabs);
+  actions.toggleTabPin(a);
+  actions.closeTab(a);
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === viewKey(a)), false);
+  assert.equal(store.state.tabs[0]?.kind, "main", "remaining pins stay first");
+  actions.closeTabFromButton(MAIN);
+  assert.equal(store.state.tabs.some((tab) => tab.kind === "main"), false, "explicit close button closes and removes the pin");
+  assert.equal(savedChoices({ getItem: (key) => stored.get(key) ?? null }).tabs?.some((tab) => tab.kind === "main"), false);
 });
 
 test("a progress note never supplies an Inbox Report reference", () => {

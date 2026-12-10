@@ -15,6 +15,7 @@ const PATHS = {
   // Main's toggle: a frame with its right column marked.
   main: "M4 4h16v16H4zM15 4v16",
   close: "M6 6l12 12M18 6L6 18",
+  pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
   // A zoom step out of the diagram viewer's pill.
   minus: "M5 12h14",
   // The diagram viewer: fit the whole drawing.

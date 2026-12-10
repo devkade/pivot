@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console centre tabs can be pinned from their pin control or the command palette. Pins stay first and survive reloads, including linked Main tabs; automatic progress cleanup and 확인함 preserve them. The close button explicitly closes a pin; Ctrl+W/Delete leave it open. Phone shows the same pin control (`state.test.ts`, `tab-pin.e2e.test.ts`).
 - A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
 
 ### Fixed
