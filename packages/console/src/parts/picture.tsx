@@ -3,8 +3,9 @@
 // confined route, and it is shown in a frame that runs no script. An image or a document in it opens large over the
 // page (`picture-zoom.tsx`), because a card is too narrow to read a screenshot.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { formatRoute } from "../state/route.ts";
 import type { Picture, TicketFile } from "../state/types.ts";
-import { Markdown, TableWrap } from "./markdown.tsx";
+import { InlineMarkdown, TableWrap } from "./markdown.tsx";
 import { DiagramZoom, imageLarge, type Large, PictureViewer } from "./picture-zoom.tsx";
 import { MermaidDiagram } from "./mermaid.tsx";
 import { Icon } from "./icons.tsx";
@@ -165,7 +166,7 @@ function TablePicture({ picture }: { readonly picture: Extract<Picture, { readon
             <tr>
               {picture.columns.map((column, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
-                <th key={index}>{column}</th>
+                <th key={index} scope="col">{column}</th>
               ))}
             </tr>
           </thead>
@@ -175,7 +176,10 @@ function TablePicture({ picture }: { readonly picture: Extract<Picture, { readon
               <tr key={at}>
                 {row.map((cell, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
-                  <td key={index}>{cell}</td>
+                  <td key={index}>
+                    <span className="table-cell-label" aria-hidden="true">{picture.columns[index]}</span>
+                    <div className="table-cell-value prose"><InlineMarkdown text={cell} /></div>
+                  </td>
                 ))}
               </tr>
             ))}
@@ -426,13 +430,7 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
         </button>
       );
     }
-    if (file.kind === "markdown") {
-      return (
-        <div className="prose file-markdown">
-          <Markdown text={file.text ?? ""} />
-        </div>
-      );
-    }
+    if (file.kind === "markdown") return <DocumentCard path={picture.path} ticketId={ticketId} />;
     return <pre className="picture-lines">{file.text ?? ""}</pre>;
   })();
 
@@ -458,6 +456,18 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
       </Figure>
       {large === undefined ? null : <PictureViewer large={large} label={picture.path} returnTo={opener} onClose={() => setLarge(undefined)} />}
     </>
+  );
+}
+
+function DocumentCard({ path, ticketId }: { readonly path: string; readonly ticketId: string | undefined }) {
+  return (
+    <div className="document-card">
+      <Icon name="report" size={18} />
+      <div><span className="file-kind">MARKDOWN</span><code className="file-path">{path}</code></div>
+      {ticketId === undefined ? <span className="file-note">파일을 열 수 없습니다: Ticket이 없습니다.</span> : (
+        <a className="document-open" href={formatRoute({ kind: "document", ticketId, path })}>문서 열기 <Icon name="expand" size={14} /></a>
+      )}
+    </div>
   );
 }
 
@@ -500,6 +510,7 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
         </Figure>
       );
     case "file":
+      if (picture.kind === "markdown") return <Figure kind="file" extra="file-picture-markdown"><DocumentCard path={picture.path} ticketId={ticketId} /></Figure>;
       return <FilePicture picture={picture} ticketId={ticketId} readFile={readFile} />;
     default:
       // Older or tampered storage can carry a type outside the nine the core validates: name it, never vanish.

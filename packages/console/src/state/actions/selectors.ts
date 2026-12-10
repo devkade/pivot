@@ -26,8 +26,8 @@ export function conversationIn(state: State, view: View): ConversationState {
  * it leaves Main's out, because Main's conversation has one place and All is not it.
  */
 export function entriesOfView(state: State, view: View): Entry[] {
-  // A Report's document draws its one entry (`reportEntry`), not a conversation.
-  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
+  // Report and attachment documents do not draw a conversation.
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report" || view.kind === "document") return [];
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
   return openTickets(state.tickets)
     .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: ticket.displayId ?? "Ticket", role: "executor" })))
@@ -36,7 +36,7 @@ export function entriesOfView(state: State, view: View): Entry[] {
 
 /** The answer each conversation of a view is writing now; All tags each with its Ticket, oldest first. */
 export function partialsOfView(state: State, view: View): { readonly partial: StreamingAnswer; readonly tag?: string }[] {
-  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report" || view.kind === "document") return [];
   if (view.kind !== "all") {
     const partial = state.conversations.get(viewKey(view))?.partial;
     return partial === undefined ? [] : [{ partial }];
@@ -51,7 +51,7 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
 
 /** The views whose conversations a view reads: All reads the open Tickets, a Report Main, where the core admitted it, a new tab nothing, and any other view its own. */
 export const conversationsOf = (state: State, view: View): View[] =>
-  view.kind === "jobs" || view.kind === "new" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+  view.kind === "jobs" || view.kind === "new" || view.kind === "document" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
 
 /** The Main entry that holds the Report a Report view names, or `undefined` while Main has not been read back to it. */
 export const reportEntry = (state: State, view: View & { kind: "report" }): Entry | undefined =>
@@ -125,6 +125,7 @@ export function currentCatalogueModel(agent: Agent | undefined): CatalogueItem |
 
 /** The open view's name: Main, All, a new tab, the Ticket's title (a Ticket past the list's page by the read of its own), or a Report's Ticket. */
 export function titleOf(state: State, view: View): string {
+  if (view.kind === "document") return view.path.split("/").at(-1) || view.path;
   if (view.kind === "report") {
     const ticket = ticketOf(state, view);
     return `Report · ${ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report"}`;
