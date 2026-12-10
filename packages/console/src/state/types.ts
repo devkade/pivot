@@ -152,6 +152,7 @@ export interface InboxMarks {
 export interface Ticket {
   readonly ticketId: string;
   readonly title?: string;
+  readonly model?: { readonly provider: string; readonly model: string };
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */

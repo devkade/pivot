@@ -28,7 +28,8 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  main: "e11d214c42e45d46f796881047109736db6ba619b965ffb15808ccaa53c29a52",
+  // Per-Ticket model rule appended: MAIN_PROMPT grows from 9351 to 9542 characters (+191).
+  main: "8eea6dd5d1b60d739e2f25169116d11012ef8ee9c3e5c72f8630c4d9617d8579",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",

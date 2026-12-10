@@ -127,6 +127,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
+      model: opt(obj({
+        provider: str({ description: "Pi provider id for the model the person requested" }),
+        model: str({ description: "Model id in that provider" }),
+      }, { description: "Set only when the person explicitly asked for a model for this work; never choose one on your own judgement. Omit to use the configured Executor model" })),
       workspace: opt(
         obj({
           path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
@@ -149,6 +153,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.slug === undefined ? {} : { slug: args.slug }),
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
+          ...(args.model === undefined ? {} : { model: args.model }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));

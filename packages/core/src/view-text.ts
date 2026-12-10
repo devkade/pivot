@@ -105,6 +105,7 @@ function summaryBlock(item: TicketSummary, timeZone: string, now: number): strin
     `  threads: ${threadsText(item.startThread, item.threads)}`,
     `  started: ${isoOf(item.startedAt, timeZone)}; updated: ${isoOf(item.updatedAt, timeZone)}; assignments: ${item.assignments}`,
   ];
+  if (item.model !== undefined) lines.push(`  model: ${item.model.provider}/${item.model.model}`);
   if (showsActivity(item)) lines.push(`  activity: ${activityFragment(item.activity, now)}`);
   if (item.latest !== undefined) lines.push(`  latest: ${clip(item.latest, CARD_TEXT_MAX)}`);
   for (const question of item.questions.slice(0, ITEM_QUESTIONS_MAX)) {
@@ -153,6 +154,7 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
     `started: ${isoOf(view.startedAt, timeZone)}; updated: ${isoOf(view.updatedAt, timeZone)}; assignments: ${view.assignments}`,
     `brief: ${flat(view.brief)}`,
   ];
+  if (view.model !== undefined) head.push(`model: ${view.model.provider}/${view.model.model}`);
   if (showsActivity(view)) head.push(`activity: ${activityText(view.activity, now)}`);
   if (view.latestReport) {
     head.push(`latest report: ${view.latestReport.state} at ${isoOf(view.latestReport.receivedAt, timeZone)}: ${flat(view.latestReport.text)}`);

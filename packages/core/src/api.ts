@@ -115,6 +115,8 @@ export interface CreateTicketInput {
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
+  /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. Omitted: the Executor's configured model, unchanged. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /**
    * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
    * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
@@ -377,6 +379,8 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
+  /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
@@ -407,6 +411,8 @@ export interface TicketSummary {
   readonly startedAt: number;
   readonly updatedAt: number;
   readonly assignments: number;
+  /** The person's model override, as in TicketView. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
   /**
