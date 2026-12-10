@@ -7,6 +7,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Choice questions automatically offer 선택 안함 and a per-question 추가 의견 field in both the Interview card and
+  Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
+  without a pick still works. Plain-text relays list the options and explain the same reply format
+  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
   (`prompt-files.test.ts` pins the wording; model compliance is untested).

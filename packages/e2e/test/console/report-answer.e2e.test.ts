@@ -147,11 +147,11 @@ for (const { viewport, name } of viewports) {
         await send.click();
 
         await page.waitForSelector(`${DOC} .report-sent`);
-        assert.match((await page.textContent(`${DOC} .report-sent`)) ?? "", /전달됨.*T1 Executor · 전체 142건/);
+        assert.match((await page.textContent(`${DOC} .report-sent`)) ?? "", /전달됨.*T1 Executor · 선택: 전체 142건/);
         const answers = answerBodies(server.sent);
         assert.equal(answers.length, 1, "one answer request");
         assert.deepEqual(answers[0]!.answers, ["q1"], "the question id reaches the core");
-        assert.equal(answers[0]!.trigger.text, "전체 142건 · 부록에는 연도별로 묶어 주세요.", "the picked label and the note are what the Executor reads");
+        assert.equal(answers[0]!.trigger.text, "선택: 전체 142건 / 추가 의견: 부록에는 연도별로 묶어 주세요.", "the picked label and the note are what the Executor reads");
         assert.equal(server.sent.some((each) => each.route === "say"), false, "nothing goes to Main");
         await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T1 Executor · Main에 확인 알림 없음");
         assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } }, "the Report is handled quietly");
@@ -163,6 +163,25 @@ for (const { viewport, name } of viewports) {
     }
   });
 }
+
+test("a Report choice can be declined with a per-question comment", async () => {
+  const server = await asking([SCOPE]);
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, PHONE);
+    try {
+      await page.waitForSelector(`${DOC} [data-interview-option=""]`);
+      await page.fill(`${DOC} [data-interview-text="q1"]`, "다른 범위를 제안합니다");
+      await page.click(`${DOC} [data-interview-option=""]`);
+      await page.locator(`${DOC} .answer-send`).click();
+      await page.waitForSelector(`${DOC} .report-sent`);
+      assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 선택 안함 / 추가 의견: 다른 범위를 제안합니다");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
 
 test("a question with options and one without each take their own answer, and the note joins the last of them", async () => {
   const server = await asking([SCOPE, SINCE]);
@@ -182,7 +201,7 @@ test("a question with options and one without each take their own answer, and th
       const answers = answerBodies(server.sent);
       assert.equal(answers.length, 1);
       assert.deepEqual(answers[0]!.answers, ["q1", "q2"], "both questions are answered in one send");
-      assert.equal(answers[0]!.trigger.text, "- 전체 142건\n- 2019년부터 · 부록은 따로 주세요.", "each its own answer, the note on the last");
+      assert.equal(answers[0]!.trigger.text, "- 선택: 전체 142건\n- 2019년부터 / 추가 의견: 부록은 따로 주세요.", "each its own answer, the note on the last");
     } finally {
       await context.close();
     }

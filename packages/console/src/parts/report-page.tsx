@@ -19,7 +19,7 @@ import type { SurfaceComponent, View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
 import { Icon } from "./icons.tsx";
-import { INTERVIEW_CATALOG, INTERVIEW_REGISTRY, openQuestions as stillOpen } from "./interview.tsx";
+import { answerText, DECLINE_OPTION, INTERVIEW_CATALOG, INTERVIEW_REGISTRY, openQuestions as stillOpen } from "./interview.tsx";
 import { asText, isRecord, readSurface, resolve, type Surface } from "./surface.tsx";
 import { ReportContent } from "./transcript.tsx";
 
@@ -38,8 +38,8 @@ type Pick = { readonly key: string; readonly label: string };
 type Phase = "editing" | "sending" | "sent" | { readonly failed: string };
 
 /**
- * The answer a question Report is writing: one pick per question with options, one typed answer per question without,
- * and one optional note for the composer. `open` is what is still open once this page's own sends are counted.
+ * The answer a question Report is writing: one optional pick and typed comment per choice, a typed answer per text
+ * question, and one optional note for the composer. `open` is what is still open once this page's own sends are counted.
  */
 interface AnswerDraft {
   readonly picks: Readonly<Record<string, Pick>>;
@@ -66,7 +66,7 @@ interface AnswerRequest {
 }
 
 /**
- * What one send carries: each open question's own answer (its picked label, or what was typed for it), and the note
+ * What one send carries: each open question's own pick plus comment (or just its typed answer), and the note
  * added to the last answered one. The note alone answers nothing.
  */
 function answersOf(questions: readonly SurfaceComponent[], draft: { readonly picks: AnswerDraft["picks"]; readonly texts: AnswerDraft["texts"]; readonly note: string }): InterviewAnswer[] {
@@ -74,11 +74,11 @@ function answersOf(questions: readonly SurfaceComponent[], draft: { readonly pic
   const own = questions
     .map((question) => {
       const id = asText(question.questionId);
-      return { questionId: id, text: draft.picks[id]?.label ?? (draft.texts[id] ?? "").trim() };
+      return { questionId: id, text: answerText({ ...(draft.picks[id] === undefined ? {} : { choice: draft.picks[id] }), text: draft.texts[id] ?? "" }) };
     })
     .filter((answer) => answer.text !== "");
   const last = own.at(-1);
-  return own.map((answer) => (answer === last && extra !== "" ? { ...answer, text: `${answer.text} · ${extra}` } : answer));
+  return own.map((answer) => (answer === last && extra !== "" ? { ...answer, text: `${answer.text} / 추가 의견: ${extra}` } : answer));
 }
 
 /** True when every required open question has an answer and at least one does. */
@@ -177,7 +177,7 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
       <h3 className="m-0 text-base font-semibold text-ink">{text}</h3>
       {Array.isArray(options) ? (
         <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
-          {options.map((option, at) => {
+          {[...options, DECLINE_OPTION].map((option, at) => {
             if (!isRecord(option)) return null;
             const key = asText(option.key);
             const label = asText(option.label);
@@ -219,18 +219,20 @@ function QuestionBlock({ surface, question, index, count, closed, draft }: {
             );
           })}
         </div>
-      ) : (
+      ) : null}
+      <label className="flex flex-col gap-1 text-xs text-mute">
+        {Array.isArray(options) ? "추가 의견" : "직접 입력"}
         <textarea
           className="answer-text block min-h-14 w-full resize-y rounded-sm bg-paper px-2 py-1 text-sm leading-5 text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] placeholder:text-faint focus:outline-2 focus:outline-brand disabled:text-mute"
           data-interview-text={id}
-          aria-label={text}
+          aria-label={Array.isArray(options) ? `${text} 추가 의견` : text}
           rows={2}
           value={draft.texts[id] ?? ""}
-          placeholder="답을 적어 주세요"
+          placeholder={Array.isArray(options) ? "추가 의견" : "답을 적어 주세요"}
           disabled={locked}
           onChange={(event) => draft.type(id, event.target.value)}
         />
-      )}
+      </label>
     </section>
   );
 }
