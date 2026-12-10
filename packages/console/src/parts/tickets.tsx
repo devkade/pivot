@@ -27,12 +27,13 @@ type RowProps = {
   readonly current: View;
   readonly open: (view: View) => void;
   readonly label: string;
+  readonly displayId?: string;
   readonly status?: string;
   readonly age?: string;
   readonly section?: "finished";
 };
 
-function NavItem({ view, current, open, label, status, age, section }: RowProps) {
+function NavItem({ view, current, open, label, displayId, status, age, section }: RowProps) {
   const active = sameView(view, current);
   const look = status ? lookOf(status) : undefined;
   return (
@@ -41,7 +42,7 @@ function NavItem({ view, current, open, label, status, age, section }: RowProps)
       className={cx("nav-item flex min-h-8 w-full items-start gap-2 rounded-sm px-2 py-1 text-left text-ink phone:min-h-(--target)", active ? "active bg-[var(--selection)]" : "hover:bg-block")}
       aria-current={active ? "page" : undefined}
       // The name a reader hears: the title, the state in words and the age, not the dot.
-      aria-label={look ? [label, look.word, age].filter(Boolean).join(", ") : undefined}
+      aria-label={look ? [label, displayId, look.word, age].filter(Boolean).join(", ") : undefined}
       data-section={section}
       onClick={() => open(view)}
     >
@@ -52,6 +53,7 @@ function NavItem({ view, current, open, label, status, age, section }: RowProps)
         <span className="nav-title line-clamp-2 text-sm leading-5 [overflow-wrap:anywhere]">{label}</span>
         {look ? (
           <span className="nav-meta truncate font-mono text-xs leading-4 text-faint">
+            {displayId ? <span className="nav-id">{`${displayId} · `}</span> : null}
             <span className={cx("nav-word", look.tone === "blocked" && "text-error")}>{look.word}</span>
             {age ? <span className="nav-age tabular-nums">{` \u00b7 ${age}`}</span> : null}
           </span>
@@ -78,7 +80,7 @@ export function TicketList() {
   const stale = listWords(state.ticketsRead, now);
   // A search narrows the list, finished Tickets included and unfolded.
   const query = state.query.trim().toLowerCase();
-  const tickets = query === "" ? state.tickets : state.tickets.filter((ticket) => `${ticket.title ?? ""} ${ticket.ticketId}`.toLowerCase().includes(query));
+  const tickets = query === "" ? state.tickets : state.tickets.filter((ticket) => `${ticket.title ?? ""} ${ticket.displayId} ${ticket.ticketId}`.toLowerCase().includes(query));
   const inFlight = sortInFlight(tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
   const finished = tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
   const open = state.finishedOpen;
@@ -90,7 +92,8 @@ export function TicketList() {
       view={{ kind: "ticket", id: ticket.ticketId }}
       current={state.view}
       open={actions.open}
-      label={ticket.title || ticket.ticketId}
+      label={ticket.title || "Ticket work report"}
+      displayId={ticket.displayId}
       status={ticket.status}
       age={ago(ticket.updatedAt, now)}
       section={section}

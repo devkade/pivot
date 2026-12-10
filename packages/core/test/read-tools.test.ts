@@ -71,7 +71,7 @@ test("TL2: read_tickets for every status parses; an unknown id is unknown_ticket
       assert.equal(detail.ticketId, ticketId);
       assert.equal(detail.status, view.status);
       assert.equal(detail.stage, want.stage);
-      assert.equal(detail.title, brief);
+      assert.equal(detail.title, "Ticket work report");
       assert.equal(detail.brief, brief);
       assert.equal(detail.threads.start, startThread);
       assert.equal(detail.assignments, view.assignments);
@@ -239,7 +239,7 @@ test("TL8: a Main that never calls a read tool gets the same candidate cards as 
     const { cards } = parseCandidates(relay);
     assert.deepEqual(
       cards.map((card) => [card.ticketId, card.stage, card.title]),
-      [[ticketId, "open", "Cards stay"]],
+      [[ticketId, "open", "Ticket work report"]],
     );
     world.release();
   });

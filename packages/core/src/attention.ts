@@ -215,7 +215,7 @@ export const openQuestions = (state: TicketStateValue | null | undefined): Quest
 export const questionViews = (state: TicketStateValue | null | undefined): QuestionView[] =>
   [...openQuestions(state)]
     .sort((a, b) => a.seq - b.seq)
-    .map((item) => ({ id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt }));
+    .map((item) => ({ id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq }));
 
 // The stage table (section 1.2). `ended` is `endedOf(newest period's task)`: undefined while the task is open. `state` is
 // the open period's document; null or undefined before it exists, which counts as `working`.

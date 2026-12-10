@@ -131,7 +131,7 @@ for (const viewport of PHONES) {
       await page.click('.drawer-right-toggle');
       assert.equal(await onTop(page), "right");
       assert.equal(await page.getAttribute('.drawer-right-toggle', "aria-expanded"), "true");
-      assert.equal(await heading(page), "Ticket number 1", "opening Main's drawer keeps the centre view");
+      assert.equal(await heading(page), "T-1 · Ticket number 1", "opening Main's drawer keeps the centre view");
       await page.click(listToggle);
       assert.equal(await onTop(page), "left");
       assert.equal(await page.isVisible("#phone-right"), false);
@@ -159,7 +159,7 @@ for (const viewport of PHONES) {
         assert.equal(await onTop(page), "left");
         assert.equal(await page.locator(".phone-item").evaluate((node) => (node as HTMLElement).inert), true);
         await page.locator("#phone-left .nav-item").nth(index).click();
-        assert.equal(await heading(page), name);
+        assert.equal(await heading(page), `T-${index + 1} · ${name}`);
         assert.equal(await page.isVisible("#phone-left"), false, `${name}: the drawer closes`);
         assert.equal(await onTop(page), "item", `${name}: a tap lands on the view`);
       }

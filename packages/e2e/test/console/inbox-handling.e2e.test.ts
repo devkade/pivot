@@ -56,7 +56,8 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
   try {
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator(".inbox-row").count(), 4, "one row per Ticket");
+    assert.equal(await page.locator(".inbox-ticket-group").count(), 4, "one active group per Ticket");
+    assert.equal(await page.locator(".inbox-row").count(), 5, "questions and Reports stay together inside their groups");
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
     assert.match(bands, /정할 것2/, "the blocking question and the open one");
     assert.match(bands, /새 도착2/, "the two Reports");
@@ -137,7 +138,7 @@ test("a follow-up from a Report's document handles that Report while another is 
     // The person opens the Ready Report: its document's composer asks Main for follow-up work about it.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
-    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T2 · Report #4/, "the composer names the Report it answers");
+    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T-2 · Report #4/, "the composer names the Report it answers");
 
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();

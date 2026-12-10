@@ -69,7 +69,7 @@ test("the same URL opens the same Ticket in the desktop shell and in the phone s
     try {
       assert.equal(await shellOf(page), shell);
       await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
-      assert.equal((await kept(page)).title, "Fix the build", `${shell}: the Ticket is what is open`);
+      assert.equal((await kept(page)).title, "T-1 · Fix the build", `${shell}: the Ticket is what is open`);
       assert.equal(await page.textContent(`.composer[data-view="ticket:T1"] .composer-label`), "이 Ticket의 Executor에게", `${shell}: the composer writes to that Ticket`);
       assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     } finally {
@@ -91,7 +91,7 @@ test("crossing the width threshold swaps the shell and keeps the open item, the 
       scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     }, TICKET_CONV);
     const before = await kept(page);
-    assert.deepEqual(before, { hash: "#/ticket/T1", title: "Fix the build", draft: "half a thought about the build", selection: [5, 11], focused: true });
+    assert.deepEqual(before, { hash: "#/ticket/T1", title: "T-1 · Fix the build", draft: "half a thought about the build", selection: [5, 11], focused: true });
     assert.equal(await readingRow(page), "ticket.30");
     // A person's scroll is seen by the page before they resize the window: let its event land, as a frame does.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -235,7 +235,7 @@ test("an item picked in the phone shell is what the desktop shell opens after a 
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     await page.setViewportSize(DESKTOP);
     await page.waitForSelector('#app[data-shell="desktop"]');
-    assert.equal((await kept(page)).title, "Fix the build");
+    assert.equal((await kept(page)).title, "T-1 · Fix the build");
     await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
   } finally {
     await context.close();

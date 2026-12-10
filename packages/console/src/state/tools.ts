@@ -77,7 +77,7 @@ const SUMMARIES: Record<string, (v: Values) => string> = {
   read: pathOf,
   write: pathOf,
   edit: pathOf,
-  create_ticket: (v) => (typeof v.title === "string" && v.title !== "" ? v.title : firstLine(v.brief)),
+  create_ticket: (v) => (typeof v.title === "string" && v.title !== "" ? v.title : "Ticket work report"),
   deliver: ticketOf,
   reply: (v) => firstLine(v.text),
   report: (v) => `${typeof v.state === "string" ? stateLabel(v.state) : "Report"}: ${firstLine(v.text)}`,

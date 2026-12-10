@@ -15,7 +15,7 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
     { kind: "trigger-received", source, triggerId: "t1", addressed: true, duplicate: false },
     { kind: "trigger-received", source, triggerId: "t1", addressed: true, duplicate: true },
     { kind: "disposition", source, triggerId: "t1", outcome: "main-session", ticketIds: [] },
-    { kind: "ticket-opened", ticketId: "k1", startThread: thread },
+    { kind: "ticket-opened", ticketId: "k1", number: 1, startThread: thread },
     { kind: "receipt", messageId: "m1", threadKey: thread, result: "failed", attempts: 8, error: "boom", final: true },
     { kind: "receipt", messageId: "m2", threadKey: thread, result: "sent", attempts: 1 },
     { kind: "ticket-unanswered", ticketId: "k1", threadKey: thread },

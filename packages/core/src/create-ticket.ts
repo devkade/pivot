@@ -13,7 +13,8 @@ import {
 import type { ChannelAPI } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { openingText, titleOf } from "./messages.ts";
+import { openingText } from "./messages.ts";
+import { numberIn, shortTitle, shownIn } from "./ticket-names.ts";
 import { openingBoundary, threadSendLock } from "./outbox.ts";
 import { createFirstPeriod } from "./period.ts";
 import { displayIdOf, slugFor } from "./slug.ts";
@@ -34,7 +35,8 @@ async function resolveWorkspace(rt: Runtime, asked: NonNullable<CreateTicketInpu
 }
 
 
-type Created = { readonly created: boolean; readonly startThread: string; readonly opening?: "pending" | "failed" };
+type Created = { readonly startThread: string; readonly opening?: "pending" | "failed" } &
+  ({ readonly created: true; readonly number: number } | { readonly created: false; readonly number?: never });
 
 // One commit: the duplicate check comes first (a table read), then the note (an admission), then the task. A throw
 // anywhere rolls all of it back together.
@@ -50,6 +52,8 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   const trigger = await tx.doc(TriggerDoc, key, null);
   if (!trigger.received) throw new CoreError("unknown_trigger", `createTicket: the Trigger ${key} was never received`);
 
+  const number = await numberIn(tx, ticket.ticketId);
+  const shown = `T-${number}`;
   await rt.root.admit(tx, {
     type: "write",
     requestId: `ticket:${ticket.ticketId}`,
@@ -59,7 +63,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
       model: [
         {
           role: "user",
-          content: `[ticket ${displayIdOf(ticket.ticketId, ticket.slug)} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${plan?.open ? " (Thread opening may still be pending.)" : ""}`,
+          content: `[ticket ${shown} created from ${triggerRefOf(ticket.source, ticket.triggerId)}; its thread is ${ticket.startThread}] ${title}${plan?.open ? " (Thread opening may still be pending.)" : ""}`,
           timestamp: rt.now(),
         },
       ],
@@ -103,7 +107,7 @@ async function createTicketIn(tx: Tx, rt: Runtime, ticket: TicketInput, title: s
   if (disposition !== null && disposition.kind === "main-session") disposition.started.push(ticket.ticketId);
 
   if (hasChannel) await holdOpening(tx, ticket, title, openedAt, openingAfter);
-  return { created: true, startThread: ticket.startThread, ...(thread.opening === "pending" ? { opening: "pending" } : {}) };
+  return { created: true, number, startThread: ticket.startThread, ...(thread.opening === "pending" ? { opening: "pending" } : {}) };
 }
 
 // The held opening line (outbox.ts `sweepOpenings`): written now, sent only if the Thread is still silent after the delay.
@@ -111,7 +115,7 @@ async function holdOpening(tx: Tx, ticket: TicketInput, title: string, now: numb
   const messageId = openingMessageId(ticket.ticketId);
   const receipt = await tx.doc(ReceiptDoc, messageId, null);
   receipt.threadKey = ticket.startThread;
-  receipt.text = openingText(displayIdOf(ticket.ticketId, ticket.slug), title);
+  receipt.text = openingText(await shownIn(tx, ticket.ticketId), title);
   receipt.status = "pending";
   receipt.attempts = 0;
   receipt.updatedAt = now;
@@ -171,11 +175,9 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
       throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger; only stop_ticket can act on it`);
     }
     const trigger = triggerFromState(stored);
-    // The title is the messenger's thread name and is written in the person's language; the slug is the readable half of the
-    // id and is English, from the English name Main passes when the title is not English. Both are worked out once, here,
-    // from what this Ticket is created with (neither is stored anywhere else), and the slug is carried by every later period
-    // through `...previous` in deliver and retry.
-    const title = input.title?.trim() || titleOf(input.brief);
+    // The short title names the work in the person's language; the English slug names only its branch.
+    // Both are stored on the input and carried across periods by deliver and retry.
+    const title = shortTitle(input.title, input.brief);
     const slug = slugFor(title, input.slug);
     // Checked before a thread opens, so a workspace Main got wrong costs nothing and Main can ask the person.
     const workspace = input.workspace === undefined ? undefined : await resolveWorkspace(rt, input.workspace, `pivot/${displayIdOf(ticketId, slug)}`);
@@ -202,6 +204,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           index,
           startThread,
           brief: input.brief,
+          title,
           slug,
           executor,
           ...(workspace === undefined ? {} : { workspace }),
@@ -217,9 +220,10 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     if (created.created) {
       const source = { entry: input.source.entry };
       rt.emit({ kind: "disposition", source, triggerId: input.triggerId, outcome: "started", ticketIds: [ticketId] });
-      rt.emit({ kind: "ticket-opened", ticketId, startThread: makeThreadKey(created.startThread) });
+      rt.emit({ kind: "ticket-opened", ticketId, number: created.number, startThread: makeThreadKey(created.startThread) });
       await rt.failpoint("create.after-commit");
     }
-    return { ticketId, ...created, startThread: makeThreadKey(created.startThread) };
+    const { number: _number, ...result } = created;
+    return { ticketId, ...result, startThread: makeThreadKey(created.startThread) };
   });
 }

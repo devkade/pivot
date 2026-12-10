@@ -50,6 +50,7 @@ export interface SavedChoices {
   readonly finishedOpen?: boolean;
   /** Whether the Inbox's 처리됨 band shows what it holds. */
   readonly handledOpen?: boolean;
+  readonly inboxGroupsCollapsed?: boolean;
   readonly mainHidden?: boolean;
   readonly leftView?: LeftView;
   readonly rightView?: RightView;
@@ -117,6 +118,9 @@ export interface State {
   // Whether the Inbox's 처리됨 band is unfolded: what was handled is looked back through, never worked again, so it opens
   // folded, as the Ticket list's 종료 does. Kept between visits.
   handledOpen: boolean;
+  inboxGroupsCollapsed: boolean;
+  inboxGroupOpen: Map<string, boolean>;
+  readProgressTabs: Set<string>;
   // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
@@ -224,6 +228,9 @@ export function initialState(saved: SavedChoices = {}): State {
     settingsOpen: false,
     finishedOpen: saved.finishedOpen === true,
     handledOpen: saved.handledOpen === true,
+    inboxGroupsCollapsed: saved.inboxGroupsCollapsed === true,
+    inboxGroupOpen: new Map(),
+    readProgressTabs: new Set(),
     finished: { total: 0, more: false },
     finishedPages: 1,
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",

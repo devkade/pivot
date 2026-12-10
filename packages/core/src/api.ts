@@ -17,7 +17,7 @@ import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResu
 
 export type * from "./api-conversation.ts";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `T-<number>` (`displayId`); tools also accept the alias and legacy slug-id forms. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -104,13 +104,13 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
-  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. Written in the person's own language. */
+  /** Concise work title in the person's language: 3–5 words (2 for compact noun phrases), at most 64 characters. Missing or invalid: a generic work-report title, never the brief. */
   readonly title?: string;
   /**
-   * The title in English, as short keywords: the readable half of the Ticket's id (`<slug>-<ticketId>`). Only a model can
+   * The title in English, as short keywords for a worktree branch, not the person-facing alias. Only a model can
    * translate, so Main passes this when the title is not English; it is sanitized by the slug rules (lowercase ASCII
    * kebab-case, two words, 40 characters) and ignored when nothing is left of it. Default: the title's own words, and the
-   * bare id when the title has none (a Korean title with no `slug`).
+   * no slug when the title has none (a Korean title with no `slug`).
    */
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
@@ -309,6 +309,8 @@ export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "compl
 /** An open question of a Ticket (S5). */
 export interface QuestionView {
   readonly id: string;
+  /** The Report carrying its answer surface, even when Main's current page has not loaded that entry. */
+  readonly reportSeq?: number;
   readonly text: string;
   readonly blocking: boolean;
   /** Milliseconds since the Unix epoch. */
@@ -343,8 +345,8 @@ export interface TicketActivity {
 export interface TicketView {
   readonly ticketId: TicketId;
   /**
-   * What a person reads: `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug (a Korean title, say). The
-   * slug is stored when the Ticket is created and never recomputed, so this names one Ticket for good. @slice S8
+   * What a person reads: `T-<number>`, allocated per instance and stable across restarts and generations. The
+   * number is stored with the Ticket record, independently of its title, slug and task generation. @slice S8
    */
   readonly displayId: string;
   readonly stage: TicketStage;
@@ -363,7 +365,7 @@ export interface TicketView {
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
-  /** `titleOf(brief)`: the first line of the brief, at most 80 characters. @slice S8 */
+  /** The stored short work title, or a generic work-report name for a legacy Ticket. */
   readonly title: string;
   /** The start Trigger's `receivedAt` (milliseconds since the Unix epoch); 0 when the Trigger's record is absent. @slice S8 */
   readonly startedAt: number;
@@ -395,9 +397,9 @@ export interface TicketView {
 /** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
 export interface TicketSummary {
   readonly ticketId: TicketId;
-  /** `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug. */
+  /** Stable per-instance sequential alias, such as `T-11`. */
   readonly displayId: string;
-  /** `titleOf(brief)`, at most 80 characters. */
+  /** The stored short work title, at most 64 characters. */
   readonly title: string;
   readonly status: TicketStatus;
   readonly stage: TicketStage;

@@ -259,6 +259,19 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
+test("a Main report arrival uses its short work title and T-number, not report prose or the canonical key", () => {
+  const ticketId = "0123456789abcdef";
+  const built = buildRows([entry({ id: "10", kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "ready", text: "Work directly in /private/repository" } })], { role: "main" });
+  const root = drawTree(createElement(transcript.RowList, {
+    rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
+    openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
+    onOpenReport: () => {}, ticketNames: new Map([[ticketId, { displayId: "T-11", title: "Main 알림 사이드바 표시" }]]),
+  }));
+  assert.match(root.textContent, /T-11 Executor/);
+  assert.match(root.textContent, /Report 도착 · Main 알림 사이드바 표시/);
+  assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/);
+});
+
 test("a report is never folded, and a failed one carries the error tone", () => {
   const ready = entry({ id: "10", kind: "report", text: "[report ticket t1] state: ready; reply in thread discord:1\nWrite-up: done" });
   const failed = entry({ id: "11", kind: "report", text: "[report ticket t1] state: failed; reply in thread discord:1\nit broke" });

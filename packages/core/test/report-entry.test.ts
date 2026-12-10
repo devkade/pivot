@@ -11,6 +11,25 @@ const stored = surfaceJson(
 
 const data = (fields: Record<string, unknown>) => ({ ticketId: "T1", state: "ready", text: "done", evidence: "ran it", seq: 1, at: 1, ...fields });
 
+test("plain and implicit blocked questions, including legacy entries, expose an answerable text Interview", () => {
+  for (const fields of [
+    { state: "progress", text: "work continues", question: "Which range?", opened: "q1", blocking: false },
+    { state: "blocked", text: "Which environment?", opened: "q1" },
+  ]) {
+    const report = reportOf(data(fields)).report;
+    const messages = report?.interview?.messages ?? [];
+    const update = messages.find((message) => "updateComponents" in message);
+    assert.ok(update !== undefined && "updateComponents" in update);
+    const question = update.updateComponents.components.find((component) => component.component === "Question");
+    assert.equal(question?.questionId, "q1");
+    assert.equal(question?.kind, "text", "no choices are fabricated from prose");
+    assert.equal(question?.blocking, fields.state === "blocked");
+    assert.ok(update.updateComponents.components.some((component) => component.component === "Submit"));
+  }
+  assert.equal(reportOf(data({ state: "progress", text: "ordinary heartbeat" })).report?.interview, undefined);
+  assert.equal(reportOf(data({ state: "blocked", question: "Which?", opened: "q1", interview: { messages: [] } })).report?.interview, undefined, "an invalid stored Interview is not regenerated");
+});
+
 test("a valid stored surface is served as stored", () => {
   const report = reportOf(data({ surface: stored })).report;
   assert.deepEqual(report?.surface?.messages, stored.messages);

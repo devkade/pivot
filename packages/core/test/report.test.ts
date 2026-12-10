@@ -6,6 +6,22 @@ import { CoreError } from "../src/index.ts";
 import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
 
+test("question views link to their answer Report, updating when a later Interview reuses the same open question", async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const trigger = await pivot.messenger.emit({ text: "question work", addressed: false });
+    const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "question work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    await pivot.core.report({ ticketId, state: "progress", text: "first", question: "Which branch?" });
+    const first = await pivot.core.read({ kind: "ticket", ticketId });
+    assert.equal(first?.questions[0]?.reportSeq, 1);
+    await pivot.core.report({ ticketId, state: "progress", text: "choices now available", interview: { questions: [{ text: "Which branch?", options: [{ key: "a", label: "main", result: "release now" }, { key: "b", label: "release", result: "release later" }] }] } });
+    const next = await pivot.core.read({ kind: "ticket", ticketId });
+    assert.equal(next?.questions[0]?.id, first?.questions[0]?.id, "the open question keeps its canonical id");
+    assert.equal(next?.questions[0]?.reportSeq, 2, "Inbox opens the updated options, not the original plain question");
+  });
+});
+
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();

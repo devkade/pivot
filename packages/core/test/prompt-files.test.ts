@@ -52,7 +52,7 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  create_ticket: "bf238144e89168531ba18f2abcef61a33a946ce52fcb3d27945f4e5a3a4be747",
+  create_ticket: "9d0ea8852a80fe80bec67896f41d6c61a71d6e4ca98f9bf1f44c84607e3970ed",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",

@@ -38,7 +38,7 @@ test("CP2: the summary lists open and ended Tickets from durable state, and the 
     const alpha = byId.get(a.ticketId);
     assert.ok(alpha, "A is listed");
     assert.equal(alpha.status, "blocked");
-    assert.equal(alpha.title, ALPHA);
+    assert.equal(alpha.title, "Ticket work report");
     assert.equal(alpha.start, a.startThread);
     assert.deepEqual(
       alpha.questions.map((question) => ({ id: question.id, blocking: question.blocking, text: question.text })),
@@ -47,7 +47,7 @@ test("CP2: the summary lists open and ended Tickets from durable state, and the 
     const beta = byId.get(b.ticketId);
     assert.ok(beta, "B is listed");
     assert.equal(beta.status, "working");
-    assert.equal(beta.title, BETA);
+    assert.equal(beta.title, "Ticket work report");
     assert.equal(beta.start, b.startThread);
     assert.deepEqual(beta.questions, []);
     assert.equal(parsed.endedTotal, 1);

@@ -9,10 +9,10 @@ import { answerInterview } from "./answer.ts";
 import type { Context } from "./context.ts";
 import { message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
-import { closeTab, open, openMainTab, showMain } from "./frame.ts";
+import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
-import { MAIN } from "../store.ts";
-import { reportRefOf } from "./selectors.ts";
+import { MAIN, viewKey } from "../store.ts";
+import { isOrdinaryProgress, reportRefOf, ticketOf } from "./selectors.ts";
 
 type ReportView = View & { kind: "report" };
 
@@ -84,6 +84,10 @@ export function inboxActions(ctx: Context) {
 
     /** The document drew its Report: it is read now, and a progress one is handled by that alone. */
     reportRead(view: View & { kind: "report" }): void {
+      if (isOrdinaryProgress(state, view)) {
+        state.readProgressTabs.add(viewKey(view));
+        replaceReadProgressTabs(ctx, view);
+      }
       const ref = reportRefOf(state, view);
       if (ref !== undefined) void writeInbox(ctx, view.ticketId, "seen", { report: ref });
     },
@@ -121,13 +125,14 @@ export function inboxActions(ctx: Context) {
      */
     async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string, remaining: readonly string[]): Promise<void> {
       await answerInterview(ctx, view.ticketId, answers, clientMessageId);
+      const shown = ticketOf(state, view)?.displayId ?? "Ticket";
       if (remaining.length > 0) {
-        announce(ctx, `답변 → ${view.ticketId} Executor · 남은 질문 ${remaining.length}개`);
+        announce(ctx, `답변 → ${shown} Executor · 남은 질문 ${remaining.length}개`);
         return;
       }
       const ref = reportRefOf(state, view);
       if (ref !== undefined) await writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref });
-      announce(ctx, `답변 → ${view.ticketId} Executor · Main에 확인 알림 없음`);
+      announce(ctx, `답변 → ${shown} Executor · Main에 확인 알림 없음`);
     },
 
     /** A Report read at a glance and not really read: bold again, and a progress one returns to the list. */

@@ -5,10 +5,9 @@ import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
-import { titleOf } from "./messages.ts";
+import { shortTitle } from "./ticket-names.ts";
 import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 // Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
@@ -36,7 +35,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
   const resumeContext = input.resume ? toldOf(input.resume, resumedAt) : undefined;
   const base = {
     ticketId: input.ticketId,
-    displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
+    displayId: recordDoc?.number === undefined ? "Ticket" : `T-${recordDoc.number}`,
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
@@ -46,7 +45,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
       : {}),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
-    title: titleOf(input.brief),
+    title: shortTitle(input.title, input.brief),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };

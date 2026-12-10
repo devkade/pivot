@@ -65,6 +65,7 @@ export interface FakeEntry {
 
 export interface FakeTicket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;
@@ -77,7 +78,7 @@ export interface FakeTicket {
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;
   /** Its open questions, oldest first, as the core lists them. */
-  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number; readonly reportSeq?: number }[];
   /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
 }
@@ -351,7 +352,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const stopped: string[] = [];
   const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
-  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = Object.fromEntries(

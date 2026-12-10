@@ -15,6 +15,23 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
   without a pick still works. Plain-text relays list the options and explain the same reply format
   (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
+  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
+  Interview surface instead of landing only on a Ticket session. Choice questions show previews, a none-of-these
+  row and an independent additional-comment field (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
+  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
+- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
+  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
+  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  (`inbox.test.ts`, `state.test.ts`).
+  Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
+  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
+  Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
+
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks

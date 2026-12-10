@@ -4,7 +4,7 @@
 import { Fragment, type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import { type Actions, currentCatalogueModel, destinationOf } from "../state/actions/index.ts";
+import { type Actions, currentCatalogueModel, destinationOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
@@ -225,7 +225,7 @@ function Destination({ view, inputId, input, actions, state }: {
           >
             {to.chip}
           </button>
-          {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${view.ticketId} · Report #${view.seq}`}</span> : null}
+          {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${ticketOf(state, view)?.displayId ?? "Ticket"} · Report #${view.seq}`}</span> : null}
         </div>
       ) : null}
       <p className="composer-note m-0 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
