@@ -180,11 +180,16 @@ for (const viewport of PHONES) {
       assert.equal(await composer.locator('.composer-to').isVisible(), false, 'no ambiguous arrow chip on the phone');
       const recipient = composer.getByRole('combobox', { name: '받는 대상' });
       assert.equal(await recipient.inputValue(), 'ticket');
+      const pill = composer.locator('.composer-recipient');
+      assert.deepEqual(await pill.locator('span').allTextContents(), ['Executor', '⌄']);
+      await recipient.focus();
+      assert.equal(await pill.evaluate(node => getComputedStyle(node).outlineWidth), '2px', 'the visible pill shows focus for its native picker');
       assert.deepEqual(await recipient.locator('option').allTextContents(), ['Executor', 'Main']);
       const recipientBox = await recipient.boundingBox();
       const footer = await composer.locator('.composer-foot').boundingBox();
       assert.ok(recipientBox !== null && footer !== null && recipientBox.y >= footer.y, 'recipient is in the model/thinking footer');
       await recipient.selectOption('main');
+      assert.equal(await pill.locator('span').first().textContent(), 'Main');
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Main에게'));
       await recipient.selectOption('ticket');
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Executor에게'));

@@ -210,8 +210,8 @@ function Destination({ view, inputId, input, actions, state }: {
   const sending = state.sending.has(key);
   const slash = useCommandMenu(view, key, input);
   const chips = view.kind === "report" || view.kind === "ticket";
-  // A phone names the recipient beside the model controls, leaving the input row for writing. The native selector
-  // offers explicit choices instead of an arrow that could be mistaken for navigation or sending.
+  // The phone's recipient pill shares the model toolbar, leaving the writing row clear. A transparent native select
+  // retains the platform's picker and keyboard behavior while the visible face matches the other compact controls.
   return (
     <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1">
       {slash.menu}
@@ -258,12 +258,13 @@ function Destination({ view, inputId, input, actions, state }: {
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
-      <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1")}>
+      <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
         {view.kind === "ticket" ? (
-          <label className="composer-recipient hidden flex-none items-center gap-1 text-xs text-mute phone:flex">
-            <span>받는 대상:</span>
+          <label className="composer-recipient relative hidden h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus phone:flex">
+            <span aria-hidden="true">{to.to === "ticket" ? "Executor" : "Main"}</span>
+            <span aria-hidden="true">⌄</span>
             <select
-              className="recipient-select max-w-28 rounded-sm border border-soft bg-page text-ink"
+              className="recipient-select absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
               aria-label="받는 대상"
               value={to.to}
               disabled={!to.switchable}
