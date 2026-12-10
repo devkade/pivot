@@ -4,7 +4,6 @@ import { BOT_ID, CHANNEL_ID, loadDiscordState, type DiscordState } from "../reco
 import { discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "../recovery/events.ts";
 import { isStartLine } from "../recovery/assertions.ts";
 import { MARKER, readWatchdogEvents, WATCHDOG_SOURCE, type WatchdogEvent, type WatchdogResult } from "./events.ts";
-import { ticketIdFrom } from "@pivot/core";
 
 export type Scenario = "stalled" | "progress";
 
@@ -56,7 +55,7 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
   assert.equal(found.dispositions[id], "main-session", "the core relayed the notice to the Main Session");
 
   const posted = (discord.channels[threadId]?.messages ?? []).filter((m) => m.author.id === BOT_ID).map((m) => m.content);
-  const isMarker = (text: string): boolean => text.startsWith(`${MARKER} stalled-ticket `) && ticketIdFrom(text.slice(`${MARKER} stalled-ticket `.length)) === ticketId;
+  const isMarker = (text: string): boolean => text.startsWith(`${MARKER} stalled-ticket `) && text.slice(`${MARKER} stalled-ticket `.length) === result.tickets[0]!.displayId;
   assert.equal(posted.filter(isStartLine).length, 1, `one start line; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.filter(isMarker).length, 1, `the marker is in the Ticket thread exactly once; thread holds ${JSON.stringify(posted)}`);
   assert.equal(posted.length, 2, `no other bot message; thread holds ${JSON.stringify(posted)}`);
@@ -76,5 +75,5 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
   for (const event of watchdog) {
     if (event.t === "watchdog.event") assert.ok(WATCHDOG_EVENT_TYPES.has(event.type), `unknown Watchdog event ${event.type}`);
   }
-  assert.equal(watchdog.filter((e) => e.t === "notice" && (e.ticket === null || ticketIdFrom(e.ticket) !== ticketId)).length, 0, "Main only saw notices about this Ticket");
+  assert.equal(watchdog.filter((e) => e.t === "notice" && (e.ticket === null || e.ticket !== result.tickets[0]!.displayId)).length, 0, "Main only saw notices about this Ticket");
 }

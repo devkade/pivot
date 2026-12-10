@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { BOT_ID, CHANNEL_ID, loadDiscordState, PERSON_ID, type DiscordCall, type DiscordState } from "./discord-persistent.ts";
 import { callsPath, discordPath, readEvents, resultPath, type ChildEvent, type ChildResult } from "./events.ts";
 import { askFor, HELLO, resultFor, SOURCE, START_LINE } from "./scenarios.ts";
-import { ticketIdFrom } from "@pivot/core";
 
 // The first post of a Ticket's thread is Main's own start line (scenarios.ts `mainRouter`): the core posts nothing at
 // creation. Matched exactly, never by any wording the core used to post.
@@ -95,6 +94,7 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
   }
 
   const ticketIds = new Set(result.tickets.map((t) => t.ticketId));
+  const displayIds = new Set(result.tickets.map((t) => t.displayId));
   const mainCalls = events.filter((e) => e.t === "main.call");
   const seenTriggers = new Set<string>();
   for (const call of mainCalls) {
@@ -102,8 +102,8 @@ export function assertInvariants(ctx: Loaded, options: InvariantOptions = {}): v
     assert.equal(new Set(call.reports).size, call.reports.length, `a Report reached Main twice in one conversation: ${call.reports}`);
     for (const ref of call.triggers) seenTriggers.add(ref);
     const created = /^ticket (\S+) created;/.exec(call.toolResult ?? "");
-    // The result shows `<slug>-<ticketId>`; the assertion wants the bare id.
-    if (created) assert.ok(ticketIds.has(ticketIdFrom(created[1]!)), `create_ticket created a Ticket that is not the expected one: ${created[1]}`);
+    // Tool results show the display alias, not the storage id.
+    if (created) assert.ok(displayIds.has(created[1]!), `create_ticket created a Ticket that is not the expected one: ${created[1]}`);
   }
   for (const ask of asks) {
     assert.ok(seenTriggers.has(`${SOURCE.entry}:${askMessage(ctx, ask).id}`), `Main saw the ask for ${ask.file}`);

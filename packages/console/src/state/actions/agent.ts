@@ -19,7 +19,9 @@ function setPicker({ state, store }: Context, view: View, which: "model" | "thin
 
 async function loadAgent(ctx: Context, view: View): Promise<void> {
   const key = viewKey(view);
-  if (view.kind === "all") ctx.state.agents.delete(key);
+  // All is several Tickets, a Report's follow-up goes to Main, whose model is Main's own pane's to pick, and the job
+  // list and a new tab hold no conversation.
+  if (view.kind === "all" || view.kind === "report" || view.kind === "jobs" || view.kind === "new") ctx.state.agents.delete(key);
   else {
     try {
       ctx.state.agents.set(key, await ctx.client.request<Agent>(`/api/agents?conversation=${encodeURIComponent(conversationParam(view))}`));

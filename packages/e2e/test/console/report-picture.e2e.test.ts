@@ -184,7 +184,7 @@ for (const { viewport, name } of viewports) {
         assert.ok(await page.locator(".diagram-zoom-dock").isVisible(), "the bottom pill holds the viewer's chrome");
         assert.ok(await page.locator(".diagram-zoom-close").isVisible(), "the close sits at the top right");
         await page.waitForSelector("#app[inert]");
-        await page.keyboard.press("Control+KeyK");
+        await page.keyboard.press("ControlOrMeta+KeyK");
         assert.equal(await page.isVisible(".command-palette"), false, "a global shortcut does not open the palette over the viewer");
         await page.keyboard.press("Shift+Tab");
         assert.ok(await page.evaluate(() => document.activeElement?.closest(".diagram-zoom") !== null), "Shift+Tab stays in the viewer");

@@ -16,12 +16,15 @@ interface ReportContext {
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
   readonly markdownKey: string;
+  /** What the document draws right under the lead (v29p: the gate and the questions). */
+  readonly afterLead: ReactNode;
 }
 
+/** One numbered part of the document (v29p's `.report-section`): the number counts within the Report's surface. */
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
-    <section className="surface-section flex flex-col gap-1">
-      <h4 className="m-0 text-xs font-semibold text-mute">{title}</h4>
+    <section className="surface-section report-section mt-4 flex flex-col gap-2 [counter-increment:report-section]">
+      <h4 className="m-0 flex items-center gap-2 font-mono text-xs font-normal text-faint before:grid before:h-4 before:min-w-4 before:place-items-center before:rounded-full before:bg-block before:px-1 before:text-mute before:content-[counter(report-section)]">{title}</h4>
       {children}
     </section>
   );
@@ -44,7 +47,7 @@ function Changed({ surface, component }: ComponentProps<ReportContext>) {
   const lines = asStrings(resolve(surface, component.lines));
   const files = asStrings(resolve(surface, component.files));
   return (
-    <Section title="변경">
+    <Section title="바뀐 것">
       <pre className="picture-lines m-0 overflow-x-auto rounded-sm border border-hair bg-page px-3 py-2">
         {lines.map((line, index) => {
           const tone = lineTone(line);
@@ -94,7 +97,7 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
   const options = resolve(surface, component.options);
   if (!Array.isArray(options)) return null;
   return (
-    <Section title="다음 선택">
+    <Section title="다음">
       <p className="m-0 text-sm text-ink">{question}</p>
       <div className="flex flex-col gap-1">
         {options.map((option, index) => {
@@ -128,7 +131,7 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
       const children = resolve(surface, component.children);
       if (!Array.isArray(children)) return null;
       return (
-        <div className="report-surface flex flex-col gap-2">
+        <div className="report-surface flex flex-col gap-2 [counter-reset:report-section]">
           {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
         </div>
       );
@@ -138,9 +141,12 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     props: ["text"],
     draw({ surface, component, context }) {
       return (
-        <div className={REPORT_TEXT_CLASS}>
-          <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
-        </div>
+        <>
+          <div className={REPORT_TEXT_CLASS}>
+            <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
+          </div>
+          {context.afterLead}
+        </>
       );
     },
   },
@@ -148,7 +154,7 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     props: ["text"],
     draw({ surface, component, context }) {
       return (
-        <Section title="방법">
+        <Section title="어떻게 했나">
           <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
         </Section>
       );
@@ -181,7 +187,7 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     props: ["text"],
     draw({ surface, component, context }) {
       return (
-        <Section title="브리프와 차이">
+        <Section title="차이">
           <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
         </Section>
       );
@@ -190,10 +196,11 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
 };
 
 /** The summary and evidence a surface cannot draw: the whole surface is dropped, never a section of it. */
-function Fallback({ text, evidence, markdownKey }: { readonly text: string; readonly evidence?: string; readonly markdownKey: string }) {
+function Fallback({ text, evidence, markdownKey, afterLead }: { readonly text: string; readonly evidence?: string; readonly markdownKey: string; readonly afterLead: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <div className={REPORT_TEXT_CLASS}><Markdown text={text} cacheKey={`${markdownKey}:fallback`} /></div>
+      {afterLead}
       {evidence === undefined ? null : (
         <details className="report-evidence">
           <summary className={SUMMARY_CLASS}>근거</summary>
@@ -217,7 +224,7 @@ function boundPlain(messages: SurfaceMessages | undefined): { readonly text: str
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
-export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "" }: {
+export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "", afterLead }: {
   readonly messages: SurfaceMessages | undefined;
   /** The core refused the stored surface: its id and why, never its payload. */
   readonly unreadable?: SurfaceUnreadable;
@@ -228,6 +235,8 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
   readonly ticketId?: string;
   readonly readFile?: ReadFile;
   readonly markdownKey?: string;
+  /** What a Report's document draws right under the lead, before the sections. */
+  readonly afterLead?: ReactNode;
 }) {
   const bound = boundPlain(messages);
   return (
@@ -237,8 +246,8 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
       traceKey={traceKey}
       catalogId={REPORT_CATALOG}
       registry={REPORT_REGISTRY}
-      context={{ ticketId, readFile, markdownKey }}
-      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
+      context={{ ticketId, readFile, markdownKey, afterLead }}
+      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} afterLead={afterLead} />}
     />
   );
 }

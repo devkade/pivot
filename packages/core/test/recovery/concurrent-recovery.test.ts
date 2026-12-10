@@ -21,7 +21,7 @@ import {
 } from "../concurrent-kit.ts";
 import { observedTelemetry, parseReport, quiesce, startPivot } from "../kit.ts";
 import { armedBy, crashAt, fell, fellArmed, homeChannelEmpty } from "../recovery-kit.ts";
-import { ticketIdFrom } from "../../src/slug.ts";
+import { ticketIdFrom } from "../ticket-alias-kit.ts";
 
 const recoverySpan = (world: World) => world.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
 const faultNotes = (cluster: Cluster, ask: Ask): number =>

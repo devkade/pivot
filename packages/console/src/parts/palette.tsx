@@ -7,8 +7,8 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
-import { JOBS, MAIN } from "../state/store.ts";
-import { modKey } from "./shortcuts.ts";
+import { sameView } from "../state/store.ts";
+import { matchesShortcut, shortcutById, shortcutKeys } from "../state/shortcuts.ts";
 
 type PaletteItem = {
   readonly id: string;
@@ -19,7 +19,7 @@ type PaletteItem = {
 };
 
 export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => HTMLElement | null | undefined; shell: "desktop" | "phone" }) {
-  const { actions, state } = useStore("palette", "inbox-shown");
+  const { actions, state } = useStore("palette", "inbox-shown", "tabs", "view");
   const open = state.paletteOpen;
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -29,32 +29,24 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
 
-  // The frame's actions, named as they are on screen. A label reads the state it would change.
+  // Actions stay with the component; identity, descriptions and key hints belong to the registry.
+  const item = (id: string, run: () => void, label = shortcutById(id).description): PaletteItem => ({
+    id, run, label, group: shortcutById(id).group, keys: shortcutKeys(id).join("") || undefined,
+  });
+  const currentTab = state.tabs.find((tab) => sameView(tab, state.view));
   const items: PaletteItem[] = [
-    { id: "inbox", group: "Workspace", label: "Inbox 열기", run: () => actions.openInbox() },
-    {
-      id: "main",
-      group: "Workspace",
-      label: "Main 열기",
-      run: () => {
-        actions.open(MAIN);
-        actions.setMainWide(true);
-      },
-    },
-    { id: "new-workspace", group: "Workspace", label: "새 Workspace…", run: () => actions.setWorkspaceOpen(true) },
-    {
-      id: "fold-inbox",
-      group: "보기",
-      label: state.inboxListShown ? "Inbox 목록 접기" : "Inbox 목록 펴기",
-      keys: "]",
-      run: () => actions.toggleInboxList(),
-    },
-    // A phone has no Main sidebar to hide; the palette lists only what the mounted shell can do.
-    ...(shell === "desktop"
-      ? [{ id: "fold-main", group: "보기", label: state.mainHidden ? "Main 표시" : "Main 숨기기", keys: modKey() === "\u2318" ? "\u2325M" : "AltM", run: () => actions.setMainHidden(!state.mainHidden) }]
-      : []),
-    { id: "jobs", group: "보기", label: "작업 목록 열기", run: () => actions.open(JOBS) },
-    { id: "settings", group: "보기", label: "설정", keys: `${modKey()},`, run: () => actions.setSettingsOpen(true) },
+    item("inbox", () => actions.openInbox()),
+    item("main", () => actions.openMainTab()),
+    item("new-workspace", () => actions.setWorkspaceOpen(true)),
+    ...(currentTab ? [
+      item("pin-tab", () => actions.toggleTabPin(state.view), currentTab.pinned ? "현재 탭 고정 해제" : "현재 탭 고정"),
+      ...(!currentTab.pinned ? [item("close-tab", () => actions.closeTab(state.view))] : []),
+    ] : []),
+    item("fold-inbox", () => actions.toggleInboxList(), state.inboxListShown ? "Inbox 목록 접기" : "Inbox 목록 펴기"),
+    // A phone has no Main sidebar to hide.
+    ...(shell === "desktop" ? [item("fold-main", () => actions.setMainHidden(!state.mainHidden), state.mainHidden ? "Main 표시" : "Main 숨기기")] : []),
+    item("jobs", () => actions.openJobs()),
+    item("settings", () => actions.setSettingsOpen(true)),
   ];
   const needle = query.trim().toLowerCase();
   const shown = needle === "" ? items : items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
@@ -95,11 +87,11 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (matchesShortcut("palette-move", event.nativeEvent)) {
       event.preventDefault();
       if (shown.length === 0) return;
       setActive((now) => (now + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
-    } else if (event.key === "Enter") {
+    } else if (matchesShortcut("palette-choose", event.nativeEvent)) {
       event.preventDefault();
       choose(shown[current]);
     }

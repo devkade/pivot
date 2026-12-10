@@ -259,6 +259,19 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
+test("a Main report arrival uses its short work title and T-number, not report prose or the canonical key", () => {
+  const ticketId = "0123456789abcdef";
+  const built = buildRows([entry({ id: "10", kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "ready", text: "Work directly in /private/repository" } })], { role: "main" });
+  const root = drawTree(createElement(transcript.RowList, {
+    rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
+    openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
+    onOpenReport: () => {}, ticketNames: new Map([[ticketId, { displayId: "T-11", title: "Main 알림 사이드바 표시" }]]),
+  }));
+  assert.match(root.textContent, /T-11 Executor/);
+  assert.match(root.textContent, /Report 도착 · Main 알림 사이드바 표시/);
+  assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/);
+});
+
 test("a report is never folded, and a failed one carries the error tone", () => {
   const ready = entry({ id: "10", kind: "report", text: "[report ticket t1] state: ready; reply in thread discord:1\nWrite-up: done" });
   const failed = entry({ id: "11", kind: "report", text: "[report ticket t1] state: failed; reply in thread discord:1\nit broke" });
@@ -299,7 +312,8 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
 test("a report with empty text shows nothing of Main's relay lines either", () => {
   const relay = "[report ticket t1] state: progress; reply in thread discord:1\n\nstatus: working\ntitle: Fix the thing\nthreads: start discord:1";
   const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "" } })]);
-  const row = only(root, "report");
+  const row = only(root, "progress");
+  assert.equal(tagged(root, "report").length, 0, "progress never draws an arrival link into a Report tab");
   assert.equal(only(row, "report-text").textContent.includes("status:"), false);
   assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
 });
@@ -347,10 +361,11 @@ test("a finished Ticket's result draws a code block with its own copy button", (
   assert.equal(outcome.props.onClick, undefined, "the button carries its own handler");
 });
 
-test("an answer's time and model line are one footer line, not two", () => {
+test("an answer's turn names who answered and when in one head line, and its model line sits under the answer", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
-  const foot = only(root, "row-foot");
-  assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
+  const head = only(root, "turn-head");
+  assert.equal(only(head, "turn-who").textContent, "Executor");
+  assert.equal(only(head, "ts").tagName.toLowerCase(), "time");
   assert.match(only(root, "meta").textContent, /main-1 · 사고 수준 중간/);
 });
 

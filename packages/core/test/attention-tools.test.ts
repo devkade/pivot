@@ -23,12 +23,16 @@ import { periodsSettled } from "./follow-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 test("MX1/MX4: a mixed round of Reports runs in call order, relays in order, and does not end the run (A1, spike R1)", TEST_OPTIONS, async () => {
+  const clock = { t: Date.now() };
   const exec = execForQuestions(({ first, toolResults }) => {
     if (first) return round({ state: "blocked", text: "cannot go on without the range", question: BLOCKING_QUESTION }, { state: "progress", text: "still working on the rest" });
-    if (toolResults === 2) return rep({ state: "progress", text: "a later progress" });
+    if (toolResults === 2) {
+      clock.t += 180_000;
+      return rep({ state: "progress", text: "a later progress" });
+    }
     return undefined;
   });
-  await withAttention({ exec }, async ({ pivot, main, telemetry, ticket }) => {
+  await withAttention({ exec, now: () => clock.t }, async ({ pivot, main, telemetry, ticket }) => {
     const { ticketId } = await ticket();
     await withTimeout(exec.whenCalls(3), "the run's two further requests");
     await withTimeout(main.whenRelays(3), "three relayed Reports");

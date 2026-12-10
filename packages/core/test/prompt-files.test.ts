@@ -28,11 +28,13 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  // Per-Ticket model rule and exact-ID clarification appended: MAIN_PROMPT grows from 9351 to 9662 characters (+311).
-  main: "9823e11834a629f62e59cc654e6aebd452678c23c8ce9ca7638eb76a15763ac8",
+  // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
+  // The combined MAIN_PROMPT measures 10085 characters; both branches' appended guidance is retained.
+  main: "22f10b2e7a1379784c9755128f801e583626aa7d25dbd6dc90998ce60c64f00c",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
-  executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
+  // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
+  executor: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -53,7 +55,7 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  create_ticket: "bf238144e89168531ba18f2abcef61a33a946ce52fcb3d27945f4e5a3a4be747",
+  create_ticket: "9d0ea8852a80fe80bec67896f41d6c61a71d6e4ca98f9bf1f44c84607e3970ed",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
@@ -71,7 +73,8 @@ const TOOL_PINS: Record<string, string> = {
   report: "d6beafd2544875f81b3f16b03026df36101d706e2f30b0f7a7a02c7715248cf0",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
-  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
+  // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
+  progress: "21e28e72d92c8af64bb5dd801d842844f3bde7b2b3eb2a6efffb7fb51d32e59f",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

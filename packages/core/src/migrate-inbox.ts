@@ -25,7 +25,7 @@ export async function migrateInboxMarks(harness: Harness, now: number): Promise<
   for (const { record, generations } of newest.values()) {
     const view = await ticketView(rt, record, generations);
     const reported = view.latestReport;
-    if (reported === undefined) continue;
+    if (reported === undefined || reported.state === "progress") continue;
     const mark = marks[view.ticketId];
     // A mark written before the sweep (a document this build wrote, then the sweep never finished) keeps its handling.
     if (mark !== undefined && mark.handled !== null) continue;

@@ -24,7 +24,8 @@ const BEFORE = {
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
   // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
   // reports (one table, no code).
-  promptSha256: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
+  // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
+  promptSha256: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

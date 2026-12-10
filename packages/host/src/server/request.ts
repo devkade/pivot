@@ -29,6 +29,7 @@ export type Request =
   | { readonly kind: "ticket"; readonly ticketId: string }
   // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
   | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
+  | { readonly kind: "main-file"; readonly path: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
   | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
@@ -49,7 +50,8 @@ export type Request =
   | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
-  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
+  // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
+  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
   | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
@@ -86,6 +88,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "inbox-write": true,
   ticket: false,
   file: false,
+  "main-file": false,
   tasks: false,
   history: false,
   follow: false,
@@ -122,6 +125,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "inbox-write": "person",
   ticket: "person",
   file: "person",
+  "main-file": "person",
   tasks: "person",
   history: "person",
   follow: "person",
@@ -322,7 +326,7 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) } };
       if (verb === "handle") {
         const how = body.how ?? "explicit";
-        if (how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "explicit" or "reply"');
+        if (how !== "read" && how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "read", "explicit" or "reply"');
         return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) } };
       }
       if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId } };
@@ -339,6 +343,11 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
+    }
+    if (method === "GET" && path === "/api/main/file") {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) throw new RequestError("invalid_input", "a file path is required");
+      return { kind: "main-file", path: filePath };
     }
     const file = /^\/api\/tickets\/([^/]+)\/file$/.exec(path);
     if (method === "GET" && file) {
@@ -394,11 +403,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
+        const report = reportRefField(body);
+        if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
         return {
           kind: "say",
           text: textField(body, "text", BOUNDS.text),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
           ...(ticketId === undefined ? {} : { ticketId }),
+          ...(report === undefined ? {} : { report }),
         };
       }
       if (path === "/api/deliver") {

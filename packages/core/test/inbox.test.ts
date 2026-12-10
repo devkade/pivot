@@ -8,21 +8,99 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CTX } from "../src/ctx.ts";
 import { execForQuestions, periodsSettled, QUESTION, rep, viewOf, waitStatus, withAttention } from "./attention-kit.ts";
 import { observedTelemetry, scripted, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { resume } from "./stop-kit.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const latestOf = async (pivot: Parameters<typeof viewOf>[0], ticketId: string) => (await pivot.core.read({ kind: "ticket", ticketId }))?.latestReport;
 
-test("IN1: a progress Report is handled by opening it, and only a result Report waits for 처리", TEST_OPTIONS, async () => {
-  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));
+test("kickoff heartbeats remain in Main and history but cannot become Inbox marks; later notes stay Main-only", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(() => say("working"));
+  const clock = { t: Date.now() };
+  await withAttention({ exec, now: () => clock.t }, async ({ pivot, main, telemetry }) => {
+    const trigger = await pivot.messenger.emit({ text: "start kickoff work", addressed: false });
+    const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "kickoff work" });
+    await exec.whenCalls(1);
+    await pivot.core.progress({ ticketId, step: "inspect then verify" });
+    const latest = await latestOf(pivot, ticketId);
+    assert.equal(latest?.heartbeat, true);
+    const cards = await pivot.core.read({ kind: "tickets" });
+    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.heartbeat, true);
+    await main.whenRelays(1);
+    assert.match(main.relays()[0]!.body, /inspect then verify/);
+    const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.heartbeat, true, "Main history retains the kickoff Report");
+    const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+    assert.equal(seen.marks[ticketId]?.handled ?? null, null);
+    assert.equal(seen.marks[ticketId]?.seen ?? null, null);
+    clock.t += 180_000;
+    await pivot.core.progress({ ticketId, step: "inspection", note: "a partial result is ready" });
+    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
+    assert.equal((await pivot.core.inbox({ kind: "seen", ticketId })).marks[ticketId]?.handled ?? null, null);
+    await pivot.core.report({ ticketId, state: "ready", text: "finished first period" });
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "first period sealed");
+    await resume(pivot, ticketId, startThread);
+    await exec.whenCalls(2);
+    await assert.rejects(pivot.core.progress({ ticketId, step: "too soon after resume" }), /180 seconds remain/, "the interval survives the next Ticket period");
+    clock.t += 180_000;
+    await pivot.core.progress({ ticketId, step: "starting the follow-up" });
+    assert.ok((await latestOf(pivot, ticketId))!.seq! > 3, "the ticket-wide sequence does not restart at one");
+    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, true, "a resumed period gets its own kickoff despite the ticket-wide sequence");
+  });
+});
+
+test("notes and explicit progress before the first heartbeat never become arrivals", TEST_OPTIONS, async () => {
+  for (const first of ["note", "report"] as const) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, ticket }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      if (first === "note") await pivot.core.progress({ ticketId, step: "inspect", note: "the premise changed" });
+      else await pivot.core.report({ ticketId, state: "progress", text: "explicit progress" });
+      assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
+      // Explicit reports do not restart the heartbeat throttle; a note does. The classification is independent of it.
+      if (first === "report") {
+        await assert.rejects(pivot.core.progress({ ticketId, step: "first heartbeat after report" }), /180 seconds remain/);
+        const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+        assert.equal(seen.marks[ticketId]?.handled ?? null, null, "neither explicit progress nor heartbeat is an Inbox mark target");
+      }
+    });
+  }
+});
+
+test("progress questions retain their Report reference and Inbox marks while ordinary progress does not", TEST_OPTIONS, async () => {
+  for (const payload of [
+    { question: QUESTION },
+    { interview: { questions: [{ text: QUESTION, kind: "choice" as const, options: [{ key: "a", label: "A", result: "Use A" }, { key: "b", label: "B", result: "Use B" }] }] } },
+  ]) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, ticket }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      await pivot.core.report({ ticketId, state: "progress", text: "work continues; please decide", ...payload });
+      const view = await viewOf(pivot, ticketId);
+      assert.equal(view.status, "attention");
+      assert.equal(view.questions?.length, 1);
+      const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+      const report = entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report;
+      assert.ok(report?.interview, "both plain and choice questions expose a structured Interview");
+      const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+      assert.equal(seen.marks[ticketId]?.seen?.seq, view.latestReport?.seq);
+      assert.equal(seen.marks[ticketId]?.handled?.state, "progress", "question Reports remain valid mark targets");
+    });
+  }
+});
+
+test("IN1: a idle Report is handled by opening it, and only a result Report waits for 처리", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, telemetry } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the progress Report to be accepted");
+    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
     assert.deepEqual((await pivot.core.read({ kind: "inbox" })).marks[ticketId], undefined, "a Report nobody opened has no mark");
 
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
     const mark = seen.marks[ticketId];
-    assert.equal(mark?.handled?.how, "read", "opening a progress Report handled it");
+    assert.equal(mark?.handled?.how, "read", "opening a idle Report handled it");
     assert.equal(mark?.seen?.seq, 1);
     assert.equal(mark?.handled?.text, "halfway there", "the handled view keeps the summary");
 
@@ -34,7 +112,7 @@ test("IN1: a progress Report is handled by opening it, and only a result Report 
 
     const unread = await pivot.core.inbox({ kind: "unread", ticketId });
     assert.equal(unread.marks[ticketId]?.seen, null, "unread clears the opening");
-    assert.equal(unread.marks[ticketId]?.handled, null, "and returns a progress Report to the list with it");
+    assert.equal(unread.marks[ticketId]?.handled, null, "and returns a idle Report to the list with it");
   });
 });
 
@@ -64,7 +142,7 @@ test("IN2: a ready Report is read on opening and handled only by 처리; a reply
 });
 
 test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, async () => {
-  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "a question first", question: QUESTION }) : undefined));
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "a question first", question: QUESTION }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, telemetry } = world;
     const { ticketId } = await world.ticket();
@@ -89,11 +167,11 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
 });
 
 test("IN4: reading a Report that is not a result handles it and sends nothing to Main or the Executor", TEST_OPTIONS, async () => {
-  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry, main } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the progress Report to be accepted");
+    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
     await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
     const mainCalls = main.calls.length;
     const execCalls = exec.calls.length;
@@ -123,11 +201,11 @@ test("IN4: reading a Report that is not a result handles it and sends nothing to
 });
 
 test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while its period is open", TEST_OPTIONS, async () => {
-  const exec = execForQuestions(({ first }) => (first ? rep({ state: "progress", text: "halfway there" }) : undefined));
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the progress Report to be accepted");
+    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
     // Put the reading aside so the decision to handle it is the person's own, on a Report whose period is still open.
     await pivot.core.inbox({ kind: "seen", ticketId });
     await pivot.core.inbox({ kind: "unhandle", ticketId });
@@ -135,13 +213,33 @@ test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while
     const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "explicit" });
     assert.equal(handled.marks[ticketId]?.handled?.how, "explicit");
     await withTimeout(executor.whenDelivered(1), "the Executor's note");
-    assert.match(executor.deliveries[0]!.input, /handled your report \(progress\)/);
+    assert.match(executor.deliveries[0]!.input, /handled your report \(idle\)/);
     await withTimeout(pivot.probe.mainIdle(), "Main to read the note");
     const messages = await pivot.probe.mainMessages();
     assert.ok(
       messages.some((message) => message.role === "user" && message.text.includes("[inbox]")),
       "Main was told which Report was handled",
     );
+  });
+});
+
+test("IN5b: 확인함 handles a result Report quietly: nothing goes to Main or the Executor", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "ready", text: "the work is done" }) : undefined));
+  await withAttention({ exec }, async (world) => {
+    const { pivot, executor, telemetry, main } = world;
+    const { ticketId } = await world.ticket();
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete");
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    const mainCalls = main.calls.length;
+
+    const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "read" });
+    assert.equal(handled.marks[ticketId]?.handled?.how, "read", "the result Report left the list");
+    assert.equal(handled.marks[ticketId]?.seen?.seq, 1, "and counts as read");
+
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
+    assert.equal(main.calls.length, mainCalls, "Main made no turn for a note");
+    assert.deepEqual((await pivot.probe.mainMessages()).filter((message) => message.role === "user" && message.text.includes("[inbox]")), [], "Main was told nothing");
+    assert.equal(executor.deliveries.length, 0, "the Executor was handed nothing");
   });
 });
 

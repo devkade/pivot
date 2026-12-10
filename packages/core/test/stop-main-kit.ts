@@ -4,7 +4,7 @@ import { resultOf } from "./concurrent-kit.ts";
 import { mainForFollowUps } from "./follow-kit.ts";
 import { call, conversationOf, deferred, lastOf, observedTelemetry, parseTrigger, say, withTimeout, type Last, type ObservedTelemetry, type Scripted, type Started } from "./kit.ts";
 import { gatedExec, hooksOf, startStopPivot, stopExecutor, type GatedExec, type StopExecutor, type WorldOptions } from "./stop-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") + 2);
 

@@ -2,11 +2,38 @@
 // sanitizer: raw HTML is a token whose text React escapes, and every link and image is checked before it becomes one.
 // While an answer streams, only the open last block is lexed again; the blocks before it keep their raw text and their
 // element tree (the shape pi's web transcript uses).
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
 import { MermaidDiagram } from "./mermaid.tsx";
+import type { TicketFile } from "../state/types.ts";
+
+/** Local paths are resolved by the host, never by the browser or a file: URL. */
+export const MarkdownFiles = createContext<((path: string) => Promise<TicketFile>) | undefined>(undefined);
+
+function MarkdownImage({ href, alt, title }: { readonly href: string; readonly alt: string; readonly title?: string | null }) {
+  const read = useContext(MarkdownFiles);
+  const [loaded, setLoaded] = useState<{ href: string; src?: string; error?: string }>();
+  const local = href.startsWith("/") && !href.startsWith("//");
+  useEffect(() => {
+    if (!local || read === undefined) return;
+    let active = true;
+    read(href).then((file) => {
+      if (!active) return;
+      setLoaded(file.kind === "image" && file.data !== undefined && /^image\//.test(file.mime)
+        ? { href, src: `data:${file.mime};base64,${file.data}` }
+        : { href, error: "Not an image" });
+    }, (error: unknown) => {
+      if (active) setLoaded({ href, error: error instanceof Error ? error.message : String(error) });
+    });
+    return () => { active = false; };
+  }, [href, local, read]);
+  const source = local ? (loaded?.href === href ? loaded.src : undefined)
+    : /^(https?:\/\/|data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)(?:;|,))/i.test(href) ? href : undefined;
+  if (source === undefined) return <span className="image-note" title={loaded?.href === href ? loaded.error : undefined}>{alt || href}{local ? " (image unavailable or loading)" : ""}</span>;
+  return <a className="image-link" href={source} target="_blank" rel="noopener noreferrer"><img className="markdown-image" src={source} alt={alt} title={title ?? undefined} loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: "100%", height: "auto" }} /></a>;
+}
 
 type Block = { readonly raw: string; readonly token: Token };
 
@@ -441,14 +468,7 @@ function inlineOf(token: Token): ReactNode {
     }
     case "image": {
       const image = token as Tokens.Image;
-      const name = image.text || image.href;
-      return SAFE_LINK.test(image.href) ? (
-        <a className="image-link" href={image.href} target="_blank" rel="noopener noreferrer">
-          {name}
-        </a>
-      ) : (
-        name
-      );
+      return <MarkdownImage href={image.href} alt={image.text} title={image.title} />;
     }
     case "html":
       return (token as Tokens.HTML).raw;

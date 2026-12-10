@@ -1,0 +1,245 @@
+// A Report's cards stage choices; the shared chat composer answers one open question at a time. Only answering all
+// of the Report's questions handles it quietly. Cold links still read Main back, and ordinary follow-ups name the Report.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+
+const AT = 1_790_000_000_000;
+const CATALOG = "https://example.org/pivot/catalogs/interview/v1";
+
+let browser: Browser;
+before(async () => {
+  browser = await launchBrowser();
+});
+after(async () => {
+  await browser?.close();
+});
+
+type Option = { readonly key: string; readonly label: string; readonly result: string };
+type Question = { readonly id: string; readonly text: string; readonly required: boolean; readonly options?: readonly Option[] };
+
+const SCOPE: Question = {
+  id: "q1",
+  text: "74건만 볼까요, 전체 142건을 쓸까요?",
+  required: true,
+  options: [
+    { key: "a", label: "2024년 이후 74건", result: "최신 구조만 본문에" },
+    { key: "b", label: "전체 142건", result: "연도별로 묶어 본문에 모두" },
+  ],
+};
+const SINCE: Question = { id: "q2", text: "어느 해부터 셀까요?", required: true };
+/** The Interview a Report carries for `questions`, as the core's surface messages put it. */
+function interviewOf(questions: readonly Question[]) {
+  const surfaceId = "interview:T1:3";
+  return {
+    messages: [
+      { version: "1.0", createSurface: { surfaceId, catalogId: CATALOG } },
+      {
+        version: "1.0",
+        updateComponents: {
+          surfaceId,
+          components: [
+            { id: "root", component: "Interview", title: { "@path": "/content/title" }, children: [...questions.map((question) => question.id), "submit"] },
+            ...questions.map((question) => ({
+              id: question.id,
+              component: "Question",
+              questionId: question.id,
+              kind: question.options === undefined ? "text" : "choice",
+              text: { "@path": `/content/questions/${question.id}/text` },
+              ...(question.options === undefined ? {} : { options: { "@path": `/content/questions/${question.id}/options` }, selection: { "@path": `/draft/${question.id}` } }),
+              state: { "@path": `/state/${question.id}/state` },
+              blocking: true,
+              required: question.required,
+            })),
+            { id: "submit", component: "Submit", label: "답변 보내기", enabled: { "@path": "/state/canSubmit" } },
+          ],
+        },
+      },
+      {
+        version: "1.0",
+        updateDataModel: {
+          surfaceId,
+          path: "/",
+          value: {
+            content: { title: "본문에 사용할 자료 범위", questions: Object.fromEntries(questions.map((question) => [question.id, { text: question.text, ...(question.options === undefined ? {} : { options: question.options }) }])) },
+            records: { ticketId: "T1", state: "blocked", askedAt: AT, readAt: AT },
+            draft: Object.fromEntries(questions.map((question) => [question.id, ""])),
+            state: { ...Object.fromEntries(questions.map((question) => [question.id, { state: "open" }])), canSubmit: false },
+          },
+        },
+      },
+    ],
+  };
+}
+
+const ASK = { state: "blocked", text: "공개 자료 142건을 모았습니다. 범위를 정해 주세요.", receivedAt: AT, seq: 3 };
+const DOC = ".report-page[data-report-view='report:T1:3']";
+
+/** A console whose T1 asks `questions` in its Report #3, which sits in Main. */
+function asking(questions: readonly Question[], state = "blocked") {
+  const report = { ...ASK, state };
+  return startConsole({
+    tickets: [
+      {
+        ticketId: "T1",
+        title: "공개 자료 조사",
+        status: state === "progress" ? "attention" : "blocked",
+        updatedAt: AT,
+        latestReport: report,
+        questions: questions.map((question) => ({ id: question.id, text: question.text, blocking: state !== "progress", askedAt: AT, reportSeq: report.seq })),
+      },
+    ],
+    entries: {
+      main: [{ id: "r1", at: AT, kind: "report", text: `[report ticket T1] state: ${state}\n${ASK.text}`, report: { ...report, ticketId: "T1", interview: interviewOf(questions) } }],
+    },
+  });
+}
+
+/** Every quiet or explicit handle the page posts for T1, in order. */
+function handlesOf(page: Page): unknown[] {
+  const handles: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/inbox/T1/handle")) handles.push(request.postDataJSON());
+  });
+  return handles;
+}
+
+const answerBodies = (sent: readonly { readonly route: string; readonly body: unknown }[]) =>
+  sent.filter((each) => each.route === "answer").map((each) => each.body as { answers: readonly string[]; trigger: { text: string } });
+
+const viewports: readonly { viewport: Viewport; name: string }[] = [
+  { viewport: DESKTOP, name: "desktop" },
+  { viewport: PHONE, name: "phone" },
+];
+
+for (const { viewport, name } of viewports) {
+  test(`${name}: progress question opens from Inbox and its chat composer sends one answer at a time`, async () => {
+    const server = await asking([SCOPE, SINCE], "progress");
+    try {
+      const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
+      const handles = handlesOf(page);
+      try {
+        if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
+        await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
+        assert.match((await page.locator('.inbox-band').first().textContent()) ?? "", /정할 것1/);
+        await page.click('.inbox-report[data-inbox-report="T1"]');
+        await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
+        assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
+        assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);
+        assert.equal(await page.locator(".location-bar .report-handle").count(), 0);
+        await page.check(`${DOC} [data-interview-option="b"] input`);
+        await page.fill(`${DOC} .composer-input`, "부록에는 연도별로 묶어 주세요.");
+        assert.equal(answerBodies(server.sent).length, 0, "selecting only stages");
+        await page.click(`${DOC} .composer-send`);
+        await page.waitForFunction(() => document.querySelector('[data-interview-question="q1"]')?.textContent?.includes("답변함"));
+        assert.deepEqual(answerBodies(server.sent)[0]!.answers, ["q1"]);
+        assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 전체 142건 / 추가 의견: 부록에는 연도별로 묶어 주세요.");
+        assert.deepEqual(handles, [], "the other question keeps the Report open");
+        await page.focus(`${DOC} [data-interview-question="q2"]`);
+        await page.fill(`${DOC} .composer-input`, "2019년부터");
+        await page.press(`${DOC} .composer-input`, "Enter");
+        await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · Main에 확인 알림 없음");
+        assert.deepEqual(answerBodies(server.sent).map((body) => body.answers), [["q1"], ["q2"]]);
+        assert.equal(answerBodies(server.sent)[1]!.trigger.text, "2019년부터");
+        assert.equal(server.sent.some((each) => each.route === "say"), false);
+        assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } });
+      } finally { await context.close(); }
+    } finally { await server.close(); }
+  });
+}
+
+test("a Report choice can be declined with its comment in chat", async () => {
+  const server = await asking([SCOPE]);
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, PHONE);
+    try {
+      await page.waitForSelector(`${DOC} [data-interview-option=""] input`);
+      await page.check(`${DOC} [data-interview-option=""] input`);
+      await page.fill(`${DOC} .composer-input`, "다른 범위를 제안합니다");
+      await page.click(`${DOC} .composer-send`);
+      await page.waitForSelector(`${DOC} .interview-card[data-interview-state="sent"]`);
+      assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 선택 안함 / 추가 의견: 다른 범위를 제안합니다");
+    } finally { await context.close(); }
+  } finally { await server.close(); }
+});
+
+test("a staged question cannot redirect a different Report's follow-up, and survives returning to its own Report", async () => {
+  const older = { state: "ready", text: "Earlier report", receivedAt: AT - 10_000, seq: 1 };
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Two reports", status: "blocked", updatedAt: AT, latestReport: ASK, questions: [{ id: SCOPE.id, text: SCOPE.text, blocking: true, askedAt: AT }] }],
+    entries: { main: [
+      { id: "r0", at: older.receivedAt, kind: "report", report: { ...older, ticketId: "T1" } },
+      { id: "r1", at: AT, kind: "report", report: { ...ASK, ticketId: "T1", interview: interviewOf([SCOPE]) } },
+    ] },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, DESKTOP);
+    try {
+      await page.check(`${DOC} [data-interview-option="b"] input`);
+      await page.evaluate(() => { location.hash = "#/report/T1/1"; });
+      const other = ".report-page[data-report-view='report:T1:1']";
+      await page.fill(`${other} .composer-input`, "Follow up on the earlier report");
+      await page.press(`${other} .composer-input`, "Enter");
+      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent?.startsWith("후속 요청 → Main") === true);
+      assert.equal(answerBodies(server.sent).length, 0, "the staged question is not answered from another Report");
+      assert.deepEqual(server.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text), ["About Ticket T1, Report #1:\nFollow up on the earlier report"]);
+      await page.evaluate(() => { location.hash = "#/report/T1/3"; });
+      await page.click(`${DOC} .composer-send`);
+      await page.waitForSelector(`${DOC} .interview-card[data-interview-state="sent"]`);
+      assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 전체 142건");
+    } finally { await context.close(); }
+  } finally { await server.close(); }
+});
+
+test("a link to an older Report opened cold reads Main back until the Report is in, and its follow-up names that Report", async () => {
+  const older = { state: "ready", text: "첫 번째 보고: 초안을 올렸습니다.", receivedAt: AT - 10_000, seq: 1 };
+  const latest = { state: "ready", text: "두 번째 보고: 최종본을 올렸습니다.", receivedAt: AT, seq: 2 };
+  const fillers = Array.from({ length: 80 }, (_, index) => ({ id: `f${index}`, at: AT - 9_000 + index, kind: "assistant", text: `filler ${index}` }));
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "보고서 두 편", status: "completed", updatedAt: AT, latestReport: latest }],
+    entries: {
+      main: [
+        { id: "r1", at: older.receivedAt, kind: "report", text: `[report ticket T1] state: ready\n${older.text}`, report: { ...older, ticketId: "T1" } },
+        ...fillers,
+        { id: "r2", at: latest.receivedAt, kind: "report", text: `[report ticket T1] state: ready\n${latest.text}`, report: { ...latest, ticketId: "T1" } },
+      ],
+    },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, DESKTOP);
+    try {
+      const doc = ".report-page[data-report-view='report:T1:1']";
+      // Reload with history held at the browser boundary to exercise the always-mounted cold composer.
+      let releaseHistory!: () => void;
+      const historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
+      await page.route("**/api/history?**", async (route) => {
+        await historyGate;
+        await route.continue();
+      });
+      try {
+        await page.reload();
+        await page.waitForSelector(`${doc} .report-missing`);
+        await page.fill(`${doc} .composer-input`, "초안의 표도 최종본에 넣어 주세요");
+        assert.equal(await page.isDisabled(`${doc} .composer-send`), true);
+        await page.press(`${doc} .composer-input`, "Enter");
+        assert.equal(server.sent.some((each) => each.route === "say"), false);
+        assert.equal(await page.inputValue(`${doc} .composer-input`), "초안의 표도 최종본에 넣어 주세요");
+      } finally { releaseHistory(); }
+      await page.waitForSelector(`${doc} .report-body`);
+      await page.waitForFunction((selector) => !(document.querySelector(selector) as HTMLButtonElement | null)?.disabled, `${doc} .composer-send`);
+      assert.match((await page.textContent(`${doc} .report-body`)) ?? "", /첫 번째 보고/, "the older Report is read back from Main's history");
+      assert.equal(await page.locator(`${doc} .report-missing`).count(), 0, "and the document no longer says it is loading");
+
+      await page.fill(`${doc} .center-composer .composer-input`, "초안의 표도 최종본에 넣어 주세요");
+      await page.press(`${doc} .center-composer .composer-input`, "Enter");
+      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent?.startsWith("후속 요청 → Main") === true);
+      const says = server.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text);
+      assert.deepEqual(says, ["About Ticket T1, Report #1:\n초안의 표도 최종본에 넣어 주세요"], "Main reads which of the Ticket's two Reports is followed up");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
+});

@@ -16,8 +16,8 @@ import { deliverJobEnd } from "./deliver.ts";
 import { InboxMarksDoc, TicketStateDoc, type InboxMarkState, type StoredReport, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { endedOf, findTicketIn, inputOf, resultOf, type TicketRecord } from "./ticket-lookup.ts";
+import { shownIn } from "./ticket-names.ts";
+import { endedOf, findTicketIn, resultOf, type TicketRecord } from "./ticket-lookup.ts";
 
 // The Report states that end a period: only these wait for the explicit 처리. Every other state is news, and opening it is
 // all the handling it needs.
@@ -45,6 +45,8 @@ function latestOf(record: TicketRecord, state: TicketStateValue | undefined): La
   if (result !== undefined) return { state: result.state, text: result.text, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) };
   const latest: StoredReport | null | undefined = state?.latestReport;
   if (latest === undefined || latest === null) return undefined;
+  // Progress without a question is Main-only; asking while work continues still has a Report surface.
+  if (latest.state === "progress" && !latest.question?.trim() && latest.interview === undefined) return undefined;
   return { state: latest.state as ReportState, text: latest.text, receivedAt: latest.receivedAt, ...(latest.seq === undefined ? {} : { seq: latest.seq }) };
 }
 
@@ -65,7 +67,7 @@ function checked(action: InboxAction): InboxAction {
     case "seen":
       return action;
     case "handle":
-      if (action.how !== "explicit" && action.how !== "reply") throw invalid('how must be "explicit" or "reply"');
+      if (action.how !== "read" && action.how !== "explicit" && action.how !== "reply") throw invalid('how must be "read", "explicit" or "reply"');
       return action;
     case "unhandle":
     case "unread":
@@ -95,11 +97,10 @@ type Handled = {
   readonly seq?: number;
 };
 
-function handledOf(ticketId: TicketId, record: TicketRecord, report: LatestReport, how: InboxHow): Handled {
-  const input = inputOf(record);
+function handledOf(ticketId: TicketId, displayId: string, report: LatestReport, how: InboxHow): Handled {
   return {
     ticketId,
-    displayId: displayIdOf(ticketId, slugOfTicket(input)),
+    displayId,
     state: report.state,
     text: report.text,
     how,
@@ -192,7 +193,7 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         // for news it took no part in, and a note to the Executor wakes a run that had reported and stopped, which reports
         // again and refreshes the Inbox for the next reading to wake it once more.
         if (applied.handled === undefined || applied.handled === "read") return undefined;
-        const note = handledOf(action.ticketId, record, latest, applied.handled);
+        const note = handledOf(action.ticketId, await shownIn(tx, action.ticketId), latest, applied.handled);
         await rt.root.admit(tx, {
           type: "input",
           content: noteToMain(note),

@@ -1,8 +1,21 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
-/** The views a person can open: Main, All, one Ticket, or the job list as a body tab. */
-export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "jobs" } | { readonly kind: "ticket"; readonly id: string };
+/**
+ * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
+ * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its
+ * place in that Ticket's count, which the core never repeats.
+ */
+export type View =
+  | { readonly kind: "main" }
+  | { readonly kind: "all" }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "new" }
+  | { readonly kind: "ticket"; readonly id: string }
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
+
+/** Tab-local metadata, independent of the view's route and identity. */
+export type Tab = View & { readonly pinned?: boolean };
 
 /** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
 export type Theme = "system" | "light" | "dark";
@@ -99,6 +112,7 @@ export interface Entry {
   readonly usage?: Usage;
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
   readonly report?: {
+    readonly heartbeat?: boolean;
     readonly state: string;
     readonly text: string;
     readonly evidence?: string;
@@ -121,6 +135,7 @@ export interface Entry {
 
 export interface Question {
   readonly id?: string;
+  readonly reportSeq?: number;
   readonly text?: string;
   readonly blocking?: boolean;
   readonly askedAt: number;
@@ -151,12 +166,13 @@ export interface InboxMarks {
 /** One Ticket as `/api/tickets` lists it. */
 export interface Ticket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly title?: string;
   readonly model?: { readonly provider: string; readonly model: string };
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   readonly questions?: readonly Question[];
 }
 

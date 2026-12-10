@@ -4,12 +4,13 @@
 import { Fragment, type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import { type Actions, currentCatalogueModel, destinationOf } from "../state/actions/index.ts";
+import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
-import { modKey } from "./shortcuts.ts";
+import { Icon } from "./icons.tsx";
+import { answerChoiceKey, answeringQuestion } from "../state/actions/answer.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -195,6 +196,8 @@ function AgentBar({ view, agent, open, actions }: { view: View; agent: Agent | u
   );
 }
 
+// v29p's one composer (.cmp): who it goes to and what rides along sit inside the box as chips, the arrow sends, and the
+// line under the field says how. Main's own composer has no chips: its place says where it sends.
 function Destination({ view, inputId, input, actions, state }: {
   view: View;
   inputId: string;
@@ -207,78 +210,116 @@ function Destination({ view, inputId, input, actions, state }: {
   const to = destinationOf(state, view);
   const sending = state.sending.has(key);
   const slash = useCommandMenu(view, key, input);
+  const chips = view.kind === "report";
+  const ticket = ticketOf(state, view);
+  const question = answeringQuestion(state, view);
+  const choice = ticket && question?.id ? state.answerChoices.get(answerChoiceKey(ticket.ticketId, question.id)) : undefined;
+  const hasQuestions = (ticket?.questions?.length ?? 0) > 0;
+  const recipient = question ? "ticket" : to.to;
+  const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
+  // The recipient pill shares the model toolbar on both shells, leaving the writing row clear. A transparent native select
+  // retains the platform's picker and keyboard behavior while the visible face matches the other compact controls.
   return (
-    <div className="composer-frame relative mx-auto my-0 w-full max-w-184 rounded-lg bg-paper [box-shadow:inset_0_0_0_1px_var(--soft)]">
+    <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1">
       {slash.menu}
-      <label className="composer-label block px-3 pt-2 text-xs text-mute" htmlFor={inputId}>{to.label}</label>
-      <p className="composer-note m-0 px-3 pt-0.5 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
-      <textarea
-        ref={input}
-        className="composer-input block max-h-80 w-full resize-none overflow-y-auto border-none bg-transparent px-3 py-1 text-base leading-[1.5] text-ink focus:outline-none phone:text-[16px]"
-        id={inputId}
-        rows={1}
-        placeholder={to.placeholder}
-        readOnly={sending}
-        {...slash.field}
-        onInput={({ currentTarget }) => {
-          autosize(currentTarget);
-          actions.setDraft(view, currentTarget.value);
-          slash.onText(currentTarget.value);
-        }}
-        onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
-      />
-      <div className="composer-foot flex items-center gap-2 pb-2 pr-1 pl-2">
-        <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
-        <button
-          type="button"
-          className={cx("target-chip flex-none whitespace-nowrap rounded-sm border border-soft px-2 text-mute [&:hover:enabled]:text-ink disabled:border-dashed", mono)}
-          hidden={view.kind !== "ticket"}
-          disabled={!to.switchable}
-          title={to.switchable ? `누르면 ${to.to === "ticket" ? "Main" : "이 Ticket의 Executor"}에게 보냅니다` : ""}
-          onClick={() => actions.toggleTarget(view)}
-        >
-          {to.chip}
-        </button>
-        <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono)}>{state.errors.get(key)}</span>
-        <button
-          type="button"
-          className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink phone:hidden desktop:[.frame[data-narrow=true]>.mainbar_&]:hidden", mono)}
-          title="모든 단축키"
-          onClick={() => actions.setSheetOpen(true)}
-        >
-          {`${slash.escapeStops ? "esc 중지 \u00b7 " : ""}\u21b5 ${to.hint} 보내기 \u00b7 ${modKey()}\u21e7/ 단축키`}
-        </button>
+      <label className="composer-label sr-only" htmlFor={inputId}>{question ? "이 Ticket의 Executor에게" : to.label}</label>
+      {chips && !question ? (
+        <div className="composer-head flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={cx("target-chip composer-to rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 font-medium text-brand disabled:cursor-default", "[&:hover:enabled]:bg-[color-mix(in_oklch,var(--brand)_22%,transparent)]")}
+            disabled={!to.switchable}
+            title={to.switchable ? `누르면 ${to.to === "ticket" ? "Main" : "이 Ticket의 Executor"}에게 보냅니다` : ""}
+            onClick={() => actions.toggleTarget(view)}
+          >
+            {to.chip}
+          </button>
+          {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${ticketOf(state, view)?.displayId ?? "Ticket"} · Report #${view.seq}`}</span> : null}
+        </div>
+      ) : null}
+      <p className="composer-note m-0 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
+      <div className="cmp-row flex items-end gap-1">
+        <textarea
+          ref={input}
+          className="composer-input block max-h-80 min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-0.5 py-1 text-sm leading-5 text-ink placeholder:text-faint focus:outline-none phone:max-h-40"
+          id={inputId}
+          rows={1}
+          aria-describedby={view.kind === "report" && !question ? `${inputId}-ref` : undefined}
+          placeholder={view.kind === "report" && question ? "메시지를 입력하세요" : to.placeholder}
+          readOnly={sending}
+          {...slash.field}
+          onInput={({ currentTarget }) => {
+            autosize(currentTarget);
+            actions.setDraft(view, currentTarget.value);
+            slash.onText(currentTarget.value);
+          }}
+          onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
+        />
         <button
           type="submit"
-          className={cx("composer-send ml-auto size-7 flex-none rounded-sm bg-brand text-base text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className={cx("composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
           title="보내기"
           aria-label="보내기"
-          disabled={sending}
+          disabled={sending || (view.kind === "report" && reportRefOf(state, view) === undefined) || (question !== undefined && choice === undefined && actions.draftOf(view).trim() === "")}
         >
-          {"\u2191"}
+          <Icon name="arrow-up" size={16} />
         </button>
+      </div>
+      <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
+        {view.kind === "ticket" || (view.kind === "report" && hasQuestions) ? (
+          <label className="composer-recipient relative flex h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus">
+            <span aria-hidden="true">{recipient === "ticket" ? "Executor" : "Main"}</span>
+            <span aria-hidden="true">⌄</span>
+            <select
+              className="recipient-select absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+              aria-label="받는 대상"
+              value={recipientMode}
+              disabled={view.kind === "ticket" && !to.switchable}
+              onChange={({ currentTarget }) => {
+                const mode = currentTarget.value;
+                if (ticket && hasQuestions) actions.selectAnswer(ticket.ticketId, mode === "ticket" ? undefined : null);
+                const target = mode === "main" ? "main" : "ticket";
+                if (view.kind === "ticket" && target !== to.to) actions.toggleTarget(view);
+              }}
+            >
+              <option value="ticket">Executor</option>
+              {view.kind === "ticket" && hasQuestions ? <option value="ticket-message">Executor · 일반 메시지</option> : null}
+              <option value="main">Main</option>
+            </select>
+          </label>
+        ) : null}
+        <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
+        <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
+          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
+        </button>
+        <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono, view.kind === "ticket" && "phone:order-last phone:basis-full phone:empty:hidden")}>{state.errors.get(key)}</span>
       </div>
     </div>
   );
 }
 
-export function Composer({ view }: { view: View }) {
+/**
+ * Main's composer, or a Ticket's and a Report's. The frame is as wide as the transcript column above it (`max-w-184`,
+ * the reading column's 736 px), so the field and the messages it answers line up edge to edge in every tab.
+ */
+export function Composer({ view }: { readonly view: View }) {
   const key = viewKey(view);
   // The label follows the Ticket's status: an ended Ticket's says that sending reopens it.
-  const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
+  const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "report" ? [["conversation", viewKey({ kind: "main" })] as const] : []), ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
   const input = useDraft(view, key, actions, state);
   // Each input has its own id so its label names it however many composers the shell places.
   const inputId = `composer-input-${useId()}`;
   return (
     <form
-      className="composer flex flex-col bg-paper px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:border-t phone:border-hair"
+      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:pt-1 phone:pb-[calc(4px+env(safe-area-inset-bottom))]"
       data-view={key}
       hidden={view.kind === "all"}
       onSubmit={async (event) => {
         event.preventDefault();
         const node = input.current;
         if (!node) return;
-        await actions.send(view, node.value);
+        if (answeringQuestion(state, view)) await actions.sendAnswer(view, node.value);
+        else await actions.send(view, node.value);
         node.focus();
       }}
     >

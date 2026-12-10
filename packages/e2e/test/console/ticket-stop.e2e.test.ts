@@ -49,7 +49,8 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
       assert.equal(await page.isVisible(head), false, "the head above the transcript is gone");
       assert.equal(await page.isVisible(".ticket-stop"), false, "nothing left to stop");
       assert.equal(await page.textContent(".status-line"), "Ticket을 중지했습니다");
-      if (name === "phone") await page.click(".phone-list-toggle");
+      if (name === "phone") await page.click(".drawer-left-toggle");
+      await page.click(".left-tickets");
       const finished = page.locator(".nav-section-toggle:visible");
       if ((await finished.getAttribute("aria-expanded")) !== "true") await finished.click();
       const row = `.nav-item:visible[aria-label^="${id === "T1" ? "Fix the build" : "Write the notes"}, "]`;

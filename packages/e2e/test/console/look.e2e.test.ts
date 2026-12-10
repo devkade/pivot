@@ -49,10 +49,20 @@ before(async () => {
   server = await startConsole({
     tickets: [
       { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: at(7) },
-      { ticketId: "T3", title: "Write the release notes", status: "blocked", updatedAt: at(2) },
+      { ticketId: "T3", title: "Write the release notes", status: "blocked", updatedAt: at(2), questions: [{ id: "q1", text: "Which release?", blocking: true, askedAt: at(2) }] },
       { ticketId: "T2", title: "An earlier report", status: "completed", updatedAt: T0 - 86_400_000 },
     ],
-    entries: { main: mainEntries, T1: ticketEntries },
+    entries: { main: [...mainEntries,
+      { id: "r1", at: at(19), kind: "report", text: "Report: Build ready", report: { ticketId: "T1", seq: 1, receivedAt: at(19), state: "ready", text: "The build passes.\n\n- Lockfile pinned\n- Tests passed" } },
+      { id: "r2", at: at(20), kind: "report", text: "Report: Which release?", report: { ticketId: "T3", seq: 2, receivedAt: at(20), state: "blocked", text: "Choose the release for the notes.", interview: { messages: [
+        { version: "1.0", createSurface: { surfaceId: "interview:T3:2", catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
+        { version: "1.0", updateComponents: { surfaceId: "interview:T3:2", components: [
+          { id: "root", component: "Interview", children: ["q1"] },
+          { id: "q1", component: "Question", questionId: "q1", kind: "choice", text: "Which release?", options: [{ key: "stable", label: "Stable release", result: "Publish stable notes", recommended: true }, { key: "next", label: "Next release", result: "Keep as draft" }], state: "open", required: true },
+        ] } },
+        { version: "1.0", updateDataModel: { surfaceId: "interview:T3:2", path: "/", value: {} } },
+      ] } } },
+    ], T1: ticketEntries },
   });
   browser = await launchBrowser();
 });
@@ -98,16 +108,30 @@ async function measure(page: Page, rules: LookRules, state: string, least = { te
 
 for (const [viewport, rules] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width} wide, ${colorScheme}: every rule holds with a Ticket open, its list, and settings`, async () => {
+    test(`${viewport.width} wide, ${colorScheme}: every rule holds in Ticket, Inbox, Tickets, Report, question, Main drawer and settings`, async () => {
       const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
       try {
         await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
         const phone = viewport.width <= 720;
         const found = await measure(page, rules, "a Ticket open");
+        if (phone) await page.click(".drawer-left-toggle");
+        found.push(...(await measure(page, rules, "Inbox sidebar")));
+        await page.click(".left-tickets");
+        found.push(...(await measure(page, rules, "Tickets sidebar")));
+        if (phone) await page.click('.nav-item:has-text("Fix the build")');
+        for (const [ticket, seq, state] of [["T1", 1, "Report document"], ["T3", 2, "question document"]] as const) {
+          await page.goto(`${server.url}#/report/${ticket}/${seq}`);
+          await page.waitForSelector(".report-page .report-body");
+          if (ticket === "T3") {
+            await page.waitForSelector(".interview-question");
+            await page.check('[data-interview-option="stable"] input');
+          }
+          found.push(...(await measure(page, rules, state)));
+        }
         if (phone) {
-          await page.click(".phone-list-toggle");
-          found.push(...(await measure(page, rules, "the list")));
-          await page.click('.nav-item:has-text("Fix the build")');
+          await page.click(".drawer-right-toggle");
+          found.push(...(await measure(page, rules, "Main drawer")));
+          await page.keyboard.press("Escape");
         }
         await page.keyboard.press("Control+Comma");
         await page.waitForSelector(".settings-page");
@@ -152,7 +176,7 @@ for (const [viewport, rules] of SIZES) {
     try {
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
-      assert.equal(await page.evaluate(() => document.activeElement?.closest("main") !== null), true);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest("main, .phone-item") !== null), true);
     } finally {
       await context.close();
     }
@@ -178,12 +202,12 @@ async function columnEdges(page: Page, view: string) {
 }
 
 for (const [viewport] of SIZES.slice(0, 3)) {
-  test(`${viewport.width} wide: the transcript column has the composer's width and edges, in Main and in a Ticket, with or without scrollbars`, async () => {
+  test(`${viewport.width} wide: the transcript and composer fit their reading column, in Main and in a Ticket, with or without scrollbars`, async () => {
     const found: string[] = [];
     const compare = async (page: Page, view: string, state: string) => {
       const { transcript, composer, sideways, gutter } = await columnEdges(page, view);
       assert.ok(transcript && composer, `${state}: both drawn`);
-      if (Math.abs(transcript.left - composer.left) > 0.5 || Math.abs(transcript.right - composer.right) > 0.5) {
+      if (transcript.left > composer.left + 0.5 || transcript.right < composer.right - 0.5) {
         found.push(`${state}: transcript ${transcript.left}..${transcript.right}, composer ${composer.left}..${composer.right}`);
       }
       if (sideways > 0) found.push(`${state}: the transcript scrolls ${sideways} px sideways`);
@@ -198,9 +222,10 @@ for (const [viewport] of SIZES.slice(0, 3)) {
           const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
           const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
           try {
-            await page.waitForSelector(`.conv[data-view="${view}"] .conv-rows .row`);
+            if (view === "main" && viewport.width <= 720) await page.click(".drawer-right-toggle");
+            await page.locator(`.conv[data-view="${view}"] .conv-rows .row`).last().waitFor();
             await compare(page, view, `${state} ${view}`);
-            // Main enlarged over the body is wider than the column's cap, so the cap is measured too.
+            // Main can widen within its sidebar.
             if (view === "main" && viewport.width > 720) {
               await page.click(".mainbar-wide");
               await compare(page, view, `${state} Main enlarged`);
@@ -217,7 +242,7 @@ for (const [viewport] of SIZES.slice(0, 3)) {
   });
 }
 
-test("1280 wide: the Ticket's send ends its bottom row 16 px from the pane edge, as Main's does", async () => {
+test("1280 wide: the Ticket's send ends its bottom row 20 px from the pane edge, as Main's does", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
     try {
@@ -244,7 +269,7 @@ test("1280 wide: the Ticket's send ends its bottom row 16 px from the pane edge,
       for (const [view, box] of Object.entries(placed)) {
         assert.ok(box, `${colorScheme} ${view}: measured`);
         assert.equal(box.size, "28x28", `${colorScheme} ${view}: the send is the decided 28 px`);
-        assert.equal(box.inset, 16, `${colorScheme} ${view}: the send is 16 px from the pane edge`);
+        assert.equal(box.inset, 20, `${colorScheme} ${view}: the send is 20 px from the pane edge`);
         assert.equal(box.radius, "12px", `${colorScheme} ${view}: the composer is one 12 px shell`);
         assert.equal(box.past, 0, `${colorScheme} ${view}: nothing in the bottom row reaches past the send`);
       }

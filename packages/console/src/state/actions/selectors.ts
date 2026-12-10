@@ -1,8 +1,9 @@
 // What the actions and the parts read out of the state: a view's entries, its Ticket, where its composer sends.
 
 import { destination, type Destination } from "./destination.ts";
-import { openTickets, type State, viewKey } from "../store.ts";
-import type { Agent, CatalogueItem, ConversationState, Entry, StreamingAnswer, Ticket, TicketDetail, View } from "../types.ts";
+import { reportEntryOf } from "../inbox.ts";
+import { MAIN, openTickets, type State, viewKey } from "../store.ts";
+import type { Agent, CatalogueItem, ConversationState, Entry, InboxReportRef, StreamingAnswer, Ticket, TicketDetail, View } from "../types.ts";
 
 export const roleOfView = (view: View): "main" | "executor" => (view.kind === "main" ? "main" : "executor");
 
@@ -25,16 +26,17 @@ export function conversationIn(state: State, view: View): ConversationState {
  * it leaves Main's out, because Main's conversation has one place and All is not it.
  */
 export function entriesOfView(state: State, view: View): Entry[] {
-  if (view.kind === "jobs") return [];
+  // A Report's document draws its one entry (`reportEntry`), not a conversation.
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
   return openTickets(state.tickets)
-    .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
+    .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: ticket.displayId ?? "Ticket", role: "executor" })))
     .sort((a, b) => a.at - b.at);
 }
 
 /** The answer each conversation of a view is writing now; All tags each with its Ticket, oldest first. */
 export function partialsOfView(state: State, view: View): { readonly partial: StreamingAnswer; readonly tag?: string }[] {
-  if (view.kind === "jobs") return [];
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
   if (view.kind !== "all") {
     const partial = state.conversations.get(viewKey(view))?.partial;
     return partial === undefined ? [] : [{ partial }];
@@ -42,14 +44,40 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
   return openTickets(state.tickets)
     .flatMap((ticket) => {
       const partial = state.conversations.get(viewKey({ kind: "ticket", id: ticket.ticketId }))?.partial;
-      return partial === undefined ? [] : [{ partial, tag: `T-${ticket.ticketId}` }];
+      return partial === undefined ? [] : [{ partial, tag: ticket.displayId ?? "Ticket" }];
     })
     .sort((a, b) => a.partial.since - b.partial.since || (a.tag ?? "").localeCompare(b.tag ?? ""));
 }
 
-/** The views whose conversations a view reads: All reads the open Tickets, any other view its own. */
+/** The views whose conversations a view reads: All reads the open Tickets, a Report Main, where the core admitted it, a new tab nothing, and any other view its own. */
 export const conversationsOf = (state: State, view: View): View[] =>
-  view.kind === "jobs" ? [] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+  view.kind === "jobs" || view.kind === "new" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+
+/** The Main entry that holds the Report a Report view names, or `undefined` while Main has not been read back to it. */
+export const reportEntry = (state: State, view: View & { kind: "report" }): Entry | undefined =>
+  reportEntryOf(sortedEntries(conversationIn(state, MAIN)), { ticketId: view.ticketId, seq: view.seq, receivedAt: 0 });
+
+/**
+ * The mark a Report view names: its place in the count, and the time the core accepted it, read from Main's card or
+ * else from the Ticket's newest Report. `undefined` while neither is on the page: nothing can be marked or shown yet.
+ */
+export function reportRefOf(state: State, view: View & { kind: "report" }): InboxReportRef | undefined {
+  const receivedAt = reportEntry(state, view)?.report?.receivedAt;
+  if (receivedAt !== undefined) return { seq: view.seq, receivedAt };
+  const ticket = ticketOf(state, view);
+  const latest = ticket?.latestReport;
+  return latest?.seq === view.seq && (latest.state !== "progress" || ticket?.questions?.some((question) => question.reportSeq === view.seq) === true) ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
+}
+
+/** Only ordinary progress documents are disposable; question and unknown Reports are kept conservatively. */
+export function isOrdinaryProgress(state: State, view: View): boolean {
+  if (view.kind !== "report") return false;
+  const entry = reportEntry(state, view);
+  if (entry?.report?.interview !== undefined || /^question\s/mu.test(entry?.text ?? "")) return false;
+  const ticket = ticketOf(state, view);
+  if ((ticket?.questions?.length ?? 0) > 0) return false;
+  return entry?.report?.state === "progress";
+}
 
 function prefixed<T>(map: ReadonlyMap<string, T>, view: View): Map<string, T> {
   const prefix = `${viewKey(view)}:`;
@@ -66,14 +94,15 @@ export const targetOf = (state: State, view: View): "ticket" | "main" => (view.k
 
 /**
  * The Ticket a view names, as the list holds it, or else as it was read on its own (`loadTicket`): the list's page
- * holds only the newest Tickets, and an older one opened by a link or a kept tab is still that Ticket. `undefined` for
- * a view that is not a Ticket, one not read yet, or one whose read failed.
+ * holds only the newest Tickets, and an older one opened by a link or a kept tab is still that Ticket. A Report view
+ * names the Ticket that sent it. `undefined` for any other view, one not read yet, or one whose read failed.
  */
 export function ticketOf(state: State, view: View): Ticket | TicketDetail | undefined {
-  if (view.kind !== "ticket") return undefined;
-  const listed = state.tickets.find((ticket) => ticket.ticketId === view.id);
+  const id = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
+  if (id === undefined) return undefined;
+  const listed = state.tickets.find((ticket) => ticket.ticketId === id);
   if (listed !== undefined) return listed;
-  const read = state.ticketViews.get(view.id);
+  const read = state.ticketViews.get(id);
   return read === undefined || "error" in read ? undefined : read;
 }
 
@@ -86,6 +115,15 @@ export function currentCatalogueModel(agent: Agent | undefined): CatalogueItem |
   return agent?.catalogue.items.find((item) => item.provider === settings?.model?.provider && item.model === settings?.model?.model);
 }
 
-/** The open view's name: Main, All or the Ticket's title (a Ticket past the list's page by the read of its own). */
-export const titleOf = (state: State, view: View): string =>
-  view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : ticketOf(state, view)?.title || view.id;
+/** The open view's name: Main, All, a new tab, the Ticket's title (a Ticket past the list's page by the read of its own), or a Report's Ticket. */
+export function titleOf(state: State, view: View): string {
+  if (view.kind === "report") {
+    const ticket = ticketOf(state, view);
+    return `Report · ${ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report"}`;
+  }
+  if (view.kind === "ticket") {
+    const ticket = ticketOf(state, view);
+    return ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report";
+  }
+  return view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : "새 탭";
+}

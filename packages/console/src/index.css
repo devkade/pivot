@@ -3,7 +3,7 @@
    inside the focused control, so no scrolling parent clips it and no shadow hides it. Red means an error or a stall
    and nothing else. packages/e2e/test/console/look.e2e.test.ts measures every rule here at 1440, 1280 and 390 wide.
 
-   The values live in `:root`, as custom properties the light and dark sets and the phone's larger step redefine, and
+   The values live in `:root`, as custom properties the light and dark sets and the phone's compact scale redefine, and
    `@theme inline` hands them to Tailwind as tokens: `bg-paper`, `text-ink`, `border-hair`, `text-xs` (the five type
    steps are xs, sm, base, lg, xl), `rounded-md`, `font-mono`. Components are styled with utilities; this file holds only
    what a utility cannot say. Tailwind's Preflight is left out on purpose: the page was written against the browser's
@@ -95,10 +95,19 @@
   --chart-6: oklch(0.72 0.1 205);
   --selection: oklch(0.255 0.006 270);
 }
-/* A phone reads at arm's length and is pressed with a thumb: one step larger, and a finger's target. */
+/* Compact phone typography, without shrinking thumb targets. Fields stay 16 px below to avoid focus zoom. */
 @media (max-width: 720px) {
-  :root { --fs-1: 13px; --fs-2: 15px; --fs-3: 16px; --fs-4: 20px; --fs-5: 24px; --target: 44px; }
+  :root { --fs-1: 11px; --fs-2: 13px; --fs-3: 15px; --fs-4: 19px; --fs-5: 22px; --target: 44px; }
 }
+
+/* Keep density changes at the phone boundary: shared drawer/list and transcript components keep their structure.
+   The unlayered target rule still keeps every control at least 44 px. */
+[data-shell="phone"] :is(.lview-h, .rhead) { padding: 4px 8px; }
+[data-shell="phone"] :is(.lscroll, .lsearch, .lfoot) { padding-bottom: 4px; }
+[data-shell="phone"] .conv-column { gap: 8px; padding-top: 12px; padding-bottom: 16px; }
+[data-shell="phone"] .conv-rows > :is(.row.user, .row.assistant, .row.report) { margin-top: 8px; }
+[data-shell="phone"] .bubble { padding: 4px 8px; }
+[data-shell="phone"] .tab-label { padding-left: 4px; }
 
 @theme inline {
   --color-paper: var(--paper);
@@ -140,6 +149,7 @@
   --animate-spin-slow: spin 1.6s linear infinite;
   --animate-spin-fast: spin 1s linear infinite;
   --animate-fade-in: fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-toast: toast 5s ease forwards;
 }
 
 @layer base {
@@ -182,6 +192,8 @@
    under way (a running tool's spinner); a state that merely holds (working, down) is a colour, never a pulse. */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* The status toast shows for a few seconds, then gets out of the way; its words stay in the live region. */
+@keyframes toast { 0% { opacity: 0; transform: translateY(-4px); } 4%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
@@ -347,6 +359,18 @@
 .sh__token--number { color: var(--code-number); }
 .sh__token--comment { color: var(--faint); font-style: italic; }
 .sh__token--function, .sh__token--class { color: var(--brand); }
+
+/* Left sidebar tabs, split divider and drag targets; phone sizing stays in the existing frame rules. */
+.left-layout-tab { display: flex; width: auto; gap: 4px; padding-inline: 4px; }
+.left-layout-tab[aria-selected="true"] { background: var(--selection); color: var(--ink); }
+.left-tab-row { position: relative; }
+.left-layout-menu summary { cursor: pointer; list-style: none; padding: 4px 8px; }
+.left-layout-options { position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; padding: 8px; border: 1px solid var(--hair); background: var(--chrome); box-shadow: 0 4px 12px rgb(0 0 0 / 20%); }
+.left-layout-options button { padding: 4px; }
+.left-split-gutter { flex: none; height: 9px; cursor: row-resize; touch-action: none; border-block: 1px solid var(--hair); }
+.left-split-gutter:hover, .left-split-gutter:focus-visible { background: var(--selection); outline: 1px solid var(--brand); }
+.left-split-drop { position: absolute; inset: 50% 6px 6px; z-index: 10; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink); background: var(--chrome); border: 2px dashed var(--brand); border-radius: 4px; }
+.left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
 
 /* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
 .row.report[data-report-focus] {

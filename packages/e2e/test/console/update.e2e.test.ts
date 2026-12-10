@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { UpdateState } from "@pivot/host";
 import type { Browser, Page } from "playwright-core";
-import { measureLook, type LookReport, type LookRules } from "./look.ts";
+import { DESKTOP_RULES, measureLook, PHONE_RULES, type LookReport } from "./look.ts";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer } from "./page.ts";
 
 const NOW = Date.now();
@@ -73,7 +73,7 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
     await page.waitForSelector(".update-summary");
     assert.equal(await chip(page), "새 커밋 3개");
 
-    await openPopover(page, ".body-bar");
+    await openPopover(page, ".tabbar");
     assert.equal(await page.textContent(".update-heading"), "dev가 origin/dev보다 3개 커밋 뒤입니다");
     assert.deepEqual(await page.$$eval(".update-notes li", (rows) => rows.map((row) => row.textContent)), ["업데이트 알림을 헤더에 붙였습니다"]);
     assert.deepEqual(await page.$$eval(".update-commits li", (rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent))), [
@@ -88,7 +88,7 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
 
     // Drawn over the page under the chip, whole: the body bar clips its own overflow.
     const box = await page.$eval(".update-popover", (popover) => popover.getBoundingClientRect().toJSON() as DOMRect);
-    const summary = await page.$eval(".body-bar .update-summary", (element) => element.getBoundingClientRect().toJSON() as DOMRect);
+    const summary = await page.$eval(".tabbar .update-summary", (element) => element.getBoundingClientRect().toJSON() as DOMRect);
     assert.ok(box.top >= summary.bottom, `the popover hangs under the chip: ${JSON.stringify({ box, summary })}`);
     assert.ok(box.left >= 0 && box.right <= DESKTOP.width, `and stays inside the window: ${JSON.stringify(box)}`);
   } finally {
@@ -103,7 +103,7 @@ test("desktop: an install and a build owed outrank the count, and up to date say
     await owed.page.waitForSelector(".update-summary");
     assert.equal(await chip(owed.page), "설치 필요 · 2개 뒤");
     owing = await colourOf(owed.page);
-    await openPopover(owed.page, ".body-bar");
+    await openPopover(owed.page, ".tabbar");
     assert.deepEqual(await owed.page.$$eval(".update-owed li", (rows) => rows.map((row) => row.textContent)), [
       "설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다",
       "콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다",
@@ -125,7 +125,7 @@ test("desktop: an install and a build owed outrank the count, and up to date say
     await current.page.waitForSelector(".update-summary");
     assert.equal(await chip(current.page), "최신");
     assert.notEqual(await colourOf(current.page), owing, "a checkout that owes nothing is not drawn as one that does");
-    await openPopover(current.page, ".body-bar");
+    await openPopover(current.page, ".tabbar");
     assert.equal(await current.page.textContent(".update-heading"), "dev는 origin/dev와 같습니다");
     assert.equal(await current.page.$(".update-commits"), null, "nothing behind, so nothing to list");
   } finally {
@@ -138,7 +138,7 @@ test("desktop: a checkout that could not be compared says so instead of claiming
   try {
     await page.waitForSelector(".update-summary");
     assert.equal(await chip(page), "확인 못 함");
-    await openPopover(page, ".body-bar");
+    await openPopover(page, ".tabbar");
     assert.equal(await page.textContent(".update-heading"), "브랜치에 있지 않아 origin과 비교하지 않았습니다");
     assert.match(String(await page.textContent(".update-checked")), /origin에서 가져온 적이 없습니다/, "and when origin was last reached, which here is never");
   } finally {
@@ -152,9 +152,9 @@ test("desktop: a host that does not check draws no chip, and the frame it had is
     await page.waitForSelector(".side-foot .identity-instance");
     assert.equal(await page.$(".update"), null, "no chip at all where the check is off");
     assert.equal(await page.textContent(".side-foot .identity-instance"), "console-test");
-    assert.equal(await page.isVisible(".side-top .title-search"), true, "the rest of the frame is where it was");
+    assert.equal(await page.isVisible(".sidebar .left-tickets"), true, "the rest of the frame is where it was");
     assert.equal(await page.isVisible(".statusbar .conn-text"), true);
-    assert.equal(await page.isVisible(".body-bar .body-tabs"), true);
+    assert.equal(await page.isVisible(".tabbar .body-tabs"), true);
   } finally {
     await close();
   }
@@ -163,11 +163,11 @@ test("desktop: a host that does not check draws no chip, and the frame it had is
 test("phone: the chip sits in the top bar and its popover opens inside the window", async () => {
   const { page, close } = await withChip(BEHIND, PHONE, "dark");
   try {
-    await page.waitForSelector(".topbar .update-summary");
+    await page.waitForSelector(".tabbar .update-summary");
     assert.equal(await chip(page), "새 커밋 3개");
-    await openPopover(page, ".topbar");
+    await openPopover(page, ".tabbar");
     const box = await page.$eval(".update-popover", (popover) => popover.getBoundingClientRect().toJSON() as DOMRect);
-    const summary = await page.$eval(".topbar .update-summary", (element) => element.getBoundingClientRect().toJSON() as DOMRect);
+    const summary = await page.$eval(".tabbar .update-summary", (element) => element.getBoundingClientRect().toJSON() as DOMRect);
     assert.ok(box.top >= summary.bottom, `the popover hangs under the chip: ${JSON.stringify({ box, summary })}`);
     assert.ok(box.left >= 0 && box.right <= PHONE.width && box.right - box.left >= 100, `and stays inside the window: ${JSON.stringify(box)}`);
     assert.equal(await page.textContent(".update-heading"), "dev가 origin/dev보다 3개 커밋 뒤입니다");
@@ -176,8 +176,6 @@ test("phone: the chip sits in the top bar and its popover opens inside the windo
   }
 });
 
-const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
-const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 
 /** Every broken look rule in this state, as lines; empty when the chip and its popover follow them all. */
 function broken(where: string, report: LookReport): string[] {
@@ -205,7 +203,7 @@ for (const [viewport, rules] of [
     test(`${viewport.width} wide, ${colorScheme}: the chip and its popover follow the look rules`, async () => {
       const { page, close } = await withChip(state({ behind: 3, installOwed: true, needs: ["deps", "console", "restart"], commits: BEHIND.commits, notes: BEHIND.notes }), viewport, colorScheme);
       try {
-        const bar = viewport.width <= 720 ? ".topbar" : ".body-bar";
+        const bar = ".tabbar";
         await page.waitForSelector(`${bar} .update-summary`);
         // A row fading in is measured once it has arrived, not half transparent: wait for every animation that ends.
         await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));

@@ -18,7 +18,7 @@ export type PivotEvent =
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
-  | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
+  | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly number: number; readonly startThread: ThreadKey }
   /**
    * The Start Thread remained silent past the opening deadline. The core attempted its held fallback; the Receipt
    * event separately records whether that send reached the Channel.

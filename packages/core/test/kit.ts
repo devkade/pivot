@@ -24,8 +24,8 @@ import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotEx
 import { createFakeHostServices, createFakeMessenger, type FakeMessenger, WAIT_MS, within } from "@pivot/extension-api/testing";
 import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
-import { displayIdOf, slugOf, ticketIdFrom } from "../src/slug.ts";
-import { titleOf } from "../src/messages.ts";
+import { ticketIdFrom } from "../src/slug.ts";
+import { canonicalTestId, observeTicket, shownTestId } from "./ticket-alias-kit.ts";
 import type { BuiltinExecutorOptions, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
@@ -84,17 +84,17 @@ export function openedIn(last: Last): { displayId: string; thread: string } | un
 }
 
 // The id a tool shows for a Ticket created with `brief`: `<slug>-<ticketId>`, from the title's slug (src/slug.ts).
-export const shownAs = (ticketId: string, brief: string): string => displayIdOf(ticketId, slugOf(titleOf(brief)));
+export const shownAs = (ticketId: string, _brief: string): string => shownTestId(ticketId);
 
 // Whether this relay names this Ticket: the header shows `<slug>-<ticketId>`, so the id is taken out before comparing.
-export const relayNames = (text: string, ticketId: string): boolean => ticketIdFrom(/^\[report ticket (\S+)\]/.exec(text)?.[1] ?? "") === ticketId;
+export const relayNames = (text: string, ticketId: string): boolean => canonicalTestId(ticketIdFrom(/^\[report ticket (\S+)\]/.exec(text)?.[1] ?? "")) === ticketId;
 
 // The relay names the Ticket `<slug>-<ticketId>`; the parser returns the bare id, so a test can compare it with what the core recorded.
 // A news report is a `progress` Report with NOTE_MARK after the state, so the parser takes it when it is there and every
 // other state's line is unchanged.
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
   const match = /^\[report ticket (\S+)\] state: \w+(?: \(a note from the executor, not a heartbeat\))?; reply in thread (\S+)\n([^\n]*)/.exec(text);
-  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;
+  return match ? { ticketId: canonicalTestId(ticketIdFrom(match[1]!)), thread: match[2]!, body: match[3]! } : undefined;
 }
 
 export const CONSOLE_SOURCE = { entry: entryId("console") };
@@ -393,6 +393,7 @@ export function trackStop(doStop: () => Promise<void>): () => Promise<void> {
 }
 
 export async function startPivot(config: StartConfig) {
+  const storage = config.storage ?? new MemoryStorage();
   const messenger = config.messenger ?? createFakeMessenger();
   const models = createModels();
   const mainWindow = config.mainContextWindow === undefined ? {} : { contextWindow: config.mainContextWindow, maxTokens: 512 };
@@ -457,7 +458,10 @@ export async function startPivot(config: StartConfig) {
     ...(config.openNoticeDelayMs === undefined ? {} : { openNoticeDelayMs: config.openNoticeDelayMs }),
     ...(config.resumeWaitMs === undefined ? {} : { resumeWaitMs: config.resumeWaitMs }),
     ...(config.onReport ? { onReport: config.onReport as never } : {}),
-    ...(config.onEvent ? { onEvent: config.onEvent } : {}),
+    onEvent(event) {
+      if (event.kind === "ticket-opened") observeTicket(event.ticketId, event.number);
+      config.onEvent?.(event);
+    },
     ...(config.replyNudge === true ? { replyNudge: true } : {}),
     ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
@@ -489,7 +493,6 @@ export async function startPivot(config: StartConfig) {
   await host.registry(PivotExtensions, ctx);
   const durable = await host.registry(DurableExtensions, ctx);
   const registry = registryReader(durable, ctx);
-  const storage = config.storage ?? new MemoryStorage();
   const running: RunningPivot = await core.open({ storage, registry });
 
   const stop = trackStop(async () => {

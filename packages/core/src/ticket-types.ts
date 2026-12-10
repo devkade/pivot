@@ -14,6 +14,8 @@ export const endedAs = (state: EndingState | undefined): Finished => (state === 
 
 export type TicketInput = {
   ticketId: string;
+  // A concise name in the person's language, preserved across periods.
+  title?: string;
   source: { entry: EntryId };
   triggerId: string;
   index: number;

@@ -68,6 +68,8 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
+  /** The Report's own text, whatever draws its body: Main's arrival line names a Report by its first line. */
+  readonly reportText?: string | undefined;
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
   readonly reportPicture?: Picture | undefined;
@@ -202,6 +204,8 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  // Ordinary progress stays in Main; a question keeps its rich Report and Interview controls.
+  if (entry.report.state === "progress" && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
   const surface = entry.report.surface?.messages;
   return {
     ...base,
@@ -213,6 +217,7 @@ function plainRow(entry: Entry, role: string): Row {
       ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
       : { reportSurface: surface }),
     reportSurfaceUnreadable: entry.report.surfaceUnreadable,
+    reportText: entry.report.text,
     reportInterview: entry.report.interview?.messages,
     reportTicketId: entry.report.ticketId,
     reportSeq: entry.report.seq,

@@ -19,7 +19,7 @@ import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./entries-panel.ts";
 import { createModelsPanel } from "./models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
-import { AGENT_DIR, BOT_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, ticketWorkRoot } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
@@ -169,6 +169,7 @@ const prepared = await preparePivotHost({
           ...(updateWatch === undefined ? {} : { update: () => updateWatch.read() }),
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
+          ticketFileRoot: ticketWorkRoot(AGENT_DIR),
           // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the
           // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
           // next start when no supervisor runs this one.

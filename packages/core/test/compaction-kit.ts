@@ -5,7 +5,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
 import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
 import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";

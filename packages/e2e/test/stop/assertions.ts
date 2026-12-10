@@ -80,10 +80,10 @@ export function assertStop(ctx: StopContext, expectation: StopExpectation): void
   );
 
   const where = botTexts(ctx, askMessage(ctx, target).id);
-  assert.equal(count(where, (t) => t === stopConfirmFor(ticketId)), 1, `one confirmation; thread holds ${JSON.stringify(where)}`);
+  assert.equal(count(where, (t) => t === stopConfirmFor(ticket.displayId)), 1, `one confirmation; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, isStartLine), 1, `one start line; thread holds ${JSON.stringify(where)}`);
   assert.equal(count(where, (t) => t === resultFor(target.file)), resumed ? 1 : 0, `the first result once for a resumed Ticket, none otherwise; thread holds ${JSON.stringify(where)}`);
-  assert.equal(count(where, (t) => t === followAckFor(ticketId)), resumed ? 1 : 0);
+  assert.equal(count(where, (t) => t === followAckFor(ticket.displayId)), resumed ? 1 : 0);
   assert.equal(where.length, resumed ? 4 : 2, `no other bot message; thread holds ${JSON.stringify(where)}`);
 
   const messages = Object.values(ctx.stop.messages);

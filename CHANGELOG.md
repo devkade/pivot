@@ -7,9 +7,60 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console centre tabs can be pinned from their pin control or the command palette. Pins stay first and survive reloads, including linked Main tabs; automatic progress cleanup and 확인함 preserve them. The close button explicitly closes a pin; Ctrl+W/Delete leave it open. Phone shows the same pin control (`state.test.ts`, `tab-pin.e2e.test.ts`).
 - A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
 
 ### Fixed
+
+- Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
+
+- Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
+
+- Report composers ignore staged questions from other Reports of the same Ticket and keep follow-ups tied to the displayed Report. Sending waits for that Report's reference to load; a guarded send preserves the draft instead of posting without context (`state.test.ts`, `report-answer.e2e.test.ts`).
+
+- Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
+  the normal Ticket or Report chat composer, without an answering banner. A staged choice or the last focused question
+  selects the target; otherwise the latest open question is answered. The Ticket recipient menu offers a normal Executor message
+  instead. Choices and comments keep the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
+  selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
+  cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
+  `composer-destination.e2e.test.ts`).
+- The phone console uses compact typography and spacing, with a shorter composer and a compact recipient pill
+  beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
+  remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
+- Console shortcuts share one registry for dispatch, help and palette hints, including divider, picture and slash-menu keys. Ctrl+W and Option+M no longer intercept editable fields, Shift+Tab changes thinking only inside a composer textarea, and Mac Control+K keeps its native editing meaning. Only plain Enter sends from the composer; exact modifiers, IME/Safari 229, consumed events, action repeats and topmost overlays are guarded (`shortcuts.test.ts`, console browser tests).
+- Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).
+- Moving to Main now closes already-read ordinary progress Report tabs, not just opening another progress Report.
+  Unread, unloaded, result and question tabs stay. Selecting Main focuses its composer without resetting the draft or
+  caret. Ctrl+W closes the current centre tab when the browser delivers the key; the palette also offers a close action
+  and the shortcuts sheet lists it. Browser-reserved Ctrl+W cannot be intercepted (`state.test.ts`, `shortcuts.test.ts`,
+  `desktop.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
+  ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
+  paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
+  the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
+- Choice questions automatically offer 선택 안함 and a per-question 추가 의견 field in both the Interview card and
+  Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
+  without a pick still works. Plain-text relays list the options and explain the same reply format
+  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
+  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
+  Interview surface instead of landing only on a Ticket session. Choice questions show previews, a none-of-these
+  row and an independent additional-comment field (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
+  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
+- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
+  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
+  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  (`inbox.test.ts`, `state.test.ts`).
+  Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
+  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
+  Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
+
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
@@ -38,6 +89,52 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
 ### Changed
+
+- The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
+  right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
+  the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
+  connection, the Health board summary and the address).
+
+- The right sidebar splits the way the left one does: its first row switches between **Main** and the **job list**, and the
+  job list no longer opens as a body tab. The palette's 작업 목록 row shows that sidebar on 작업, and the choice is kept
+  between visits (`pivot.right.view`). The left sidebar's foot gives up its job icon and puts the theme next to settings at
+  its right end. Main counts its unread answers only while its own tab is the one shown (`desktop.e2e.test.ts`,
+  `phone.e2e.test.ts`, `state.test.ts`).
+
+- The new tab's third way in is `Main`, not `Main에게`, and it opens Main's own tab in the centre instead of reaching for
+  the sidebar's composer (`desktop.e2e.test.ts`).
+
+- The left sidebar's Main row sits like the rows under it: the same 20 px mark column, the same 8 px gap to its label and
+  the same vertical padding, where it was a squat row whose icon started 4 px left of every dot below it
+  (`sidebar.e2e.test.ts`, measured in the browser).
+
+- The composer is as wide as the transcript column it answers (`max-w-184`, 736 px) in every tab, so in Main's tab the
+  field and the messages above it line up edge to edge instead of the field taking the whole pane
+  (`desktop.e2e.test.ts`).
+
+- What the Inbox handled is folded under 처리됨, as the Ticket list folds 종료, and the band no longer offers 되돌리기: a
+  handled Report cannot be handled again, so the list is there to look back through. The fold is kept between visits
+  (`inbox-handling.e2e.test.ts`, `state.test.ts`; the console's `unhandleReport` action is gone with its button).
+
+- The Ticket list no longer carries an `전체` row: the All transcript is still at `#/all`, with no entry of its own
+  (`sidebar.e2e.test.ts`).
+
+- An answer from Main is no longer a popup over the page: the status line now carries only the page's own local
+  confirmations (a copy, a stop, a change of the connection), and Main's answers reach the person as a count on Main's
+  own rows — the left sidebar's Main row and the phone's Main drawer button, in the Inbox count's shape — until they open
+  or look at Main. A screen reader still hears each answer, once per batch, in the page's one live region
+  (`announce.e2e.test.ts`, `state.test.ts`).
+
+- 확인함 now ends the document it was pressed on: the Report is handled quietly as before, its tab closes and Main comes
+  forward, where the work goes on (`inbox-handling.e2e.test.ts`, `state.test.ts`).
+
+- Main's tab takes Main's place: opening Main as a centre tab folds Main's column, so the same conversation is not
+  twice on screen, and a person who opens the column again keeps it open. Closing the tab gives the column back. The
+  tab also draws the usage line a Ticket's session has, its composer is as wide as the transcript column, and the `연동`
+  chip beside `Main` in the location bar is gone (`desktop.e2e.test.ts`, `state.test.ts`).
+
+- A Ticket row's state dot says what it is: work in flight is the live colour and a Ticket that ended is the quiet one,
+  where the two were swapped (`sidebar.e2e.test.ts`).
 
 - A Report without structured parts or an Interview no longer stores an A2UI surface, and the Ticket's own record no
   longer keeps a second copy of one. A `progress` Report stored 516 bytes drawing its own text; the console draws a
@@ -80,11 +177,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   with the connection, the Health board and the tailnet address, as it did before #404. The sidebar footer above it
   keeps the job list, settings and theme buttons and the instance, so nothing appears twice, and a narrow window's
   sidebar or Inbox overlay no longer reaches it (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
-- Enlarged Main again covers the body from the body's bar down to the status bar, and keeps the line being read: a
-  wider Main re-wraps every row, and the browser's own scroll anchoring cannot follow a scroller whose height changes,
-  so the shell puts the row at Main's top edge back where it was. Before this, Main landed in a second grid row below
-  the body, covering the window's bottom half and cutting the Workspace sidebar in half; the frame names each region's
-  cell again (`desktop.e2e.test.ts`; the row case is #334).
+- Main's sidebar is the body's width: the two columns beside the left sidebar split what it leaves in half, so Main's chat
+  reads at the width the document does, and the body never drops under its 330 px (a 900 px window gives it 330 and Main
+  322). Main's width is not a number until a person drags its boundary, and a double-click or Enter puts it back on the
+  body's width; 넓게 still widens it to 620 px or 46% of the window for one visit, beside the centre and with no
+  boundary, and the line being read at Main's top edge is kept because a re-wrapped column loses the browser's scroll
+  anchoring (#334) (`widths.test.ts`, `state.test.ts`, `resize.e2e.test.ts`, `desktop.e2e.test.ts`).
+- The console's desktop frame keeps its footer after v29p too: the same 28 px status bar runs the window's bottom under
+  all three columns with the connection, the Health board summary and the tailnet address, and v29p's sidebar foot keeps
+  the brand, the instance, the theme, the job list and settings, so nothing appears twice. A narrow window's sidebar lies
+  over the centre inside the columns and never over the bar (`desktop.e2e.test.ts`, `status.e2e.test.ts`; the phone's left
+  drawer keeps the connection in its own foot).
 - The console's desktop frame follows prototype v24p: the Workspace sidebar runs from the top down to the status bar
   and carries the brand, the Ticket search and a footer (job list, settings, theme, instance);
   the body has one bar above it with the sidebar toggle, the open place, the body tabs and the Main toggle. The
@@ -133,6 +236,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console: drag Inbox or Tickets into the lower sidebar to show both in resizable stacked panes, or back onto the top tab strip to merge. The sidebar layout menu offers the same actions by keyboard; mode, order and divider position survive reloads. Phone drawers remain tabbed (`left-layout.e2e.test.ts`, `state.test.ts`).
 - A Report's Interview now has a screen: the card under the report draws its questions, every option with its predicted
   result and the recommendation mark, and a free-text field, and one submit answers the named questions without a chat
   message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; only the

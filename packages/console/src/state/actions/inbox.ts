@@ -1,15 +1,19 @@
 // The Inbox's writes: opening a Report, handling one, taking it back, making it fresh again, and setting a question
 // aside. The marks live in the core (GET/POST /api/inbox), so every browser reads one list; the actions only send the
-// action and take the answer. A Report row still opens Main on the card the core admitted, as it always has.
+// action and take the answer. A Report row opens that Report as its own document; Main still holds the arrival the core
+// admitted, and the document can open Main on it. v29p's 확인함 handles a Report quietly (`how: "read"`): nobody is told.
 
 import type { InboxMarks, InboxReportRef, View } from "../types.ts";
+import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
 import { message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
-import { open } from "./frame.ts";
+import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
-import { MAIN } from "../store.ts";
-import { refreshInbox } from "./lists.ts";
+import { MAIN, viewKey } from "../store.ts";
+import { isOrdinaryProgress, reportRefOf, ticketOf } from "./selectors.ts";
+
+type ReportView = View & { kind: "report" };
 
 function reportBody(report: { readonly receivedAt: number; readonly seq?: number }): InboxReportRef {
   return { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
@@ -38,30 +42,53 @@ export function replyHandled(ctx: Context, target: { readonly ticketId: string; 
   void writeInbox(ctx, target.ticketId, "handle", { how: "reply", report: target.report });
 }
 
+/**
+ * Asks Main to show that exact accepted Report and brings Main into sight, without changing what the body shows. Only
+ * a Report with a place in the Ticket's count names its card; one from before the count shows Main alone. From then on
+ * a message to Main about it counts as the reply that handles it.
+ */
+function showReportInMain(ctx: Context, ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void {
+  ctx.state.reportFocus = report.seq === undefined ? undefined : { ticketId, receivedAt: report.receivedAt, seq: report.seq };
+  ctx.state.replyTarget = { ticketId, report: reportBody(report) };
+  showMain(ctx);
+  ctx.store.emit("report-focus");
+}
+
 export function inboxActions(ctx: Context) {
-  const { state, store } = ctx;
+  const { state } = ctx;
   return {
-    /** The Inbox's two views: the open list, and the handled Reports kept newest first. */
-    setHandledOpen(handledOpen: boolean): void {
-      state.handledOpen = handledOpen;
-      store.emit("inbox-marks");
-      // Opened now: read the marks again, so a Report handled on another device is already there.
-      if (handledOpen) void refreshInbox(ctx);
+    /**
+     * A Report row: the Report opens as its own document, a body tab named by its place in the Ticket's count. A row
+     * from before the count names no document, so it shows Main, where the core admitted the Report.
+     */
+    openReport(ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void {
+      if (report.seq !== undefined) {
+        open(ctx, { kind: "report", ticketId, seq: report.seq });
+        return;
+      }
+      showReportInMain(ctx, ticketId, report);
+      open(ctx, MAIN);
     },
 
-    /**
-     * A Report row: ask Main to show that exact accepted Report and open Main, where the core admitted it. Only a row
-     * with a place in the Ticket's count names its card; a row from before the count opens Main alone. The row is not
-     * read yet: `reportShown` marks it once that card is actually drawn. From then on a message to Main about it counts
-     * as the reply that handles it.
-     */
-    openReport(view: View & { kind: "ticket" }, report: { readonly receivedAt: number; readonly seq?: number }): void {
-      const ref = reportBody(report);
-      state.reportFocus = report.seq === undefined ? undefined : { ticketId: view.id, receivedAt: report.receivedAt, seq: report.seq };
-      state.replyTarget = { ticketId: view.id, report: ref };
-      // Open first: Main may be folded, and its transcript has to be on screen before the card can be shown and read.
-      open(ctx, MAIN);
-      store.emit("inbox");
+    /** A row from before the count, and the reply tests: Main shows the Report the core admitted, beside the body. */
+    showReportInMain: (ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void => showReportInMain(ctx, ticketId, report),
+
+    /** The document's `Main 대화로`: Main opens in the centre too, on the Report's arrival. */
+    openReportInMain(view: ReportView): void {
+      const ref = reportRefOf(state, view);
+      state.reportFocus = ref === undefined ? undefined : { ticketId: view.ticketId, receivedAt: ref.receivedAt, seq: view.seq };
+      openMainTab(ctx);
+      ctx.store.emit("report-focus");
+    },
+
+    /** The document drew its Report: it is read now, and a progress one is handled by that alone. */
+    reportRead(view: View & { kind: "report" }): void {
+      if (isOrdinaryProgress(state, view)) {
+        state.readProgressTabs.add(viewKey(view));
+        replaceReadProgressTabs(ctx, view);
+      }
+      const ref = reportRefOf(state, view);
+      if (ref !== undefined) void writeInbox(ctx, view.ticketId, "seen", { report: ref });
     },
 
     /** Main drew the focused Report card: the Report is read now, and a progress one is handled by that alone. */
@@ -73,16 +100,38 @@ export function inboxActions(ctx: Context) {
       void writeInbox(ctx, ticketId, "seen", body);
     },
 
-    /** The 처리 action on a result row, and the reply that handles one, both land here. */
-    handleReport(ticketId: string, report?: InboxReportRef, how: "explicit" | "reply" = "explicit"): void {
-      // Handling the Report the person opened ends its offer to answer it, whichever action handled it.
-      if (state.replyTarget?.ticketId === ticketId) state.replyTarget = undefined;
-      void writeInbox(ctx, ticketId, "handle", { how, ...(report === undefined ? {} : { report }) }).then((ok) => ok && announce(ctx, "보고를 처리했습니다"));
+    /**
+     * v29p's 확인함: a result Report leaves the Inbox quietly, telling neither Main nor the Executor. The check also ends
+     * the document it was pressed on: the Report is handled, so its tab closes and Main comes forward, where the work
+     * goes on. A write that failed leaves the document open and says why.
+     */
+    confirmReport(view: ReportView): void {
+      const ref = reportRefOf(state, view);
+      if (ref === undefined) return;
+      if (state.replyTarget?.ticketId === view.ticketId) state.replyTarget = undefined;
+      void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => {
+        if (!ok) return;
+        closeTab(ctx, view);
+        openMainTab(ctx);
+        announce(ctx, "확인함 · Main에 보내지 않았습니다");
+      });
     },
 
-    /** Undo from the 처리됨 view: the Report comes back to 보고, read. */
-    unhandleReport(ticketId: string): void {
-      void writeInbox(ctx, ticketId, "unhandle", {}).then((ok) => ok && announce(ctx, "처리를 되돌렸습니다"));
+    /**
+     * The answer a Report's document sends from its composer: the picked options, the typed answers and the note go to
+     * the Executor with no Main turn. `remaining` names the Report's questions this send leaves open: the Report leaves
+     * the Inbox quietly only once none are, since reading a question does not answer it.
+     */
+    async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string, remaining: readonly string[]): Promise<void> {
+      await answerInterview(ctx, view.ticketId, answers, clientMessageId);
+      const shown = ticketOf(state, view)?.displayId ?? "Ticket";
+      if (remaining.length > 0) {
+        announce(ctx, `답변 → ${shown} Executor · 남은 질문 ${remaining.length}개`);
+        return;
+      }
+      const ref = reportRefOf(state, view);
+      if (ref !== undefined) await writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref });
+      announce(ctx, `답변 → ${shown} Executor · Main에 확인 알림 없음`);
     },
 
     /** A Report read at a glance and not really read: bold again, and a progress one returns to the list. */

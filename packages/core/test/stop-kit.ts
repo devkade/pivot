@@ -246,6 +246,8 @@ interface StopStart {
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
 }
 
+import { observeTicket } from "./ticket-alias-kit.ts";
+
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
 
 // kit.ts's startPivot cannot pass `stopWaitMs` and kit.ts is not this lane's to change: this is the same wiring plus it.
@@ -266,6 +268,9 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
     executors: { test: { extension: config.executor.name } },
     defaultExecutor: "test",
+    onEvent(event) {
+      if (event.kind === "ticket-opened") observeTicket(event.ticketId, event.number);
+    },
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),

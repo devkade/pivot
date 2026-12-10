@@ -1,17 +1,17 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
 import { CommandPalette } from "./parts/palette.tsx";
 import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
-import { isSheetKey } from "./parts/shortcuts.ts";
+import { editableSelector, pageShortcut, type Overlay } from "./state/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
 import { pageTitle } from "./state/route.ts";
-import { type State, viewOfKey } from "./state/store.ts";
+import { sameView, type State, viewOfKey } from "./state/store.ts";
 import { applyTheme, darkMediaQuery } from "./state/theme.ts";
 
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
@@ -25,88 +25,52 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
     const toggle = popover && document.querySelector<HTMLElement>(`#app [aria-controls="${CSS.escape(popover.id)}"]`);
     actions.setPicker(state.view, undefined);
     toggle?.focus();
-  } else if (state.phoneList && document.getElementById("app")?.dataset.shell === "phone") {
+  } else if (state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone") {
     event.preventDefault();
-    actions.setPhoneList(false);
+    actions.setDrawer(undefined);
   }
 }
 
 function handleKey(event: KeyboardEvent, console: Console) {
   const { store, actions } = console;
   const { state } = store;
-  // The settings page covers the frame; only its own keys (and the way back) are the page's.
-  if (state.settingsOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setSettingsOpen(false);
-    }
+  const target = event.target instanceof Element ? event.target : null;
+  const overlay: Overlay | undefined = state.pictureOpen ? "picture" : state.workspaceOpen ? "workspace" : state.paletteOpen ? "palette" : state.sheetOpen ? "sheet" : state.settingsOpen ? "settings" : state.openPicker !== undefined ? "picker" : state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone" ? "drawer" : undefined;
+  const id = pageShortcut(event, {
+    overlay,
+    editable: target?.closest(editableSelector) != null,
+    composer: target?.matches(".composer textarea") ?? false,
+    dedicated: target?.closest('[role="menu"], [role="listbox"], [role="separator"]') != null,
+    hasTab: state.tabs.some((tab) => sameView(tab, state.view)),
+  });
+  if (!id) return;
+  // Only the topmost surface may receive this event. Local controls have already had first refusal.
+  if (id === "escape") {
+    event.preventDefault();
+    if (overlay === "workspace") actions.setWorkspaceOpen(false);
+    else if (overlay === "palette") actions.setPaletteOpen(false);
+    else if (overlay === "sheet") actions.setSheetOpen(false);
+    else if (overlay === "settings") actions.setSettingsOpen(false);
+    else closeOverlay(event, console);
     return;
   }
-  // The picture viewer owns the keyboard while it is open: its controls zoom, pan and close, and nothing behind hears a
-  // shortcut or changes (#392). Its Escape is captured by the viewer before this handler, which closes it.
-  if (state.pictureOpen) return;
-  if (isSheetKey(event)) {
+  if (id === "sheet") {
     event.preventDefault();
     actions.setSheetOpen(!state.sheetOpen);
     return;
   }
-  if (state.sheetOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setSheetOpen(false);
-    }
+  if (id === "thinking") {
+    // Main can sit beside a Ticket: use the textarea's conversation, never an unrelated active view.
+    const focused = target?.closest<HTMLElement>(".composer[data-view]");
+    if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
     return;
   }
-  // A dialog's field has every other key; only Escape is the page's.
-  if (state.workspaceOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setWorkspaceOpen(false);
-    }
-    return;
-  }
-  // The palette's field has every other key; only Escape is the page's.
-  if (state.paletteOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setPaletteOpen(false);
-    }
-    return;
-  }
-  // `]` folds or unfolds the Inbox list through the mounted shell. A field keeps its own `]`, and the modal guards
-  // above keep a dialog's keyboard to itself, so the background never changes under an open palette or dialog.
-  if (event.key === "]" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-    if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
-    event.preventDefault();
-    actions.toggleInboxList();
-    return;
-  }
-  if (event.key === "Escape") {
-    closeOverlay(event, console);
-    return;
-  }
-  // Cmd/Ctrl+K opens the command palette; the physical key so a layout that moves K still reaches it.
-  if (event.code === "KeyK" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
-    event.preventDefault();
-    actions.setPaletteOpen(true);
-    return;
-  }
-  // Use the physical key: on a Mac, Alt turns M into another character.
-  if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === "KeyM") {
-    event.preventDefault();
-    actions.setMainHidden(!state.mainHidden);
-    return;
-  }
-  // Cmd/Ctrl+, opens the full-page settings, as the sidebar's settings button does.
-  if (event.key === "," && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
-    event.preventDefault();
-    actions.setSettingsOpen(true);
-    return;
-  }
-  if (event.key !== "Tab" || !event.shiftKey) return;
-  // Main's composer can sit beside an open Ticket; change the conversation in focus, not always the open view.
-  const focused = document.activeElement?.closest<HTMLElement>(".composer[data-view], .conv[data-view]");
-  if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
+  event.preventDefault();
+  if (id === "close-tab") actions.closeTab(state.view);
+  else if (id === "fold-inbox") actions.toggleInboxList();
+  else if (id === "palette") actions.setPaletteOpen(true);
+  else if (id === "fold-main") actions.setMainHidden(!state.mainHidden);
+  else if (id === "settings") actions.setSettingsOpen(true);
 }
 
 function focusable(node: HTMLElement | null | undefined): node is HTMLElement {
@@ -117,13 +81,9 @@ function focusable(node: HTMLElement | null | undefined): node is HTMLElement {
 // The action that closed an overlay can hide the control it would have returned to: hiding Main from the palette
 // takes the Main composer with it. Resolve the fallback against the layout that is visible now.
 function fallbackFocus(kind: "desktop" | "phone", state: State): HTMLElement | null {
-  if (kind === "phone" && state.phoneList) {
-    const search = document.querySelector<HTMLElement>(".phone-search");
-    if (focusable(search)) return search;
-  }
   const input = inputOf(kind, state);
   if (focusable(input)) return input;
-  const control = document.querySelector<HTMLElement>(kind === "desktop" ? ".frame .toggle-main" : ".frame .phone-list-toggle");
+  const control = document.querySelector<HTMLElement>(kind === "desktop" ? ".frame .toggle-main" : ".frame .drawer-left-toggle");
   return focusable(control) ? control : null;
 }
 
@@ -160,10 +120,26 @@ function usePageEffects({ store, actions }: Console) {
   }, [store, actions]);
 }
 
+// A selection of Main is distinct from an unrelated redraw of the current view. Run after its composer has mounted
+// and restored its draft/caret, including when the already-selected Main tab is clicked again.
+function useMainSelectionFocus(kind: "desktop" | "phone") {
+  const { store, state } = useStore(["view", "main"]);
+  const selection = store.version("view", "main");
+  const previous = useRef(selection);
+  useLayoutEffect(() => {
+    if (previous.current === selection) return;
+    previous.current = selection;
+    if (state.view.kind !== "main" || state.settingsOpen || state.paletteOpen || state.workspaceOpen || state.sheetOpen || state.pictureOpen) return;
+    const input = inputOf(kind, state);
+    if (focusable(input)) input.focus({ preventScroll: true });
+  }, [selection, state, kind]);
+}
+
 export function App() {
-  const { store, actions, state } = useStore("status", "palette", "workspace", "settings", "theme", "picture");
+  const { store, actions, state } = useStore("status", "main-news", "palette", "workspace", "settings", "theme", "picture");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
   usePageEffects({ store, actions });
+  useMainSelectionFocus(kind);
 
   return (
     <>
@@ -185,12 +161,17 @@ export function App() {
       <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen || state.settingsOpen || state.pictureOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
-      {state.settingsOpen && <SettingsPage />}
-      <div
-        className="status-line fixed bottom-0 left-1/2 z-60 flex h-7 max-w-[min(512px,calc(100vw-32px))] items-center overflow-hidden bg-chrome px-3 text-xs text-ellipsis whitespace-nowrap text-ink [transform:translateX(-50%)] empty:h-0 empty:p-0 peer-data-[shell=phone]:top-[calc(48px+env(safe-area-inset-top))] peer-data-[shell=phone]:right-0 peer-data-[shell=phone]:bottom-auto peer-data-[shell=phone]:left-0 peer-data-[shell=phone]:h-auto peer-data-[shell=phone]:min-h-8 peer-data-[shell=phone]:max-w-none peer-data-[shell=phone]:border-b peer-data-[shell=phone]:border-hair peer-data-[shell=phone]:transform-none peer-data-[shell=phone]:empty:min-h-0 peer-data-[shell=phone]:empty:border-0"
-        role="status"
-      >
-        {state.status}
+      {/* Settings sits outside the inert shell, so it needs its own device marker for phone field sizing. */}
+      {state.settingsOpen && <SettingsPage shell={kind} />}
+      {/* The page's one live region (#160). A local confirmation (확인함, a copy, a stop) fades as v29p's toast; a new
+          answer from Main is only said here, read out but never drawn as a popup, because Main's own entries count it. */}
+      <div className="status-line pointer-events-none fixed top-21 left-1/2 z-70 flex max-w-[calc(100vw-24px)] justify-center [transform:translateX(-50%)] peer-data-[shell=phone]:top-38" role="status">
+        {state.status === "" ? null : (
+          <span key={state.status} className="toast-text animate-toast rounded-[10px] bg-page px-4 py-2 text-center text-sm text-ink shadow-[0_0_0_1px_var(--soft),0_12px_32px_-8px_rgb(0_0_0/0.45)]">
+            {state.status}
+          </span>
+        )}
+        {state.mainNews === undefined ? null : <span key={state.mainNews.at} className="main-news sr-only">{state.mainNews.text}</span>}
       </div>
       <CommandPalette
         shell={kind}

@@ -65,6 +65,7 @@ export interface FakeEntry {
 
 export interface FakeTicket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly model?: { readonly provider: string; readonly model: string };
   readonly title: string;
   readonly status: string;
@@ -78,12 +79,14 @@ export interface FakeTicket {
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;
   /** Its open questions, oldest first, as the core lists them. */
-  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number; readonly reportSeq?: number }[];
   /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
-  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number };
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
 }
 
 export interface ConsoleFixture {
+  /** The instance's ticket tree exposed to Main's local media reader. */
+  readonly ticketFileRoot?: string;
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
@@ -107,7 +110,7 @@ type FakeMark = {
 };
 type FakeInboxAction =
   | { kind: "seen"; ticketId: string; report?: FakeReportRef }
-  | { kind: "handle"; ticketId: string; how: "explicit" | "reply"; report?: FakeReportRef }
+  | { kind: "handle"; ticketId: string; how: "read" | "explicit" | "reply"; report?: FakeReportRef }
   | { kind: "unhandle" | "unread"; ticketId: string }
   | { kind: "aside" | "unaside"; ticketId: string; questionId: string };
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
@@ -260,7 +263,9 @@ function fakeCore(
     inbox: async (action: FakeInboxAction) => {
       const ticket = tickets.find((each) => each.ticketId === action.ticketId);
       if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
-      const report = ticket.latestReport;
+      const latest = ticket.latestReport;
+      const asks = Object.values(fixture.entries).flat().some((entry) => entry.report?.ticketId === action.ticketId && entry.report.seq === latest?.seq && entry.report.interview !== undefined);
+      const report = latest?.state === "progress" && !asks ? undefined : latest;
       const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
       const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
       const current = action.kind === "seen" || action.kind === "handle" ? report !== undefined && (action.report === undefined || sameRef(action.report, ref!)) : false;
@@ -350,7 +355,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const stopped: string[] = [];
   const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
-  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = Object.fromEntries(
@@ -368,6 +373,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
+    ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
     update: async () => updateState ?? updateOff(),
   });

@@ -1,8 +1,8 @@
 // The connection and the Health board in words (#148), in Chrome at 1280 wide: both live in the status bar along the
-// frame's bottom, the Health board is one line whose entries open above the bar, those not ok first; a failed
-// Ticket-list read marks the list stale and leaves the connection alone; a host that goes away turns the connection
-// into "cannot reach Pivot" with the last event's time and a Retry, and Retry reconnects without a reload once the host
-// answers again.
+// frame's bottom (the owner's footer, kept from before v29p), the Health board is one line whose entries open above the
+// bar, those not ok first; a failed Ticket-list read marks the list stale and leaves the connection alone; a host that
+// goes away turns the connection into "cannot reach Pivot" with the last event's time and a Retry, and Retry reconnects
+// without a reload once the host answers again.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright-core";
@@ -40,6 +40,9 @@ test("the Health board is one line in the status bar, and its entries open above
     const box = await page.$eval(".health-list", (list) => list.getBoundingClientRect().toJSON() as DOMRect);
     const bar = await page.$eval("footer.statusbar", (statusbar) => statusbar.getBoundingClientRect().toJSON() as DOMRect);
     assert.ok(box.bottom <= bar.top && box.top >= 0 && box.right <= DESKTOP.width, `the list sits whole above the bar: ${JSON.stringify({ box, bar })}`);
+    assert.equal(bar.bottom, DESKTOP.height, "the bar is the window's bottom row");
+    assert.equal(bar.height, 28, "a 28 px bar, as before v29p");
+    assert.equal(bar.width, DESKTOP.width, "and it runs the whole width, under all three columns");
   } finally {
     await context.close();
   }
@@ -48,6 +51,7 @@ test("the Health board is one line in the status bar, and its entries open above
 test("a failed Ticket-list read marks the list stale and leaves the connection alone", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
+    await page.click('.left-tickets');
     await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")');
     // The list's reads (`/api/tickets?status=…`), not a single Ticket's.
     const list = /\/api\/tickets\?/;

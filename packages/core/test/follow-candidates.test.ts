@@ -83,7 +83,7 @@ test("CD1: a post in an open Ticket's Start Thread shows the Ticket as a candida
 
     const { cards, more } = parseCandidates(await relayOf(post));
     assert.deepEqual(cards, [
-      { ticketId, stage: "open", title: "work", via: ["start-thread"], latest: "progress: halfway", delivery: "continue" },
+      { ticketId, stage: "open", title: "Ticket work report", via: ["start-thread"], latest: "progress: halfway", delivery: "continue" },
     ]);
     assert.equal(more, 0);
   });
@@ -108,13 +108,13 @@ test("CD2: ended and stopped Tickets are cards with the delivery they would get"
       return parseCandidates(await relayOf(post)).cards;
     };
     assert.deepEqual(await cardIn(done), [
-      { ticketId: done.ticketId, stage: "completed", title: "finish me", via: ["start-thread"], latest: "ready: all done", delivery: "resume" },
+      { ticketId: done.ticketId, stage: "completed", title: "Ticket work report", via: ["start-thread"], latest: "ready: all done", delivery: "resume" },
     ]);
     assert.deepEqual(await cardIn(dropped), [
-      { ticketId: dropped.ticketId, stage: "dropped", title: "drop me", via: ["start-thread"], latest: "dropped: nothing to do", delivery: "resume" },
+      { ticketId: dropped.ticketId, stage: "dropped", title: "Ticket work report", via: ["start-thread"], latest: "dropped: nothing to do", delivery: "resume" },
     ]);
     assert.deepEqual(await cardIn(stopped), [
-      { ticketId: stopped.ticketId, stage: "stopped", title: "stop me", via: ["start-thread"], delivery: "refused" },
+      { ticketId: stopped.ticketId, stage: "stopped", title: "Ticket work report", via: ["start-thread"], delivery: "refused" },
     ]);
   });
 });
@@ -180,7 +180,7 @@ test("CD2: a Ticket that ended by a fault is a faulted card that resumes", TEST_
       const post = await messenger.emit({ text: "any news?", inThread: thread });
       const relay = await withTimeout(slot(triggerRefOf(SOURCE, post.triggerId)).promise, "the relay of the follow-up");
       assert.deepEqual(parseCandidates(relay).cards, [
-        { ticketId: TICKET_ID, stage: "faulted", title: "write hello.txt containing hi", via: ["start-thread"], delivery: "resume" },
+        { ticketId: TICKET_ID, stage: "faulted", title: "Ticket work report", via: ["start-thread"], delivery: "resume" },
       ]);
       assert.equal((await next.core.read({ kind: "ticket", ticketId: TICKET_ID }))?.stage, "open", "TicketView still reads a faulted Ticket as open");
     } finally {
@@ -233,7 +233,7 @@ test("CD5: a post that links a Ticket's Thread makes it a reference candidate, a
     const post = await pivot.messenger.emit({ text: `change {thread:${startThread}} to blue`, inThread: elsewhere });
     assert.deepEqual(await dispositionOf(pivot, post), { kind: "main-session", candidates: [ticketId], started: [], delivered: [] });
     assert.deepEqual(parseCandidates(await relayOf(post)).cards, [
-      { ticketId, stage: "open", title: "work", via: ["reference"], delivery: "continue", attach: "possible" },
+      { ticketId, stage: "open", title: "Ticket work report", via: ["reference"], delivery: "continue", attach: "possible" },
     ]);
 
     const plain = await pivot.messenger.emit({ text: "something else entirely", inThread: elsewhere });
@@ -267,7 +267,7 @@ test("CD6: a link posted from the channel stream shows attach: not-possible", TE
     const { ticketId, startThread } = await newTicket(pivot, tracked);
     const post = await pivot.messenger.emit({ text: `see {thread:${startThread}}` });
     assert.deepEqual(parseCandidates(await relayOf(post)).cards, [
-      { ticketId, stage: "open", title: "work", via: ["reference"], delivery: "continue", attach: "not-possible" },
+      { ticketId, stage: "open", title: "Ticket work report", via: ["reference"], delivery: "continue", attach: "not-possible" },
     ]);
   });
 });

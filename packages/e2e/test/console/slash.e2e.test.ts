@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { measureLook, type LookRules } from "./look.ts";
+import { DESKTOP_RULES, measureLook, PHONE_RULES, type LookRules } from "./look.ts";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer, type FakeEntry } from "./page.ts";
 
 const answer: FakeEntry = {
@@ -141,8 +141,6 @@ test("a menu left open in one Ticket is closed when its view comes back, with th
   }
 });
 
-const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
-const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 for (const [viewport, rules, colorScheme] of [
   [{ width: 1440, height: 900 }, DESKTOP_RULES, "light"],
   [DESKTOP, DESKTOP_RULES, "dark"],
@@ -152,6 +150,7 @@ for (const [viewport, rules, colorScheme] of [
   test(`${viewport.width} wide, ${colorScheme}: / lists every command, a click on /help runs it, and the menu, /help's and /session's lines keep the look rules`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, { colorScheme });
     try {
+      if (viewport.width <= 720) await page.click(".drawer-right-toggle");
       await page.click(FIELD);
       await page.keyboard.type("/");
       await page.waitForSelector(MENU);

@@ -15,6 +15,7 @@ const PATHS = {
   // Main's toggle: a frame with its right column marked.
   main: "M4 4h16v16H4zM15 4v16",
   close: "M6 6l12 12M18 6L6 18",
+  pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
   // A zoom step out of the diagram viewer's pill.
   minus: "M5 12h14",
   // The diagram viewer: fit the whole drawing.
@@ -28,6 +29,21 @@ const PATHS = {
   compose: "M4 20h4L20 8l-3-3L5 17zM14 6l4 4",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+  // A body tab's kind (v29p): a Report's document, a Ticket's session, and Main.
+  report: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6",
+  ticket: "M6 3v12M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 9a9 9 0 0 1-9 9",
+  message: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+  // v29p's sidebar heads: the Inbox, the Ticket list, and a sidebar's fold.
+  tray: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+  list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  fold: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18",
+  maximize: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
+  // The location bar's back and forward, 확인함's check, the composer's send and a gate's warning.
+  back: "M15 18l-6-6 6-6",
+  forward: "M9 18l6-6-6-6",
+  check: "M20 6L9 17l-5-5",
+  "arrow-up": "M5 12l7-7 7 7M12 19V5",
+  warn: "M21.7 18l-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3zM12 9v4M12 17h.01",
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -38,7 +54,7 @@ const SIZES = { 14: "size-[14px]", 16: "size-[16px]", 18: "size-[18px]", 22: "si
 /** An `<svg>` drawing the icon `name`, 18 px unless the control that carries it asks for another size. */
 export function Icon({ name, size = 18 }: { readonly name: IconName; readonly size?: keyof typeof SIZES }) {
   return (
-    <svg viewBox="0 0 24 24" className={`icon ${SIZES[size]} flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]`} aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={`icon ${SIZES[size]} flex-none fill-none stroke-current stroke-[1.75] [stroke-linecap:round] [stroke-linejoin:round]`} aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   );

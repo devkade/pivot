@@ -44,7 +44,7 @@ test("Esc in Main's composer stops Main's run; the slash menu and an open picker
   try {
     await page.waitForSelector('.conv[data-view="main"] .conv-working:not([hidden])');
     await page.click(MAIN_FIELD);
-    assert.match((await page.textContent('.composer[data-view="main"] .composer-hints')) ?? "", /^esc 중지/, "the hint names the key while Main works");
+    assert.match((await page.textContent('.composer[data-view="main"] .composer-hints')) ?? "", /^Esc 중지/, "the hint names the key while Main works");
 
     await page.keyboard.type("/co");
     await page.waitForSelector(".command-menu");

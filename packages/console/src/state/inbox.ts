@@ -92,6 +92,22 @@ export function reportEntryOf(entries: readonly Entry[], ref: ReportRef): Entry 
   return found;
 }
 
+/**
+ * The place in its Ticket's count of the newest Report the entries hold that asked `questionId`: its Interview surface
+ * names the question. `undefined` when none of the entries read so far asked it; the question then opens its Ticket.
+ */
+export function askingReportSeq(entries: readonly Entry[], ticketId: string, questionId: string | undefined): number | undefined {
+  if (questionId === undefined) return undefined;
+  let found: number | undefined;
+  for (const entry of entries) {
+    const report = entry.kind === "report" ? entry.report : undefined;
+    if (report?.ticketId !== ticketId || report.seq === undefined) continue;
+    const asks = report.interview?.messages.some((message) => message.updateComponents?.components.some((component) => component.questionId === questionId) === true);
+    if (asks === true) found = report.seq;
+  }
+  return found;
+}
+
 const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
   id: `question:${ticket.ticketId}:${question.id ?? question.askedAt}`,
   kind: "question",
@@ -102,7 +118,7 @@ const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
 
 function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
   const report = ticket.latestReport;
-  if (report === undefined || report.receivedAt <= 0) return undefined;
+  if (report === undefined || (report.state === "progress" && !ticket.questions?.some((question) => question.reportSeq !== undefined && question.reportSeq === report.seq)) || report.receivedAt <= 0) return undefined;
   // A handled Report left the list; a newer one returns the Ticket to it, fresh.
   if (mark?.handled !== null && mark?.handled !== undefined && sameReport(mark.handled, report)) return undefined;
   const ref: InboxReportRef = { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
@@ -150,13 +166,13 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
   const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
   const handled: InboxHandledRow[] = [];
   for (const [ticketId, mark] of Object.entries(marks.marks)) {
-    if (mark.handled === null) continue;
+    if (mark.handled === null || mark.handled.state === "progress") continue;
     const ticket = byId.get(ticketId);
     const latest = ticket?.latestReport;
     handled.push({
       id: `handled:${ticketId}`,
       ticketId,
-      title: ticket?.title ?? ticketId,
+      title: ticket?.title ?? "Ticket work report",
       state: mark.handled.state,
       text: mark.handled.text,
       receivedAt: mark.handled.receivedAt,
@@ -175,6 +191,60 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
     report: report.sort(newest),
     aside: aside.sort(oldest),
     handled: handled.sort((a, b) => b.handledAt - a.handledAt || b.receivedAt - a.receivedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
+  };
+}
+
+/** One expanded Ticket group. A waiting Ticket keeps every question and its latest unhandled Report together. */
+export interface InboxTicketGroup {
+  readonly ticketId: string;
+  readonly title: string;
+  readonly displayId?: string;
+  readonly questions: readonly InboxQuestionRow[];
+  readonly report?: InboxReportRow;
+  readonly handled?: InboxHandledRow;
+  readonly attention: number;
+  readonly unread: number;
+}
+
+/** Preserve section priority and ordering, while grouping all items by their canonical Ticket key. */
+export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks): {
+  readonly attention: readonly InboxTicketGroup[];
+  readonly report: readonly InboxTicketGroup[];
+  readonly aside: readonly InboxTicketGroup[];
+  readonly handled: readonly InboxTicketGroup[];
+} {
+  const sections = inboxSections(tickets, marks);
+  const group = (ticket: Ticket, questions: readonly InboxQuestionRow[], report?: InboxReportRow): InboxTicketGroup => ({
+    ticketId: ticket.ticketId,
+    title: ticket.title || "Ticket work report",
+    ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),
+    questions,
+    ...(report === undefined ? {} : { report }),
+    attention: questions.length,
+    unread: report !== undefined && !report.read ? 1 : 0,
+  });
+  const attention = [...sections.stop, ...sections.decide].map(({ ticket }) => {
+    const away = new Set(marks.marks[ticket.ticketId]?.aside ?? []);
+    const questions = (ticket.questions ?? []).filter((item) => item.id === undefined || !away.has(item.id))
+      .map((item) => questionRow(ticket, item))
+      .sort((a, b) => Number(b.question.blocking === true) - Number(a.question.blocking === true) || a.at - b.at);
+    return group(ticket, questions, reportRow(ticket, marks.marks[ticket.ticketId]));
+  });
+  const aside = new Map<string, InboxQuestionRow[]>();
+  for (const row of sections.aside) {
+    const rows = aside.get(row.ticket.ticketId) ?? [];
+    rows.push(row);
+    aside.set(row.ticket.ticketId, rows);
+  }
+  return {
+    attention,
+    report: sections.report.map((row) => group(row.ticket, [], row)),
+    aside: [...aside.values()].flatMap((rows) => rows[0] === undefined ? [] : [group(rows[0].ticket, rows)]),
+    handled: sections.handled.map((row) => ({
+      ticketId: row.ticketId, title: row.title || "Ticket work report",
+      displayId: tickets.find((ticket) => ticket.ticketId === row.ticketId)?.displayId,
+      questions: [], handled: row, attention: 0, unread: 0,
+    })),
   };
 }
 

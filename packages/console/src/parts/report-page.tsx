@@ -1,0 +1,78 @@
+// Reports read Main's admitted history; their questions share the Ticket chat's answer selection and composer.
+import { useEffect, useRef } from "react";
+import { cx } from "../lib/cx.ts";
+import { useStore } from "../lib/hooks.ts";
+import { reportEntry, ticketOf } from "../state/actions/index.ts";
+import { askingReportSeq, sameReport } from "../state/inbox.ts";
+import { buildRows } from "../state/rows.ts";
+import { viewKey } from "../state/store.ts";
+import { clock } from "../state/time.ts";
+import { stateLabel } from "../state/tools.ts";
+import type { View } from "../state/types.ts";
+import { Composer } from "./composer.tsx";
+import { useReportReaders } from "./conversation.tsx";
+import { Icon } from "./icons.tsx";
+import { ReportContent } from "./transcript.tsx";
+
+const META = "font-mono text-xs text-faint";
+const CHIP = "report-flag inline-flex min-h-5 items-center rounded-full px-2 text-xs font-medium";
+const OK_CHIP = cx(CHIP, "bg-[color-mix(in_oklch,var(--ok)_14%,transparent)] text-ok");
+const WARN_CHIP = cx(CHIP, "bg-[color-mix(in_oklch,var(--warn)_14%,transparent)] text-warn");
+const BAD_CHIP = cx(CHIP, "bg-error-bg text-error");
+const QUIET_CHIP = cx(CHIP, "bg-block text-mute");
+const TONE: Readonly<Record<string, string>> = { ready: OK_CHIP, failed: BAD_CHIP, blocked: BAD_CHIP, dropped: BAD_CHIP };
+export function ReportPage({ view }: { readonly view: View & { kind: "report" } }) {
+  const key = viewKey(view);
+  const { store, state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"], ["ticket", view.ticketId]);
+  const { readFile, openQuestions } = useReportReaders(actions, state);
+  const entry = reportEntry(state, view);
+  const missing = entry === undefined;
+  const mainLoaded = state.conversations.get("main")?.loaded === true;
+  useEffect(() => actions.watch(view), [actions, view]);
+  useEffect(() => {
+    if (!missing || !mainLoaded) return;
+    let open = true;
+    actions.readMainBack(() => reportEntry(store.state, view) !== undefined, () => open).catch(() => undefined);
+    return () => { open = false; };
+  }, [actions, store, view, missing, mainLoaded]);
+  const read = useRef<string>(undefined);
+  useEffect(() => {
+    if (missing || read.current === key) return;
+    read.current = key;
+    actions.reportRead(view);
+  }, [actions, key, view, missing]);
+  const ticket = ticketOf(state, view);
+  const report = entry?.report;
+  const handled = state.inbox.marks[view.ticketId]?.handled;
+  const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
+  const asking = entry !== undefined && (ticket?.questions ?? []).some((question) => askingReportSeq([entry], view.ticketId, question.id) === view.seq);
+  const row = entry === undefined ? undefined : buildRows([entry]).rows[0];
+  const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
+    : asking ? <span className={WARN_CHIP}>답변 필요</span>
+    : report === undefined ? null
+    : <span className={TONE[report.state] ?? QUIET_CHIP}>{report.state === "ready" ? "완료 보고" : stateLabel(report.state)}</span>;
+  const gate = asking ? (
+    <div className="report-gate gate-banner mt-1 flex items-start gap-3 rounded-sm bg-page py-2 pr-3 pl-4 text-sm [box-shadow:inset_0_0_0_1px_var(--soft),inset_3px_0_0_color-mix(in_oklch,var(--warn)_60%,transparent)]" role="note">
+      <span className="mt-0.5 flex-none text-warn"><Icon name="warn" size={18} /></span>
+      <span className="flex flex-col"><strong className="font-semibold text-warn">읽음 ≠ 답변</strong><span className="text-ink">확인함으로 닫을 수 없습니다. 질문에 답하고 아래 채팅에서 보내 주세요.</span></span>
+    </div>
+  ) : null;
+  return (
+    <div className="report-page flex min-h-0 flex-1 flex-col" data-report-view={key}>
+      <div className="report-scroller flex-1 overflow-y-auto">
+        <article className="report-doc th mx-auto flex w-full max-w-180 flex-col px-5 pt-5 pb-6 phone:px-4 phone:pt-2" aria-label={`${ticket?.displayId ?? "Ticket"} Report #${view.seq}`}>
+          <header className="report-doc-head flex flex-col">
+            <h2 className="m-0 text-lg leading-[1.35] font-semibold tracking-[-0.012em] text-ink">{ticket?.title || "Ticket work report"}</h2>
+            <p className="m-0 mt-2 flex items-baseline gap-2"><span className="text-sm font-medium">{`${ticket?.displayId ?? "Ticket"} Executor`}</span>{report?.receivedAt === undefined ? null : <time className={cx("ml-auto", META)} dateTime={new Date(report.receivedAt).toISOString()}>{clock(report.receivedAt, Date.now())}</time>}</p>
+            <p className={cx("m-0", META)}>{`to you · via Main · Report #${view.seq}`}</p>
+            <div className="report-flags flex flex-wrap gap-2 pt-3">{flag}</div>
+          </header>
+          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
+            <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>
+          )}
+        </article>
+      </div>
+      <div className="report-foot docfoot center-composer flex-none bg-paper"><Composer view={view} /></div>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
 // lists the commands, what is typed after it filters them, ↑ ↓ move, Tab puts the highlighted one in the draft, Enter
 // does too (and runs one that takes no words), Escape closes it. Its state is the plain `Menu` of state/commands.ts.
 
+import { ignoredKey, matchesShortcut } from "../state/shortcuts.ts";
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
@@ -128,7 +129,8 @@ export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTex
   useOutsidePress(options !== undefined, box, input, () => setMenu((now) => ({ ...now, dismissed: now.text })));
 
   const onKey = (event: KeyboardEvent): void => {
-    const modified = event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
+    if (ignoredKey(event) || (event.repeat && !matchesShortcut("slash-move", event))) return;
+    const modified = event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
     const step = modified ? undefined : menuKey(menu, event.key);
     if (step !== undefined) {
       event.preventDefault();

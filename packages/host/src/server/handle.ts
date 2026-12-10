@@ -5,7 +5,7 @@ import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import { updateOff, type UpdateState } from "../update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
-import { readTicketFile } from "./file-route.ts";
+import { readMainFile, readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -24,6 +24,7 @@ export interface ServerIdentity {
 }
 
 export interface HandleDeps {
+  readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and the server outlives one open.
   readonly core: () => ConsoleCore | undefined;
   readonly models: () => Models;
@@ -98,7 +99,8 @@ async function handleCompaction(request: CompactionRequest, need: Need): Promise
 // A person's message to Main. With a `ticketId`, it is about that Ticket: a Ticket the console started is answered in
 // its own Thread, which Main already reads as that Ticket's. A Ticket another source started has its Thread on that
 // source, where Main must not answer for the console, so the message goes to the console's home Thread and names the
-// Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main).
+// Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main). A follow-up written in a
+// Report's own document names that Report in its first line, in either Thread: the Ticket may have sent several.
 async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need, now: () => number): Promise<Reply> {
   const core = need();
   let thread: string = SOURCE_HOME_THREAD;
@@ -106,8 +108,11 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need,
   if (request.ticketId !== undefined) {
     const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
     if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-    if (view.start.source.entry === SOURCE_EXTENSION) thread = view.startThread;
-    else text = `About Ticket ${request.ticketId}:\n${text}`;
+    const own = view.start.source.entry === SOURCE_EXTENSION;
+    if (own) thread = view.startThread;
+    const { report } = request;
+    const which = report === undefined ? "" : `, Report ${report.seq === undefined ? `received ${new Date(report.receivedAt).toISOString()}` : `#${report.seq}`}`;
+    if (!own || report !== undefined) text = `About Ticket ${request.ticketId}${which}:\n${text}`;
   }
   return json(
     await core.receive({
@@ -260,6 +265,10 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       if (view === undefined) throw new RequestError("unknown_ticket", "no such Ticket");
       return json(view);
     }
+
+    case "main-file":
+      if (deps.ticketFileRoot === undefined) throw new RequestError("unavailable", "this host has no ticket file root");
+      return json(readMainFile(deps.ticketFileRoot, request.path));
 
     case "file":
       return json(await readTicketFile(need(), request.ticketId, request.path));
