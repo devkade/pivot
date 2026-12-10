@@ -181,7 +181,8 @@ export function App() {
       <div id="app" data-shell={kind} className="peer h-full" inert={state.paletteOpen || state.workspaceOpen || state.settingsOpen || state.pictureOpen}>
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
-      {state.settingsOpen && <SettingsPage />}
+      {/* Settings sits outside the inert shell, so it needs its own device marker for phone field sizing. */}
+      {state.settingsOpen && <SettingsPage shell={kind} />}
       {/* The page's one live region (#160). A local confirmation (확인함, a copy, a stop) fades as v29p's toast; a new
           answer from Main is only said here, read out but never drawn as a popup, because Main's own entries count it. */}
       <div className="status-line pointer-events-none fixed top-21 left-1/2 z-70 flex max-w-[calc(100vw-24px)] justify-center [transform:translateX(-50%)] peer-data-[shell=phone]:top-38" role="status">

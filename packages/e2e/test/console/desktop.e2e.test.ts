@@ -85,10 +85,10 @@ for (const viewport of [WIDE, LAPTOP]) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-      assert.deepEqual(await tabNames(page), ["Fix the build"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build"]);
       await page.click('.sidebar .ws-item:has-text("Main")');
       assert.equal(new URL(page.url()).hash, "#/main");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       assert.equal(await selectedTab(page), "Main");
       assert.ok(await page.isVisible('main.body .conv[data-view="main"]'));
       // Main's tab takes Main's column's place: one conversation on screen, not the same one twice.
@@ -109,7 +109,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.click('.body-tabs .tab-label[data-view="main"]');
       assert.equal(await page.isVisible('aside.mainbar .conv[data-view="main"]'), true, "their own column outlives a click on the tab");
       await page.click(".main-center");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       await page.click(".tab-add");
       assert.equal(new URL(page.url()).hash, "#/new");
       assert.equal(await selectedTab(page), "새 탭");
@@ -178,7 +178,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.waitForSelector(".settings-page");
       await page.click(".settings-back");
       await page.waitForSelector(".settings-page", { state: "detached" });
-      assert.equal(await page.textContent(BODY_TAB_SELECTED), "Fix the build", "the same tab");
+      assert.equal(await page.textContent(BODY_TAB_SELECTED), "T-1 · Fix the build", "the same tab");
 
       // The job list is the right sidebar's second tab, as the Ticket list is the left sidebar's: the palette's row shows
       // that sidebar on it, the centre's tabs do not change, and Main's tab is one click back. The foot no longer carries
@@ -196,7 +196,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.ok(await page.isVisible('aside[aria-label="Main"] .jobs-pane'), "the right sidebar shows the job list");
       assert.equal(await page.getAttribute(".right-jobs", "aria-pressed"), "true");
       assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "false");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"], "no body tab is added");
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"], "no body tab is added");
       assert.equal(await page.locator('aside[aria-label="Main"] .conv[data-view="main"]').count(), 0, "Main's conversation gives way");
       await page.click(".right-main");
       assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "true");
@@ -265,7 +265,7 @@ for (const viewport of [WIDE, LAPTOP]) {
         open: await selectedTab(page),
       });
       const before = await kept();
-      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
+      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["T-1 · Fix the build", "T-2 · Write the notes"], open: "T-1 · Fix the build" });
 
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
@@ -344,12 +344,12 @@ test("a Ticket opens as a tab, opening it again focuses that tab, and a reload r
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
-    assert.equal(await selectedTab(page), "Fix the build");
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"]);
+    assert.equal(await selectedTab(page), "T-1 · Fix the build");
     await page.reload();
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
-    assert.equal(await selectedTab(page), "Fix the build");
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"]);
+    assert.equal(await selectedTab(page), "T-1 · Fix the build");
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");
   } finally {
     await context.close();
@@ -362,19 +362,19 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
     await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
     await page.click(".tab-add");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "새 탭"]);
-    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "새 탭 닫기"]);
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes", "새 탭"]);
+    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["T-1 · Fix the build 닫기", "T-2 · Write the notes 닫기", "새 탭 닫기"]);
     await page.focus(`${BODY_TAB}:has-text("새 탭")`);
     await page.keyboard.press("ArrowRight");
-    assert.equal(await selectedTab(page), "Fix the build", "the arrows wrap");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Fix the build");
+    assert.equal(await selectedTab(page), "T-1 · Fix the build", "the arrows wrap");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "T-1 · Fix the build");
     await page.keyboard.press("ArrowRight");
-    assert.equal(await selectedTab(page), "Write the notes");
+    assert.equal(await selectedTab(page), "T-2 · Write the notes");
     await page.keyboard.press("Delete");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "새 탭"]);
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "새 탭"]);
     assert.equal(await selectedTab(page), "새 탭", "closing the open tab opens its neighbour");
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "새 탭", "and focus lands on it");
-    await page.click('[aria-label="Fix the build 닫기"]');
+    await page.click('[aria-label="T-1 · Fix the build 닫기"]');
     assert.deepEqual(await tabNames(page), ["새 탭"]);
     assert.equal(await selectedTab(page), "새 탭", "closing another tab keeps the open one");
     await page.click('[aria-label="새 탭 닫기"]');
@@ -563,7 +563,7 @@ test("the Inbox does not reopen a Ticket whose last tab was closed", async () =>
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    await page.click('[aria-label="Fix the build 닫기"]');
+    await page.click('[aria-label="T-1 · Fix the build 닫기"]');
     await page.waitForFunction(() => location.hash === "#/main");
     assert.deepEqual(await tabNames(page), [], "the only tab is closed");
     await page.click(".left-inbox");
@@ -631,7 +631,7 @@ for (const width of [1280, 800]) {
       await page.fill(".palette-query", "Inbox 열기");
       await page.keyboard.press("Enter");
       assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
-      assert.equal(await selectedTab(page), "Fix the build");
+      assert.equal(await selectedTab(page), "T-1 · Fix the build");
       await page.focus('.composer[data-view="ticket:T1"] .composer-input');
       await page.keyboard.press("]");
       assert.equal(await page.inputValue('.composer[data-view="ticket:T1"] .composer-input'), "]");

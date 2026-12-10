@@ -15,7 +15,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`inbox.test.ts`, `state.test.ts`).
   Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
   and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
-  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`; browser verification not run).
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
+  Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
 
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or

@@ -138,7 +138,7 @@ test("a follow-up from a Report's document handles that Report while another is 
     // The person opens the Ready Report: its document's composer asks Main for follow-up work about it.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
-    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T2 · Report #4/, "the composer names the Report it answers");
+    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T-2 · Report #4/, "the composer names the Report it answers");
 
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();

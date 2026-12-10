@@ -267,7 +267,7 @@ test("an arrival beyond Main's loaded window is read back into its document, the
     await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="1"][data-report-focus]');
     const card = page.locator('.center .conv[data-view="main"] .row.report[data-report-seq="1"]');
     assert.equal(await card.isVisible(), true, "Main shows the arrival it read back");
-    assert.match((await card.textContent()) ?? "", /로드 창 밖 보고/, "it is the Report the Inbox named");
+    assert.match((await card.textContent()) ?? "", /T-1.*오래된 보고/, "it is the Report the Inbox named");
     const row = page.locator('.inbox-report[data-inbox-report="T1"]');
     await page.waitForSelector('.inbox-report:has-text("읽음")');
     assert.match((await row.textContent()) ?? "", /읽음/, "only once drawn is the row read");
