@@ -40,7 +40,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("close-tab", "현재 탭 닫기 (브라우저가 허용할 때)", "탭", "outside-editor", ["Ctrl", "W"], [code("KeyW", { ctrl: true })], { risk: "action", condition: "Current centre tab exists; outside editable fields", enabled: (context) => context.hasTab }),
   shortcut("fold-main", "Main 표시 또는 숨기기", "보기", "outside-editor", ["alt", "M"], [code("KeyM", { alt: true })], { risk: "action" }),
   shortcut("palette", "명령 팔레트", "보기", "global", ["mod", "K"], [], platform(code("KeyK"))),
-  shortcut("handle-report", "보고 확인 (Inbox의 완료 보고)", "Inbox", "outside-editor", ["E"], [key("e"), key("E"), key("E", { shift: true })], { risk: "action", condition: "Focused Inbox result or open unhandled result Report", enabled: (context) => context.hasReport === true }),
+  shortcut("handle-report", "보고 확인 (Inbox의 완료 보고)", "Inbox", "outside-editor", ["E"], [key("e"), key("E"), key("e", { shift: true }), key("E", { shift: true })], { risk: "action", condition: "Focused Inbox result or open unhandled result Report", enabled: (context) => context.hasReport === true }),
   shortcut("fold-inbox", "Inbox 목록 접기 또는 펴기", "보기", "outside-editor", ["]"], [key("]")], { risk: "action" }),
   shortcut("settings", "설정", "보기", "global", ["mod", ","], [key(",", { meta: true }), key(",", { ctrl: true })]),
   shortcut("overlay-focus", "대화상자 안에서 포커스 이동", "보기", "overlay", ["⇥", "⇧⇥"], [key("Tab"), key("Tab", { shift: true })], { repeat: true }),

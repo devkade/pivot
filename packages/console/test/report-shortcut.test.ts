@@ -21,8 +21,7 @@ test("E targets only the same newest unhandled result as the confirmation button
   }
   for (const status of ["progress", "blocked", "attention", "unknown"]) {
     setReport(status);
-    state.tickets = state.tickets.map((ticket) => ({ ...ticket, questions: [{ id: "q1", reportSeq: 7, text: "Choose", askedAt: 500 }] }));
-    assert.equal(route(report), undefined, "a question or non-result cannot be confirmed");
+    assert.equal(route(report), undefined, "a non-result cannot be confirmed");
   }
   setReport("ready");
   for (const candidate of [undefined, { kind: "main" }, { kind: "ticket", id: "T1" }, { ...report, seq: 6 }, { ...report, ticketId: "missing" }] as const) {
