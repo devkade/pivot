@@ -125,8 +125,8 @@ test("PIVOT_CHECK_LOCK=off and a nested run under the slot both run at once, wit
   const { dir, env } = await scratch(t);
   const log = join(dir, "log");
   const holder = slotted(env, marked(log, "holder", join(dir, "gate")));
-  await until(() => existsSync(log), "the holder to start");
   try {
+    await until(() => existsSync(log), "the holder to start");
     for (const mode of ["off", "held"]) {
       const result = spawnSync(process.execPath, [MACHINE_SLOT, `echo ${mode} >> ${log}`], { env: { ...env, PIVOT_CHECK_LOCK: mode }, encoding: "utf8", timeout: 20_000 });
       assert.equal(result.status, 0, result.stderr);
@@ -138,6 +138,15 @@ test("PIVOT_CHECK_LOCK=off and a nested run under the slot both run at once, wit
     assert.equal((await holder.done).code, 0);
   }
   assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["start holder", "off", "held", "end holder"]);
+});
+
+test("a successful bypass command preserves its own stderr, without internal job notices", { timeout: 60_000 }, async (t) => {
+  const { env } = await scratch(t);
+  for (const mode of ["off", "held"]) {
+    const result = spawnSync(process.execPath, [MACHINE_SLOT, "echo command-stderr >&2"], { env: { ...env, PIVOT_CHECK_LOCK: mode }, encoding: "utf8", timeout: 20_000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "command-stderr\n");
+  }
 });
 
 test("the command sees PIVOT_CHECK_LOCK=held, and its exit code is the run's", { timeout: 60_000 }, async (t) => {

@@ -235,14 +235,17 @@ async function untilGone(ms: number, owned: Set<number>, group: number | undefin
 const WRAP = `
 command=$1
 pivot=$PPID
+# Job-control notices belong to this wrapper, not the command's stderr.
+exec 4>&2 2>/dev/null
 set -m
-"$BASH" -c "$command" &
+"$BASH" -c "$command" 2>&4 4>&- &
 group=$!
 echo "group=$group" >&3
 ( while kill -0 "$pivot" 2>/dev/null && kill -0 "$group" 2>/dev/null; do sleep 0.5; done
   kill -0 "$group" 2>/dev/null || exit 0
   kill -KILL -"$group" 2>/dev/null ) >/dev/null 2>&1 &
 watcher=$!
+exec 4>&-
 set +m
 wait "$group"
 code=$?
