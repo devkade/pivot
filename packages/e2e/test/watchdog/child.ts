@@ -321,6 +321,7 @@ async function collect(): Promise<ChildResult & { readonly watchdog: WatchdogRes
   const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: ticket.ask.id });
   const result: TicketResult = {
     ticketId: ticket.ticketId,
+    displayId: ticket.view.displayId,
     startThread: ticket.view.startThread,
     stage: ticket.view.stage,
     assignments: ticket.view.assignments,
