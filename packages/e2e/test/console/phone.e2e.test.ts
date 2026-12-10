@@ -234,19 +234,19 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
   try {
     assert.equal(await page.isVisible("#phone-left"), false);
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "Inbox");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
     await page.keyboard.press("Enter");
     await page.waitForSelector("#phone-left", { state: "visible" });
     assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-selected"), "true");
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "Inbox 목록");
     await page.keyboard.press("Enter");
     assert.equal(await page.isVisible("#phone-left"), false);
     await page.keyboard.press("]");
     assert.ok(await page.isVisible("#phone-left"));
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "Main");
     await page.keyboard.press("Enter");
     await page.waitForSelector('.phone-item .conv[data-view="main"]');
@@ -260,7 +260,7 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
 test("the list shortcut leaves the phone drawer alone while the palette owns focus", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
   try {
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");
@@ -277,7 +277,7 @@ test("folding Inbox from the palette gives focus back to a visible control", asy
   try {
     await page.click(listToggle);
     await page.focus("#phone-left .left-inbox");
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "Inbox 목록");
     await page.keyboard.press("Enter");
     assert.equal(await page.isVisible("#phone-left"), false);
@@ -293,7 +293,7 @@ test("folding Inbox from the palette gives focus back to a visible control", asy
 test("at a phone width the new-Workspace dialog is one column with the phone's target sizes", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
   try {
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".workspace-dialog", { state: "visible" });
@@ -350,7 +350,7 @@ test("the new-Workspace dialog returns focus to the phone drawer it was opened f
     await page.click(listToggle);
     await page.click("#phone-left .left-tickets");
     await page.focus("#phone-left .title-search");
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".workspace-dialog", { state: "visible" });

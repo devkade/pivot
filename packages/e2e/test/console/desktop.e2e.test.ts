@@ -166,6 +166,12 @@ for (const viewport of [WIDE, LAPTOP]) {
         scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       }, MAIN_CONV);
       assert.equal(await mainReadingRow(page), "main.21");
+      assert.equal(await page.locator(MAIN_INPUT).evaluate((node) => {
+        const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, code: "KeyM" });
+        node.dispatchEvent(event);
+        return event.defaultPrevented;
+      }), false, "Option+M does not steal text input");
+      await page.focus(".toggle-main");
       await page.keyboard.press("Alt+KeyM");
       assert.equal(await page.isVisible('aside[aria-label="Main"]'), false, "Alt+M hides Main");
       assert.equal(await page.getAttribute(".toggle-main", "aria-expanded"), "false");
@@ -217,7 +223,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.keyboard.press("Alt+KeyM");
       await page.waitForSelector('aside[aria-label="Main"]', { state: "hidden" });
       assert.equal(await page.locator(".toggle-jobs").count(), 0, "the sidebar foot has no job icon");
-      await page.keyboard.press("Control+KeyK");
+      await page.keyboard.press("ControlOrMeta+KeyK");
       await page.fill(".palette-query", "작업 목록");
       await page.keyboard.press("Enter");
       await page.waitForSelector('aside[aria-label="Main"] .jobs-pane');
@@ -555,6 +561,41 @@ for (const width of [721, 768, 800]) {
 }
 
 
+test("shortcut guards protect native editing, composition, consumed keys and the topmost overlay", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  const input = '.body .composer[data-view="ticket:T1"] .composer-input';
+  const tab = '.tab-label[data-view="ticket:T1"]';
+  const dispatch = (selector: string, init: Pick<KeyboardEventInit, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "keyCode" | "repeat">, consumed = false) => page.locator(selector).evaluate((node, { init, consumed }) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    if (consumed) event.preventDefault();
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, { init, consumed });
+  try {
+    await page.locator(input).waitFor();
+    for (const init of [{ ctrlKey: true, code: "KeyW" }, { altKey: true, code: "KeyM" }, { key: "Enter", metaKey: true }, { key: "Enter", ctrlKey: true }, { key: "Enter", altKey: true }]) {
+      assert.equal(await dispatch(input, init), false, "the textarea keeps modified editing keys");
+    }
+    assert.equal(await dispatch(tab, { key: "Tab", shiftKey: true }), false, "reverse Tab outside the composer stays native");
+    for (const guard of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      assert.equal(await dispatch(tab, { ctrlKey: true, code: "KeyW", ...guard }), false);
+    }
+    await dispatch(tab, { ctrlKey: true, code: "KeyW" }, true);
+    assert.equal(await page.locator(tab).count(), 1, "none of the guarded close keys closed the tab");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator(".palette-query").waitFor();
+    await page.keyboard.press("Control+Shift+Slash");
+    assert.equal(await page.isVisible(".shortcuts"), false, "the palette blocks background help");
+    assert.equal(await dispatch(".palette-query", { key: "Escape", keyCode: 229 }), false);
+    assert.equal(await page.isVisible(".command-palette"), true, "IME owns Escape first");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".command-palette"), false);
+    assert.equal(await page.locator(tab).count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("delivered Ctrl+W closes the current centre tab without losing a composer draft; the palette offers the same action", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
   const input = page.locator('.body .composer[data-view="ticket:T1"] .composer-input');
@@ -562,6 +603,12 @@ test("delivered Ctrl+W closes the current centre tab without losing a composer d
     await input.waitFor();
     await input.fill("unfinished Ticket draft");
     await input.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(2, 6));
+    assert.equal(await input.evaluate((node) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ctrlKey: true, code: "KeyW" });
+      node.dispatchEvent(event);
+      return event.defaultPrevented;
+    }), false, "editable fields retain native Ctrl+W");
+    await page.focus('.tab-label[data-view="ticket:T1"]');
     await page.keyboard.press("Control+w");
     await page.waitForFunction(() => document.querySelector('.tab-label[data-view="ticket:T1"]') === null);
     assert.equal(page.isClosed(), false, "the delivered chord closes Pivot's tab, not the page");
@@ -575,7 +622,7 @@ test("delivered Ctrl+W closes the current centre tab without losing a composer d
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await input.waitFor();
     assert.deepEqual(await input.evaluate((node) => { const field = node as HTMLTextAreaElement; return [field.value, field.selectionStart, field.selectionEnd]; }), ["unfinished Ticket draft", 2, 6]);
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.locator(".palette-query").fill("현재 탭 닫기");
     await page.keyboard.press("Control+w");
     assert.equal(await page.locator('.tab-label[data-view="ticket:T1"]').count(), 1, "an open palette owns its keys; no background tab closes");
@@ -681,13 +728,13 @@ for (const width of [1280, 800]) {
       assert.ok(await page.isVisible(".sidebar"));
       await page.keyboard.press("]");
       assert.equal(await page.isVisible(".sidebar"), false);
-      await page.keyboard.press("Control+KeyK");
+      await page.keyboard.press("ControlOrMeta+KeyK");
       await page.fill(".palette-query", "Inbox 목록");
       assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 목록 펴기]"]);
       await page.keyboard.press("Enter");
       assert.ok(await page.isVisible(".sidebar"));
       await page.click(".left-tickets");
-      await page.keyboard.press("Control+KeyK");
+      await page.keyboard.press("ControlOrMeta+KeyK");
       await page.fill(".palette-query", "Inbox 열기");
       await page.keyboard.press("Enter");
       assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
@@ -708,7 +755,7 @@ test("the palette keeps keyboard focus inside itself, makes the page inert and g
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
     await page.focus(input);
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     assert.notEqual(await page.getAttribute("#app", "inert"), null, "the page behind the palette is inert");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("palette-query")), true);
@@ -732,7 +779,7 @@ test("the palette's row opens the new-Workspace dialog: name, five layouts, a pr
   const dialog = ".workspace-dialog";
   const preview = '.workspace-dialog .ws-lab:has-text("미리보기")';
   try {
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     await page.keyboard.press("Enter");
     await page.waitForSelector(dialog, { state: "visible" });
@@ -767,7 +814,7 @@ test("the palette's 새 Workspace row is the only entry, and the sidebar carries
     assert.equal(await page.locator(".sidebar .ws-hint").count(), 0, "the owner's direction: the sidebar carries no hint");
     assert.equal(await page.locator(".sidebar .ws-add-hint").count(), 0, "the owner's direction: the sidebar does not offer composing a Workspace");
     assert.equal(await page.locator(".sidebar .ws-add").count(), 0, "the owner's direction: no + in the Workspace sidebar");
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["새 Workspace…"]);
     await page.keyboard.press("Enter");
@@ -784,7 +831,7 @@ test("hiding Main from the palette leaves focus on the visible Main toggle", asy
   try {
     await page.waitForSelector(MAIN_INPUT);
     await page.focus(MAIN_INPUT);
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     await page.fill(".palette-query", "Main 숨");
     await page.keyboard.press("Enter");
@@ -799,7 +846,7 @@ test("hiding Main from the palette leaves focus on the visible Main toggle", asy
 test("the list shortcut leaves the background unchanged while a modal owns focus", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
   try {
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.fill(".palette-query", "새 Workspace");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".workspace-dialog", { state: "visible" });
@@ -810,7 +857,7 @@ test("the list shortcut leaves the background unchanged while a modal owns focus
     assert.equal(await page.isVisible(".workspace-dialog"), true);
     await page.keyboard.press("Escape");
     await page.waitForSelector(".workspace-dialog", { state: "hidden" });
-    await page.keyboard.press("Control+KeyK");
+    await page.keyboard.press("ControlOrMeta+KeyK");
     await page.waitForSelector(".command-palette", { state: "visible" });
     await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");

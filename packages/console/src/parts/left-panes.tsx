@@ -1,4 +1,5 @@
 // Inbox and Tickets share a tab strip, or each own one above independently scrolling panes.
+import { matchesShortcut } from "../state/shortcuts.ts";
 import { type ReactNode, useRef, useState } from "react";
 import { useStore } from "../lib/hooks.ts";
 import { runningTicketCount } from "../state/model.ts";
@@ -39,7 +40,7 @@ export function LeftPanes({ children, pending, onFold }: { readonly children: Re
           className={cx(RAIL_BUTTON, `left-${view}`, "left-layout-tab")} title={view === "inbox" ? "Inbox" : "Ticket 목록"} aria-label={view === "inbox" ? "Inbox 보기" : "Ticket 목록"}
           draggable={desktop} onDragStart={(event) => { event.dataTransfer.setData("text/plain", view); event.dataTransfer.effectAllowed = "move"; setDragging(view); }} onDragEnd={() => { setDragging(undefined); setZone(undefined); }}
           onClick={() => actions.setLeftView(view)} onKeyDown={(event) => {
-            if (split || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            if (split || !matchesShortcut("sidebar-switch", event.nativeEvent)) return;
             event.preventDefault();
             const next = event.key === "Home" ? layout.top : event.key === "End" ? other(layout.top) : other(view);
             actions.setLeftView(next);
@@ -72,7 +73,7 @@ export function LeftPanes({ children, pending, onFold }: { readonly children: Re
           onPointerMove={(event) => { if (!resizing.current || !area.current) return; const rect = area.current.getBoundingClientRect(); actions.setLeftLayout({ ...layout, ratio: (event.clientY - rect.top) / rect.height }); }}
           onPointerUp={() => { resizing.current = false; }} onPointerCancel={() => { resizing.current = false; }} onLostPointerCapture={() => { resizing.current = false; }}
           onDoubleClick={() => actions.setLeftLayout({ ...layout, ratio: 0.5 })}
-          onKeyDown={(event) => { if (!["ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(event.key)) return; event.preventDefault(); actions.setLeftLayout({ ...layout, ratio: event.key === "Home" ? 0.2 : event.key === "End" ? 0.8 : event.key === "Enter" ? 0.5 : layout.ratio + (event.key === "ArrowUp" ? -0.05 : 0.05) }); }} />
+          onKeyDown={(event) => { if (!matchesShortcut("sidebar-resize", event.nativeEvent) && !matchesShortcut("sidebar-reset", event.nativeEvent)) return; event.preventDefault(); actions.setLeftLayout({ ...layout, ratio: event.key === "Home" ? 0.2 : event.key === "End" ? 0.8 : event.key === "Enter" ? 0.5 : layout.ratio + (event.key === "ArrowUp" ? -0.05 : 0.05) }); }} />
         <div className="left-pane flex min-h-0 flex-col" style={{ flex: `${1 - layout.ratio} 1 0` }}>{strip([other(top)], true)}{panel(other(top))}</div>
       </> : null}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Pointer-only drop preview; the layout menu is the keyboard equivalent. */}

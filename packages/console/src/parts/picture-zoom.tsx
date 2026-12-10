@@ -2,6 +2,7 @@
 // scaled by one transform, zoomed by wheel, pinch or the dock, panned by dragging, and a file's own document fills the
 // stage in a frame that runs no script. Every one of them closes on Escape, the close button or a click beside the
 // picture, and gives focus back to the card that opened it (#392, #414).
+import { ignoredKey, matchesShortcut } from "../state/shortcuts.ts";
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useConsole } from "../lib/console.tsx";
@@ -181,7 +182,7 @@ function Overlay({
   // On the document, not the dialog: a click on the stage leaves focus on the page body, and Escape must still close.
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
-      if (event.key !== "Escape") return;
+      if (!matchesShortcut("picture-close", event)) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -201,10 +202,11 @@ function Overlay({
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (ignoredKey(event.nativeEvent)) return;
     onKeys?.(event);
     // Tab stays inside the viewer: the page behind it is inert to the keyboard while it is open. A file's document is
     // not a stop of its own: a key pressed inside its frame never reaches the viewer, so Escape would stop closing it.
-    if (event.key !== "Tab") return;
+    if (!matchesShortcut("picture-focus", event.nativeEvent)) return;
     const nodes = [...(dialog.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [])];
     if (nodes.length === 0) return;
     const index = nodes.indexOf(document.activeElement as HTMLElement);
@@ -387,6 +389,7 @@ function ArtViewer({ large, label, returnTo, onClose }: {
   }
 
   function onKeys(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (!["picture-zoom", "picture-fit", "picture-pan"].some((id) => matchesShortcut(id, event.nativeEvent))) return;
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       zoomCenter(ZOOM_STEP);

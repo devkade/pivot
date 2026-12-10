@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../lib/hooks.ts";
-import { filterShortcuts, modKey } from "./shortcuts.ts";
+import { filterShortcuts, modKey } from "../state/shortcuts.ts";
 
 const keyClass = "min-w-5 rounded-sm border border-soft border-b-2 bg-page px-1 text-center text-ink";
 
