@@ -1,5 +1,4 @@
-// The Interview card: the questions and options the core lowered, its draft states (waiting, chosen, typed), the
-// disabled submit with its reason, the failed send with retry, the answered question, and the whole-surface fallback.
+// Interview cards show questions and stage options, never text fields or a submit. The shared composer owns sending.
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { after, test } from "node:test";
@@ -90,101 +89,41 @@ const render = (overrides: Partial<Parameters<typeof part.InterviewForm>[0]> = {
     }),
   );
 
-const submitButton = (root: ReturnType<typeof render>) => {
-  const button = walk(root).find((node) => node.tagName === "button" && node.props.type === "submit");
-  assert.ok(button !== undefined, "the surface draws a submit button");
-  return button;
-};
-
-test("the card draws the title, every question and option, the recommended mark and the free-text field", () => {
+test("cards show questions, options and decline, without a text field or submit", () => {
   const root = render();
-  for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "즉시 배포", "release/0.4", "안정 버전 유지", "추천", "필수", "릴리스 노트에 남길 한 줄은?", "선택 안함", "추가 의견", "답변 보내기"]) {
-    assert.match(root.textContent, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `the card draws ${text}`);
-  }
-  assert.equal(tagged(root, "interview-option").length, 3, "both options plus the automatic decline row");
-  assert.equal(walk(root).filter((node) => node.tagName === "textarea").length, 1, "a long text question is a textarea");
-  assert.match(root.textContent, /필수 질문에 답해 주세요: 어느 브랜치로 머지할까요\?/, "an empty draft names the required question");
-  assert.equal(submitButton(root).props.disabled, true);
+  for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "release/0.4", "추천", "릴리스 노트에 남길 한 줄은?", "선택 안함"]) assert.ok(root.textContent.includes(text), text);
+  assert.equal(tagged(root, "interview-option").length, 3);
+  assert.equal(walk(root).filter((node) => node.tagName === "textarea" || node.tagName === "button" || node.tagName === "form").length, 0);
+  assert.equal(walk(root).filter((node) => node.tagName === "input" && node.props.type !== "radio").length, 0);
 });
 
-test("choosing an option marks it and enables submit; the required question decides", () => {
-  let chosen: { questionId: string; option: { key: string; label: string } } | undefined;
-  const root = render({ onChoose: (questionId, option) => void (chosen = { questionId, option }) });
-  const second = walk(root).find((node) => node.props.value === "b" && node.tagName === "input");
-  assert.ok(second !== undefined);
-  second.fire("change");
-  assert.deepEqual(chosen, { questionId: "q7", option: { key: "b", label: "release/0.4" } });
-
-  const picked = render({ draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
-  const selected = walk(picked).find((node) => node.props["data-interview-option"] === "b");
-  assert.ok(selected !== undefined);
-  assert.match(selected.className, /border-brand/, "the chosen row is marked");
-  assert.equal(submitButton(picked).props.disabled, false, "a required choice answered is enough");
-});
-
-test("choice answers preserve the pick and additional comment, including decline", () => {
-  assert.equal(part.answerText({ choice: { key: "c", label: "C" }, text: "  note  " }), "선택: C / 추가 의견: note");
-  assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "alternative" }), "선택: 선택 안함 / 추가 의견: alternative");
-  assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "" }), "선택: 선택 안함");
-  assert.equal(part.answerText({ text: " direct " }), "direct", "free-text-only answers still work");
-  const root = render({ draft: { q7: { choice: part.DECLINE_OPTION, text: "" } } });
-  assert.equal(submitButton(root).props.disabled, false, "declining satisfies a required choice");
-});
-
-test("a required question left open keeps submit disabled and names it", () => {
-  const root = render({ draft: { "q7.2": { text: "a note" } } });
-  assert.match(root.textContent, /필수 질문에 답해 주세요: 어느 브랜치로 머지할까요\?/);
-  assert.equal(submitButton(root).props.disabled, true);
-});
-
-test("a failed send keeps the answer, says so and offers retry", () => {
-  let retried = 0;
+test("a choice is staged, not submitted, and the selected row is marked", () => {
+  let chosen: unknown;
   let submitted = 0;
-  const root = render({
-    phase: { failed: "the core is not answering" },
-    draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } },
-    onRetry: () => void (retried += 1),
-    onSubmit: () => void (submitted += 1),
-  });
-  assert.match(root.textContent, /보내지 못했습니다: the core is not answering/);
-  const retry = walk(root).find((node) => node.tagName === "button" && node.textContent === "다시 보내기");
-  assert.ok(retry !== undefined);
-  retry.click();
-  assert.equal(retried, 1, "retry resends the failed request");
-  assert.equal(submitted, 0, "retry is not a fresh submit of the draft");
-  assert.equal(walk(root).find((node) => node.tagName === "input" && node.props.value === "b")?.props.checked, true, "the choice is still shown");
+  const root = render({ onChoose: (questionId, option) => { chosen = { questionId, option }; }, onSubmit: () => { submitted += 1; } });
+  const radio = walk(root).filter((node) => node.props.type === "radio")[1];
+  assert.ok(radio);
+  radio.fire("change");
+  assert.deepEqual(chosen, { questionId: "q7", option: { key: "b", label: "release/0.4" } });
+  assert.equal(submitted, 0);
+  const picked = render({ draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
+  assert.equal(walk(picked).find((node) => node.props["data-interview-option"] === "b")?.props["data-selected"], "1");
 });
 
-test("a sent card says answered and closes every control", () => {
-  const root = render({ phase: "sent", draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
-  assert.match(root.textContent, /답변함/);
-  assert.equal(submitButton(root).props.disabled, true);
-  assert.equal(walk(root).filter((node) => node.tagName === "input" && node.props.type === "radio").every((node) => node.props.disabled === true), true);
+test("answer formatting preserves the choice and comment, decline, or plain text", () => {
+  assert.equal(part.answerText({ choice: { key: "b", label: "release/0.4" }, text: " note " }), "선택: release/0.4 / 추가 의견: note");
+  assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "other" }), "선택: 선택 안함 / 추가 의견: other");
+  assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "" }), "선택: 선택 안함");
+  assert.equal(part.answerText({ text: " plain " }), "plain");
 });
 
-test("a question the Ticket no longer lists draws as answered, not as a control", () => {
-  const root = render({ open: new Set() });
-  assert.equal(walk(root).filter((node) => node.props.type === "radio").length, 0, "no option control once answered");
-  assert.equal(tagged(root, "interview-chip").filter((node) => node.textContent === "답변함").length, 3, "the header and both questions read answered");
-});
-
-test("only the questions still open decide submit and the answers, so a closed required one never blocks", () => {
-  // q7 is required but was answered elsewhere; only the optional text question is open.
-  const onlyOpenText = render({ open: new Set(["q7.2"]) });
-  assert.match(onlyOpenText.textContent, /답을 고르거나 입력해 주세요/, "the open question still needs an answer");
-  assert.doesNotMatch(onlyOpenText.textContent, /필수 질문에 답해 주세요: 어느 브랜치로/, "the closed required question does not block");
-  assert.equal(submitButton(onlyOpenText).props.disabled, true);
-
-  const ready = render({ open: new Set(["q7.2"]), draft: { "q7.2": { text: "a note" } } });
-  assert.equal(submitButton(ready).props.disabled, false, "the open question answered is enough");
-  assert.match(ready.textContent, /답변함/, "the closed required question reads answered");
-});
-
-test("a question this card already sent is answered, and the rest stay editable", () => {
-  const root = render({ open: new Set(["q7", "q7.2"]), answered: new Set(["q7"]), draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
-  assert.equal(walk(root).filter((node) => node.props.type === "radio").length, 0, "the sent question has no control");
-  assert.equal(walk(root).filter((node) => node.tagName === "textarea").length, 1, "the remaining question is still editable");
-  assert.equal(walk(root).filter((node) => node.tagName === "button" && node.props.type === "submit").length, 1, "submit stays available for the rest");
+test("closed questions have no controls while open questions remain visible", () => {
+  const closed = render({ open: new Set() });
+  assert.equal(walk(closed).filter((node) => node.props.type === "radio").length, 0);
+  assert.equal((closed.textContent.match(/답변함/g) ?? []).length, 3);
+  const partial = render({ answered: new Set(["q7"]) });
+  assert.equal(walk(partial).filter((node) => node.props.type === "radio").length, 0);
+  assert.ok(partial.textContent.includes("릴리스 노트에 남길 한 줄은?"));
 });
 
 test("a surface outside the interview catalog falls back whole with the existing note", () => {

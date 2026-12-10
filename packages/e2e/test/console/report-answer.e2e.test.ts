@@ -1,9 +1,5 @@
-// A question Report is answered from its own document (v29p): the options sit in the document under the 읽음 ≠ 답변
-// gate, a question without options takes its own typed answer there, and the one composer below sends them with an
-// optional note to the Executor. A send closes only what it answered; the Report leaves the Inbox quietly once nothing
-// is left. A result Report's follow-up tells Main which of the Ticket's Reports it follows up, and a document opened
-// cold reads Main back until its Report is in. The page and host routes are real; the core is the console fake, with
-// the Reports in Main as production puts them.
+// A Report's cards stage choices; the shared chat composer answers one open question at a time. Only answering all
+// of the Report's questions handles it quietly. Cold links still read Main back, and ordinary follow-ups name the Report.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
@@ -33,16 +29,6 @@ const SCOPE: Question = {
   ],
 };
 const SINCE: Question = { id: "q2", text: "어느 해부터 셀까요?", required: true };
-const FORMAT: Question = {
-  id: "q2",
-  text: "표로 낼까요, 글로 낼까요?",
-  required: false,
-  options: [
-    { key: "t", label: "표", result: "연도별 표 한 장" },
-    { key: "p", label: "글", result: "연도마다 한 문단" },
-  ],
-};
-
 /** The Interview a Report carries for `questions`, as the core's surface messages put it. */
 function interviewOf(questions: readonly Question[]) {
   const surfaceId = "interview:T1:3";
@@ -127,117 +113,50 @@ const viewports: readonly { viewport: Viewport; name: string }[] = [
 ];
 
 for (const { viewport, name } of viewports) {
-  test(`${name}: a question Report is answered from its document, to the Executor only, and handled quietly`, async () => {
-    const server = await asking([SCOPE]);
+  test(`${name}: Inbox question opens its document and its chat composer sends one answer at a time`, async () => {
+    const server = await asking([SCOPE, SINCE]);
     try {
       const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, viewport);
       const handles = handlesOf(page);
       try {
-        await page.waitForSelector(`${DOC} .report-question[data-interview-question="q1"]`);
+        await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
         assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
-        assert.match((await page.textContent(`${DOC} .report-question`)) ?? "", /질문 1 \/ 1/);
-        assert.equal(await page.locator(`${DOC} .interview-card`).count(), 0, "the document draws its own question, not the old card");
-        assert.equal(await page.locator(".location-bar .report-handle").count(), 0, "a question cannot be closed by 확인함");
-
-        const send = page.locator(`${DOC} .answer-send`);
-        assert.equal(await send.isDisabled(), true, "nothing picked leaves send off");
-        await page.click(`${DOC} [data-interview-option="b"]`);
-        assert.match((await page.textContent(`${DOC} .answer-picked`)) ?? "", /고른 답 · 전체 142건/);
-        await page.fill(`${DOC} .answer-note`, "부록에는 연도별로 묶어 주세요.");
-        await send.click();
-
-        await page.waitForSelector(`${DOC} .report-sent`);
-        assert.match((await page.textContent(`${DOC} .report-sent`)) ?? "", /전달됨.*T-1 Executor · 선택: 전체 142건/);
-        const answers = answerBodies(server.sent);
-        assert.equal(answers.length, 1, "one answer request");
-        assert.deepEqual(answers[0]!.answers, ["q1"], "the question id reaches the core");
-        assert.equal(answers[0]!.trigger.text, "선택: 전체 142건 / 추가 의견: 부록에는 연도별로 묶어 주세요.", "the picked label and the note are what the Executor reads");
-        assert.equal(server.sent.some((each) => each.route === "say"), false, "nothing goes to Main");
+        assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);
+        assert.equal(await page.locator(".location-bar .report-handle").count(), 0);
+        await page.check(`${DOC} [data-interview-option="b"] input`);
+        await page.fill(`${DOC} .composer-input`, "부록에는 연도별로 묶어 주세요.");
+        assert.equal(answerBodies(server.sent).length, 0, "selecting only stages");
+        await page.click(`${DOC} .composer-send`);
+        await page.waitForFunction(() => document.querySelector('[data-interview-question="q1"]')?.textContent?.includes("답변함"));
+        assert.deepEqual(answerBodies(server.sent)[0]!.answers, ["q1"]);
+        assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 전체 142건 / 추가 의견: 부록에는 연도별로 묶어 주세요.");
+        assert.deepEqual(handles, [], "the other question keeps the Report open");
+        await page.selectOption(`${DOC} .answer-target`, "q2");
+        await page.fill(`${DOC} .composer-input`, "2019년부터");
+        await page.press(`${DOC} .composer-input`, "Enter");
         await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · Main에 확인 알림 없음");
-        assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } }, "the Report is handled quietly");
-      } finally {
-        await context.close();
-      }
-    } finally {
-      await server.close();
-    }
+        assert.deepEqual(answerBodies(server.sent).map((body) => body.answers), [["q1"], ["q2"]]);
+        assert.equal(answerBodies(server.sent)[1]!.trigger.text, "2019년부터");
+        assert.equal(server.sent.some((each) => each.route === "say"), false);
+        assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } });
+      } finally { await context.close(); }
+    } finally { await server.close(); }
   });
 }
 
-test("a Report choice can be declined with a per-question comment", async () => {
+test("a Report choice can be declined with its comment in chat", async () => {
   const server = await asking([SCOPE]);
   try {
     const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, PHONE);
     try {
-      await page.waitForSelector(`${DOC} [data-interview-option=""]`);
-      await page.fill(`${DOC} [data-interview-text="q1"]`, "다른 범위를 제안합니다");
-      await page.click(`${DOC} [data-interview-option=""]`);
-      await page.locator(`${DOC} .answer-send`).click();
-      await page.waitForSelector(`${DOC} .report-sent`);
+      await page.waitForSelector(`${DOC} [data-interview-option=""] input`);
+      await page.check(`${DOC} [data-interview-option=""] input`);
+      await page.fill(`${DOC} .composer-input`, "다른 범위를 제안합니다");
+      await page.click(`${DOC} .composer-send`);
+      await page.waitForFunction(() => !document.querySelector(".answer-target"));
       assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 선택 안함 / 추가 의견: 다른 범위를 제안합니다");
-    } finally {
-      await context.close();
-    }
-  } finally {
-    await server.close();
-  }
-});
-
-test("a question with options and one without each take their own answer, and the note joins the last of them", async () => {
-  const server = await asking([SCOPE, SINCE]);
-  try {
-    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, DESKTOP);
-    try {
-      await page.waitForSelector(`${DOC} [data-interview-text="q2"]`);
-      const send = page.locator(`${DOC} .answer-send`);
-      await page.click(`${DOC} [data-interview-option="b"]`);
-      assert.equal(await send.isDisabled(), true, "the typed question is required and still empty");
-      await page.fill(`${DOC} .answer-note`, "부록은 따로 주세요.");
-      assert.equal(await send.isDisabled(), true, "the note is not the typed question's answer");
-      await page.fill(`${DOC} [data-interview-text="q2"]`, "2019년부터");
-      await send.click();
-
-      await page.waitForSelector(`${DOC} .report-sent`);
-      const answers = answerBodies(server.sent);
-      assert.equal(answers.length, 1);
-      assert.deepEqual(answers[0]!.answers, ["q1", "q2"], "both questions are answered in one send");
-      assert.equal(answers[0]!.trigger.text, "- 선택: 전체 142건\n- 2019년부터 / 추가 의견: 부록은 따로 주세요.", "each its own answer, the note on the last");
-    } finally {
-      await context.close();
-    }
-  } finally {
-    await server.close();
-  }
-});
-
-test("answering one of two questions closes that one; the other is still answered in the document, then it is done", async () => {
-  const server = await asking([SCOPE, { ...FORMAT }].map((question) => ({ ...question, required: false })));
-  try {
-    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, DESKTOP);
-    const handles = handlesOf(page);
-    try {
-      await page.waitForSelector(`${DOC} .report-question[data-interview-question="q2"]`);
-      await page.click(`${DOC} [data-interview-option="b"]`);
-      await page.click(`${DOC} .answer-send`);
-      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "답변 → T-1 Executor · 남은 질문 1개");
-      assert.deepEqual(answerBodies(server.sent).map((body) => body.answers), [["q1"]], "only the answered question is sent");
-      assert.match((await page.textContent(`${DOC} [data-interview-question="q1"]`)) ?? "", /답함/, "the answered question closes");
-      assert.equal(await page.locator(`${DOC} [data-interview-question="q2"] input[value="t"]`).isDisabled(), false, "the other stays open");
-      assert.equal(await page.locator(`${DOC} .report-sent`).count(), 0, "the composer stays for what is left");
-      assert.deepEqual(handles, [], "the Report still waits on a question, so it is not handled");
-
-      await page.click(`${DOC} [data-interview-option="t"]`);
-      assert.equal(await page.locator(`${DOC} .answer-send`).isDisabled(), false);
-      await page.click(`${DOC} .answer-send`);
-      await page.waitForSelector(`${DOC} .report-sent`);
-      assert.deepEqual(answerBodies(server.sent).map((body) => body.answers), [["q1"], ["q2"]], "the second send carries only the rest");
-      assert.deepEqual(handles.at(-1), { how: "read", report: { seq: 3, receivedAt: AT } }, "nothing is left, so the Report is handled quietly");
-    } finally {
-      await context.close();
-    }
-  } finally {
-    await server.close();
-  }
+    } finally { await context.close(); }
+  } finally { await server.close(); }
 });
 
 test("a link to an older Report opened cold reads Main back until the Report is in, and its follow-up names that Report", async () => {

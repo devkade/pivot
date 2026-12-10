@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Console question cards stage choices without their own text fields or submit buttons. Answer one open question from
+  the Ticket or Report chat composer, switch questions, or cancel to send a normal message; choices and comments keep
+  the existing answer format and failed answers reuse their request id. Desktop joins phone in placing the recipient
+  selector before model and thinking in the footer. The session usage line keeps that session's own tokens, cache rate,
+  cost and context use (`state.test.ts`, `interview.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`,
+  `composer-destination.e2e.test.ts`).
 - The phone console uses compact typography and spacing, with a shorter composer and a compact recipient pill
   beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
   remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).

@@ -32,8 +32,8 @@ const composer = (id: string) => `.composer[data-view="ticket:${id}"]`;
 async function words(page: Page, id: string) {
   const box = composer(id);
   return {
-    chip: (await page.textContent(`${box} .target-chip`))?.trim(),
-    disabled: await page.isDisabled(`${box} .target-chip`),
+    chip: await page.inputValue(`${box} .recipient-select`),
+    disabled: await page.isDisabled(`${box} .recipient-select`),
     label: await page.textContent(`${box} .composer-label`),
     hint: await page.textContent(`${box} .composer-hints`),
     note: (await page.isVisible(`${box} .composer-note`)) ? await page.textContent(`${box} .composer-note`) : undefined,
@@ -43,13 +43,17 @@ async function words(page: Page, id: string) {
 test("a working Ticket's chip names where the text goes, and a click moves it and the label with it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
-    await page.waitForSelector(`${composer("T1")} .target-chip`);
+    await page.waitForSelector(`${composer("T1")} .recipient-select`, { state: "attached" });
     const executor = await words(page, "T1");
-    assert.deepEqual([executor.chip, executor.disabled, executor.label, executor.note], ["→ Executor", false, "이 Ticket의 Executor에게", undefined]);
+    assert.deepEqual([executor.chip, executor.disabled, executor.label, executor.note], ["ticket", false, "이 Ticket의 Executor에게", undefined]);
     assert.match(executor.hint ?? "", /Enter 보내기/);
-    await page.click(`${composer("T1")} .target-chip`);
+    const before = server.sent.length;
+    const url = page.url();
+    await page.selectOption(`${composer("T1")} .recipient-select`, "main");
+    assert.equal(server.sent.length, before, "selecting never sends");
+    assert.equal(page.url(), url, "selecting never navigates");
     const main = await words(page, "T1");
-    assert.deepEqual([main.chip, main.disabled, main.label], ["→ Main", false, "Main에게 (이 Ticket에 대해)"]);
+    assert.deepEqual([main.chip, main.disabled, main.label], ["main", false, "Main에게 (이 Ticket에 대해)"]);
     assert.match(main.hint ?? "", /Enter 보내기/);
   } finally {
     await context.close();
@@ -64,7 +68,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       const stopped = await words(page, "T5");
       assert.deepEqual(
         [stopped.chip, stopped.disabled, stopped.label, stopped.note],
-        ["→ Main", true, "Main에게 (이 Ticket에 대해)", "중지된 Ticket은 다시 열리지 않습니다. 메시지는 Main으로 갑니다."],
+        ["main", true, "Main에게 (이 Ticket에 대해)", "중지된 Ticket은 다시 열리지 않습니다. 메시지는 Main으로 갑니다."],
       );
       // The longer chip still fits the composer's line at this width.
       assert.equal(await page.$eval(`${composer("T5")} .composer-foot`, (foot) => foot.scrollWidth <= foot.clientWidth), true, "the foot does not overflow");
@@ -88,12 +92,12 @@ test("stopping a Ticket from its view turns its composer to Main, and a message 
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T2`, DESKTOP);
   try {
     await page.waitForSelector(".ticket-head .ticket-stop");
-    assert.equal((await words(page, "T2")).chip, "→ Executor");
+    assert.equal((await words(page, "T2")).chip, "ticket");
     await page.click(".ticket-head .ticket-stop");
     await page.click(".ticket-head .ticket-stop-confirm");
     await page.waitForSelector(`${composer("T2")} .composer-note`);
     const stopped = await words(page, "T2");
-    assert.deepEqual([stopped.chip, stopped.disabled], ["→ Main", true]);
+    assert.deepEqual([stopped.chip, stopped.disabled], ["main", true]);
     const before = server.sent.length;
     await page.fill(`${composer("T2")} .composer-input`, "what was left?");
     await page.press(`${composer("T2")} .composer-input`, "Enter");

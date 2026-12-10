@@ -4,8 +4,7 @@
 // admitted, and the document can open Main on it. v29p's 확인함 handles a Report quietly (`how: "read"`): nobody is told.
 
 import type { InboxMarks, InboxReportRef, View } from "../types.ts";
-import type { InterviewAnswer } from "./answer.ts";
-import { answerInterview } from "./answer.ts";
+import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
 import { message, setError } from "./context.ts";
 import { announce } from "./connection.ts";

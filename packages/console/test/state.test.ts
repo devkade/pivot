@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
 import { createActions, entriesOfView, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
+import { answeringQuestion } from "../src/state/actions/answer.ts";
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
@@ -107,6 +108,37 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   });
   return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
+
+test("composer answers one selected question, preserves retry identity, and cancel permits a normal message", async () => {
+  let fail = true;
+  let nextId = 0;
+  const item = { ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q1", text: "Pick?", askedAt: 1 }, { id: "q2", text: "Why?", askedAt: 1 }] };
+  const { store, actions, calls } = harness((call) => {
+    if (call.path === "/api/answer") return { status: fail ? 503 : 200, body: fail ? { error: "offline" } : {} };
+    return listed([item], call);
+  }, () => `a-${++nextId}`);
+  store.state.tickets = [item];
+  const view = ticket("T1");
+  assert.equal(answeringQuestion(store.state, view)?.id, "q1");
+  assert.equal(answeringQuestion(store.state, { kind: "report", ticketId: "T1", seq: 99 }), undefined, "an ordinary Report is not redirected to an unrelated question");
+  actions.chooseAnswer("T1", "q1", { key: "", label: "선택 안함" });
+  actions.setDraft(view, "other");
+  assert.equal(await actions.sendAnswer(view, "other"), false);
+  fail = false;
+  assert.equal(await actions.sendAnswer(view, "other"), true);
+  const requests = calls.filter((call) => call.path === "/api/answer");
+  assert.deepEqual(requests[0]?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: 선택 안함 / 추가 의견: other" }], clientMessageId: "a-1" });
+  assert.deepEqual(requests[0]?.body, requests[1]?.body);
+  assert.equal(actions.draftOf(view), "");
+  actions.selectAnswer("T1", "q2");
+  await actions.sendAnswer(view, "plain answer");
+  const plain = calls.filter((call) => call.path === "/api/answer").at(-1)?.body as { answers: unknown } | undefined;
+  assert.deepEqual(plain?.answers, [{ questionId: "q2", text: "plain answer" }]);
+  actions.selectAnswer("T1", null);
+  assert.equal(answeringQuestion(store.state, view), undefined);
+  await actions.send(view, "normal message");
+  assert.equal(calls.at(-1)?.path, "/api/deliver");
+});
 
 test("sidebar layout persists mode, order and bounded ratio across reopening", () => {
   const { actions, stored } = harness();
