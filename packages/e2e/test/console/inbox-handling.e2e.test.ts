@@ -168,7 +168,7 @@ test("E uses the open result's confirmation action and ignores editors, question
   });
   try {
     await page.waitForSelector(".inbox-rows");
-    await page.locator(".location-bar button").first().focus();
+    await page.locator('.frame .toggle-main').focus();
     await page.keyboard.press("e");
     assert.equal(handles.length, 0, "Main has no Report target");
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
@@ -197,11 +197,12 @@ test("E uses the open result's confirmation action and ignores editors, question
     const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T2/handle") && request.method() === "POST");
     await page.keyboard.press("Shift+E");
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 4, receivedAt: AT } });
+    assert.equal(handles.length, 1, "only the positive E press sent a handle request");
     await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T2"]') === null);
     assert.equal(await page.locator('.report-page[data-report-view="report:T2:4"]').count(), 0);
     assert.equal(await page.locator('.body-tabs .tab-label[aria-selected="true"]').textContent(), "Main");
     assert.match(await page.locator('[role="status"]').allTextContents().then((texts) => texts.join(" ")), /확인함 · Main에 보내지 않았습니다/);
-    assert.equal(fixtureServer.sent.length, 0, "the existing click semantics are unchanged");
+    assert.equal(fixtureServer.sent.length, 0, "confirmation sends no message to Main");
     assert.equal(await page.locator('.inbox-question-row').count(), 2, "questions remain open");
   } finally {
     await context.close();
@@ -222,6 +223,7 @@ test("E prefers a focused Inbox result over a different open Report", async () =
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 5, receivedAt: AT + 1 } });
     await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T5"]') === null);
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1, "the other result stays unhandled");
+    assert.equal(await page.locator('.body-tabs .tab-label[aria-selected="true"]').textContent(), "Main", "focused-row confirmation keeps the existing Main navigation");
     assert.equal(fixtureServer.sent.length, 0);
   } finally {
     await context.close();

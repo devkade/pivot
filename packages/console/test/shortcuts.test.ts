@@ -83,7 +83,7 @@ test("non-editable globals and thinking are confined to their approved scopes", 
 });
 test("E handles only a targeted result Report, outside editing and composition", () => {
   const result = { ...outside, hasReport: true };
-  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }]) {
+  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }, { key: "e", shiftKey: true }]) {
     assert.equal(pageShortcut(event, result), "handle-report");
     assert.equal(pageShortcut(event, { ...result, editable: true }), undefined, "input, textarea and contenteditable keep their text");
     assert.equal(pageShortcut(event, outside), undefined, "questions, handled Reports and no target have no action");

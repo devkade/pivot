@@ -69,7 +69,7 @@ export function reportRefOf(state: State, view: View & { kind: "report" }): Inbo
   return latest?.seq === view.seq && (latest.state !== "progress" || ticket?.questions?.some((question) => question.reportSeq === view.seq) === true) ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
 }
 
-/** Click and keyboard confirmation share the newest unhandled result, never a question or an older Report. */
+/** The core ignores older Reports; questions need answers, so only the newest unhandled result offers confirmation. */
 export function canConfirmReport(state: State, view: View | undefined): view is View & { kind: "report" } {
   if (view?.kind !== "report") return false;
   const latest = ticketOf(state, view)?.latestReport;
