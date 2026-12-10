@@ -1,3 +1,4 @@
+import { PAGE } from "./paging.ts";
 import { DiscordGoneError, type DiscordAuthor, type DiscordChannelInfo, type DiscordMessageEvent, type DiscordReference } from "./transport.ts";
 
 export const DISCORD_API = "https://discord.com/api/v10";
@@ -165,14 +166,14 @@ export function createDiscordRest(options: DiscordRestOptions) {
       }
     },
 
-    async getMessages(channelId: string, limit: number): Promise<DiscordMessageEvent[]> {
-      const capped = Math.max(1, Math.min(100, Math.floor(limit)));
-      const raw = await call<RawMessage[]>("GET", `/channels/${channelId}/messages?limit=${capped}`);
+    async getMessages(channelId: string, limit: number, beforeId?: string): Promise<DiscordMessageEvent[]> {
+      const capped = Math.max(1, Math.min(PAGE, Math.floor(limit)));
+      const raw = await call<RawMessage[]>("GET", `/channels/${channelId}/messages?limit=${capped}${beforeId === undefined ? "" : `&before=${beforeId}`}`);
       return raw.map(messageEventFromRaw);
     },
 
     async getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<DiscordMessageEvent[]> {
-      const capped = Math.max(1, Math.min(100, Math.floor(limit)));
+      const capped = Math.max(1, Math.min(PAGE, Math.floor(limit)));
       const raw = await call<RawMessage[]>("GET", `/channels/${channelId}/messages?after=${afterId}&limit=${capped}`);
       // Discord's order for `after` is not relied on.
       return raw

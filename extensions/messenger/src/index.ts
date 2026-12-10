@@ -2,6 +2,7 @@ import {
   definePivotExtension,
   definePivotExtensionDefinition,
   entryId,
+  type AgentAPI,
   type ChannelAPI,
   type ChannelPost,
   type CheckResult,
@@ -15,6 +16,7 @@ import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { channelOf, discordThreadKey } from "./keys.ts";
+import { historyAgent } from "./history.ts";
 import { referencesIn } from "./references.ts";
 import { isPivotMessage, replyTargetOf } from "./reply.ts";
 import { createReceiver } from "./receiver.ts";
@@ -86,6 +88,7 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
   // Narrowed from TriggerAPI/ChannelAPI's optional `name?`/`health?`: this messenger always has both.
   readonly name: string;
   readonly health: () => readonly HealthEntry[];
+  readonly agent: AgentAPI;
   latestPost(key: ThreadKey): Promise<ChannelPost | null | undefined>;
   // Resolves when every live event, catch-up and scheduled retry so far has been processed. For tests.
   whenIdle(): Promise<void>;
@@ -202,6 +205,7 @@ export function createDiscordMessenger(
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
+    agent: historyAgent(transport, inScope),
     // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
     textLimit: DISCORD_TEXT_LIMIT,
 
@@ -319,11 +323,10 @@ export async function checkMessengerSettings(settings: MessengerSettings, tokenS
 
 export const pivotExtension = definePivotExtensionDefinition({
   settingsSchema: messengerSettings,
-  // TriggerAPI and ChannelAPI are two separate interfaces (issue 04); one client serves both directions, so the
-  // same object satisfies both and is returned under both keys.
+  // One transport serves the trigger, channel and Main's read-only history tool.
   create: (settings, services) => {
     const messenger = messengerFromSettings(settings, services);
-    return { trigger: messenger, channel: messenger };
+    return { trigger: messenger, channel: messenger, agent: messenger.agent };
   },
   check: (settings) => checkMessengerSettings(settings),
 });

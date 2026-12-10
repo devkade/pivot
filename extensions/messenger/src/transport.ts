@@ -82,8 +82,8 @@ export interface DiscordTransport {
   addReaction(channelId: string, messageId: string, emoji: string): Promise<void>;
   // Idempotent: a message already carrying a thread answers that thread's id.
   createThreadFromMessage(channelId: string, messageId: string, name: string): Promise<{ readonly id: string }>;
-  // Newest first, as Discord returns them.
-  getMessages(channelId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
+  // Newest first, as Discord returns them; beforeId excludes that message and all newer ones.
+  getMessages(channelId: string, limit: number, beforeId?: string): Promise<readonly DiscordMessageEvent[]>;
   // The messages after `afterId` (exclusive), oldest first, at most `limit` (1..100).
   getMessagesAfter(channelId: string, afterId: string, limit: number): Promise<readonly DiscordMessageEvent[]>;
   getChannel(channelId: string): Promise<DiscordChannelInfo>;

@@ -8,6 +8,7 @@ import { defineExtension, defineTool as defineDurableTool, createRegistry, secti
 import { obj } from "@earendil-works/pi-schema";
 import type { AgentAPI } from "@pivot/extension-api";
 import { builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "@pivot/core";
+import { pivotExtension as discordExtension } from "@pivot/extension-messenger";
 import { agentBundles, DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "../src/agent-entries.ts";
 import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
@@ -130,6 +131,21 @@ test("the default entries give Main and the Executor the same tools, and keep th
     "beyond the tool entries, the profile gained codemode and the skills entry, nothing else",
   );
   assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile]);
+});
+
+test("the Discord entry contributes its history tool to Main through composition", async () => {
+  const path = await deployment({ discord: { package: "@pivot/extension-messenger", settings: { botId: "test-bot", guildId: "1", channelId: "100" } } });
+  const config = await loadPivotConfig({ path, importPackage: async () => ({ pivotExtension: discordExtension }) });
+  const composed = composeFromConfig({ config, agentDir: "/agent" });
+  const bundles = agentBundles(composed.agents);
+  const registry = createRegistry();
+  for (const agent of composed.agents.values()) registry.install(agent.durable);
+  for (const [names, expected] of [[bundles.main, true], [bundles.executor, false]] as const) {
+    const tools = registry.snapshot().tools().filter((entry) => names.includes(entry.extension.name)).map((entry) => entry.tool.name);
+    assert.equal(tools.includes("discord_read_history"), expected);
+  }
+  assert.ok(composed.channels.has("discord"));
+  assert.ok(composed.triggers.has("discord"));
 });
 
 test("enabled: false on one tool entry drops that tool alone", async () => {

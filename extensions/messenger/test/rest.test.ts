@@ -96,6 +96,15 @@ describe("discord REST helpers", () => {
     });
   });
 
+  it("reads a page before an exclusive message id using the same REST mapping", async () => {
+    const raw = { id: "10", channel_id: "100", author: { id: "u", username: "Dev" }, content: "earlier discussion", timestamp: "2026-01-01T00:00:00.000Z" };
+    const { rest, calls } = stub([{ status: 200, body: [raw] }]);
+    const messages = await rest.getMessages("100", 25, "20");
+    assert.equal(calls[0]!.url, `${DISCORD_API}/channels/100/messages?limit=25&before=20`);
+    assert.equal(calls[0]!.method, "GET");
+    assert.deepEqual(messages, [{ id: "10", channelId: "100", author: { id: "u", name: "Dev" }, content: "earlier discussion", timestamp: Date.parse(raw.timestamp), mentions: [] }]);
+  });
+
   it("maps a reply's embedded target, a deleted target (null) and a forward", () => {
     const raw = { id: "5", channel_id: "c1", author: { id: "u", username: "bob" }, content: "yes", timestamp: "2026-01-01T00:00:00.000Z" };
     const target = { id: "4", author: { id: "bot", username: "pivot", global_name: "Pivot", bot: true }, content: "Shall I?" };
