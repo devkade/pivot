@@ -37,18 +37,18 @@ test("skills: the agent directory is always available; a shared skill needs its 
   await put(shared, "unlisted", skill("unlisted", "Nobody allowed this"));
 
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["listed"] } });
-  assert.deepEqual(loaded.skills.map((s) => s.name).sort(), ["listed", "own-skill"]);
+  assert.deepEqual(loaded.skills.map((s) => s.name).sort(), ["listed", "own-skill", "report-templates"]);
   assert.equal(loaded.skills.find((s) => s.name === "own-skill")?.path, own);
   assert.equal(loaded.skills.find((s) => s.name === "listed")?.path, listed);
   assert.equal(loaded.skills.find((s) => s.name === "listed")?.shared, true);
   assert.equal(loaded.warnings.length, 0);
 });
 
-test("skills: with no allow list the shared directory contributes nothing, so an Executor pays for no file read", async () => {
+test("skills: with no allow list the shared directory contributes nothing, so an Executor pays for no shared file read", async () => {
   const { home: base, shared, agent } = await home();
   await put(shared, "unlisted", skill("unlisted", "Not allowed"));
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { paths: ["~/.agents/skills"] } });
-  assert.deepEqual(loaded.skills, []);
+  assert.deepEqual(loaded.skills.map((s) => s.name), ["report-templates"]);
 });
 
 test("skills: a later path wins a name clash, so the agent's own copy wins over the shared one", async () => {
@@ -56,9 +56,9 @@ test("skills: a later path wins a name clash, so the agent's own copy wins over 
   const own = await put(agent, "same", skill("same", "Pivot's copy"));
   await put(shared, "same", skill("same", "The user's copy"));
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["same"] } });
-  assert.equal(loaded.skills.length, 1);
-  assert.equal(loaded.skills[0]?.path, own);
-  assert.equal(loaded.skills[0]?.description, "Pivot's copy");
+  assert.equal(loaded.skills.length, 2);
+  assert.equal(loaded.skills.find((s) => s.name === "same")?.path, own);
+  assert.equal(loaded.skills.find((s) => s.name === "same")?.description, "Pivot's copy");
   assert.equal(loaded.warnings.length, 1);
   assert.match(loaded.warnings[0]!, /is overridden by/);
 });
@@ -67,7 +67,7 @@ test("skills: a directory without SKILL.md is not a skill, and a missing directo
   const { home: base, agent } = await home();
   await mkdir(join(agent, "not-a-skill"), { recursive: true });
   const loaded = await loadSkills({ agentSkillsDir: join(base, "missing"), home: base, config: { paths: [] } });
-  assert.deepEqual(loaded.skills, []);
+  assert.deepEqual(loaded.skills.map((s) => s.name), ["report-templates"]);
   assert.deepEqual(loaded.warnings, []);
 });
 
@@ -90,7 +90,7 @@ test("skills: the prompt text carries name, description and path, one line per s
   const text = formatSkillsForPrompt(loaded.skills)!;
   assert.ok(text.includes(`- listed: The person allowed this one (${listed})`));
   assert.ok(text.includes(`- own: Pivot's own (${own})`));
-  assert.equal(text.split("\n").length, 3, "a lead line and one line per skill");
+  assert.equal(text.split("\n").length, 4, "a lead line and one line per skill, including the bundled template skill");
   assert.ok(text.length < 1_000, `the default section stays small: ${text.length} characters`);
 
   const described = describeSkills(loaded);
@@ -120,7 +120,7 @@ test("skills: a skill directory reached through a symbolic link loads like any o
   await symlink(join(shared, "a-file"), join(shared, "file-link"));
   await symlink(join(base, "nowhere"), join(shared, "dangling"));
   const loaded = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["linked", "file-link", "dangling"] } });
-  assert.deepEqual(loaded.skills.map((s) => [s.name, s.path]), [["linked", join(shared, "linked", "SKILL.md")]]);
+  assert.deepEqual(loaded.skills.filter((s) => s.shared).map((s) => [s.name, s.path]), [["linked", join(shared, "linked", "SKILL.md")]]);
   assert.deepEqual(loaded.warnings, []);
 });
 
@@ -133,14 +133,14 @@ test("skills: include \"*\" offers every shared skill except one marked for a pe
   await put(agent, "own-typed", "---\nname: own-typed\ndisable-model-invocation: true\ndescription: Pivot's own\n---\nbody\n");
 
   const all = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*"] } });
-  assert.deepEqual(all.skills.map((s) => s.name), ["alpha", "beta", "unmarked", "own-typed"], "the agent directory is unchanged: everything in it loads");
+  assert.deepEqual(all.skills.map((s) => s.name), ["report-templates", "alpha", "beta", "unmarked", "own-typed"], "the agent directory is unchanged: everything in it loads");
 
   const named = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*", "typed"] } });
-  assert.deepEqual(named.skills.map((s) => s.name), ["alpha", "beta", "typed", "unmarked", "own-typed"]);
+  assert.deepEqual(named.skills.map((s) => s.name), ["report-templates", "alpha", "beta", "typed", "unmarked", "own-typed"]);
 
   // Without the wildcard an explicit list behaves exactly as before, a marked skill included.
   const listed = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["typed"] } });
-  assert.deepEqual(listed.skills.map((s) => s.name), ["typed", "own-typed"]);
+  assert.deepEqual(listed.skills.map((s) => s.name), ["report-templates", "typed", "own-typed"]);
 });
 
 test("skills: the user-only mark is read as YAML reads a boolean, so \"*\" never offers a marked skill by a spelling slip", () => {
@@ -163,7 +163,7 @@ test("41169a62: wildcard discovery honors supported user-only frontmatter spelli
       const text = `---\nname: sample\ndisable-model-invocation:${space}${quote}${value}${quote}${comment}\ndescription: Sample\n---\nbody\n`;
       await put(shared, "sample", text);
       const { skills } = await loadSkills({ agentSkillsDir: agent, home: base, config: { include: ["*"] } });
-      assert.deepEqual(skills.map(({ name }) => name), marked ? [] : ["sample"]);
+      assert.deepEqual(skills.map(({ name }) => name), marked ? ["report-templates"] : ["report-templates", "sample"]);
     },
   ), { seed: 41169, numRuns: 80 });
 });

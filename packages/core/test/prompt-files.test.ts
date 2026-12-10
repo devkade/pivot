@@ -72,7 +72,11 @@ const TOOL_PINS: Record<string, string> = {
   // plus the parts, picture and interview schemas (#443).
   // 20: append concrete A2UI part-selection guidance, including code changes and the preview boundary.
   // report.md grows from 1,545 to 3,086 bytes (+240 words); the existing prompt remains an exact prefix.
-  report: "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504",
+  // 21: append common final-Report rules and an on-demand skill pointer, never inline the five templates.
+  // Description: 3,085 → 3,781 UTF-8 bytes, 504 → 603 words; inline draft was 11,915 bytes / 1,847 words.
+  // The skill is 9,082 bytes across SKILL.md and five templates, read on demand (schema unchanged).
+  // Existing report.md stays an exact prefix; report-templates assets are pinned in agent-skills tests.
+  report: "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
@@ -125,6 +129,13 @@ test("every model-facing tool description is exactly the pinned wording and come
     const text = readFileSync(new URL(`../prompts/tools/${file}`, import.meta.url), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n") && !text.includes("\r"), `${file} ends with exactly one newline, no carriage return`);
   }
+});
+
+test("final-Report guidance preserves the measured prefix without inlining templates", () => {
+  const text = readPrompt("tools/report.md");
+  assert.equal(sha(text.slice(0, 3085)), "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504", "existing report guidance is unchanged");
+  assert.match(text, /read the `report-templates` skill/);
+  assert.doesNotMatch(text, /## (Code|Research|Prototype|Plan|Ops) Report/);
 });
 
 const CARD_PINS: Record<string, string> = {

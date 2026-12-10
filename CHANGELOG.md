@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Final Reports now have code, research, prototype, plan and ops templates in a bundled `report-templates` skill, discovered through the default skills entry and read only before the final Report. Each maps a short conclusion to design, changes, verification and remaining work; ordinary tables use short Markdown cells without consuming the picture slot, numeric comparisons prefer charts, and diagrams use structured objects rather than inline Markdown documents (`prompt-files.test.ts`, core and agent-skills `report-templates.test.ts`; Ticket-folder discovery/read test and local console examples at desktop and phone widths). This is guidance, not a runtime format restriction.
+
 - Report guidance now asks Executors to mix short summaries with A2UI parts for design, file changes, verification and one supporting picture, rather than long Markdown tables. Follow-up previews are not extra body pictures (`prompt-files.test.ts`; local console fixture).
 
 - Main can read earlier Discord discussion before opening a Ticket, including messages that did not mention Pivot. Each Discord entry supplies its own `discord_read_history_<entry>` tool for its watched channels and their threads, so multiple entries compose without name collisions. Results are chronological and include a cursor for older pages (`extensions/messenger/test/history.test.ts`, `packages/host/test/agent-entries.test.ts`). Live handoff behaviour is untested.

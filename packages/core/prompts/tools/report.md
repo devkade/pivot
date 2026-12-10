@@ -17,3 +17,5 @@ Use the A2UI `parts` to make a Report scannable, mixed with short prose rather t
 - `differences`: deviations from the brief or scope cuts.
 
 Parts render after `text` in the fixed order above (with `evidence` after commands), not interleaved prose blocks. The summary states the outcome, including check results, on its own; parts hold the detail behind it.
+
+Before a final ready Report, read the `report-templates` skill when listed and its matching code, research, prototype, plan or ops template. If unavailable, follow these common rules and state that limitation. Keep `text` a short standalone conclusion. Use parts for supporting detail and a picture only for what Markdown cannot show well. Diagrams/charts must be structured objects, never Markdown/Mermaid blocks or mermaid pictures. Ordinary tables go in Markdown in `text`/`how`, not table pictures; this supersedes the earlier table-picture advice. Long Markdown documents open separately, never inline or as Markdown file pictures. These authoring rules leave the runtime schema unchanged.
