@@ -24,6 +24,7 @@ function coreAt(workingDir: string): ConsoleCore {
 async function withServer(workingDir: string, body: (server: HostServer) => Promise<void>): Promise<void> {
   const server = await startHostServer({
     core: () => coreAt(workingDir),
+    ticketFileRoot: workingDir,
     models: noModels,
     identity: { instance: "test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
@@ -36,6 +37,36 @@ async function withServer(workingDir: string, body: (server: HostServer) => Prom
 }
 
 const filePath = (path: string): string => `/api/tickets/T1/file?path=${encodeURIComponent(path)}`;
+
+test("Main reads absolute ticket-tree paths with the same confinement and byte limits as Reports", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-main-file-"));
+  const tickets = join(root, "tickets");
+  const shot = join(tickets, "T1", "shots", "shot.png");
+  await mkdir(join(tickets, "T1", "shots"), { recursive: true });
+  await writeFile(shot, "image bytes");
+  await writeFile(join(root, "outside.png"), "secret");
+  await symlink(join(root, "outside.png"), join(tickets, "escape.png"));
+  await writeFile(join(tickets, "large.png"), Buffer.alloc(4 * 1024 * 1024 + 1));
+  await writeFile(join(tickets, "large.md"), Buffer.alloc(512 * 1024 + 1));
+  try {
+    await withServer(tickets, async (server) => {
+      const call = (path: string): Promise<Answer> => send(server.port, `/api/main/file?path=${encodeURIComponent(path)}`, { headers: loopback(server) });
+      const image = await call(shot);
+      assert.equal(image.status, 200);
+      assert.equal(bodyOf(image).kind, "image");
+      assert.equal(Buffer.from(bodyOf(image).data!, "base64").toString(), "image bytes");
+      for (const [path, status] of [
+        ["relative.png", 400], [join(root, "outside.png"), 403],
+        [`${tickets}/../outside.png`, 400], [`${tickets}-other/shot.png`, 403],
+        [join(tickets, "escape.png"), 403], [join(tickets, "missing.png"), 404],
+        [join(tickets, "large.png"), 400], [join(tickets, "large.md"), 400],
+        [join(tickets, "T1"), 400],
+      ] as const) assert.equal((await call(path)).status, status, path);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 type FileBody = { readonly path: string; readonly kind: string; readonly mime: string; readonly text?: string; readonly data?: string };
 

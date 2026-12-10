@@ -1,8 +1,8 @@
-// One file a Report names, read from the Ticket's working folder. Everything here is a boundary: the path is relative
-// and confined to the folder (a `..`, an absolute path, or a symlink that leads outside is refused), the size is bounded,
-// and the page gets text or base64 image bytes, never a filesystem path. `core.read` is the only source of the folder.
+// Reports read relative paths from core.read's recorded Ticket working folder. Main reads absolute paths from the
+// instance's injected ticket tree. Both boundaries share realpath containment, regular-file and byte-limit checks;
+// the page receives text or base64 image bytes, never a browser file: URL.
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { ConsoleCore } from "@pivot/core";
 import { RequestError } from "./request-fields.ts";
 
@@ -45,9 +45,21 @@ export async function readTicketFile(core: ConsoleCore, ticketId: string, path: 
     throw new RequestError("invalid_input", "path must stay inside the Ticket's working folder");
   }
 
+  return readConfinedFile(view.workingDir, path);
+}
+
+// Main has no Ticket id. Only absolute paths within this instance's ticket tree are readable.
+export function readMainFile(ticketRoot: string, path: string): TicketFile {
+  if (!isAbsolute(path) || path.split(/[\\/]/).includes("..")) throw new RequestError("invalid_input", "Main files must be absolute paths inside the instance's ticket tree");
+  const local = relative(ticketRoot, path);
+  if (isAbsolute(local) || local.split(/[\\/]/).includes("..")) throw new RequestError("forbidden", "path may not leave the instance's ticket tree");
+  return readConfinedFile(ticketRoot, local);
+}
+
+function readConfinedFile(folder: string, path: string): TicketFile {
   const root = (() => {
     try {
-      return realpathSync(view.workingDir);
+      return realpathSync(folder);
     } catch {
       throw new RequestError("not_found", "the Ticket's working folder is gone");
     }

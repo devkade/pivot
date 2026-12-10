@@ -29,6 +29,7 @@ export type Request =
   | { readonly kind: "ticket"; readonly ticketId: string }
   // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
   | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
+  | { readonly kind: "main-file"; readonly path: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
   | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
@@ -87,6 +88,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "inbox-write": true,
   ticket: false,
   file: false,
+  "main-file": false,
   tasks: false,
   history: false,
   follow: false,
@@ -123,6 +125,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "inbox-write": "person",
   ticket: "person",
   file: "person",
+  "main-file": "person",
   tasks: "person",
   history: "person",
   follow: "person",
@@ -340,6 +343,11 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
+    }
+    if (method === "GET" && path === "/api/main/file") {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) throw new RequestError("invalid_input", "a file path is required");
+      return { kind: "main-file", path: filePath };
     }
     const file = /^\/api\/tickets\/([^/]+)\/file$/.exec(path);
     if (method === "GET" && file) {

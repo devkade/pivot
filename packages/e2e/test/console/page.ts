@@ -83,6 +83,8 @@ export interface FakeTicket {
 }
 
 export interface ConsoleFixture {
+  /** The instance's ticket tree exposed to Main's local media reader. */
+  readonly ticketFileRoot?: string;
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
@@ -367,6 +369,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
+    ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
     update: async () => updateState ?? updateOff(),
   });
