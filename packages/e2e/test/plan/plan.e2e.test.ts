@@ -45,6 +45,22 @@ function askWebhook(): WebhookAPI {
   };
 }
 
+// A person's console call: loopback auth, no webhook signature.
+function apiPost(port: number, path: string, body: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      // A person's write carries the console's Origin, which the door checks.
+      { host: "127.0.0.1", port, path, method: "POST", headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" }, setHost: false },
+      (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode ?? 0));
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
 function post(port: number, path: string, body: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const request = httpRequest(
@@ -173,6 +189,171 @@ test("a ready Report judges the card's command criterion and records the verdict
     assert.deepEqual(judged.plan?.criteria.map((criterion) => [criterion.id, criterion.status]), [["C1", "met"]]);
     assert.deepEqual(judged.planJudgements?.["1"]?.results, { C1: { status: "met" } });
     assert.equal(judged.planJudgements?.["1"]?.rev, judged.plan?.rev);
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// The card the approval tests wait on: a standalone plan Main writes, which a person decides in the console.
+const NOTE_CARD = {
+  title: "write the note",
+  goal: "write the note",
+  inputs: ["write the note"],
+  deliverables: [{ path: ".", kind: "dir" }],
+  stop: "the note is written",
+  criteria: [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] } }],
+};
+
+test("a console approval opens the Ticket without another person message", OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-approve-"));
+  let ref = "";
+  // Main writes the standalone plan, waits, and — woken by the decision — opens the Ticket with its planId.
+  const main = scripted((messages) => {
+    const last = messages.at(-1)!;
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", NOTE_CARD);
+    }
+    if (last.role === "toolResult") {
+      const made = /^plan (plan-\S+) rev /.exec(last.text)?.[1];
+      if (made !== undefined) return say("waiting for approval");
+    }
+    if (last.role === "user" && last.text.includes("approved this plan")) {
+      const planId = /planId "([^"]+)"/.exec(last.text)?.[1];
+      if (planId !== undefined) return call("create_ticket", { triggerRef: ref, brief: "write the note", planId });
+    }
+    return say("done");
+  });
+  const exec = scripted(() => call("report", { state: "idle", text: "waiting" }));
+  const storage = new MemoryStorage();
+  const { config: models } = fauxModels(main, exec);
+  const host = await startPivotHost({
+    ...models,
+    planApproval: "on",
+    openStorage: async () => storage,
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test-instance", home: "~", defaultHome: true },
+      door: { kind: "loopback", port: 0 },
+      webhooks: new Map([[ENTRY, askWebhook()]]),
+    },
+  });
+  try {
+    assert.equal(await post(host.serverPort!, "/webhooks/plan-e2e/ask", "{}"), 202);
+    const core = host.current()!.core;
+    const proposed = await waitFor(async () => (await core.read({ kind: "plans" }))[0], "the proposed plan");
+    assert.equal(proposed.state, "proposed");
+    // The person's only action is the approval the console button sends; no message follows.
+    assert.equal(await apiPost(host.serverPort!, "/api/plans/decision", JSON.stringify({ source: "plan", id: proposed.planId, rev: 1, decision: "approve" })), 200);
+    const opened = await waitFor(async () => (await core.read({ kind: "tickets", limit: 25 })).items[0], "the Ticket to open from the approval");
+    assert.ok(opened.ticketId !== "");
+    assert.ok(main.calls.some((message) => message.text.includes("approved this plan")), "the decision woke Main");
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a console rejection tells Main and opens no Ticket", OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-reject-"));
+  const main = scripted((messages) => {
+    const last = messages.at(-1)!;
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) return call("plan", NOTE_CARD);
+    return say("done");
+  });
+  const exec = scripted(() => say("done"));
+  const storage = new MemoryStorage();
+  const { config: models } = fauxModels(main, exec);
+  const host = await startPivotHost({
+    ...models,
+    planApproval: "on",
+    openStorage: async () => storage,
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test-instance", home: "~", defaultHome: true },
+      door: { kind: "loopback", port: 0 },
+      webhooks: new Map([[ENTRY, askWebhook()]]),
+    },
+  });
+  try {
+    assert.equal(await post(host.serverPort!, "/webhooks/plan-e2e/ask", "{}"), 202);
+    const core = host.current()!.core;
+    const proposed = await waitFor(async () => (await core.read({ kind: "plans" }))[0], "the proposed plan");
+    assert.equal(await apiPost(host.serverPort!, "/api/plans/decision", JSON.stringify({ source: "plan", id: proposed.planId, rev: 1, decision: "reject" })), 200);
+    await waitFor(async () => (main.calls.some((message) => message.text.includes("rejected this plan")) ? true : undefined), "Main to hear the rejection");
+    const page = await core.read({ kind: "tickets", limit: 25 });
+    assert.equal(page.items.length, 0, "a rejected plan opens nothing");
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an Executor that keeps reporting ready exhausts the returns and reaches the Inbox", OPTIONS, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-plan-e2e-cap-"));
+  const card = {
+    ...NOTE_CARD,
+    criteria: [{ id: "C1", statement: "false fails", kind: "command", check: { cmd: ["false"] } }],
+  };
+  let ref = "";
+  const main = scripted((messages) => {
+    const last = messages.at(-1)!;
+    const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
+    if (trigger) {
+      ref = trigger.ref;
+      return call("plan", card);
+    }
+    if (last.role === "toolResult") {
+      const made = /^plan (plan-\S+)/.exec(last.text)?.[1];
+      if (made !== undefined) return call("create_ticket", { triggerRef: ref, brief: "write the note", planId: made });
+    }
+    return say("done");
+  });
+  // The Executor only ever reports ready; each rejection sends it back to report again.
+  const exec = scripted((messages) => {
+    const last = messages.at(-1)!;
+    if (last.role !== "toolResult") return call("report", { state: "ready", text: "done", evidence: "checked" });
+    if (last.text.includes("Inbox")) return say("done");
+    if (last.text.includes("report rejected")) return call("report", { state: "ready", text: "done", evidence: "checked" });
+    return say("done");
+  });
+  const storage = new MemoryStorage();
+  const { config: models } = fauxModels(main, exec);
+  const host = await startPivotHost({
+    ...models,
+    openStorage: async () => storage,
+    extensions: [],
+    messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test-instance", home: "~", defaultHome: true },
+      door: { kind: "loopback", port: 0 },
+      webhooks: new Map([[ENTRY, askWebhook()]]),
+    },
+  });
+  try {
+    assert.equal(await post(host.serverPort!, "/webhooks/plan-e2e/ask", "{}"), 202);
+    const core = host.current()!.core;
+    const blocked = await waitFor(async () => {
+      const page = await core.read({ kind: "tickets", limit: 25 });
+      const ticketId = page.items[0]?.ticketId;
+      if (ticketId === undefined) return undefined;
+      const seen = await core.read({ kind: "ticket", ticketId });
+      return seen?.status === "blocked" ? seen : undefined;
+    }, "the Inbox question after the returns");
+    assert.equal(blocked.stage, "open");
+    assert.equal(blocked.outcome, undefined, "no result was recorded");
+    assert.match(blocked.questions[0]?.text ?? "", /C1 \(false fails\): exit 1, expected 0/);
+    const told = exec.calls.map((message) => message.text).filter((text) => text.includes("report rejected"));
+    assert.equal(told.length, 3, "two returns, then the escalation");
+    assert.ok(told[2]?.includes("Inbox"), "the third rejection names the Inbox question");
   } finally {
     await host.close();
     await rm(dir, { recursive: true, force: true });

@@ -128,6 +128,17 @@ export async function decidePlan(
     if (doc.rev !== input.rev) throw new CoreError("invalid_input", `planDecision: the plan is at rev ${doc.rev}; the decision named rev ${input.rev}`);
     const next = decidedPlan(doc, input.decision, input.at);
     Object.assign(doc, next);
+    // A standalone plan exists for Main to open a Ticket from it; the person's decision must reach Main without the
+    // person saying anything more. The admission is in this same commit (durable across a restart): Main wakes and calls
+    // create_ticket with the planId — the core never opens the Ticket itself.
+    await rt.root.admit(tx, {
+      type: "input",
+      content: planDecisionText(input.id, next.rev, input.decision),
+      requestId: `plan:${input.id}:${next.rev}:${input.decision}`,
+      whenBusy: "followUp",
+      onAbort: "keep",
+      entry: { kind: "pivot.plan", data: { planId: input.id, rev: next.rev, decision: input.decision, state: next.state } },
+    });
     return { planId: input.id, rev: next.rev, state: next.state };
   }
   const record = await tx.doc(TicketRecordDoc, input.id, null);
@@ -143,6 +154,13 @@ export async function decidePlan(
   ledger.entries = [...ledger.entries, { rev: proposal.rev, at: input.at, from: "proposed", to: proposal.state, by: "owner", assignment: record.generations }];
   if (input.decision === "approve") await consumeHeldIn(rt, tx, record, latest);
   return { planId: input.id, rev: proposal.rev, state: proposal.state };
+}
+
+// The line Main reads when a person decides a standalone plan: what happened, and what it should do about it.
+function planDecisionText(planId: string, rev: number, decision: "approve" | "reject"): string {
+  return decision === "approve"
+    ? `[plan ${planId} rev ${rev} approved] The person approved this plan. Open its Ticket now: call create_ticket with planId "${planId}" and the brief the plan was written for; do not ask the person to repeat it.`
+    : `[plan ${planId} rev ${rev} rejected] The person rejected this plan. Do not open a Ticket from it; if the request still stands, write a new plan and tell the person what changed.`;
 }
 
 /**
