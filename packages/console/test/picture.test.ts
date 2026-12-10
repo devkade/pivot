@@ -110,6 +110,15 @@ test("a refused picture marker names its kind instead of choosing that kind's re
   assert.equal(tagged(root, "picture-line").length, 0, "the tree renderer did not run on a payload without lines");
 });
 
+test("a Markdown file picture is a compact link to a separate console document, not an embedded reader", () => {
+  const root = draw(createElement(part.ReportPicture, { picture: { type: "file", kind: "markdown", path: "docs/rig #1.md" }, ticketId: "T1" }));
+  const link = walk(root).find((node) => node.tagName === "a");
+  assert.equal(link?.getAttribute("href"), "#/document/T1/docs%2Frig%20%231.md");
+  assert.match(root.textContent, /docs\/rig #1.md/);
+  assert.equal(tagged(root, "file-markdown").length, 0);
+  assert.doesNotMatch(root.textContent, /파일을 열 수 없습니다|파일을 읽는 중/);
+});
+
 test("a file picture says it cannot read one when the page has no reader", () => {
   const root = render({ type: "file", path: "out/report.html", kind: "html" });
   assert.match(root.textContent, /out\/report\.html/);
