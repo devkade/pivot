@@ -5,7 +5,7 @@
 // in the Inbox. Only when nothing of either remains is the result recorded and relayed to Main.
 
 import type { TaskId } from "@earendil-works/pi-durable";
-import type { PlanCriterion, PlanCriterionResult, ReportResult } from "./api.ts";
+import type { PlanCriterion, PlanCriterionFeedback, PlanCriterionResult, ReportResult } from "./api.ts";
 import { applyReport } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, type StoredReport } from "./docs.ts";
@@ -14,6 +14,7 @@ import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { checkpointOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
 import { judgeCriterion, verdictOf } from "./plan-check-evaluate.ts";
 import { relayReport } from "./report-relay.ts";
+import { formatPlanFeedback } from "./plan-feedback.ts";
 
 /** Judge a ready Report against the plan its Assignment started with, and decide the period. */
 export async function settlePlan(rt: Runtime, ticketId: string, seq: number, taskId: number): Promise<ReportResult> {
@@ -35,7 +36,7 @@ export async function settlePlan(rt: Runtime, ticketId: string, seq: number, tas
 // The Report went back to the Executor: within two returns its failed criteria and reasons are the Report call's result;
 // the third opens a blocking Inbox question and the counter starts over. No result is recorded.
 async function reject(rt: Runtime, ticketId: string, seq: number, taskId: number, unmet: readonly PlanCriterion[], results: Readonly<Record<string, PlanCriterionResult>>): Promise<ReportResult> {
-  const declared = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, detail: results[criterion.id]?.detail ?? "unmet" }));
+  const declared = unmet.map((criterion) => ({ id: criterion.id, text: criterion.statement, check: criterion.check, detail: results[criterion.id]?.detail ?? "unmet" }));
   const outcome = await rt.harness.commit(async (tx) => {
     const found = await findTicketIn(tx, ticketId);
     if (!found || found.id !== taskId || isEnded(found) || checkpointOf(found)?.phase !== "settle") return undefined;
@@ -56,17 +57,17 @@ async function reject(rt: Runtime, ticketId: string, seq: number, taskId: number
     }
     state.planReturns = 0;
     const id = `q${seq}`;
-    const text = `The plan's required checks failed again, after the return to the Executor: ${declared.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ")}. A person decides what to do next.`;
+    const text = `The plan's required checks failed again, after the return to the Executor: ${formatPlanFeedback(declared)}. A person decides what to do next.`;
     state.attention = { open: [...(state.attention?.open ?? []), { id, text, blocking: true, seq, askedAt: rt.now() }], closed: [...(state.attention?.closed ?? [])] };
     return { retry: "escalated" as const, question: id };
   }, CTX);
   if (outcome === undefined) return { result: "ignored", stage: "open" };
-  return { result: "rejected", stage: "open", unmet: declared, retry: outcome.retry, ...(outcome.question === undefined ? {} : { question: outcome.question }) };
+  return { result: "rejected", stage: "open", unmet: structuredClone(declared), retry: outcome.retry, ...(outcome.question === undefined ? {} : { question: outcome.question }) };
 }
 
 // A required criterion nobody could judge: the completion is not recorded, and a blocking Inbox question names every
 // criterion with why it waits and what the Executor reported as its evidence.
-async function hold(rt: Runtime, ticketId: string, seq: number, taskId: number, pending: readonly { id: string; text: string; detail: string }[], stored: StoredReport): Promise<ReportResult> {
+async function hold(rt: Runtime, ticketId: string, seq: number, taskId: number, pending: readonly PlanCriterionFeedback[], stored: StoredReport): Promise<ReportResult> {
   const evidence = stored.evidence ?? "";
   const held = await rt.harness.commit(async (tx) => {
     const found = await findTicketIn(tx, ticketId);
@@ -76,12 +77,12 @@ async function hold(rt: Runtime, ticketId: string, seq: number, taskId: number, 
     if (state.latestReport?.state !== "ready" || state.latestReport.seq !== seq) return undefined;
     const id = `q${seq}`;
     if ((state.attention?.open ?? []).some((question) => question.id === id) || (state.attention?.closed ?? []).some((question) => question.id === id)) return true;
-    const text = `The plan's required criteria could not be judged, so the Ticket is not complete: ${pending.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ")}${evidence === "" ? "" : `; the Executor's evidence: ${evidence}`}. A person must decide how to resolve these criteria. The Ticket remains incomplete.`;
+    const text = `The plan's required criteria could not be judged, so the Ticket is not complete: ${formatPlanFeedback(pending)}${evidence === "" ? "" : `; the Executor's evidence: ${evidence}`}. A person must decide how to resolve these criteria. The Ticket remains incomplete.`;
     state.attention = { open: [...(state.attention?.open ?? []), { id, text, blocking: true, seq, askedAt: rt.now() }], closed: [...(state.attention?.closed ?? [])] };
     return true;
   }, CTX);
   if (held === undefined) return { result: "ignored", stage: "open" };
-  return { result: "held", stage: "open", awaiting: pending.map((item) => ({ id: item.id, text: item.text, detail: item.detail })) };
+  return { result: "held", stage: "open", awaiting: structuredClone(pending) };
 }
 
 // Every required criterion met: record the result and relay it to Main, in one commit; then wake the period's settle phase.

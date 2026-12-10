@@ -1,11 +1,12 @@
 import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
-import { readPrompt, readSections } from "./prompt-files.ts";
+import { readPrompt, readSections, readSkill } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
 export const CARD_TEXT_MAX = 160;
 
-export const MAIN_PROMPT = readPrompt("main.md");
+export const PLAN_INSTRUCTIONS = readSkill("pivot-plan");
+export const MAIN_PROMPT = appendPrompt(readPrompt("main.md"), PLAN_INSTRUCTIONS);
 
 // The fixed directive sentences of the cards and notices Main and Executors read; the values that vary stay in code.
 const CARDS = readSections("cards.md");

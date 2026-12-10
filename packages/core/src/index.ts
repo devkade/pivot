@@ -36,6 +36,8 @@ export type {
   PlanCheckInput,
   PlanCriterion,
   PlanCriterionInput,
+  PlanCriterionSource,
+  PlanCriterionFeedback,
   PlanDeliverable,
   PlanDeliverableInput,
   PlanInput,

@@ -350,6 +350,7 @@ export interface StartConfig {
   readonly mainCodemodeInlineBudget?: number;
   // The zone the read tools render times in; absent: UTC, the text every test asserted before the setting existed.
   readonly timeZone?: string;
+  readonly mainPrompt?: string;
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
@@ -463,6 +464,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }),
+    ...(config.mainPrompt === undefined ? {} : { mainPrompt: config.mainPrompt }),
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     ...(config.workspaces === undefined ? {} : { workspaces: config.workspaces }),

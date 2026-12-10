@@ -77,7 +77,10 @@ test("a held ready replay remains held and a rejected attempt keeps its blocking
   await withPlan({ ...PLAN, criteria: [...PLAN.criteria, { id: "C2", statement: "the owner reads the note", kind: "owner", check: { reason: "requires a person" } }] }, async ({ core }, ticketId, dir) => {
     writeFileSync(join(dir, "note.txt"), "note");
     const input = { ticketId, state: "ready" as const, text: "done", evidence: "note.txt" };
-    assert.equal((await core.report(input)).result, "held");
+    const held = await core.report(input);
+    assert.equal(held.result, "held");
+    if (held.result === "held") Object.assign(held.awaiting[0]!.check, { reason: "reader changed it" });
+    assert.deepEqual((await core.read({ kind: "ticket", ticketId }))?.plan?.criteria[1]?.check, { reason: "requires a person" });
     const first = await core.read({ kind: "ticket", ticketId });
     assert.equal(first?.questions.length, 1);
     assert.equal((await core.report(input)).result, "held", "a replay must return the judgement, not silently ignore an unfinished Report");
@@ -125,4 +128,31 @@ test("a newer progress Report supersedes a ready Report while its check runs", {
     assert.equal((await ready).result, "ignored");
     assert.equal((await core.read({ kind: "ticket", ticketId }))?.outcome, undefined);
   });
+});
+
+test("a failed output pattern returns the unchanged check and observed successful exit", { timeout: 30_000 }, async () => {
+  const check = { cmd: [process.execPath, "-e", "console.log('actual: b,a')"], pattern: "expected: a,b" };
+  const plan: PlanInput = { ...PLAN, criteria: [{ id: "C1", statement: "decisions are in stream order", kind: "command", check }] };
+  await withPlan(plan, async ({ core }, ticketId) => {
+    const result = await core.report({ ticketId, state: "ready", text: "done" });
+    assert.equal(result.result, "rejected");
+    if (result.result !== "rejected") return;
+    assert.deepEqual(result.unmet[0]!.check, check);
+    assert.equal(result.unmet[0]!.text, "decisions are in stream order");
+    assert.match(result.unmet[0]!.detail, /exit 0, expected 0/);
+    assert.match(result.unmet[0]!.detail, /output did not contain "expected: a,b"/);
+    assert.ok(result.unmet[0]!.detail.includes(JSON.stringify("actual: b,a\n")));
+    const returnedCheck = result.unmet[0]!.check;
+    if ("cmd" in returnedCheck) returnedCheck.cmd[0] = "reader changed it";
+    assert.deepEqual((await core.read({ kind: "ticket", ticketId }))?.plan?.criteria[0]?.check, check);
+  });
+});
+
+test("a timeout retains partial output and stays unavailable rather than claiming an exit code", async () => {
+  const cmd = [process.execPath, "-e", "console.log('checking receipt order'); require('node:fs').watch('.', () => {})"];
+  const result = await judgeCheck({ cmd }, tmpdir(), 1_000);
+  assert.equal(result.status, "pending");
+  assert.match(result.detail!, /timed out after 1000ms/);
+  assert.ok(result.detail!.includes(JSON.stringify("checking receipt order\n")));
+  assert.doesNotMatch(result.detail!, /exit \d/);
 });

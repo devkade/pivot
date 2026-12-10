@@ -79,7 +79,7 @@ export async function placementOf(
 // failed start left in the Ticket's own directory is tried, so a message to a Ticket working in its worktree runs no git.
 export async function placeDelivered(runtime: Runtime, input: TicketInput, lane: ConversationId): Promise<void> {
   if (input.workspace === undefined || runtime.options.workspaces === undefined) return;
-  const profile = runtime.executors.of(input)?.extension.agentProfile?.(assignmentOf(input));
+  const profile = runtime.executors.of(input)?.extension.agentProfile?.(await assignmentOf(runtime, input));
   if (profile === undefined) return;
   const agent = await runtime.harness.snapshot(AgentDoc, lane, CTX);
   if (agent === undefined || agent.cwd !== profile.workDir) return;

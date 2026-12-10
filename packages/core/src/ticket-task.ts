@@ -79,7 +79,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           await rt.sleepUntil(rt.now() + EXECUTOR_RECHECK_MS, { phase: "start" }, context);
           return;
         }
-        const assignment: Assignment = assignmentOf(input);
+        const assignment: Assignment = await assignmentOf(runtime, input);
         const profile = executor.extension.agentProfile?.(assignment);
         const made: { lane?: ConversationId } = {};
         const place = profile ? await placementOf(runtime, input, input.lane as ConversationId | null, profile, rt.signal) : undefined;

@@ -96,6 +96,7 @@ export interface PivotCoreOptions {
   // Receives a Watchdog that failed to build, start or stop. Absent: reported through `onReport` as an extension error.
   onWatchdogError?: (error: unknown) => void;
   env?: HarnessOptions["env"];
+  // Replaces Main's base text; the mandatory built-in plan skill is still appended.
   mainPrompt?: string;
   // Appended after the Main or Executor core text, never replacing it: the host's prompt layers.
   mainPromptSuffix?: string;

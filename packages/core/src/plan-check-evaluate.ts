@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { isAbsolute, normalize, sep } from "node:path";
-import type { PlanCheck, PlanCriterion, PlanCriterionResult } from "./api.ts";
+import type { PlanCheck, PlanCriterion, PlanCriterionFeedback, PlanCriterionResult } from "./api.ts";
 import { COMMAND_LIMIT_MS, runCommand } from "./plan-check-run.ts";
 
 export type Judged = PlanCriterionResult;
@@ -19,8 +19,8 @@ async function workingDirProblem(workingDir: string | undefined, what: "run in" 
     const info = await stat(workingDir);
     if (!info.isDirectory()) return { status: "pending", detail: `${workingDir} is not a directory` };
     return undefined;
-  } catch {
-    return { status: "pending", detail: "the working directory is gone" };
+  } catch (error) {
+    return { status: "pending", detail: `the working directory could not be read: ${String(error)}` };
   }
 }
 
@@ -75,9 +75,9 @@ async function judgePullRequest(pr: number, workingDir: string, limitMs: number)
   // gh answers for the repository of its working directory; the Assignment's own directory is the only identity this
   // check has, so a host directory is never inherited.
   const run = await runCommand(["gh", "pr", "view", String(pr), "--json", "state", "--jq", ".state"], workingDir, limitMs, undefined);
-  if ("error" in run) return { status: "pending", detail: run.error };
+  if ("error" in run) return { status: "pending", detail: `gh pr view: ${run.error}; output: ${JSON.stringify(run.output)}` };
   const state = run.output.trim();
-  if (run.code !== 0) return { status: "pending", detail: state === "" ? `gh exited ${run.code}` : state };
+  if (run.code !== 0) return { status: "pending", detail: `gh pr view exited ${run.code}, expected 0; output: ${JSON.stringify(run.output)}` };
   if (state === "OPEN") return { status: "met" };
   if (state === "CLOSED" || state === "MERGED") return { status: "unmet", detail: `pull request ${pr} is ${state}` };
   return { status: "pending", detail: `pull request ${pr} returned an unknown state: ${state}` };
@@ -88,10 +88,10 @@ export async function judgeCheck(check: PlanCheck, workingDir: string | undefine
     const problem = await workingDirProblem(workingDir, "run in");
     if (problem !== undefined) return problem;
     const run = await runCommand(check.cmd, workingDir as string, limitMs, check.pattern);
-    if ("error" in run) return { status: "pending", detail: run.error };
+    if ("error" in run) return { status: "pending", detail: `${run.error}; output: ${JSON.stringify(run.output)}` };
     const expected = check.expect ?? 0;
-    if (run.code !== expected) return { status: "unmet", detail: `exit ${run.code}, expected ${expected}` };
-    if (check.pattern !== undefined && !run.patternHit) return { status: "unmet", detail: `output did not contain ${JSON.stringify(check.pattern)}` };
+    if (run.code !== expected) return { status: "unmet", detail: `exit ${run.code}, expected ${expected}; output: ${JSON.stringify(run.output)}` };
+    if (check.pattern !== undefined && !run.patternHit) return { status: "unmet", detail: `exit ${run.code}, expected ${expected}; output did not contain ${JSON.stringify(check.pattern)}; output: ${JSON.stringify(run.output)}` };
     return { status: "met" };
   }
   if ("reason" in check) return { status: "pending", detail: `a person judges it: ${check.reason}` };
@@ -107,7 +107,6 @@ export async function judgeCheck(check: PlanCheck, workingDir: string | undefine
 
 /** One criterion's verdict: an owner criterion waits for a person, the other kinds go through their check. */
 export async function judgeCriterion(criterion: PlanCriterion, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
-  if (criterion.kind === "owner") return { status: "pending", detail: "an owner criterion waits for a person" };
   return judgeCheck(criterion.check, workingDir, limitMs);
 }
 
@@ -119,13 +118,13 @@ export async function judgeCriterion(criterion: PlanCriterion, workingDir: strin
 export function verdictOf(
   criteria: readonly PlanCriterion[],
   results: Readonly<Record<string, PlanCriterionResult>>,
-): { unmet: PlanCriterion[]; pending: { id: string; text: string; detail: string }[] } {
+): { unmet: PlanCriterion[]; pending: PlanCriterionFeedback[] } {
   const required = criteria.filter((criterion) => criterion.required !== false);
   const unmet = required.filter((criterion) => results[criterion.id]?.status === "unmet");
   const pending = required.flatMap((criterion) => {
     const result = results[criterion.id];
     if ((result?.status ?? "pending") !== "pending") return [];
-    return [{ id: criterion.id, text: criterion.statement, detail: result?.detail ?? "cannot check" }];
+    return [{ id: criterion.id, text: criterion.statement, check: criterion.check, detail: result?.detail ?? "cannot check" }];
   });
   return { unmet, pending };
 }

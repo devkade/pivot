@@ -135,7 +135,7 @@ export async function pendingPlans(rt: Runtime): Promise<readonly PendingPlanVie
     const plan = record?.plan;
     if (plan === undefined || plan.state !== "pending") continue;
     const start = record.pendingStart;
-    views.push({ ...plan, ticketId, displayId: start === undefined ? ticketId : displayIdOf(ticketId, start.slug ?? ""), title: start === undefined ? ticketId : start.brief });
+    views.push({ ...structuredClone(plan), ticketId, displayId: start === undefined ? ticketId : displayIdOf(ticketId, start.slug ?? ""), title: start === undefined ? ticketId : start.brief });
   }
   return views;
 }
