@@ -1,3 +1,4 @@
+import { copyJson } from "@earendil-works/chord/json";
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { PlanApproval, PlanDecisionInput, PlanDecisionResult, PlanState, PlanValue, PlanView } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -159,7 +160,14 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
   });
 }
 
-/** Plans waiting for a person: standalone proposals (the create gate) and Ticket card proposals, newest change first. */
+/**
+ * Plans waiting for a person: standalone proposals (the create gate) and Ticket card proposals, newest change first.
+ *
+ * Each card leaves this read as a plain JSON tree. The transaction's drafts settle when the commit returns, and a value
+ * still pointing into one throws `Cannot use a settled overlay` on the next property read — which is the JSON.stringify
+ * of the HTTP answer, so a waiting card would turn `/api/plans` into a 500. Copying while the commit is open is what
+ * makes the answer ordinary data.
+ */
 export async function pendingPlans(rt: Runtime): Promise<readonly PlanView[]> {
   return rt.harness.commit(async (tx) => {
     const views: PlanView[] = [];
@@ -168,7 +176,7 @@ export async function pendingPlans(rt: Runtime): Promise<readonly PlanView[]> {
       const plan = await tx.doc(PlanDoc, planId, null);
       if (plan.planId === "" || plan.state !== "proposed") continue;
       const at = plan.ledger.at(-1)?.at ?? 0;
-      views.push({ ...cardOf(plan), source: "plan", planId, updatedAt: at });
+      views.push(plain({ ...cardOf(plan), source: "plan", planId, updatedAt: at }));
     }
     const tickets = await tx.doc(TicketIndexDoc);
     for (const ticketId of tickets.ticketIds) {
@@ -177,10 +185,15 @@ export async function pendingPlans(rt: Runtime): Promise<readonly PlanView[]> {
       if (proposal === undefined || proposal.state !== "proposed") continue;
       const ledger = await tx.doc(PlanLedgerDoc, ticketId, null);
       const at = ledger.entries.at(-1)?.at ?? 0;
-      views.push({ ...proposal, source: "ticket", ticketId, updatedAt: at });
+      views.push(plain({ ...proposal, source: "ticket", ticketId, updatedAt: at }));
     }
     return views.sort((a, b) => b.updatedAt - a.updatedAt);
   }, CTX);
+}
+
+/** A view as plain JSON, taken while the commit that read it is still open (see `pendingPlans`). */
+function plain<T>(view: T): T {
+  return copyJson(view, { omitUndefinedProperties: true }) as T;
 }
 
 function cardOf(plan: PlanValue): PlanValue {

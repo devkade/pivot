@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, waitForValue } from "@pivot/extension-api/testing";
-import type { ConsoleCore, PlanCheck, PlanJudgement } from "../src/api.ts";
+import type { ConsoleCore, PlanCheck, PlanJudgement, PlanView } from "../src/api.ts";
 import { claimOf } from "../src/plan-judge-request.ts";
 import { judgeCheck, verdictOf } from "../src/plan-check-evaluate.ts";
 import { streamMatcher } from "../src/plan-check-run.ts";
@@ -235,6 +235,30 @@ test("approval on: the plan waits, create refuses it, and a person's approval le
   });
 });
 
+test("a waiting card leaves the read as plain JSON, so the route that answers it can serialize it", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger) return call("plan", CARD);
+    return say("done");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), planApproval: "on" }, async ({ core, messenger, probe }) => {
+    await messenger.emit({ text: BRIEF });
+    await probe.mainIdle();
+    const pending = await core.read({ kind: "plans" });
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]!.state, "proposed");
+    // Every HTTP route answers with `JSON.stringify`, after this read returned. A card node that still points into the
+    // read's commit throws `Cannot use a settled overlay` there: the console's approval panel then gets a 500 instead of
+    // the card it waits on.
+    const wire = JSON.stringify(pending);
+    const parsed = JSON.parse(wire) as PlanView[];
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0]!.planId, pending[0]!.planId);
+    assert.equal(parsed[0]!.goal, CARD.goal);
+    assert.deepEqual(parsed[0]!.criteria, [{ id: "C1", statement: "true passes", kind: "command", check: { cmd: ["true"] }, required: true, status: "pending" }]);
+  });
+});
+
 test("a weakening revision on a running Ticket waits for a person even with approval off", OPTIONS, async () => {
   let ref = "";
   let planId = "";
@@ -282,6 +306,9 @@ test("a weakening revision on a running Ticket waits for a person even with appr
     assert.equal(pending[0]!.source, "ticket");
     assert.equal(pending[0]!.rev, 2);
     assert.equal(pending[0]!.state, "proposed");
+    // A Ticket's proposal leaves the read as plain JSON too, so the route can serialize it. This one trips the same
+    // failure as a standalone card: its criteria now belong to the commit that read them.
+    assert.doesNotThrow(() => JSON.stringify(pending));
 
     assert.equal((await core.planDecision({ source: "ticket", id, rev: 2, decision: "reject" })).state, "rejected");
     assert.equal((await core.read({ kind: "ticket", ticketId: id }))?.plan?.rev, 1, "a rejected weakening change leaves the card");
