@@ -355,6 +355,8 @@ export interface StartConfig {
   readonly executorPromptSuffix?: string;
   // The host's per-Ticket repository worktrees; absent: create_ticket refuses a workspace.
   readonly workspaces?: PivotCoreOptions["workspaces"];
+  // Whether a Ticket created with a plan waits for a person (default on); off starts it at once.
+  readonly planApproval?: "on" | "off";
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
@@ -464,6 +466,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     ...(config.workspaces === undefined ? {} : { workspaces: config.workspaces }),
+    ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
     testHooks: { ...config.testHooks, onOpen(probe) { probes.push(probe); config.testHooks?.onOpen?.(probe); } },
   });

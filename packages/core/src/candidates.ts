@@ -2,7 +2,7 @@ import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { ChannelAPI, Trigger, TriggerAPI } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
 import { displayIdOf, slugOfTicket } from "./slug.ts";
 import { endedOf, findTicketIn, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -58,15 +58,20 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
   }
 }
 
-async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
+async function candidateOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
-  const card = { ticketId: input.ticketId, displayId: displayIdOf(input.ticketId, slugOfTicket(input)), vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const candidate = { ticketId: input.ticketId, displayId: displayIdOf(input.ticketId, slugOfTicket(input)), vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const recordDoc = await tx.doc(TicketRecordDoc, input.ticketId, null);
+  const plan = recordDoc.plan;
   const ended = endedOf(record);
+  if (ended === undefined && plan !== undefined && plan.state !== "approved" && recordDoc.latestTaskId === 0) {
+    return { ...candidate, stage: "open", delivery: "refused", status: "approval", questions: [] };
+  }
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     const latest = state.latestReport === null ? {} : { latest: `${state.latestReport.state}: ${oneLine(state.latestReport.text)}` };
     return {
-      ...card,
+      ...candidate,
       ...latest,
       stage: stageOf(record, state.result),
       delivery: state.result === null ? "continue" : "resume",
@@ -74,10 +79,10 @@ async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: n
       questions: state.result === null ? questionViews(state) : [],
     };
   }
-  if (ended === "stopped") return { ...card, stage: "stopped", delivery: "refused", status: "stopped", questions: [] };
+  if (ended === "stopped") return { ...candidate, stage: "stopped", delivery: "refused", status: "stopped", questions: [] };
   const result = resultOf(record);
   return {
-    ...card,
+    ...candidate,
     ...(result === undefined ? {} : { latest: `${result.state}: ${oneLine(result.text)}` }),
     stage: ended,
     delivery: "resume",
@@ -103,7 +108,7 @@ export async function candidatesIn(tx: Tx, found: readonly Found[]): Promise<Can
   // read and one task read rather than a scan of every task the store holds.
   for (const [ticketId, entry] of linked) {
     const record: TicketRecord | undefined = await findTicketIn(tx, ticketId);
-    if (record) candidates.push(await cardOf(tx, record, entry));
+    if (record) candidates.push(await candidateOf(tx, record, entry));
   }
   return candidates;
 }

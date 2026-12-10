@@ -12,7 +12,7 @@ import { OTHER_THREAD, T0, ticketsOf, withReads, type ReadWorld } from "./read-k
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
 const LONG = { timeout: 180_000 };
-const ZERO: Record<TicketStatus, number> = { working: 0, attention: 0, blocked: 0, idle: 0, completed: 0, dropped: 0, stopped: 0, faulted: 0, failed: 0 };
+const ZERO: Record<TicketStatus, number> = { approval: 0, working: 0, attention: 0, blocked: 0, idle: 0, completed: 0, dropped: 0, stopped: 0, faulted: 0, failed: 0 };
 const invalid = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input";
 const idsOf = (page: TicketPage): string[] => page.items.map((item) => item.ticketId);
 const sorted = (values: readonly string[]): string[] => [...values].sort();

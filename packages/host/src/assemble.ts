@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotCoreOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -50,6 +50,8 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
+  // Whether new Tickets with a plan wait for approval. Absent: the core's default (on).
+  readonly planApproval?: PivotCoreOptions["planApproval"];
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
@@ -192,6 +194,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.workspaces ? { workspaces: config.workspaces } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    ...(config.planApproval === undefined ? {} : { planApproval: config.planApproval }),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),

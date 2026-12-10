@@ -3,7 +3,7 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { StopInput, StopResult, TicketStatus } from "./api.ts";
 import { statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { killJobsOfTicket } from "./jobs.ts";
@@ -18,6 +18,7 @@ type StopTarget = { readonly ticketId: string; readonly taskId: number; readonly
 type Intent =
   | { readonly kind: "unknown" }
   | { readonly kind: "ended"; readonly status: TicketStatus }
+  | { readonly kind: "cancelled"; readonly already: boolean }
   | { readonly kind: "aborted"; readonly target: StopTarget }
   | { readonly kind: "stopping"; readonly target: StopTarget };
 
@@ -101,6 +102,12 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
 
       // S1, the intent commit: the one place where a stop beats or loses against a Report or a deliver (X-1).
       const intent = await rt.harness.commit(async (tx): Promise<Intent> => {
+        const pending = await tx.doc(TicketRecordDoc, ticketId, null);
+        if (pending.latestTaskId === 0 && pending.pendingStart !== undefined && pending.plan !== undefined) {
+          const already = pending.plan.state === "cancelled";
+          if (!already) pending.plan = { ...pending.plan, state: "cancelled", cancelledAt: rt.now() };
+          return { kind: "cancelled", already };
+        }
         const latest = await findTicketIn(tx, ticketId);
         if (!latest) return { kind: "unknown" };
         const target: StopTarget = { ticketId, taskId: latest.id as number, input: inputOf(latest) };
@@ -119,6 +126,12 @@ export function stop(rt: Runtime, input: StopInput): Promise<StopResult> {
 
       if (intent.kind === "unknown") throw new CoreError("unknown_ticket", `stop: no Ticket ${ticketId}`);
       if (intent.kind === "ended") return { result: "already_ended", ticketId, status: intent.status };
+      if (intent.kind === "cancelled") {
+        if (intent.already) return { result: "already_stopped", ticketId };
+        await rt.failpoint("stop.after-intent-commit");
+        rt.emit({ kind: "ticket-finished", ticketId, outcome: "stopped" });
+        return { result: "stopped", ticketId };
+      }
       if (intent.kind === "aborted") {
         await converge(rt, intent.target);
         return { result: "already_stopped", ticketId };

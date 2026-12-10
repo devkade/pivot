@@ -5,7 +5,32 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- Tickets can carry a plan with a goal, deliverables, acceptance checks, stop condition, non-goals and assumptions.
+  The core's `planApproval` option defaults to `on`: a plan waits for a person's revision-bound decision before the first
+  Assignment starts. `off` approves it immediately. Rejected plans can be rewritten without opening another Ticket.
+  A ready Report completes only when every required check is met; failed checks return twice, then open an Inbox
+  question. Checks that cannot run and owner criteria keep completion pending (`plan.test.ts`, including
+  014/153/213; `plan-approval.test.ts`; `plan-approval-recovery.test.ts`).
+
 ### Fixed
+
+- Approving a plan preserves the pending thread-opening dependency: work waits for opening to succeed and does not start
+  when opening fails (`packages/core/test/plan-opening.test.ts`).
+
+- Follow-ups to a Ticket waiting for plan approval are refused before delivery or handover is recorded, so the same
+  request can be retried after approval (`packages/core/test/plan-prestart-delivery.test.ts`).
+
+- Stopping a Ticket waiting for plan approval keeps it stopped across restart and prevents a later approval from
+  starting work (`packages/core/test/plan-stop.test.ts`).
+
+- A ready Report whose plan checks pass uses normal completion routing, including the latest follow-up's reply
+  destination and structured entry metadata (`packages/core/test/plan-completion-routing.test.ts`).
+
+- The host accepts `runtime.planApproval: "on" | "off"` and passes it to the core. Omitting it keeps approval on;
+  `off` starts a Ticket with its plan approved instead of rejecting the settings file at startup. Required completion
+  checks still apply (`config.test.ts`, `config-schema.test.ts`, `registry.test.ts`, #449).
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks

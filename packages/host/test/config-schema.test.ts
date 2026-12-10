@@ -77,6 +77,9 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 0 }))), false);
     assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 3, compaction: { backgroundTokens: 0 } }))), true);
     assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 0 }))), false);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { planApproval: "on" }))), true);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { planApproval: "off" }))), true);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { planApproval: "auto" }))), false);
     assert.equal(validate.check(mutate((c) => (c.runtime = { stopWaitMs: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "a", other: 1 }))), false);

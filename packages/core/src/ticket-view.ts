@@ -32,7 +32,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
-  const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
+  const known = [startedAt, resumedAt, recordDoc?.plan?.cancelledAt ?? 0, ...(attached?.threads.map((thread) => thread.at) ?? [])];
   const resumeContext = input.resume ? toldOf(input.resume, resumedAt) : undefined;
   const base = {
     ticketId: input.ticketId,
@@ -47,10 +47,16 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),
+    ...(recordDoc?.plan === undefined ? {} : { plan: recordDoc.plan }),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };
 
+  // A Ticket whose plan waits for a person has no period yet: its status is the wait itself, not a Report state.
+  if (recordDoc?.plan !== undefined && recordDoc.latestTaskId === 0) {
+    const cancelled = recordDoc.plan.state === "cancelled";
+    return { ...base, updatedAt: Math.max(...known), stage: cancelled ? "stopped" : "open", status: cancelled ? "stopped" : "approval", questions: [], assignments: generations };
+  }
   if (isEnded(record)) {
     const result = resultOf(record);
     const status = statusOf(endedOf(record), null);

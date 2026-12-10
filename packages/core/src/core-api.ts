@@ -3,8 +3,9 @@
 import { type Harness, ReadOnlySession, SessionFailed, StorageRequestError } from "@earendil-works/pi-durable";
 import { abortMain } from "./abort-main.ts";
 import { setAgent } from "./agent-settings.ts";
-import type { ConsoleCore, ReadQuery } from "./api.ts";
+import type { ConsoleCore, PlanDecisionInput, PlanWriteInput, ReadQuery } from "./api.ts";
 import { createTicket } from "./create-ticket.ts";
+import { planDecision, writePlan } from "./plan-approval.ts";
 import { deliver } from "./deliver.ts";
 import { readEntries, watchEntries } from "./entries.ts";
 import { CoreError } from "./errors.ts";
@@ -59,6 +60,8 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
   return {
     receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
     createTicket: (request) => guarded(() => createTicket(runtime, request)),
+    planDecision: (input: PlanDecisionInput) => guarded(() => planDecision(runtime, input)),
+    plan: (input: PlanWriteInput) => guarded(() => writePlan(runtime, input.ticketId, input.plan)),
     deliver: (request) => guarded(() => deliver(runtime, request)),
     reply: (request) => guarded(() => reply(runtime, request)),
     report: (request) => guarded(() => report(runtime, request)),

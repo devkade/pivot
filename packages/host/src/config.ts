@@ -201,9 +201,10 @@ const updateSchema = obj({
 // Runtime tuning. Every key is optional and omitted means the common policy (restartLimit 5; compaction enabled, with its
 // thresholds by the window of the model that reads the conversation: reserveTokens 16384, keepRecentTokens 20000,
 // backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
-// Counts and token sizes only: no durations.
+// Counts, token sizes and the approval policy: no durations.
 const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
+  planApproval: opt(oneOf(["on", "off"] as const, { description: "Whether a Ticket with a plan waits for a person's approval before starting. Off approves it immediately; required completion checks still apply. Default on." })),
   compaction: opt(
     obj({
       enabled: opt(bool({ description: "Compact the Main Session's context when it nears the model's window. Default true." })),

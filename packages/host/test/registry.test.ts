@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
+import { entryId } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeExecutor, createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger, waitForValue, waitUntil } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { call, deferred, fauxModels, parseTrigger, say, scripted, withTimeout } from "./kit.ts";
 
@@ -93,3 +94,47 @@ test("a Main run's text does not reach the person through the host; only its own
     await host.close();
   }
 });
+
+// #449: exercise the real host-to-core handoff, including the omitted default.
+for (const planApproval of [undefined, "on", "off"] as const) {
+  test(`the host ${planApproval === "off" ? "starts a Ticket with a plan and approval off" : `holds a Ticket with a plan and approval ${planApproval ?? "omitted"}`}`, { timeout: 30_000 }, async () => {
+    const { config, messenger, executor } = setup();
+    const host = await startPivotHost({
+      ...config,
+      ...fauxModels(scripted(() => say("done"))),
+      ...(planApproval === undefined ? {} : { planApproval }),
+    });
+    try {
+      const running = host.current();
+      assert.ok(running);
+      const trigger = await messenger.emit({ text: "Write the note", addressed: false });
+      const { ticketId } = await running.core.createTicket({
+        source: { entry: entryId(messenger.name) },
+        triggerId: trigger.triggerId,
+        brief: "Write the note",
+        plan: {
+          goal: "The note exists",
+          deliverables: [{ path: "note.txt", kind: "file" }],
+          criteria: [{ id: "C1", statement: "The note exists", kind: "artifact", check: { path: "note.txt" } }],
+          stop: "The note exists",
+        },
+      });
+      if (planApproval === "off") {
+        await waitUntil(() => executor.started.length === 1, "the host to start the Assignment without approval");
+        const view = await waitForValue(async () => {
+          const seen = await running.core.read({ kind: "ticket", ticketId });
+          return seen?.assignments === 1 ? seen : undefined;
+        }, "the first Assignment");
+        assert.equal(view.plan?.state, "approved");
+      } else {
+        const view = await running.core.read({ kind: "ticket", ticketId });
+        assert.equal(view?.status, "approval");
+        assert.equal(view?.plan?.state, "pending");
+        assert.equal(view?.assignments, 0);
+        assert.equal(executor.started.length, 0);
+      }
+    } finally {
+      await host.close();
+    }
+  });
+}

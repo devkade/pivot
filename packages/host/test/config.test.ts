@@ -433,6 +433,20 @@ test("runtime defaults to empty, accepts restartLimit and a partial compaction p
   }
 });
 
+// #449: a core option must also pass the strict deployment settings boundary.
+for (const planApproval of ["on", "off"] as const) {
+  test(`runtime.planApproval accepts ${planApproval}`, async () => {
+    const loaded = await loadPivotConfig({ path: await write(valid({ runtime: { planApproval } })), importPackage });
+    assert.equal(loaded.runtime.planApproval, planApproval);
+  });
+}
+
+test("runtime.planApproval rejects an unsupported value", async () => {
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ runtime: { planApproval: "auto" } })), importPackage }));
+  assert.equal(error.code, "invalid");
+  assert.match(error.message, /runtime\.planApproval/);
+});
+
 
 test("update.check is on by default and turns the checkout's update check off without touching anything else", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
