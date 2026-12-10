@@ -77,6 +77,11 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   if (body === "" || state.sending.has(key)) return false;
   const parsed = parseCommand(text);
   if (parsed.kind !== "message") return command(ctx, view, text, parsed);
+  const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
+  if (view.kind === "report" && reportRef === undefined) {
+    setError(ctx, view, "Report를 불러온 뒤 보내 주세요");
+    return false;
+  }
   state.sending.add(key);
   state.errors.delete(key);
   store.emit("composer", key);
@@ -84,7 +89,6 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const toExecutor = destinationOf(state, view).to === "ticket";
   // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
   // A Report's own document answers that Report.
-  const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
   const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   try {

@@ -140,6 +140,18 @@ test("composer answers one selected question, preserves retry identity, and canc
   assert.equal(calls.at(-1)?.path, "/api/deliver");
 });
 
+test("a cold Report send is refused without clearing its draft or claiming success", async () => {
+  const { actions, store, calls } = harness();
+  const view = { kind: "report", ticketId: "T1", seq: 1 } as const;
+  actions.setDraft(view, "Keep this follow-up");
+  assert.equal(await actions.send(view, "Keep this follow-up"), false);
+  assert.equal(calls.length, 0, "neither say nor handle is posted without a Report reference");
+  assert.equal(actions.draftOf(view), "Keep this follow-up");
+  assert.equal(store.state.followUps, 0);
+  assert.equal(store.state.sending.size, 0);
+  assert.equal(store.state.errors.get(viewKey(view)), "Report를 불러온 뒤 보내 주세요");
+});
+
 test("sidebar layout persists mode, order and bounded ratio across reopening", () => {
   const { actions, stored } = harness();
   const reopen = () => initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null })).leftLayout;

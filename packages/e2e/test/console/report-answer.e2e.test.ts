@@ -159,6 +159,34 @@ test("a Report choice can be declined with its comment in chat", async () => {
   } finally { await server.close(); }
 });
 
+test("a staged question cannot redirect a different Report's follow-up, and survives returning to its own Report", async () => {
+  const older = { state: "ready", text: "Earlier report", receivedAt: AT - 10_000, seq: 1 };
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Two reports", status: "blocked", updatedAt: AT, latestReport: ASK, questions: [{ id: SCOPE.id, text: SCOPE.text, blocking: true, askedAt: AT }] }],
+    entries: { main: [
+      { id: "r0", at: older.receivedAt, kind: "report", report: { ...older, ticketId: "T1" } },
+      { id: "r1", at: AT, kind: "report", report: { ...ASK, ticketId: "T1", interview: interviewOf([SCOPE]) } },
+    ] },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, DESKTOP);
+    try {
+      await page.check(`${DOC} [data-interview-option="b"] input`);
+      await page.evaluate(() => { location.hash = "#/report/T1/1"; });
+      const other = ".report-page[data-report-view='report:T1:1']";
+      await page.fill(`${other} .composer-input`, "Follow up on the earlier report");
+      await page.press(`${other} .composer-input`, "Enter");
+      await page.waitForFunction(() => document.querySelector(".status-line")?.textContent?.startsWith("후속 요청 → Main") === true);
+      assert.equal(answerBodies(server.sent).length, 0, "the staged question is not answered from another Report");
+      assert.deepEqual(server.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text), ["About Ticket T1, Report #1:\nFollow up on the earlier report"]);
+      await page.evaluate(() => { location.hash = "#/report/T1/3"; });
+      await page.click(`${DOC} .composer-send`);
+      await page.waitForSelector(`${DOC} .interview-card[data-interview-state="sent"]`);
+      assert.equal(answerBodies(server.sent)[0]!.trigger.text, "선택: 전체 142건");
+    } finally { await context.close(); }
+  } finally { await server.close(); }
+});
+
 test("a link to an older Report opened cold reads Main back until the Report is in, and its follow-up names that Report", async () => {
   const older = { state: "ready", text: "첫 번째 보고: 초안을 올렸습니다.", receivedAt: AT - 10_000, seq: 1 };
   const latest = { state: "ready", text: "두 번째 보고: 최종본을 올렸습니다.", receivedAt: AT, seq: 2 };
@@ -177,7 +205,24 @@ test("a link to an older Report opened cold reads Main back until the Report is 
     const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, DESKTOP);
     try {
       const doc = ".report-page[data-report-view='report:T1:1']";
+      // Reload with history held at the browser boundary to exercise the always-mounted cold composer.
+      let releaseHistory!: () => void;
+      const historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
+      await page.route("**/api/history?**", async (route) => {
+        await historyGate;
+        await route.continue();
+      });
+      try {
+        await page.reload();
+        await page.waitForSelector(`${doc} .report-missing`);
+        await page.fill(`${doc} .composer-input`, "초안의 표도 최종본에 넣어 주세요");
+        assert.equal(await page.isDisabled(`${doc} .composer-send`), true);
+        await page.press(`${doc} .composer-input`, "Enter");
+        assert.equal(server.sent.some((each) => each.route === "say"), false);
+        assert.equal(await page.inputValue(`${doc} .composer-input`), "초안의 표도 최종본에 넣어 주세요");
+      } finally { releaseHistory(); }
       await page.waitForSelector(`${doc} .report-body`);
+      await page.waitForFunction((selector) => !(document.querySelector(selector) as HTMLButtonElement | null)?.disabled, `${doc} .composer-send`);
       assert.match((await page.textContent(`${doc} .report-body`)) ?? "", /첫 번째 보고/, "the older Report is read back from Main's history");
       assert.equal(await page.locator(`${doc} .report-missing`).count(), 0, "and the document no longer says it is loading");
 

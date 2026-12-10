@@ -18,10 +18,10 @@ export function answeringQuestion(state: State, view: View) {
   if (!ticket || (view.kind === "ticket" && destinationOf(state, view).to !== "ticket")) return undefined;
   const selected = state.answerTargets.get(ticket.ticketId);
   if (selected === null) return undefined;
-  const questions = ticket.questions ?? [];
   const entry = view.kind === "report" ? reportEntry(state, view) : undefined;
-  const own = entry && questions.findLast((question) => askingReportSeq([entry], ticket.ticketId, question.id) === entry.report?.seq);
-  return questions.find((question) => question.id === selected) ?? own ?? (view.kind === "report" ? undefined : questions.findLast((question) => question.id !== undefined));
+  // Ticket selections can outlive a tab switch. A Report may only answer its own questions, even when one is staged.
+  const questions = (ticket.questions ?? []).filter((question) => view.kind !== "report" || (entry !== undefined && askingReportSeq([entry], ticket.ticketId, question.id) === view.seq));
+  return questions.find((question) => question.id === selected) ?? questions.findLast((question) => question.id !== undefined);
 }
 
 async function sendAnswer(ctx: Context, view: View, text: string): Promise<boolean> {

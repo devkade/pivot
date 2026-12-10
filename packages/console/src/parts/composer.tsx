@@ -4,7 +4,7 @@
 import { Fragment, type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import { type Actions, currentCatalogueModel, destinationOf, ticketOf } from "../state/actions/index.ts";
+import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
@@ -260,7 +260,7 @@ function Destination({ view, inputId, input, actions, state }: {
           className={cx("composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
           title="보내기"
           aria-label="보내기"
-          disabled={sending || (question !== undefined && choice === undefined && actions.draftOf(view).trim() === "")}
+          disabled={sending || (view.kind === "report" && reportRefOf(state, view) === undefined) || (question !== undefined && choice === undefined && actions.draftOf(view).trim() === "")}
         >
           <Icon name="arrow-up" size={16} />
         </button>
@@ -305,7 +305,7 @@ function Destination({ view, inputId, input, actions, state }: {
 export function Composer({ view }: { readonly view: View }) {
   const key = viewKey(view);
   // The label follows the Ticket's status: an ended Ticket's says that sending reopens it.
-  const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
+  const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "report" ? [["conversation", viewKey({ kind: "main" })] as const] : []), ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
   const input = useDraft(view, key, actions, state);
   // Each input has its own id so its label names it however many composers the shell places.
   const inputId = `composer-input-${useId()}`;
