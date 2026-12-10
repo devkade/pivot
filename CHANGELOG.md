@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
+  markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
+  (`prompt-files.test.ts` pins the wording; model compliance is untested).
+
 - A Report whose surface the page cannot read no longer falls back silently: the browser console gets one line naming the
   surface id, the catalog and the reason, and a stored picture kind the page does not know is named in the card instead
   of vanishing. The core also stops writing the unused `records` object into every surface, and core's report catalog and

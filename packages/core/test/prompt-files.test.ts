@@ -28,7 +28,7 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  main: "f1efe44739e63934ed4804a8bd89edcd09fdfba8ce4b6261c3ebcfecfd3af00a",
+  main: "e11d214c42e45d46f796881047109736db6ba619b965ffb15808ccaa53c29a52",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
@@ -67,7 +67,7 @@ const TOOL_PINS: Record<string, string> = {
   // question kinds, next/free-text rules); it keeps the rules a schema cannot state (the working-folder path, the plan's
   // table row, one picture, the summary). The tool falls from 20,277 to 19,244 characters, measured as its description
   // plus the parts, picture and interview schemas (#443).
-  report: "154851e6aeba23b2d382a3f691b8873a0a726cae0312828b74472291d9f7657d",
+  report: "d6beafd2544875f81b3f16b03026df36101d706e2f30b0f7a7a02c7715248cf0",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
