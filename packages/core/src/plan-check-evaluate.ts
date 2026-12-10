@@ -1,4 +1,4 @@
-// The card's evaluators: one criterion's verdict, run when a ready Report arrives. A command runs in the Assignment's
+// The plan's evaluators: one criterion's verdict, run when a ready Report arrives. A command runs in the Assignment's
 // working directory with a time limit; an artifact evaluates every declared condition (path, hash, pull request) and never
 // turns "cannot check" into a pass — a symbolic link does not stand in for the file it points at; an owner criterion waits
 // for a person. Nothing here decides completion: verdictOf separates what failed from what could not be judged, and the
@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { isAbsolute, normalize, sep } from "node:path";
-import type { PlanCardCheck, PlanCardCriterion, PlanCriterionResult } from "./api.ts";
+import type { PlanCheck, PlanCriterion, PlanCriterionResult } from "./api.ts";
 import { COMMAND_LIMIT_MS, runCommand } from "./plan-check-run.ts";
 
 export type Judged = PlanCriterionResult;
@@ -83,7 +83,7 @@ async function judgePullRequest(pr: number, workingDir: string, limitMs: number)
   return { status: "pending", detail: `pull request ${pr} returned an unknown state: ${state}` };
 }
 
-export async function judgeCheck(check: PlanCardCheck, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
+export async function judgeCheck(check: PlanCheck, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
   if ("cmd" in check) {
     const problem = await workingDirProblem(workingDir, "run in");
     if (problem !== undefined) return problem;
@@ -106,20 +106,20 @@ export async function judgeCheck(check: PlanCardCheck, workingDir: string | unde
 }
 
 /** One criterion's verdict: an owner criterion waits for a person, the other kinds go through their check. */
-export async function judgeCriterion(criterion: PlanCardCriterion, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
+export async function judgeCriterion(criterion: PlanCriterion, workingDir: string | undefined, limitMs = COMMAND_LIMIT_MS): Promise<Judged> {
   if (criterion.kind === "owner") return { status: "pending", detail: "an owner criterion waits for a person" };
   return judgeCheck(criterion.check, workingDir, limitMs);
 }
 
 /**
- * The card judgement's effect on completion: a required criterion that failed returns the Report, and a required criterion
+ * The plan judgement's effect on completion: a required criterion that failed returns the Report, and a required criterion
  * left pending (a person's owner criterion, or a check the core could not run) keeps the completion from being recorded at
  * all. An optional criterion never blocks either way.
  */
 export function verdictOf(
-  criteria: readonly PlanCardCriterion[],
+  criteria: readonly PlanCriterion[],
   results: Readonly<Record<string, PlanCriterionResult>>,
-): { unmet: PlanCardCriterion[]; pending: { id: string; text: string; detail: string }[] } {
+): { unmet: PlanCriterion[]; pending: { id: string; text: string; detail: string }[] } {
   const required = criteria.filter((criterion) => criterion.required !== false);
   const unmet = required.filter((criterion) => results[criterion.id]?.status === "unmet");
   const pending = required.flatMap((criterion) => {

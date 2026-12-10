@@ -1,13 +1,13 @@
-// The plan card's approval: with `planApproval` on (the default) a Ticket created with a card waits in the `approval`
+// The plan's approval: with `planApproval` on (the default) a Ticket created with a plan waits in the `approval`
 // status until a person decides the revision on screen. Approving starts the first period in the same commit; rejecting
-// records the reason and wakes Main, which writes a new card for the same Ticket with the `plan` tool. The card never
-// changes after approval: a card that turns out wrong ends the Ticket and Main opens a new one with a new card.
-import type { PendingCardView, PlanCardInput, PlanCardValue, PlanDecisionInput, PlanDecisionResult } from "./api.ts";
+// records the reason and wakes Main, which writes a new plan for the same Ticket with the `plan` tool. The plan never
+// changes after approval: a plan that turns out wrong ends the Ticket and Main opens a new one with a new plan.
+import type { PendingPlanView, PlanInput, Plan, PlanDecisionInput, PlanDecisionResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { TicketIndexDoc, TicketRecordDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { createFirstPeriod } from "./period.ts";
-import { nextCard, sameCard, validateCard } from "./plan.ts";
+import { nextPlan, samePlan, validatePlan } from "./plan.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { displayIdOf } from "./slug.ts";
 
@@ -33,15 +33,15 @@ const checked = (input: PlanDecisionInput): PlanDecisionInput => {
 // The line Main reads after a rejection: what to write, and for which Ticket.
 function rejectedText(ticketId: string, displayId: string, rev: number, reason: string): string {
   return [
-    `[card rejected] ticket ${displayId} rev ${rev}: ${reason}`,
-    `Write a new card for the same Ticket with plan (ticketId ${ticketId}): fix what the person rejected. Do not open a new Ticket; it has not started.`,
+    `[plan rejected] ticket ${displayId} rev ${rev}: ${reason}`,
+    `Write a new plan for the same Ticket with plan (ticketId ${ticketId}): fix what the person rejected. Do not open a new Ticket; it has not started.`,
   ].join("\n");
 }
 
 /**
- * A person's decision on a Ticket's waiting card. Approving starts the first period in the same commit (no window where
- * the Ticket is approved and idle); rejecting records the reason and wakes Main to write a new card. Both are bound to the
- * revision the person saw: a card that moved is refused.
+ * A person's decision on a Ticket's waiting plan. Approving starts the first period in the same commit (no window where
+ * the Ticket is approved and idle); rejecting records the reason and wakes Main to write a new plan. Both are bound to the
+ * revision the person saw: a plan that moved is refused.
  */
 export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise<PlanDecisionResult> {
   const input = checked(raw);
@@ -50,30 +50,31 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
     const result = await rt.harness.commit(async (tx): Promise<PlanDecisionResult> => {
       const record = await tx.doc(TicketRecordDoc, input.ticketId, null);
       if (record.ticketId === "") throw new CoreError("unknown_ticket", `planDecision: no Ticket ${input.ticketId}`);
-      const card = record.plan;
-      if (card === undefined) throw new CoreError("invalid_input", "planDecision: this Ticket has no card");
-      if (card.rev !== input.rev) throw new CoreError("invalid_input", `planDecision: the card is at rev ${card.rev}; the person saw rev ${input.rev}`);
+      const plan = record.plan;
+      if (plan === undefined) throw new CoreError("invalid_input", "planDecision: this Ticket has no plan");
+      if (plan.state === "cancelled") throw new CoreError("invalid_input", "planDecision: this Ticket was stopped");
+      if (plan.rev !== input.rev) throw new CoreError("invalid_input", `planDecision: the plan is at rev ${plan.rev}; the person saw rev ${input.rev}`);
       const state = input.decision === "approve" ? "approved" : "rejected";
-      if (card.state === state) return { ticketId: input.ticketId, rev: card.rev, state };
-      if (card.state !== "pending") throw new CoreError("invalid_input", `planDecision: the card is ${card.state}`);
+      if (plan.state === state) return { ticketId: input.ticketId, rev: plan.rev, state };
+      if (plan.state !== "pending") throw new CoreError("invalid_input", `planDecision: the plan is ${plan.state}`);
       const at = rt.now();
       if (input.decision === "reject") {
-        record.plan = { ...card, state: "rejected", rejectedAt: at, rejectedReason: input.reason };
+        record.plan = { ...plan, state: "rejected", rejectedAt: at, rejectedReason: input.reason };
         const start = record.pendingStart;
         const display = start === undefined ? input.ticketId : displayIdOf(input.ticketId, start.slug ?? "");
         await rt.root.admit(tx, {
           type: "input",
-          content: rejectedText(input.ticketId, display, card.rev, input.reason ?? ""),
-          requestId: `card:${input.ticketId}:${card.rev}:reject`,
+          content: rejectedText(input.ticketId, display, plan.rev, input.reason ?? ""),
+          requestId: `plan:${input.ticketId}:${plan.rev}:reject`,
           whenBusy: "followUp",
           onAbort: "keep",
-          entry: { kind: "pivot.card", data: { ticketId: input.ticketId, rev: card.rev, decision: "reject", state: "rejected" } },
+          entry: { kind: "pivot.plan", data: { ticketId: input.ticketId, rev: plan.rev, decision: "reject", state: "rejected" } },
         });
-        return { ticketId: input.ticketId, rev: card.rev, state: "rejected" };
+        return { ticketId: input.ticketId, rev: plan.rev, state: "rejected" };
       }
       const start = record.pendingStart;
       if (start === undefined) throw new CoreError("invalid_input", "planDecision: this Ticket has no start to approve");
-      record.plan = { ...card, state: "approved", approvedAt: at };
+      record.plan = { ...plan, state: "approved", approvedAt: at };
       record.pendingStart = undefined;
       await createFirstPeriod(rt, tx, {
         ticketId: input.ticketId,
@@ -90,7 +91,7 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
         base: 0,
         resume: null,
       });
-      return { ticketId: input.ticketId, rev: card.rev, state: "approved" };
+      return { ticketId: input.ticketId, rev: plan.rev, state: "approved" };
     }, CTX);
     await rt.failpoint("planDecision.after-commit");
     return result;
@@ -98,41 +99,42 @@ export async function planDecision(rt: Runtime, raw: PlanDecisionInput): Promise
 }
 
 /**
- * Main's new card after a rejection, before the Ticket starts. Each rejected-card rewrite opens a new internal revision;
- * an identical pending write stores nothing. A started Ticket's card is fixed.
+ * Main's new plan after a rejection, before the Ticket starts. Each rejected-plan rewrite opens a new internal revision;
+ * an identical pending write stores nothing. A started Ticket's plan is fixed.
  */
-export async function writeCard(rt: Runtime, ticketId: string, input: PlanCardInput): Promise<{ readonly rev: number; readonly state: PlanCardValue["state"] }> {
+export async function writePlan(rt: Runtime, ticketId: string, input: PlanInput): Promise<{ readonly rev: number; readonly state: Plan["state"] }> {
   if (typeof ticketId !== "string" || ticketId.trim() === "") throw new CoreError("invalid_input", "plan: ticketId is required");
   ticketId = ticketId.trim();
-  const draft = validateCard(input);
+  const draft = validatePlan(input);
   return rt.lock(ticketId, async () => {
     await rt.failpoint("plan.before-commit");
     const result = await rt.harness.commit(async (tx) => {
       const record = await tx.doc(TicketRecordDoc, ticketId, null);
       if (record.ticketId === "") throw new CoreError("unknown_ticket", `plan: no Ticket ${ticketId}`);
-      if (record.latestTaskId !== 0 || record.plan?.state === "approved") throw new CoreError("invalid_input", "plan: this Ticket already started; its card is fixed");
+      if (record.plan?.state === "cancelled") throw new CoreError("invalid_input", "plan: this Ticket was stopped");
+      if (record.latestTaskId !== 0 || record.plan?.state === "approved") throw new CoreError("invalid_input", "plan: this Ticket already started; its plan is fixed");
       const current = record.plan;
-      if (current?.state === "pending" && sameCard(current, draft)) return { rev: current.rev, state: current.state };
-      const card = nextCard(current, draft);
-      record.plan = card;
-      return { rev: card.rev, state: card.state };
+      if (current?.state === "pending" && samePlan(current, draft)) return { rev: current.rev, state: current.state };
+      const plan = nextPlan(current, draft);
+      record.plan = plan;
+      return { rev: plan.rev, state: plan.state };
     }, CTX);
     await rt.failpoint("plan.after-commit");
     return result;
   });
 }
 
-/** The cards waiting for a person: the console's approval list. Newest change first. */
-export async function pendingCards(rt: Runtime): Promise<readonly PendingCardView[]> {
-  const views: PendingCardView[] = [];
+/** The plans waiting for a person: the console's approval list. Newest change first. */
+export async function pendingPlans(rt: Runtime): Promise<readonly PendingPlanView[]> {
+  const views: PendingPlanView[] = [];
   const index = await rt.harness.snapshot(TicketIndexDoc, CTX);
   for (const ticketId of index?.ticketIds ?? []) {
     const record = await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX);
     if (record === undefined) continue;
-    const card = record?.plan;
-    if (card === undefined || card.state !== "pending") continue;
+    const plan = record?.plan;
+    if (plan === undefined || plan.state !== "pending") continue;
     const start = record.pendingStart;
-    views.push({ ...card, ticketId, displayId: start === undefined ? ticketId : displayIdOf(ticketId, start.slug ?? ""), title: start === undefined ? ticketId : start.brief });
+    views.push({ ...plan, ticketId, displayId: start === undefined ? ticketId : displayIdOf(ticketId, start.slug ?? ""), title: start === undefined ? ticketId : start.brief });
   }
   return views;
 }

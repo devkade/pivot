@@ -50,7 +50,7 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
-  // Whether new Tickets with a plan card wait for approval. Absent: the core's default (on).
+  // Whether new Tickets with a plan wait for approval. Absent: the core's default (on).
   readonly planApproval?: PivotCoreOptions["planApproval"];
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;

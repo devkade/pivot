@@ -1,7 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { EntryId, ReportState } from "@pivot/extension-api";
-import type { InboxHow, InboxReportRef, PlanCardValue } from "./api.ts";
+import type { InboxHow, InboxReportRef, Plan } from "./api.ts";
 
 // The Reports that end a Ticket's period.
 export type EndingState = "ready" | "dropped" | "failed";
@@ -272,7 +272,7 @@ export type TicketStateValue = {
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
   idle: boolean;
   // Returns of a judged ready Report whose required criteria failed, within this period: the third goes to the Inbox.
-  cardReturns?: number;
+  planReturns?: number;
   // The sequence of the attempt already returned for its failed criteria, so a retried call does not return it twice.
   lastRejectedSeq?: number;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
@@ -361,11 +361,12 @@ type TicketRecordValue = {
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
-  // The plan card, fixed at approval. `pending` waits for a person (the Ticket has no period yet), `rejected` waits for
-  // Main to write a new card, `approved` is what completion is judged by and never changes again. Absent: no card.
-  plan?: PlanCardValue;
-  // A Ticket whose card waits for approval: the start facts its first period needs, kept here because no task exists yet.
-  // Removed in the commit that approves the card and creates the period.
+  // The plan, fixed at approval. `pending` waits for a person (the Ticket has no period yet), `rejected` waits for
+  // Main to write a new plan, `approved` is what completion is judged by and never changes again. Absent: no plan.
+  plan?: Plan;
+  // A Ticket whose plan waits for approval: the start facts its first period needs, kept here because no task exists yet.
+  // Removed in the commit that approves the plan and creates the period.
+  // Kept after cancellation so a stopped Ticket retains its identity without creating a task.
   pendingStart?: {
     ticketId: string;
     source: { entry: EntryId };

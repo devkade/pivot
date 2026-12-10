@@ -102,8 +102,8 @@ export interface PivotCoreOptions {
   executorPromptSuffix?: string;
   // Per-Ticket git worktrees (create_ticket's `workspace`). Absent: create_ticket refuses a workspace.
   workspaces?: Workspaces;
-  // Whether a Ticket created with a plan card waits for a person's approval (default `on`). Off: the card is approved as
-  // written and the Ticket starts at once; completion is judged by the card either way.
+  // Whether a Ticket created with a plan waits for a person's approval (default `on`). Off: the plan is approved as
+  // written and the Ticket starts at once; completion is judged by the plan either way.
   planApproval?: "on" | "off";
   testHooks?: PivotTestHooks;
   // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`

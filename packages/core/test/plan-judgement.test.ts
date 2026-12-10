@@ -4,26 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { waitForValue } from "@pivot/extension-api/testing";
-import type { PlanCardInput } from "../src/api.ts";
+import type { PlanInput } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { judgeCheck } from "../src/plan-check-evaluate.ts";
 import { runCommand } from "../src/plan-check-run.ts";
 import { call, deferred, parseTrigger, say, scripted, SOURCE, withPivot, type Started } from "./kit.ts";
 
-const CARD: PlanCardInput = {
+const PLAN: PlanInput = {
   goal: "Produce the checked artifact",
   deliverables: [{ path: "note.txt", kind: "file" }],
   criteria: [{ id: "C1", statement: "the note exists", kind: "artifact", check: { path: "note.txt" } }],
   stop: "the checks pass",
 };
 
-async function withCard(card: PlanCardInput, body: (pivot: Started, ticketId: string, dir: string) => Promise<void>) {
+async function withPlan(plan: PlanInput, body: (pivot: Started, ticketId: string, dir: string) => Promise<void>) {
   const workRoot = mkdtempSync(join(tmpdir(), "pivot-judgement-work-"));
   const agentHome = mkdtempSync(join(tmpdir(), "pivot-judgement-home-"));
   const gate = deferred();
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "Check the artifact", card: card as never }) : say("done");
+    return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "Check the artifact", plan: plan as never }) : say("done");
   });
   const exec = scripted(async () => {
     await gate.promise;
@@ -74,7 +74,7 @@ test("a command whose exited parent leaves a pipe open still times out instead o
 });
 
 test("a held ready replay remains held and a rejected attempt keeps its blocking question", { timeout: 30_000 }, async () => {
-  await withCard({ ...CARD, criteria: [...CARD.criteria, { id: "C2", statement: "the owner reads the note", kind: "owner", check: { reason: "requires a person" } }] }, async ({ core }, ticketId, dir) => {
+  await withPlan({ ...PLAN, criteria: [...PLAN.criteria, { id: "C2", statement: "the owner reads the note", kind: "owner", check: { reason: "requires a person" } }] }, async ({ core }, ticketId, dir) => {
     writeFileSync(join(dir, "note.txt"), "note");
     const input = { ticketId, state: "ready" as const, text: "done", evidence: "note.txt" };
     assert.equal((await core.report(input)).result, "held");
@@ -93,7 +93,7 @@ test("a held ready replay remains held and a rejected attempt keeps its blocking
 });
 
 test("replaying the third rejection preserves its Inbox escalation", { timeout: 30_000 }, async () => {
-  await withCard(CARD, async ({ core }, ticketId) => {
+  await withPlan(PLAN, async ({ core }, ticketId) => {
     for (const text of ["first", "second"]) {
       const result = await core.report({ ticketId, state: "ready", text });
       assert.equal(result.result, "rejected");
@@ -113,8 +113,8 @@ test("replaying the third rejection preserves its Inbox escalation", { timeout: 
 
 test("a newer progress Report supersedes a ready Report while its check runs", { timeout: 30_000 }, async () => {
   const script = `const fs = require('node:fs'); const watcher = fs.watch('.', () => { if (fs.existsSync('release')) watcher.close(); }); fs.writeFileSync('checking', '');`;
-  const card: PlanCardInput = { ...CARD, criteria: [{ id: "C1", statement: "the check succeeds", kind: "command", check: { cmd: [process.execPath, "-e", script] } }] };
-  await withCard(card, async ({ core }, ticketId, dir) => {
+  const plan: PlanInput = { ...PLAN, criteria: [{ id: "C1", statement: "the check succeeds", kind: "command", check: { cmd: [process.execPath, "-e", script] } }] };
+  await withPlan(plan, async ({ core }, ticketId, dir) => {
     const ready = core.report({ ticketId, state: "ready", text: "old result" });
     try {
       await waitForValue(() => existsSync(join(dir, "checking")) ? true : undefined, "the check to start");

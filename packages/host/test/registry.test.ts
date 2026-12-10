@@ -97,7 +97,7 @@ test("a Main run's text does not reach the person through the host; only its own
 
 // #449: exercise the real host-to-core handoff, including the omitted default.
 for (const planApproval of [undefined, "on", "off"] as const) {
-  test(`the host ${planApproval === "off" ? "starts a card-bearing Ticket with approval off" : `holds a card-bearing Ticket with approval ${planApproval ?? "omitted"}`}`, { timeout: 30_000 }, async () => {
+  test(`the host ${planApproval === "off" ? "starts a Ticket with a plan and approval off" : `holds a Ticket with a plan and approval ${planApproval ?? "omitted"}`}`, { timeout: 30_000 }, async () => {
     const { config, messenger, executor } = setup();
     const host = await startPivotHost({
       ...config,
@@ -112,7 +112,7 @@ for (const planApproval of [undefined, "on", "off"] as const) {
         source: { entry: entryId(messenger.name) },
         triggerId: trigger.triggerId,
         brief: "Write the note",
-        card: {
+        plan: {
           goal: "The note exists",
           deliverables: [{ path: "note.txt", kind: "file" }],
           criteria: [{ id: "C1", statement: "The note exists", kind: "artifact", check: { path: "note.txt" } }],

@@ -119,6 +119,9 @@ _Avoid_: ticket name (that is the title), id (unqualified, when the display id i
 The git repository a Ticket works in, named by the Main Session in `create_ticket` from what the person's request points at. The Ticket gets its own worktree of it, `<work directory>/<repository name>` on a new branch (`pivot/<display id>` unless the person names one) from the remote's default branch, fetched first, and its Executor starts there with the repository's `AGENTS.md` files in its prompt. The repository's own checkout is never switched. Pinned by `packages/core/test/ticket-workspace.test.ts` and `packages/host/test/workspace.test.ts`.
 _Avoid_: lane, project (for this)
 
+**Plan**:
+A Ticket's goal, deliverables, acceptance criteria with checks, stop condition, non-goals and assumptions. With approval on, its first Assignment waits for a person's decision on the current revision. An approved Plan is fixed, and its required checks must be met before a ready Report completes the Ticket.
+
 **Plan Ticket**:
 A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md` and `prompts/executor.md`.
 _Avoid_: plan mode, DAG, task graph

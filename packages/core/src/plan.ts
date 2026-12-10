@@ -1,25 +1,25 @@
-// A Ticket's plan card, checked where it enters the core. Main writes the card with create_ticket (or rewrites it after a
-// rejection while the Ticket waits for approval); the core decides whether it may be stored. The card is fixed at
-// approval and never changes while the Ticket runs: a card that turns out wrong ends the Ticket and Main writes a new
-// card for a new Ticket.
+// A Ticket's plan, checked where it enters the core. Main writes the plan with create_ticket (or rewrites it after a
+// rejection while the Ticket waits for approval); the core decides whether it may be stored. The plan is fixed at
+// approval and never changes while the Ticket runs: a plan that turns out wrong ends the Ticket and Main writes a new
+// plan for a new Ticket.
 import { isAbsolute, normalize, sep } from "node:path";
 import type {
-  PlanCardCheck,
-  PlanCardCheckInput,
-  PlanCardCriterion,
-  PlanCardCriterionInput,
-  PlanCardDeliverable,
-  PlanCardDeliverableInput,
-  PlanCardInput,
-  PlanCardValue,
+  PlanCheck,
+  PlanCheckInput,
+  PlanCriterion,
+  PlanCriterionInput,
+  PlanDeliverable,
+  PlanDeliverableInput,
+  PlanInput,
+  Plan,
 } from "./api.ts";
 import { CoreError } from "./errors.ts";
 
-/** The card's content, validated, before the core assigns its revision and state. */
-export type PlanCardDraft = Omit<PlanCardValue, "rev" | "state" | "approvedAt" | "rejectedAt" | "rejectedReason">;
+/** The plan's content, validated, before the core assigns its revision and state. */
+export type PlanDraft = Omit<Plan, "rev" | "state" | "approvedAt" | "rejectedAt" | "rejectedReason" | "cancelledAt">;
 
 function refuse(why: string): never {
-  throw new CoreError("invalid_input", `card: ${why}`);
+  throw new CoreError("invalid_input", `plan: ${why}`);
 }
 
 const filled = (value: string | undefined, what: string): string => {
@@ -39,10 +39,10 @@ const filledList = (values: readonly string[] | undefined, what: string): string
 
 // A path inside the Ticket's working directory: relative, and normalized it never climbs out. The core cannot see symbolic
 // links here, so the rule is the spelling a model controls.
-export function cardPathInside(path: string | undefined, what: string): string {
+export function planPathInside(path: string | undefined, what: string): string {
   const given = filled(path, `${what}: path`);
   if (given.includes("\0")) refuse(`${what}: path contains a null character`);
-  if (isAbsolute(given)) refuse(`${what}: ${given} is absolute; a card names paths inside the Ticket's working directory`);
+  if (isAbsolute(given)) refuse(`${what}: ${given} is absolute; a plan names paths inside the Ticket's working directory`);
   const normalized = normalize(given);
   if (normalized === ".." || normalized.startsWith(`..${sep}`)) refuse(`${what}: ${given} leaves the Ticket's working directory`);
   return normalized;
@@ -51,18 +51,18 @@ export function cardPathInside(path: string | undefined, what: string): string {
 const DELIVERABLE_KINDS: readonly string[] = ["file", "dir", "pr"];
 const CRITERION_KINDS: readonly string[] = ["command", "artifact", "owner"];
 
-function deliverableOf(input: PlanCardDeliverableInput, index: number): PlanCardDeliverable {
+function deliverableOf(input: PlanDeliverableInput, index: number): PlanDeliverable {
   const where = `deliverables[${index}]`;
   if (input === null || typeof input !== "object") refuse(`${where} must be an object`);
-  const kind = DELIVERABLE_KINDS.includes(input.kind) ? (input.kind as PlanCardDeliverable["kind"]) : refuse(`${where}: kind must be file, dir or pr, not ${JSON.stringify(input.kind)}`);
+  const kind = DELIVERABLE_KINDS.includes(input.kind) ? (input.kind as PlanDeliverable["kind"]) : refuse(`${where}: kind must be file, dir or pr, not ${JSON.stringify(input.kind)}`);
   // A pull request is not a file in the worktree; its path is a label, so only its spelling inside the worktree is checked.
-  const path = kind === "pr" ? filled(input.path, `${where}: path`) : cardPathInside(input.path, where);
+  const path = kind === "pr" ? filled(input.path, `${where}: path`) : planPathInside(input.path, where);
   return { path, kind };
 }
 
 // Each criterion says how it is judged; a criterion with no check is refused. An owner criterion (only a person can judge
 // it) must say why a command cannot express the check.
-function checkOf(kind: string, check: PlanCardCheckInput | undefined, where: string): PlanCardCheck {
+function checkOf(kind: string, check: PlanCheckInput | undefined, where: string): PlanCheck {
   if (check === null || typeof check !== "object" || Array.isArray(check)) refuse(`${where}: a check object is required`);
   switch (kind) {
     case "command": {
@@ -86,7 +86,7 @@ function checkOf(kind: string, check: PlanCardCheckInput | undefined, where: str
         if (check.sha256 !== undefined) refuse(`${where}: check.sha256 needs check.path`);
         return { pr };
       }
-      const path = cardPathInside(check.path, `${where}: artifact`);
+      const path = planPathInside(check.path, `${where}: artifact`);
       const sha256 = check.sha256?.trim().toLowerCase();
       if (sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sha256)) refuse(`${where}: check.sha256 must be 64 hexadecimal characters`);
       return { path, ...(sha256 === undefined ? {} : { sha256 }), ...(pr === undefined ? {} : { pr }) };
@@ -98,19 +98,19 @@ function checkOf(kind: string, check: PlanCardCheckInput | undefined, where: str
   }
 }
 
-function criterionOf(input: PlanCardCriterionInput, index: number): PlanCardCriterion {
+function criterionOf(input: PlanCriterionInput, index: number): PlanCriterion {
   const where = `criteria[${index}]`;
   if (input === null || typeof input !== "object") refuse(`${where} must be an object`);
   if (input.required !== undefined && typeof input.required !== "boolean") refuse(`${where}: required must be a boolean`);
   const id = filled(input.id, `${where}: id`);
   if (!/^[A-Za-z0-9_-]{1,16}$/.test(id)) refuse(`${where}: id must be 1 to 16 letters, digits, _ or -`);
   const kind = CRITERION_KINDS.includes(input.kind) ? input.kind : refuse(`${where}: kind must be command, artifact or owner, not ${JSON.stringify(input.kind)}`);
-  return { id, statement: filled(input.statement, `${where}: statement`), kind: kind as PlanCardCriterion["kind"], check: checkOf(kind, input.check, where), required: input.required ?? true };
+  return { id, statement: filled(input.statement, `${where}: statement`), kind: kind as PlanCriterion["kind"], check: checkOf(kind, input.check, where), required: input.required ?? true };
 }
 
-/** The card as the core stores it, checked: no empty required field, every criterion judged, every path inside the worktree. */
-export function validateCard(input: PlanCardInput): PlanCardDraft {
-  if (input === undefined || input === null || typeof input !== "object") refuse("a card is required");
+/** The plan as the core stores it, checked: no empty required field, every criterion judged, every path inside the worktree. */
+export function validatePlan(input: PlanInput): PlanDraft {
+  if (input === undefined || input === null || typeof input !== "object") refuse("a plan is required");
   const goal = filled(input.goal, "goal");
   const deliverables = Array.from(list(input.deliverables, "deliverables"), deliverableOf);
   if (deliverables.length === 0) refuse("deliverables is empty; name what the work produces");
@@ -131,12 +131,12 @@ export function validateCard(input: PlanCardInput): PlanCardDraft {
   };
 }
 
-/** The card's next revision: content only, waiting for approval. */
-export function nextCard(current: PlanCardValue | undefined, draft: PlanCardDraft): PlanCardValue {
+/** The plan's next revision: content only, waiting for approval. */
+export function nextPlan(current: Plan | undefined, draft: PlanDraft): Plan {
   return { ...draft, rev: (current?.rev ?? 0) + 1, state: "pending" };
 }
 
-/** Whether the draft says exactly what the card already says (a retried write stores no new revision). */
-export function sameCard(current: PlanCardValue, draft: PlanCardDraft): boolean {
+/** Whether the draft says exactly what the plan already says (a retried write stores no new revision). */
+export function samePlan(current: Plan, draft: PlanDraft): boolean {
   return JSON.stringify({ ...current, rev: 0, state: "pending", approvedAt: undefined, rejectedAt: undefined, rejectedReason: undefined }) === JSON.stringify({ ...draft, rev: 0, state: "pending", approvedAt: undefined, rejectedAt: undefined, rejectedReason: undefined });
 }

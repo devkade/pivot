@@ -355,7 +355,7 @@ export interface StartConfig {
   readonly executorPromptSuffix?: string;
   // The host's per-Ticket repository worktrees; absent: create_ticket refuses a workspace.
   readonly workspaces?: PivotCoreOptions["workspaces"];
-  // Whether a Ticket created with a plan card waits for a person (default on); off starts it at once.
+  // Whether a Ticket created with a plan waits for a person (default on); off starts it at once.
   readonly planApproval?: "on" | "off";
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";

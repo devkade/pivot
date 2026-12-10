@@ -28,10 +28,10 @@ const PINNED = {
   // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
-  // 16: a card rule (what it carries, approval on by default, no secret/deploy/delete in a criterion without the person's
-  // word, assumptions) and the plan tool for a rejected card. Scripted card lifecycle tests cover tool use;
+  // 16: a plan rule (what it carries, approval on by default, no secret/deploy/delete in a criterion without the person's
+  // word, assumptions) and the plan tool for a rejected plan. Scripted plan lifecycle tests cover tool use;
   // live model behaviour has not been measured.
-  main: "cab7a4e8b37d5b9f55ebbd4a6c41e65d920c418bff39d025bf25dd3fa6d2cf65",
+  main: "6bfd02c1b581f38c150e13bf7c044d37b49872d00e9869fef8f32052bf0e4949",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
@@ -55,13 +55,13 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  // 16: the card paragraph: what each criterion's check is, approval on/off, and the secrets/deploy/delete rule.
-  create_ticket: "7165876f6c1b8ebdb8a7aa2107cae69618373141002aeb4e6c8ba45625665053",
-  // 16: a replacement card while approval waits.
-  plan: "7e181b833c25c0a1904ca9e733d12211cbf42c34b2a0887fba2e529343707a11",
+  // 16: the plan paragraph: what each criterion's check is, approval on/off, and the secrets/deploy/delete rule.
+  create_ticket: "133ea0c9edd72230937b0c142c0cfece7de0bb3c2e5cc7b9c09dfb32e2a8d134",
+  // 16: a replacement plan while approval waits.
+  plan: "d58a4008966de25e2421b41e56eec99e357e71ddd74c04d640fec4c7e0f76d60",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
-  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
+  reply: "b16d514517678d249ad9be52acf21f46acc51bbb0326938bc4706afb9e9fb985",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
@@ -203,7 +203,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     loopSteer: messages.loopSteerText(["read_tickets"], 3),
     loopStopped: messages.loopStoppedText(["p:thread"]),
     replyNudge: messages.replyNudgeText(["p:thread"]),
-    // The reply a person's message points at, on Main's card and in an Executor's delivery.
+    // The reply a person's message points at, on Main's Trigger and in an Executor's delivery.
     replyLine: messages.replyLine(reply)!,
     deliveryReply: messages.deliveryText(reply),
     deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),

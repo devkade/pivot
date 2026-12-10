@@ -115,13 +115,13 @@ async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult,
   const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
   const view = await runtime.api.read({ kind: "ticket", ticketId: result.ticketId });
   const opening = createdText(view?.displayId ?? result.ticketId, result.created, result.startThread, title, hasChannel, result.opening);
-  return view?.status === "approval" ? `${opening}\nThe card is waiting for approval; no Assignment has started. Announce the approval wait.` : opening;
+  return view?.status === "approval" ? `${opening}\nThe plan is waiting for approval; no Assignment has started. Announce the approval wait.` : opening;
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
-// The plan card's fields, shared by create_ticket (the first card) and plan (a new card after a rejection): one shape a
-// model learns once, and one place the refusal rules in validateCard are mirrored.
-const CARD_SCHEMA = obj({
+// The plan's fields, shared by create_ticket (the first plan) and plan (a new plan after a rejection): one shape a
+// model learns once, and one place the refusal rules in validatePlan are mirrored.
+const PLAN_SCHEMA = obj({
   goal: str({ description: "What is different when the work is done, in one sentence a person can judge" }),
   deliverables: arr(
     obj({ path: str({ description: "Where the work appears: a path inside the working directory, or a label for a pull request" }), kind: oneOf(["file", "dir", "pr"] as const) }),
@@ -146,7 +146,7 @@ const CARD_SCHEMA = obj({
     { description: "How completion is judged; at least one, each with its check" },
   ),
   stop: str({ description: "When the work is done, and what must not be done" }),
-  nonGoals: opt(arr(str(), { description: "What this card deliberately leaves out" })),
+  nonGoals: opt(arr(str(), { description: "What this plan deliberately leaves out" })),
   assumptions: opt(arr(str(), { description: "What you decided alone because the request did not say; shown in the approval window" })),
 });
 
@@ -167,7 +167,7 @@ const CARD_SCHEMA = obj({
           base: opt(str({ description: "The commit or ref the branch starts from; default the remote's default branch, fetched first" })),
         }),
       ),
-      card: opt(CARD_SCHEMA),
+      plan: opt(PLAN_SCHEMA),
     }),
     replay: "safe",
     async execute(args) {
@@ -184,7 +184,7 @@ const CARD_SCHEMA = obj({
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
-          ...(args.card === undefined ? {} : { card: args.card }),
+          ...(args.plan === undefined ? {} : { plan: args.plan }),
         });
         return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
       } catch (error) {
@@ -197,15 +197,15 @@ const CARD_SCHEMA = obj({
     name: "plan",
     description: readPrompt("tools/plan.md"),
     parameters: obj({
-      ticketId: str({ description: "The Ticket whose card was rejected, as slug-id or its bare id" }),
-      card: CARD_SCHEMA,
+      ticketId: str({ description: "The Ticket whose plan was rejected, as slug-id or its bare id" }),
+      plan: PLAN_SCHEMA,
     }),
     replay: "safe",
     async execute(args) {
       const runtime = runtimeOf();
       try {
-        const card = await runtime.api.plan({ ticketId: ticketIdFrom(args.ticketId), card: args.card });
-        return text(`The new card for ${args.ticketId} is waiting for the person: revision ${card.rev}, ${card.state}.`);
+        const plan = await runtime.api.plan({ ticketId: ticketIdFrom(args.ticketId), plan: args.plan });
+        return text(`The new plan for ${args.ticketId} is waiting for the person: revision ${plan.rev}, ${plan.state}.`);
       } catch (error) {
         return text(error instanceof Error ? error.message : String(error), true);
       }
@@ -392,7 +392,7 @@ const CARD_SCHEMA = obj({
           return text(
             result.retry === "escalated"
               ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the required checks failed again: ${unmet}; wait for the person's answer before reporting ready again`
-              : `report rejected: the ticket is still open and its result was not recorded; unmet required checks: ${unmet}; fix the work and report ready again. If a criterion itself is wrong, say so in your report: the card belongs to its owner, and you cannot change it`,
+              : `report rejected: the ticket is still open and its result was not recorded; unmet required checks: ${unmet}; fix the work and report ready again. If a criterion itself is wrong, say so in your report: the plan belongs to its owner, and you cannot change it`,
           );
         }
         if (result.result === "held") {

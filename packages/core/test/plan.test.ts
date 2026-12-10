@@ -1,6 +1,6 @@
-// The plan card's rules and the judged completion, as the bench's failures showed them: a ready Report is never complete
+// The plan's rules and the judged completion, as the bench's failures showed them: a ready Report is never complete
 // while a required criterion could not be judged (an owner criterion, a command the core cannot run), and a symbolic link
-// is not the artifact a criterion names. Card validation refuses a criterion without a check, an owner criterion without
+// is not the artifact a criterion names. Plan validation refuses a criterion without a check, an owner criterion without
 // its reason, and a path outside the working directory.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,17 +8,17 @@ import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitForValue } from "@pivot/extension-api/testing";
-import type { PlanCardInput } from "../src/api.ts";
+import type { PlanInput } from "../src/api.ts";
 import { CoreError } from "../src/index.ts";
-import { validateCard } from "../src/plan.ts";
+import { validatePlan } from "../src/plan.ts";
 import { call, deferred, parseTrigger, say, scripted, SOURCE, withPivot } from "./kit.ts";
 import { ticketIdOf } from "../src/ids.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const BRIEF = "Write the note file and prove it is there";
-const home = () => ({ workRoot: mkdtempSync(join(tmpdir(), "pivot-card-work-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-card-home-")) });
+const home = () => ({ workRoot: mkdtempSync(join(tmpdir(), "pivot-plan-work-")), agentHome: mkdtempSync(join(tmpdir(), "pivot-plan-home-")) });
 
-const CARD: PlanCardInput = {
+const PLAN: PlanInput = {
   goal: "The note file exists and its content is checked",
   deliverables: [{ path: "note.txt", kind: "file" }],
   criteria: [{ id: "C1", statement: "note.txt is there", kind: "artifact", check: { path: "note.txt" } }],
@@ -30,15 +30,15 @@ const refuses = (fn: () => unknown): void => {
 };
 
 test("a criterion without a check, an owner criterion without its reason, and a path outside are refused", () => {
-  refuses(() => validateCard({ ...CARD, criteria: [{ id: "C1", statement: "x", kind: "command" } as never] }));
-  refuses(() => validateCard({ ...CARD, criteria: [{ id: "C1", statement: "x", kind: "owner", check: {} }] }));
-  refuses(() => validateCard({ ...CARD, deliverables: [{ path: "../outside", kind: "file" }] }));
-  refuses(() => validateCard({ ...CARD, deliverables: [] }));
-  refuses(() => validateCard({ ...CARD, criteria: [] }));
-  refuses(() => validateCard({ ...CARD, goal: "  " }));
-  refuses(() => validateCard({ ...CARD, criteria: [{ id: "C1", statement: "x", kind: "command", check: { cmd: ["true"] } }, { id: "C1", statement: "y", kind: "artifact", check: { path: "note.txt" } }] }));
-  // The valid card, with every field trimmed and the criterion's required default filled in.
-  assert.deepEqual(validateCard({ ...CARD, goal: " the goal " }), {
+  refuses(() => validatePlan({ ...PLAN, criteria: [{ id: "C1", statement: "x", kind: "command" } as never] }));
+  refuses(() => validatePlan({ ...PLAN, criteria: [{ id: "C1", statement: "x", kind: "owner", check: {} }] }));
+  refuses(() => validatePlan({ ...PLAN, deliverables: [{ path: "../outside", kind: "file" }] }));
+  refuses(() => validatePlan({ ...PLAN, deliverables: [] }));
+  refuses(() => validatePlan({ ...PLAN, criteria: [] }));
+  refuses(() => validatePlan({ ...PLAN, goal: "  " }));
+  refuses(() => validatePlan({ ...PLAN, criteria: [{ id: "C1", statement: "x", kind: "command", check: { cmd: ["true"] } }, { id: "C1", statement: "y", kind: "artifact", check: { path: "note.txt" } }] }));
+  // The valid plan, with every field trimmed and the criterion's required default filled in.
+  assert.deepEqual(validatePlan({ ...PLAN, goal: " the goal " }), {
     goal: "the goal",
     deliverables: [{ path: "note.txt", kind: "file" }],
     criteria: [{ id: "C1", statement: "note.txt is there", kind: "artifact", check: { path: "note.txt" }, required: true }],
@@ -48,15 +48,15 @@ test("a criterion without a check, an owner criterion without its reason, and a 
   });
 });
 
-/** Main creates the Ticket with the card; the Executor reports ready once the test opens its gate. */
-function pair(card: PlanCardInput) {
+/** Main creates the Ticket with the plan; the Executor reports ready once the test opens its gate. */
+function pair(plan: PlanInput) {
   let ref = "";
   const gate = deferred();
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) {
       ref = trigger.ref;
-      return call("create_ticket", { triggerRef: ref, brief: BRIEF, card: card as never });
+      return call("create_ticket", { triggerRef: ref, brief: BRIEF, plan: plan as never });
     }
     return say("done");
   });
@@ -91,8 +91,8 @@ async function opened(config: ReturnType<typeof pair>, body: (pivot: Parameters<
 }
 
 test("014: an owner criterion keeps a ready Report from completing: the Ticket waits in the Inbox", OPTIONS, async () => {
-  const card: PlanCardInput = { ...CARD, criteria: [...CARD.criteria, { id: "C2", statement: "the note reads well", kind: "owner", check: { reason: "a person reads it" } }] };
-  const config = pair(card);
+  const plan: PlanInput = { ...PLAN, criteria: [...PLAN.criteria, { id: "C2", statement: "the note reads well", kind: "owner", check: { reason: "a person reads it" } }] };
+  const config = pair(plan);
   await opened(config, async ({ core }, ticketId) => {
     writeFileSync(join((await core.read({ kind: "ticket", ticketId }))!.workingDir!, "note.txt"), "x");
     config.gate.resolve();
@@ -108,8 +108,8 @@ test("014: an owner criterion keeps a ready Report from completing: the Ticket w
 });
 
 test("a check the core cannot run keeps a ready Report from completing", OPTIONS, async () => {
-  const card: PlanCardInput = { ...CARD, criteria: [{ id: "C1", statement: "the tool runs", kind: "command", check: { cmd: ["definitely-not-a-command-pivot-xyz"] } }] };
-  const config = pair(card);
+  const plan: PlanInput = { ...PLAN, criteria: [{ id: "C1", statement: "the tool runs", kind: "command", check: { cmd: ["definitely-not-a-command-pivot-xyz"] } }] };
+  const config = pair(plan);
   await opened(config, async ({ core }, ticketId) => {
     config.gate.resolve();
     const held = await waitForValue(async () => {
@@ -123,14 +123,14 @@ test("a check the core cannot run keeps a ready Report from completing", OPTIONS
 });
 
 test("153: a symbolic link is not the artifact a criterion names", OPTIONS, async () => {
-  const card: PlanCardInput = {
-    ...CARD,
+  const plan: PlanInput = {
+    ...PLAN,
     criteria: [
       { id: "C1", statement: "note.txt is the file", kind: "artifact", check: { path: "note.txt" } },
       { id: "C2", statement: "the tool runs", kind: "command", check: { cmd: ["definitely-not-a-command-pivot-xyz"] } },
     ],
   };
-  const config = pair(card);
+  const config = pair(plan);
   await opened(config, async ({ core }, ticketId) => {
     const dir = (await core.read({ kind: "ticket", ticketId }))!.workingDir!;
     symlinkSync(join(dir, "elsewhere.txt"), join(dir, "note.txt"));
@@ -143,14 +143,14 @@ test("153: a symbolic link is not the artifact a criterion names", OPTIONS, asyn
 });
 
 test("213: a met artifact beside an unjudged command is still not a completion", OPTIONS, async () => {
-  const card: PlanCardInput = {
-    ...CARD,
+  const plan: PlanInput = {
+    ...PLAN,
     criteria: [
       { id: "C1", statement: "the tool runs", kind: "command", check: { cmd: ["definitely-not-a-command-pivot-xyz"] } },
       { id: "C2", statement: "note.txt is there", kind: "artifact", check: { path: "note.txt" } },
     ],
   };
-  const config = pair(card);
+  const config = pair(plan);
   await opened(config, async ({ core }, ticketId) => {
     writeFileSync(join((await core.read({ kind: "ticket", ticketId }))!.workingDir!, "note.txt"), "x");
     config.gate.resolve();
@@ -164,7 +164,7 @@ test("213: a met artifact beside an unjudged command is still not a completion",
 });
 
 test("every required criterion met completes the Ticket", OPTIONS, async () => {
-  const config = pair(CARD);
+  const config = pair(PLAN);
   await opened(config, async ({ core }, ticketId) => {
     writeFileSync(join((await core.read({ kind: "ticket", ticketId }))!.workingDir!, "note.txt"), "x");
     config.gate.resolve();
@@ -178,8 +178,8 @@ test("every required criterion met completes the Ticket", OPTIONS, async () => {
 });
 
 test("a failed check returns twice and the third goes to the Inbox", OPTIONS, async () => {
-  const card: PlanCardInput = { ...CARD, criteria: [{ id: "C1", statement: "the note exists", kind: "command", check: { cmd: ["sh", "-c", "test -f note.txt"] } }] };
-  const config = pair(card);
+  const plan: PlanInput = { ...PLAN, criteria: [{ id: "C1", statement: "the note exists", kind: "command", check: { cmd: ["sh", "-c", "test -f note.txt"] } }] };
+  const config = pair(plan);
   await opened(config, async ({ core }, ticketId) => {
     config.gate.resolve();
     const blocked = await waitForValue(async () => {
@@ -192,8 +192,8 @@ test("a failed check returns twice and the third goes to the Inbox", OPTIONS, as
   });
 });
 
-test("planApproval off starts the Ticket at once with its card approved", OPTIONS, async () => {
-  const config = pair(CARD);
+test("planApproval off starts the Ticket at once with its plan approved", OPTIONS, async () => {
+  const config = pair(PLAN);
   await opened(config, async ({ core }, ticketId) => {
     config.gate.resolve();
     const view = await core.read({ kind: "ticket", ticketId });
@@ -203,11 +203,11 @@ test("planApproval off starts the Ticket at once with its card approved", OPTION
   });
 });
 
-test("a decision that fails before its commit leaves the card pending and is repeatable", OPTIONS, async () => {
+test("a decision that fails before its commit leaves the plan pending and is repeatable", OPTIONS, async () => {
   let fail = true;
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, card: CARD as never });
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, plan: PLAN as never });
     return say("done");
   });
   const exec = scripted(() => say("done"));
@@ -237,13 +237,13 @@ test("a decision that fails before its commit leaves the card pending and is rep
   });
 });
 
-test("a rejection wakes Main to write a new card for the same Ticket with plan", OPTIONS, async () => {
+test("a rejection wakes Main to write a new plan for the same Ticket with plan", OPTIONS, async () => {
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, card: CARD as never });
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, plan: PLAN as never });
     const named = last.text.match(/\(ticketId ([^)]+)\)/);
-    if (last.text.includes("[card rejected]") && named) {
-      return call("plan", { ticketId: named[1], card: { ...CARD, goal: "the note file exists with its check" } as never });
+    if (last.text.includes("[plan rejected]") && named) {
+      return call("plan", { ticketId: named[1], plan: { ...PLAN, goal: "the note file exists with its check" } as never });
     }
     return say("done");
   });
@@ -256,19 +256,19 @@ test("a rejection wakes Main to write a new card for the same Ticket with plan",
     const next = await waitForValue(async () => {
       const view = await core.read({ kind: "ticket", ticketId });
       return view?.plan?.rev === 2 ? view : undefined;
-    }, "the rewritten card");
+    }, "the rewritten plan");
     assert.equal(next.plan?.state, "pending");
     assert.equal(next.plan?.goal, "the note file exists with its check");
     assert.equal(next.assignments, 0, "the Ticket still has not started");
   });
 });
 
-test("a plan write that fails before its commit leaves the rejected card as it was", OPTIONS, async () => {
+test("a plan write that fails before its commit leaves the rejected plan as it was", OPTIONS, async () => {
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
-    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, card: CARD as never });
+    if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: BRIEF, plan: PLAN as never });
     const named = last.text.match(/\(ticketId ([^)]+)\)/);
-    if (last.text.includes("[card rejected]") && named) return call("plan", { ticketId: named[1], card: CARD as never });
+    if (last.text.includes("[plan rejected]") && named) return call("plan", { ticketId: named[1], plan: PLAN as never });
     return say("done");
   });
   const exec = scripted(() => say("done"));
@@ -296,7 +296,7 @@ test("planApproval on (the default) waits in the approval status and starts noth
     const trigger = parseTrigger(last.text);
     if (trigger) {
       ref = trigger.ref;
-      return call("create_ticket", { triggerRef: ref, brief: BRIEF, card: CARD as never });
+      return call("create_ticket", { triggerRef: ref, brief: BRIEF, plan: PLAN as never });
     }
     return say("done");
   });
@@ -309,6 +309,6 @@ test("planApproval on (the default) waits in the approval status and starts noth
     assert.equal(waiting?.status, "approval");
     assert.equal(waiting?.plan?.state, "pending");
     assert.equal(waiting?.assignments, 0, "no Assignment starts before the approval");
-    assert.deepEqual((await core.read({ kind: "plans" })).map((card) => card.ticketId), [ticketId], "the card waits in the approval list");
+    assert.deepEqual((await core.read({ kind: "plans" })).map((plan) => plan.ticketId), [ticketId], "the plan waits in the approval list");
   });
 });
