@@ -108,6 +108,38 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
 
+function workingOf(state: Store["state"], view: View): { kind: string; name?: string } | undefined {
+  return (state.conversations.get(viewKey(view)) as { working?: { kind: string; name?: string } } | undefined)?.working;
+}
+
+test("working starts before send resolves, follows model/tools, ends only with the run, and reports failed sends", async () => {
+  let finish!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { finish = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const sent = actions.send(MAIN, "hello");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "sending");
+  finish({ status: 200, body: {} });
+  await sent;
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting");
+  const stream = FakeEventSource.streams.open[0]!;
+  const activity = (value: unknown) => stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: value }) });
+  activity({ kind: "model", id: "run-1" });
+  assert.equal(workingOf(store.state, MAIN)?.kind, "model");
+  stream.push([{ id: "1", at: 1, kind: "tool_call", tool: "bash" }]);
+  activity({ kind: "tool", id: "tool-1", name: "bash" });
+  assert.equal(workingOf(store.state, MAIN)?.name, "bash");
+  stream.pushBlock({ type: "generation.end", conversation: "main", gen: "g", entryIds: [] });
+  assert.equal(workingOf(store.state, MAIN)?.kind, "tool", "generation end is not run end");
+  activity(null);
+  assert.equal(workingOf(store.state, MAIN), undefined);
+  release();
+  const failed = harness((call) => call.path === "/api/say" ? { status: 503, body: { message: "offline" } } : undefined);
+  await failed.actions.send(MAIN, "hello");
+  assert.equal(workingOf(failed.store.state, MAIN)?.kind, "error");
+  assert.equal(workingOf(failed.store.state, MAIN)?.name, "offline");
+});
+
 test("composer answers one selected question, preserves retry identity, and cancel permits a normal message", async () => {
   let fail = true;
   let nextId = 0;
