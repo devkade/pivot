@@ -12,7 +12,8 @@ export type View =
   | { readonly kind: "jobs" }
   | { readonly kind: "new" }
   | { readonly kind: "ticket"; readonly id: string }
-  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number }
+  | { readonly kind: "document"; readonly ticketId: string; readonly path: string };
 
 /** Tab-local metadata, independent of the view's route and identity. */
 export type Tab = View & { readonly pinned?: boolean };

@@ -7,6 +7,7 @@ import type { View } from "./types.ts";
 
 /** The fragment for a view. */
 export function formatRoute(view: View): string {
+  if (view.kind === "document") return `#/document/${encodeURIComponent(view.ticketId)}/${encodeURIComponent(view.path)}`;
   if (view.kind === "ticket") return `#/ticket/${encodeURIComponent(view.id)}`;
   if (view.kind === "report") return `#/report/${encodeURIComponent(view.ticketId)}/${view.seq}`;
   return view.kind === "all" ? "#/all" : view.kind === "jobs" ? "#/jobs" : view.kind === "new" ? "#/new" : "#/main";
@@ -19,6 +20,14 @@ export function parseRoute(hash: string | undefined): View | undefined {
   if (path === "/all") return ALL;
   if (path === "/jobs") return JOBS;
   if (path === "/new") return NEW;
+  const document = /^\/document\/([^/]+)\/([^/]+)$/.exec(path);
+  if (document !== null) {
+    try {
+      return { kind: "document", ticketId: decodeURIComponent(document[1] ?? ""), path: decodeURIComponent(document[2] ?? "") };
+    } catch {
+      return undefined;
+    }
+  }
   const report = /^\/report\/([^/]+)\/(\d+)$/.exec(path);
   const ticket = /^\/ticket\/([^/]+)$/.exec(path);
   const encoded = report?.[1] ?? ticket?.[1];

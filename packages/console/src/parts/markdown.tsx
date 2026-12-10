@@ -431,6 +431,11 @@ function tableOf(table: Tokens.Table) {
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
+/** Cell-sized text shares the safe link renderer without admitting block Markdown or embedded diagrams. */
+export function InlineMarkdown({ text }: { readonly text: string }) {
+  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults));
+}
+
 function inlinesOf(tokens: readonly Token[] | undefined): ReactNode {
   return tokens?.map((token, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: inline tokens are positional in the source.

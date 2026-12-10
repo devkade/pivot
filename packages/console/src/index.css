@@ -239,6 +239,34 @@
 .prose .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
 .report-picture .tablewrap { margin: 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .report-picture .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
+/* Only structured table pictures reflow; chart data and Markdown tables keep their scrollers. */
+.picture-table { container: report-table / inline-size; }
+.picture-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
+.picture-table th, .picture-table td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.picture-table th { background: var(--block); font-weight: 600; white-space: nowrap; }
+.picture-table tr:last-child td { border-bottom: 0; }
+.picture-table .table-cell-label { display: none; }
+.picture-table .table-cell-value { overflow-wrap: anywhere; }
+.picture-table .table-cell-value > :first-child { margin-top: 0; }
+.picture-table .table-cell-value > :last-child { margin-bottom: 0; }
+@container report-table (max-width: 560px) {
+  .picture-table .tablewrap { overflow: visible; border: 0; }
+  .picture-table .table-hint { display: none; }
+  .picture-table table, .picture-table tbody { display: block; }
+  .picture-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .picture-table tbody { display: grid; gap: 8px; }
+  .picture-table tr { display: grid; padding: 8px; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+  .picture-table td { display: grid; grid-template-columns: minmax(64px, 28%) minmax(0, 1fr); gap: 8px; padding: 4px 0; border: 0; }
+  .picture-table .table-cell-label { display: block; color: var(--mute); font-weight: 600; overflow-wrap: anywhere; }
+}
+.document-card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.document-card > div { min-width: 0; flex: 1; }
+.document-card .file-path { display: block; overflow-wrap: anywhere; }
+.document-open { display: inline-flex; align-items: center; gap: 6px; padding: 8px; border-radius: var(--radius-sm); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.document-open:focus-visible { outline: 2px solid var(--focus); }
+.document-head { margin-bottom: 20px; overflow-wrap: anywhere; }
+.document-head h2 { margin: 0 0 8px; font-size: var(--fs-4); }
+.document-head code { color: var(--mute); font-size: var(--fs-1); }
 /* A Report's picture: data the page draws, never HTML. */
 .report-picture { position: relative; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
