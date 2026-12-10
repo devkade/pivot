@@ -124,6 +124,7 @@ export function TicketHead({ view }: { readonly view: View }) {
       <span className="chip ticket-status rounded-sm border border-solid border-soft bg-paper px-2 font-mono text-xs leading-auto text-mute" hidden={ticket === undefined}>
         {ticket === undefined ? "" : stateLabel(ticket.status)}
       </span>
+      {ticket?.model !== undefined && <span className="ticket-model font-mono text-xs text-mute">{ticket.model.provider}/{ticket.model.model}</span>}
       <button
         ref={stop}
         type="button"

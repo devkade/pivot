@@ -14,7 +14,7 @@ let browser: Browser;
 before(async () => {
   server = await startConsole({
     tickets: [
-      { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: NOW },
+      { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: NOW, model: { provider: "test-provider", model: "requested-model" } },
       { ticketId: "T2", title: "Write the notes", status: "blocked", updatedAt: NOW - 1000 },
       { ticketId: "T3", title: "An earlier report", status: "completed", updatedAt: NOW - 86_400_000 },
     ],
@@ -33,6 +33,8 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
     try {
       const head = ".ticket-head";
       await page.waitForSelector(`${head} .ticket-stop`);
+      if (id === "T1") assert.equal(await page.textContent(`${head} .ticket-model`), "test-provider/requested-model");
+      else assert.equal(await page.locator(`${head} .ticket-model`).count(), 0, "no model badge for a default Ticket");
       await page.click(`${head} .ticket-stop`);
       assert.equal(await page.isVisible(`${head} .ticket-stop`), false, "the question replaces the button");
       assert.equal(await page.textContent(`${head} .ticket-stop-why`), "중지한 Ticket은 다시 열리지 않습니다.");

@@ -1,15 +1,60 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createProvider } from "@earendil-works/pi-ai/models";
+import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
+import { candidateLines } from "../src/candidates.ts";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { formatTicket } from "../src/view-text.ts";
 import { execForFollowUps, periodsSettled } from "./follow-kit.ts";
-import { call, CONSOLE_SOURCE as SOURCE, consoleTrigger, deferred, observedTelemetry, parseTrigger, say, scripted, startPivot, withPivot } from "./kit.ts";
+import { call, workDirEnv, CONSOLE_SOURCE as SOURCE, consoleTrigger, deferred, observedTelemetry, parseTrigger, say, scripted, startPivot, withPivot } from "./kit.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const MODEL = { provider: "faux-exec", model: "exec-2" };
 const quietMain = () => scripted(() => say("ok"));
+
+test("a known model without credentials is refused before creating a Ticket", TEST_OPTIONS, async () => {
+  await withPivot({ main: quietMain(), executor: profileExecutor({ submit: false }).extension }, async ({ core, models, messenger }) => {
+    const faux = createFauxCore({ provider: "no-auth", models: [{ id: "known" }] });
+    models.setProvider(createProvider({ id: "no-auth", models: faux.models, auth: { apiKey: { name: "Missing key", resolve: async () => undefined } }, api: { stream: faux.stream, streamSimple: faux.streamSimple } }));
+    await core.receive(consoleTrigger("no-auth", "use known"));
+    await assert.rejects(core.createTicket({ source: SOURCE, triggerId: "no-auth", brief: "work", model: { provider: "no-auth", model: "known" } }), /invalid_input:.*credential|model provider.*no credential/);
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, "no-auth", 0) }), undefined);
+    assert.equal(messenger.openedThreads.length, 0);
+  });
+});
+
+test("the built-in Executor uses the requested model instead of its own configured override", TEST_OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  const requested: string[] = [];
+  const base = execForFollowUps();
+  const exec = { ...base, factory: (...args: Parameters<typeof base.factory>) => { requested.push(`${args[3].provider}/${args[3].id}`); return base.factory(...args); } };
+  const dir = await mkdtemp(join(tmpdir(), "pivot-ticket-model-"));
+  try {
+    await withPivot({ main: quietMain(), exec, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home"), model: { provider: "faux-exec", modelId: "exec-1" } }, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+      await core.receive(consoleTrigger("builtin-model", "use exec-2"));
+      const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: "builtin-model", brief: "work", model: MODEL });
+      await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the built-in Executor's report");
+      assert.deepEqual(requested, ["faux-exec/exec-2"], "the provider request uses the override");
+      const repeated = await core.createTicket({ source: SOURCE, triggerId: "builtin-model", brief: "work", model: { provider: "missing", model: "ignored-on-repeat" } });
+      assert.equal(repeated.created, false, "a replay keeps the original Ticket's choice");
+      assert.deepEqual((await core.read({ kind: "ticket", ticketId }))?.model, MODEL);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("candidate cards show the requested model and leave default cards byte-for-byte unchanged", () => {
+  const card = { ticketId: "t", displayId: "work-t", vias: ["start-thread" as const], stage: "open" as const, title: "Work", delivery: "continue" as const, status: "working" as const, questions: [], at: 1 };
+  const before = ["candidate tickets (found by the router; nothing is connected automatically):", '- ticket work-t (open) "Work"', "  via: start-thread", "  delivery: continue"];
+  assert.deepEqual(candidateLines([card], { canAttach: true }), before);
+  assert.deepEqual(candidateLines([{ ...card, model: { provider: MODEL.provider, modelId: MODEL.model } }], { canAttach: true }), [...before.slice(0, 3), "  model: faux-exec/exec-2", before[3]]);
+});
 
 test("without a Ticket model the Executor's session settings are unchanged", TEST_OPTIONS, async () => {
   const executor = profileExecutor({ submit: true });
@@ -46,6 +91,7 @@ test("create_ticket passes the person's model to the Executor session and Ticket
       const view = await core.read({ kind: "ticket", ticketId });
       assert.ok(view);
       assert.match(formatTicket(view, 0), /\nmodel: faux-exec\/exec-2/);
+      assert.deepEqual((await core.read({ kind: "tickets" })).items.find((item) => item.ticketId === ticketId)?.model, MODEL);
       assert.equal((await core.read({ kind: "agent", conversation: "main" }))?.model?.model, "main-1");
     } finally {
       hold.resolve();
@@ -93,9 +139,8 @@ test("reopen with a changed Executor default and resume keep the Ticket's reques
     await first.stop();
   }
   const hold = deferred();
-  const second = await startPivot({ main: quietMain(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension, storage, telemetry });
+  const second = await startPivot({ main: quietMain(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension, executorModel: { provider: "faux-main", modelId: "main-2" }, storage, telemetry });
   try {
-    await second.pivot.reconfigure({ executorModel: { provider: "faux-exec", modelId: "exec-1" } });
     const resumed = await second.core.receive(consoleTrigger("resume-again", "carry on"), { deliverTo: ticketId });
     assert.equal(resumed.delivery, "resumed");
     await telemetry.waitFor(async () => (await second.core.read({ kind: "agent", conversation: { ticketId } }))?.model !== undefined, "the resumed model to configure");

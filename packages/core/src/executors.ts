@@ -20,7 +20,7 @@ interface ResolvedExecutor {
 export interface ExecutorSet {
   readonly defaultId: string;
   // The Executor of a Ticket's input (the stored id, else the default), or undefined when it is not available now.
-  of(input: { readonly executor?: string }): ResolvedExecutor | undefined;
+  of(input: { readonly executor?: string; readonly model?: ModelRef }): ResolvedExecutor | undefined;
   // The id of a Ticket's input, available or not.
   idOf(input: { readonly executor?: string }): string;
   // Every available Executor, the built-in first.
@@ -79,7 +79,10 @@ export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorAP
 
   return {
     defaultId,
-    of: (input) => resolve(input.executor ?? defaultId),
+    of: (input) => {
+      const executor = resolve(input.executor ?? defaultId);
+      return executor === undefined || input.model === undefined ? executor : { ...executor, model: input.model };
+    },
     idOf: (input) => input.executor ?? defaultId,
     available,
     choose(requested, where) {

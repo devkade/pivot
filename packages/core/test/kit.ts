@@ -356,6 +356,7 @@ export interface StartConfig {
   // The host's per-Ticket repository worktrees; absent: create_ticket refuses a workspace.
   readonly workspaces?: PivotCoreOptions["workspaces"];
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
+  readonly executorModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -429,7 +430,7 @@ export async function startPivot(config: StartConfig) {
   const core = createPivotCore({
     models,
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
-    executorModel: { provider: "faux-exec", modelId: "exec-1" },
+    executorModel: config.executorModel ?? { provider: "faux-exec", modelId: "exec-1" },
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
@@ -508,6 +509,7 @@ export async function startPivot(config: StartConfig) {
     core: running.core,
     mainFaux,
     execFaux,
+    models,
     storage,
     hostErrors,
     stop,

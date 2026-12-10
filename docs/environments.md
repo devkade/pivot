@@ -117,6 +117,12 @@ Text both roles need is written in both files. There are no `SOUL.md`, `MAIN.md`
 
 Pivot adds a generated environment section (instance name, state and work directories, models, and the display zone when it is not UTC) to both roles, so an instance always knows what it is even without files. A file over 16,000 characters stops startup (exit 78). Edits reach Main from its next request and an Executor from its next Assignment; a running Executor conversation keeps the prompt it started with. Run `pnpm --filter @pivot/host run prompts` to see the text each role would get, and `check-config` to list the files found.
 
+## A model requested for one Ticket
+
+By default an Executor uses `models.executor`, or its configured Executor entry's model override, exactly as before. When a person explicitly asks for a model for particular work, Main passes `model: { provider, model }` to `create_ticket`. Main must not choose a model on its own judgement. Pivot checks the provider, model and credential against the same Pi registry used by `check-config`; a missing model or credential returns `invalid_input` before a Ticket or thread is created.
+
+The requested model belongs to that Ticket, overrides its Executor's configured model, and is retained on resume, retry and reopen even if the configured default changes. Ticket detail (`read_tickets`), candidate cards and the console's active Ticket head show this override; an omitted choice leaves existing text and execution unchanged. It does not change `models.executor` or Main's model. This configures Pivot-managed Executor conversations; an external Executor without an agent profile manages its own model. Per-Ticket thinking-level overrides are follow-up work, not part of this choice. `ticket-model.test.ts` covers selection, refusal, default behaviour and reopen/resume.
+
 ## Tuning
 
 Optional keys in `config.json`. Leave one out and the default stays. Every key below applies on its own: `automatic` loads it into the running process with no restart, `automatic swap` swaps the process for it the same as any other core change, and `supervisor restart` needs the supervisor itself restarted by hand (see Changes apply while it runs). Counts and sizes, plus a few wall-clock thresholds a person thinks of in time, each with its unit in its name (`…Ms`, `…Seconds`, `…Days`).

@@ -65,6 +65,7 @@ export interface FakeEntry {
 
 export interface FakeTicket {
   readonly ticketId: string;
+  readonly model?: { readonly provider: string; readonly model: string };
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;

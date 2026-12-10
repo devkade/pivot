@@ -5,6 +5,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards and the console's active Ticket head show the override. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
+
 ### Fixed
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
