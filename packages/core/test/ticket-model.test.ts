@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { createProvider } from "@earendil-works/pi-ai/models";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
 import { candidateLines } from "../src/candidates.ts";
+import { parseCandidates } from "./follow-format.ts";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
@@ -16,6 +18,18 @@ import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const MODEL = { provider: "faux-exec", model: "exec-2" };
 const quietMain = () => scripted(() => say("ok"));
+
+// #452: a model choice must be actionable, not merely accepted and displayed.
+test("an Executor that manages its own model refuses a Ticket model rather than ignoring it", TEST_OPTIONS, async () => {
+  const executor = createFakeExecutor();
+  await withPivot({ main: quietMain(), executor }, async ({ core, messenger }) => {
+    await core.receive(consoleTrigger("external", "use exec-2"));
+    await assert.rejects(core.createTicket({ source: SOURCE, triggerId: "external", brief: "work", model: MODEL }), /manages its own model/);
+    assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, "external", 0) }), undefined);
+    assert.equal(messenger.openedThreads.length, 0);
+    assert.deepEqual(executor.started, []);
+  });
+});
 
 test("a known model without credentials is refused before creating a Ticket", TEST_OPTIONS, async () => {
   await withPivot({ main: quietMain(), executor: profileExecutor({ submit: false }).extension }, async ({ core, models, messenger }) => {
@@ -53,7 +67,9 @@ test("candidate cards show the requested model and leave default cards byte-for-
   const card = { ticketId: "t", displayId: "work-t", vias: ["start-thread" as const], stage: "open" as const, title: "Work", delivery: "continue" as const, status: "working" as const, questions: [], at: 1 };
   const before = ["candidate tickets (found by the router; nothing is connected automatically):", '- ticket work-t (open) "Work"', "  via: start-thread", "  delivery: continue"];
   assert.deepEqual(candidateLines([card], { canAttach: true }), before);
-  assert.deepEqual(candidateLines([{ ...card, model: { provider: MODEL.provider, modelId: MODEL.model } }], { canAttach: true }), [...before.slice(0, 3), "  model: faux-exec/exec-2", before[3]]);
+  const chosen = candidateLines([{ ...card, model: { provider: MODEL.provider, modelId: MODEL.model } }], { canAttach: true });
+  assert.deepEqual(chosen, [...before.slice(0, 3), "  model: faux-exec/exec-2", before[3]]);
+  assert.equal(parseCandidates(chosen.join("\n")).cards[0]?.ticketId, "work-t");
 });
 
 test("without a Ticket model the Executor's session settings are unchanged", TEST_OPTIONS, async () => {

@@ -73,7 +73,7 @@ export function parseReportLines(relayText: string): ParsedReportLines {
 
 const HEADER = "candidate tickets (";
 const CARD = /^- ticket (\S+) \((open|completed|dropped|stopped|faulted)\) "(.*)"$/;
-const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question): (.*)$/;
+const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question|model): (.*)$/;
 const QUESTION = /^(\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
 
