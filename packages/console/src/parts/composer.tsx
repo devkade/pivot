@@ -197,14 +197,12 @@ function AgentBar({ view, agent, open, actions }: { view: View; agent: Agent | u
 
 // v29p's one composer (.cmp): who it goes to and what rides along sit inside the box as chips, the arrow sends, and the
 // line under the field says how. Main's own composer has no chips: its place says where it sends.
-function Destination({ view, inputId, input, actions, state, wide }: {
+function Destination({ view, inputId, input, actions, state }: {
   view: View;
   inputId: string;
   input: RefObject<HTMLTextAreaElement | null>;
   actions: Actions;
   state: State;
-  /** Main's tab in the centre: the frame spans the pane instead of the reading column, with a hair of its own edge. */
-  wide: boolean;
 }) {
   const key = viewKey(view);
   // The chip, label, hint and placeholder all name one destination. All is several Tickets, so it has no composer.
@@ -213,7 +211,7 @@ function Destination({ view, inputId, input, actions, state, wide }: {
   const slash = useCommandMenu(view, key, input);
   const chips = view.kind === "report" || view.kind === "ticket";
   return (
-    <div className={cx("composer-frame cmp relative mx-auto my-0 flex w-full flex-col gap-1 rounded-lg bg-page [box-shadow:inset_0_0_0_1px_var(--soft)]", wide ? "max-w-none p-1" : "max-w-180 p-2")}>
+    <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)]">
       {slash.menu}
       <label className="composer-label sr-only" htmlFor={inputId}>{to.label}</label>
       {chips ? (
@@ -270,10 +268,10 @@ function Destination({ view, inputId, input, actions, state, wide }: {
 }
 
 /**
- * Main's composer, or a Ticket's and a Report's. `wide` is Main's tab in the centre, the page's widest place: there the
- * field takes the pane's width rather than the transcript's reading column, so it does not read as a small box.
+ * Main's composer, or a Ticket's and a Report's. The frame is as wide as the transcript column above it (`max-w-184`,
+ * the reading column's 736 px), so the field and the messages it answers line up edge to edge in every tab.
  */
-export function Composer({ view, wide = false }: { readonly view: View; readonly wide?: boolean }) {
+export function Composer({ view }: { readonly view: View }) {
   const key = viewKey(view);
   // The label follows the Ticket's status: an ended Ticket's says that sending reopens it.
   const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
@@ -282,7 +280,7 @@ export function Composer({ view, wide = false }: { readonly view: View; readonly
   const inputId = `composer-input-${useId()}`;
   return (
     <form
-      className={cx("composer flex flex-col border-t border-hair pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]", wide ? "px-2" : "px-3")}
+      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]"
       data-view={key}
       hidden={view.kind === "all"}
       onSubmit={async (event) => {
@@ -293,7 +291,7 @@ export function Composer({ view, wide = false }: { readonly view: View; readonly
         node.focus();
       }}
     >
-      <Destination view={view} inputId={inputId} input={input} actions={actions} state={state} wide={wide} />
+      <Destination view={view} inputId={inputId} input={input} actions={actions} state={state} />
     </form>
   );
 }

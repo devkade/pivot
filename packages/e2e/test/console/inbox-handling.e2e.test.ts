@@ -68,15 +68,18 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
     assert.match(await handledBand(), /처리됨1/);
 
-    // The 처리됨 band names how it was handled and undoes it; it comes back read.
+    // What was handled sits behind 처리됨, folded as the Ticket list's 종료 is: it cannot be handled again, so the list is
+    // there to look back through, and it carries no undo.
+    assert.equal(await page.locator(".inbox-handled").count(), 0, "처리됨 opens folded");
+    assert.equal(await page.getAttribute('.inbox-band-toggle:has-text("처리됨")', "aria-expanded"), "false");
+    await page.click('.inbox-band-toggle:has-text("처리됨")');
     const handled = page.locator('.inbox-handled[data-inbox-handled="handled:T1"]');
     await handled.waitFor();
-    assert.equal(await handled.getAttribute("data-how"), "read");
-    await handled.getByRole("button", { name: /되돌리기/ }).click();
+    assert.equal(await handled.getAttribute("data-how"), "read", "the row says how it was handled");
+    assert.equal(await handled.getByRole("button", { name: /되돌리기/ }).count(), 0, "a handled Report offers no undo");
+    await page.click('.inbox-band-toggle:has-text("처리됨")');
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 0);
-    assert.match(await handledBand(), /처리됨0/);
-    await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
-    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"][data-unread="1"]').count(), 0, "undo returns it read, not fresh");
+    assert.equal(await page.getAttribute('.inbox-band-toggle:has-text("처리됨")', "aria-expanded"), "false", "and folds again");
 
     // A result Report stays, read, until its document's 확인함.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
@@ -88,6 +91,9 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/") && request.url().endsWith("/handle") && request.method() === "POST");
     await page.click(".location-bar .report-handle");
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"]').length === 0);
+    assert.match(await handledBand(), /처리됨2/, "the handled Report is counted even while the band is folded");
+    await page.click('.inbox-band-toggle:has-text("처리됨")');
+    await page.waitForSelector('.inbox-handled[data-inbox-handled="handled:T2"]');
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "read");
     assert.equal((await handleRequest).postDataJSON().how, "read");
     assert.equal(fixtureServer.sent.length, sentBeforeRead, "확인함 sends nothing to Main");
@@ -114,9 +120,9 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     // The marks are the core's: a reload reads the same list.
     await page.reload();
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 1, "the undone progress Report is back");
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0, "the progress Report read once stays handled: there is no undo");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 0, "the handled result Report is still gone");
-    assert.match(await handledBand(), /처리됨1/);
+    assert.match(await handledBand(), /처리됨2/, "both are counted under 처리됨");
   } finally {
     await context.close();
     await fixtureServer.close();
@@ -144,7 +150,9 @@ test("a follow-up from a Report's document handles that Report while another is 
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     fixtureServer.say.release();
 
-    // Both leave: T2 because the follow-up handled it, T1 because opening a progress Report does.
+    // Both leave: T2 because the follow-up handled it, T1 because opening a progress Report does. Their rows sit behind
+    // the folded 처리됨 band.
+    await page.click('.inbox-band-toggle:has-text("처리됨")');
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 2);
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "reply", "the follow-up handled its original Report");
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').getAttribute("data-how"), "read", "opening the progress Report handled it by reading");
@@ -190,6 +198,7 @@ test("a swept backlog's handled rows fit their content and order by Report at 14
     ] as const) {
       const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport);
       try {
+        await page.click('.inbox-band-toggle:has-text("처리됨")');
         await page.waitForSelector(".inbox-handled");
         assert.equal(await page.locator(".inbox-handled").count(), 40, "one row per handled Report");
 

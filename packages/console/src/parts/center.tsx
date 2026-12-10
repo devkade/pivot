@@ -19,8 +19,8 @@ import { Usage } from "./usage.tsx";
 const NEW_ACTION = "new-tab-action flex h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] hover:bg-block disabled:text-faint disabled:hover:bg-transparent";
 
 /** `view`: the tab shown, or `undefined` when the centre has none (Main opened in its sidebar alone). */
-export function Center({ view, onMain }: { readonly view: View | undefined; readonly onMain: () => void }) {
-  if (view === undefined || view.kind === "new") return <NewTab onMain={onMain} />;
+export function Center({ view }: { readonly view: View | undefined }) {
+  if (view === undefined || view.kind === "new") return <NewTab />;
   if (view.kind === "report") return <ReportPage key={viewKey(view)} view={view} />;
   if (view.kind === "jobs") return <JobsPane />;
   if (view.kind === "main") {
@@ -29,8 +29,8 @@ export function Center({ view, onMain }: { readonly view: View | undefined; read
         <div className={CONVERSATION_CLASS}>
           <Conversation view={MAIN} />
         </div>
-        <div className="center-composer main-tab-composer flex-none [&_.usage]:max-w-none">
-          <Composer view={MAIN} wide />
+        <div className="center-composer main-tab-composer flex-none">
+          <Composer view={MAIN} />
           <Usage view={MAIN} />
         </div>
       </div>
@@ -50,8 +50,8 @@ export function Center({ view, onMain }: { readonly view: View | undefined; read
   );
 }
 
-/** v29p's new tab: the first question and the first result waiting in the Inbox, and a word to Main. */
-function NewTab({ onMain }: { readonly onMain: () => void }) {
+/** v29p's new tab: the first question and the first result waiting in the Inbox, and Main. */
+function NewTab() {
   const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"]);
   const sections = inboxSections(state.tickets, state.inbox);
   const asking = [...sections.stop, ...sections.decide];
@@ -82,9 +82,9 @@ function NewTab({ onMain }: { readonly onMain: () => void }) {
         <Icon name="report" size={16} />
         <span>정할 것 열기</span>
       </button>
-      <button type="button" className={NEW_ACTION} onClick={onMain}>
+      <button type="button" className={NEW_ACTION} onClick={() => actions.openMainTab()}>
         <Icon name="message" size={16} />
-        <span>Main에게</span>
+        <span>Main</span>
       </button>
       <p className="new-tab-note m-0 mt-2 text-center font-mono text-xs text-faint">
         {asking.length > 0 || done.length > 0 ? `정할 것 ${asking.length}건 · 새 도착 ${done.length}건이 Inbox에 있습니다` : "Inbox를 모두 처리했습니다"}

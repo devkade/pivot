@@ -35,6 +35,24 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The new tab's third way in is `Main`, not `Main에게`, and it opens Main's own tab in the centre instead of reaching for
+  the sidebar's composer (`desktop.e2e.test.ts`).
+
+- The left sidebar's Main row sits like the rows under it: the same 20 px mark column, the same 8 px gap to its label and
+  the same vertical padding, where it was a squat row whose icon started 4 px left of every dot below it
+  (`sidebar.e2e.test.ts`, measured in the browser).
+
+- The composer is as wide as the transcript column it answers (`max-w-184`, 736 px) in every tab, so in Main's tab the
+  field and the messages above it line up edge to edge instead of the field taking the whole pane
+  (`desktop.e2e.test.ts`).
+
+- What the Inbox handled is folded under 처리됨, as the Ticket list folds 종료, and the band no longer offers 되돌리기: a
+  handled Report cannot be handled again, so the list is there to look back through. The fold is kept between visits
+  (`inbox-handling.e2e.test.ts`, `state.test.ts`; the console's `unhandleReport` action is gone with its button).
+
+- The Ticket list no longer carries an `전체` row: the All transcript is still at `#/all`, with no entry of its own
+  (`sidebar.e2e.test.ts`).
+
 - An answer from Main is no longer a popup over the page: the status line now carries only the page's own local
   confirmations (a copy, a stop, a change of the connection), and Main's answers reach the person as a count on Main's
   own rows — the left sidebar's Main row and the phone's Main drawer button, in the Inbox count's shape — until they open

@@ -182,11 +182,7 @@ export function Desktop() {
     if (!sideShown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
   });
 
-  // The new tab's `Main에게`: Main's composer, in sight.
-  function focusMain() {
-    if (store.state.mainHidden) actions.setMainHidden(false);
-    requestAnimationFrame(() => frame.current?.querySelector<HTMLElement>(".mainbar .composer-input")?.focus());
-  }
+  // The new tab's `Main` opens Main's own tab: `openMainTab` on the store, the same as the left sidebar's Main row.
 
   return (
     <div ref={frame} className="frame desk relative flex h-full min-w-0 flex-col overflow-hidden bg-chrome" data-narrow={narrow} data-main-wide={wide} style={columns}>
@@ -220,7 +216,7 @@ export function Desktop() {
           />
           <LocationBar view={view} />
           <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
-            <Center view={view} onMain={focusMain} />
+            <Center view={view} />
           </div>
         </main>
         <aside aria-label="Main" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} hidden={hidden}>

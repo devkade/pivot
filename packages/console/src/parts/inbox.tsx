@@ -6,6 +6,7 @@
 // that Report is not read yet.
 
 import { useStore, useTick } from "../lib/hooks.ts";
+import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { cx } from "../lib/cx.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
 import { askingReportSeq, inboxSections, isResult, reportTitle, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow } from "../state/inbox.ts";
@@ -45,8 +46,22 @@ function Band({ label, count }: { readonly label: string; readonly count: number
   );
 }
 
+/**
+ * A band that folds its rows, as the Ticket list's 종료 does (`.nav-section-toggle`): a chevron, the name and the count.
+ * What was handled cannot be handled again, so the list of it is there to look back through, not to work in.
+ */
+function Fold({ label, count, open, onToggle }: { readonly label: string; readonly count: number; readonly open: boolean; readonly onToggle: () => void }) {
+  return (
+    <button type="button" className={cx(BAND, "inbox-band-toggle w-full text-left")} aria-expanded={open} onClick={onToggle}>
+      <span className={cx(CHEVRON_CLASS, "inbox-chevron", open && "open transform-[rotate(90deg)]")} aria-hidden="true">›</span>
+      <span>{label}</span>
+      <span className="inbox-count ml-auto">{count}</span>
+    </button>
+  );
+}
+
 export function InboxList() {
-  const { state, actions } = useStore("tickets", "inbox-marks", "view", ["conversation", "main"]);
+  const { state, actions } = useStore("tickets", "inbox-marks", "sidebar", "view", ["conversation", "main"]);
   useTick(AGE_REDRAW_MS);
   const now = Date.now();
   const sections = inboxSections(state.tickets, state.inbox);
@@ -132,9 +147,6 @@ export function InboxList() {
           </span>
         </span>
       </button>
-      <button type="button" className={ACTION} aria-label={`${row.ticketId} 보고 처리 되돌리기`} onClick={() => actions.unhandleReport(row.ticketId)}>
-        되돌리기
-      </button>
     </div>
   );
 
@@ -157,8 +169,8 @@ export function InboxList() {
           {sections.aside.map((row) => question(row, "aside"))}
         </details>
       )}
-      <Band label="처리됨" count={sections.handled.length} />
-      {sections.handled.map(handled)}
+      <Fold label="처리됨" count={sections.handled.length} open={state.handledOpen} onToggle={() => actions.setHandledOpen(!state.handledOpen)} />
+      {state.handledOpen && sections.handled.map(handled)}
     </div>
   );
 }

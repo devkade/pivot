@@ -106,7 +106,7 @@ export function Phone() {
       <section className="phone-item body flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={drawer !== undefined}>
         <LocationBar view={view} />
         <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
-          <Center view={view} onMain={() => actions.setDrawer("right")} />
+          <Center view={view} />
         </div>
       </section>
       {drawer === undefined ? null : (

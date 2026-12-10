@@ -152,7 +152,7 @@ for (const viewport of PHONES) {
       await page.click(listToggle);
       await page.click('#phone-left .left-tickets');
       const names = await page.locator("#phone-left .nav-item .nav-title").allInnerTexts();
-      assert.equal(names.length, 31, "All and thirty Tickets");
+      assert.equal(names.length, 30, "thirty Tickets, with no All row above them");
       await page.keyboard.press("Escape");
       for (const [index, name] of names.entries()) {
         await page.click(listToggle);

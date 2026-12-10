@@ -56,11 +56,13 @@ export function LeftSide({
       </div>
       <button
         type="button"
-        className={cx("lnav ws-item mx-2 mt-1 flex min-h-8 flex-none items-center gap-2 rounded-sm px-2 text-left text-sm", mainTab ? "bg-[var(--selection)] text-ink" : "text-ink [box-shadow:inset_0_0_0_1px_var(--hair)] hover:bg-block")}
+        className={cx("lnav ws-item mx-2 mt-1 flex min-w-0 flex-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm", mainTab ? "bg-[var(--selection)] text-ink" : "text-ink [box-shadow:inset_0_0_0_1px_var(--hair)] hover:bg-block")}
         aria-current={mainTab ? "page" : undefined}
         onClick={() => actions.openMainTab()}
       >
-        <span className="text-mute"><Icon name="message" size={16} /></span>
+        {/* The same 20 px icon column and 8 px gap every row under it puts its state dot in, so the sidebar has one
+            column of marks from the Main row down to the Ticket list. */}
+        <span className="flex size-5 flex-none items-center justify-center text-mute"><Icon name="message" size={16} /></span>
         <span className="min-w-0 truncate">Main</span>
         <span className="flex-1" />
         <MainUnread />

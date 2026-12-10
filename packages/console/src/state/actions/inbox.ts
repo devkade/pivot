@@ -130,11 +130,6 @@ export function inboxActions(ctx: Context) {
       announce(ctx, `답변 → ${view.ticketId} Executor · Main에 확인 알림 없음`);
     },
 
-    /** Undo from the 처리됨 band: the Report comes back to 새 도착, read. */
-    unhandleReport(ticketId: string): void {
-      void writeInbox(ctx, ticketId, "unhandle", {}).then((ok) => ok && announce(ctx, "처리를 되돌렸습니다"));
-    },
-
     /** A Report read at a glance and not really read: bold again, and a progress one returns to the list. */
     unreadReport(ticketId: string): void {
       void writeInbox(ctx, ticketId, "unread", {});

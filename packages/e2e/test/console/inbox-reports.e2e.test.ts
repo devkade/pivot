@@ -78,7 +78,7 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
   try {
     await page.waitForSelector(".inbox-rows");
     // T2's blocking question keeps it in 정할 것, so its Report does not also take a row (one row per Ticket).
-    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1", "새 도착1", "처리됨0"], "the blocking question and the one arrival are listed");
+    assert.deepEqual(await page.locator(".inbox-band").allTextContents(), ["정할 것1", "새 도착1", "›처리됨0"], "the blocking question and the one arrival are listed");
     assert.equal(await page.locator('.inbox-report:has-text("벤치 B 62%")').count(), 1, "the progress Report is an arrival");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "the arrival is unread");
     await shot(page, "after-inbox");

@@ -711,6 +711,10 @@ test("the settings page leaves the view it covers exactly as it was, and the the
   assert.deepEqual(topics, ["view", "settings", "settings", "theme", "theme"]);
   actions.setFinishedOpen(true);
   assert.equal(stored.get("pivot.sidebar.finishedOpen"), "1");
+  actions.setHandledOpen(true);
+  assert.equal(stored.get("pivot.inbox.handledOpen"), "1");
+  assert.equal(initialState({ handledOpen: true }).handledOpen, true, "the Inbox's 처리됨 band is kept unfolded for the next visit");
+  assert.equal(initialState().handledOpen, false, "and folded by default");
 });
 
 test("the job list opens as a body tab, and closing it returns to the tab it covered", () => {

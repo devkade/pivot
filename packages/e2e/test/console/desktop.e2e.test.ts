@@ -77,9 +77,13 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(await page.getAttribute(".tabbar .toggle-main", "aria-expanded"), "false");
       // The tab carries the same usage line a Ticket's session draws…
       assert.match((await page.textContent("main.body .usage")) ?? "", /↑2 ↓70 R27k W289.*적중률.*\$0\.009/, "Main's own tokens, cost and context use, under its composer");
-      // …and its field takes the pane's width, not the transcript's reading column.
-      const widthOf = (selector: string) => page.locator(selector).evaluate((node) => node.getBoundingClientRect().width);
-      assert.ok((await widthOf("main.body .composer-frame")) > (await widthOf("main.body .conv-column")) + 100, "the composer is wider than the reading column around it");
+      // …and its field is as wide as the session above it, so the composer and the messages line up edge to edge.
+      const edges = await page.evaluate(() => {
+        const frame = document.querySelector("main.body .composer-frame")!.getBoundingClientRect();
+        const column = document.querySelector("main.body .conv-column")!.getBoundingClientRect();
+        return [Math.round(frame.left), Math.round(frame.right), Math.round(column.left), Math.round(column.right)];
+      });
+      assert.deepEqual(edges.slice(0, 2), edges.slice(2), "the composer's edges are the transcript column's");
       // A person who wants the column as well opens it, and clicking the tab again leaves their choice alone.
       await page.click(".tabbar .toggle-main");
       assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
@@ -91,6 +95,11 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(new URL(page.url()).hash, "#/new");
       assert.equal(await selectedTab(page), "새 탭");
       assert.ok(await page.isVisible(".new-tab"));
+      // The new tab's third way in is Main itself, and it opens Main's own tab.
+      assert.deepEqual(await page.locator(".new-tab .new-tab-action").allTextContents(), ["새 도착 보고 열기", "정할 것 열기", "Main"]);
+      await page.click('.new-tab .new-tab-action:has-text("Main")');
+      assert.equal(new URL(page.url()).hash, "#/main");
+      assert.equal(await selectedTab(page), "Main", "the new tab's Main opens Main in the centre");
       await page.reload();
       await page.waitForSelector(".new-tab");
       assert.ok(!(await tabNames(page)).includes("Main"), "Main tabs are not restored");
@@ -322,23 +331,23 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
   try {
     await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
-    await page.click('.sidebar .nav-item:has-text("전체")');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "전체"]);
-    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "전체 닫기"]);
-    await page.focus(`${BODY_TAB}:has-text("전체")`);
+    await page.click(".tab-add");
+    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "새 탭"]);
+    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "새 탭 닫기"]);
+    await page.focus(`${BODY_TAB}:has-text("새 탭")`);
     await page.keyboard.press("ArrowRight");
     assert.equal(await selectedTab(page), "Fix the build", "the arrows wrap");
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Fix the build");
     await page.keyboard.press("ArrowRight");
     assert.equal(await selectedTab(page), "Write the notes");
     await page.keyboard.press("Delete");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "전체"]);
-    assert.equal(await selectedTab(page), "전체", "closing the open tab opens its neighbour");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "전체", "and focus lands on it");
+    assert.deepEqual(await tabNames(page), ["Fix the build", "새 탭"]);
+    assert.equal(await selectedTab(page), "새 탭", "closing the open tab opens its neighbour");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "새 탭", "and focus lands on it");
     await page.click('[aria-label="Fix the build 닫기"]');
-    assert.deepEqual(await tabNames(page), ["전체"]);
-    assert.equal(await selectedTab(page), "전체", "closing another tab keeps the open one");
-    await page.click('[aria-label="전체 닫기"]');
+    assert.deepEqual(await tabNames(page), ["새 탭"]);
+    assert.equal(await selectedTab(page), "새 탭", "closing another tab keeps the open one");
+    await page.click('[aria-label="새 탭 닫기"]');
     assert.deepEqual(await tabNames(page), []);
     assert.equal(new URL(page.url()).hash, "#/main", "with no tab left, Main is what is open");
   } finally {

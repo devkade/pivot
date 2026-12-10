@@ -8,7 +8,7 @@ import type { Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -259,6 +259,13 @@ export function uiActions(ctx: Context) {
     setFinishedOpen(shown: boolean) {
       state.finishedOpen = shown;
       storage.setItem(FINISHED_OPEN_KEY, shown ? "1" : "0");
+      store.emit("sidebar");
+    },
+    /** The Inbox's 처리됨 band, folded by default: what was handled cannot be handled again. */
+    setHandledOpen(shown: boolean) {
+      if (state.handledOpen === shown) return;
+      state.handledOpen = shown;
+      storage.setItem(HANDLED_OPEN_KEY, shown ? "1" : "0");
       store.emit("sidebar");
     },
     setPaletteOpen(shown: boolean) {

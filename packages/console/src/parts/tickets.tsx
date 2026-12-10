@@ -4,7 +4,7 @@ import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { useStore, useTick } from "../lib/hooks.ts";
 import { lookOf, sortInFlight, TICKET_SECTION } from "../state/model.ts";
 import { listWords } from "../state/status.ts";
-import { ALL, sameView } from "../state/store.ts";
+import { sameView } from "../state/store.ts";
 import { ago } from "../state/time.ts";
 import type { Ticket, View } from "../state/types.ts";
 
@@ -99,11 +99,7 @@ export function TicketList() {
   return (
     <nav ref={nav} className="nav-items flex flex-col gap-0" aria-label="대화">
       {stale !== undefined && <div className="nav-stale px-2 pt-2 text-xs text-warn">{stale}</div>}
-      {query === "" ? (
-        <NavItem view={ALL} current={state.view} open={actions.open} label="전체" />
-      ) : tickets.length === 0 ? (
-        <div className="nav-empty px-2 py-2 text-sm text-mute">일치하는 Ticket이 없습니다</div>
-      ) : null}
+      {query !== "" && tickets.length === 0 ? <div className="nav-empty px-2 py-2 text-sm text-mute">일치하는 Ticket이 없습니다</div> : null}
       {inFlight.length > 0 && (
         <>
           <div className={sectionClass}>진행 중</div>
