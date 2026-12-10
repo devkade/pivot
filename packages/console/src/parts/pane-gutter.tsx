@@ -3,6 +3,7 @@
 // 40 px past the pane's minimum folds the pane (the gesture the prototype offered). The shell decides where each
 // boundary sits and which pane it belongs to; this part only turns gestures into a width.
 
+import { matchesShortcut } from "../state/shortcuts.ts";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { PANE_MIN, type ResizablePane } from "../state/widths.ts";
@@ -47,12 +48,12 @@ export function PaneGutter({ pane, label, edge, width, max, anchor, onWidth, onR
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Enter" || event.key === " ") {
+    if (matchesShortcut("pane-reset", event.nativeEvent)) {
       event.preventDefault();
       onReset();
       return;
     }
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!matchesShortcut("pane-resize", event.nativeEvent)) return;
     event.preventDefault();
     onWidth(bounded(width + (event.key === "ArrowRight" ? grows : -grows) * STEP));
   }

@@ -5,7 +5,7 @@ import { CommandPalette } from "./parts/palette.tsx";
 import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
-import { isCloseTabKey, isSheetKey } from "./parts/shortcuts.ts";
+import { editableSelector, pageShortcut, type Overlay } from "./state/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
@@ -34,86 +34,43 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
 function handleKey(event: KeyboardEvent, console: Console) {
   const { store, actions } = console;
   const { state } = store;
-  // The settings page covers the frame; only its own keys (and the way back) are the page's.
-  if (state.settingsOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setSettingsOpen(false);
-    }
+  const target = event.target instanceof Element ? event.target : null;
+  const overlay: Overlay | undefined = state.pictureOpen ? "picture" : state.workspaceOpen ? "workspace" : state.paletteOpen ? "palette" : state.sheetOpen ? "sheet" : state.settingsOpen ? "settings" : state.openPicker !== undefined ? "picker" : state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone" ? "drawer" : undefined;
+  const id = pageShortcut(event, {
+    overlay,
+    editable: target?.closest(editableSelector) != null,
+    composer: target?.matches(".composer textarea") ?? false,
+    dedicated: target?.closest('[role="menu"], [role="listbox"], [role="separator"]') != null,
+    hasTab: state.tabs.some((tab) => sameView(tab, state.view)),
+  });
+  if (!id) return;
+  // Only the topmost surface may receive this event. Local controls have already had first refusal.
+  if (id === "escape") {
+    event.preventDefault();
+    if (overlay === "workspace") actions.setWorkspaceOpen(false);
+    else if (overlay === "palette") actions.setPaletteOpen(false);
+    else if (overlay === "sheet") actions.setSheetOpen(false);
+    else if (overlay === "settings") actions.setSettingsOpen(false);
+    else closeOverlay(event, console);
     return;
   }
-  // The picture viewer owns the keyboard while it is open: its controls zoom, pan and close, and nothing behind hears a
-  // shortcut or changes (#392). Its Escape is captured by the viewer before this handler, which closes it.
-  if (state.pictureOpen) return;
-  if (isSheetKey(event)) {
+  if (id === "sheet") {
     event.preventDefault();
     actions.setSheetOpen(!state.sheetOpen);
     return;
   }
-  if (state.sheetOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setSheetOpen(false);
-    }
+  if (id === "thinking") {
+    // Main can sit beside a Ticket: use the textarea's conversation, never an unrelated active view.
+    const focused = target?.closest<HTMLElement>(".composer[data-view]");
+    if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
     return;
   }
-  // A dialog's field has every other key; only Escape is the page's.
-  if (state.workspaceOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setWorkspaceOpen(false);
-    }
-    return;
-  }
-  // The palette's field has every other key; only Escape is the page's.
-  if (state.paletteOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      actions.setPaletteOpen(false);
-    }
-    return;
-  }
-  // Browsers may reserve Ctrl+W before dispatching it. Only consume a delivered key when there is a centre tab;
-  // with no tab (or during IME composition), the field keeps its native editing behavior.
-  if (isCloseTabKey(event) && state.tabs.some((tab) => sameView(tab, state.view))) {
-    event.preventDefault();
-    actions.closeTab(state.view);
-    return;
-  }
-  // `]` folds or unfolds the Inbox list through the mounted shell. A field keeps its own `]`, and the modal guards
-  // above keep a dialog's keyboard to itself, so the background never changes under an open palette or dialog.
-  if (event.key === "]" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-    if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']") !== null) return;
-    event.preventDefault();
-    actions.toggleInboxList();
-    return;
-  }
-  if (event.key === "Escape") {
-    closeOverlay(event, console);
-    return;
-  }
-  // Cmd/Ctrl+K opens the command palette; the physical key so a layout that moves K still reaches it.
-  if (event.code === "KeyK" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
-    event.preventDefault();
-    actions.setPaletteOpen(true);
-    return;
-  }
-  // Use the physical key: on a Mac, Alt turns M into another character.
-  if (event.altKey && !event.metaKey && !event.ctrlKey && event.code === "KeyM") {
-    event.preventDefault();
-    actions.setMainHidden(!state.mainHidden);
-    return;
-  }
-  // Cmd/Ctrl+, opens the full-page settings, as the sidebar's settings button does.
-  if (event.key === "," && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
-    event.preventDefault();
-    actions.setSettingsOpen(true);
-    return;
-  }
-  if (event.key !== "Tab" || !event.shiftKey) return;
-  // Main's composer can sit beside an open Ticket; change the conversation in focus, not always the open view.
-  const focused = document.activeElement?.closest<HTMLElement>(".composer[data-view], .conv[data-view]");
-  if (actions.cycleThinking(viewOfKey(focused?.dataset.view) ?? state.view)) event.preventDefault();
+  event.preventDefault();
+  if (id === "close-tab") actions.closeTab(state.view);
+  else if (id === "fold-inbox") actions.toggleInboxList();
+  else if (id === "palette") actions.setPaletteOpen(true);
+  else if (id === "fold-main") actions.setMainHidden(!state.mainHidden);
+  else if (id === "settings") actions.setSettingsOpen(true);
 }
 
 function focusable(node: HTMLElement | null | undefined): node is HTMLElement {

@@ -2,6 +2,7 @@
 // never sent to anyone. One entry in COMMANDS adds a command; the menu, /help and the parser read only this list.
 // The menu's state is plain data here (typedMenu, menuKey), so the keys it answers are tested without a page.
 
+import { matchesShortcut } from "./shortcuts.ts";
 import { pickModel, pickThinking } from "./actions/agent.ts";
 import { compact } from "./actions/compaction.ts";
 import type { Context } from "./actions/context.ts";
@@ -93,14 +94,14 @@ interface MenuStep {
 export function menuKey(menu: Menu, key: string): MenuStep | undefined {
   const options = menuOptions(menu);
   if (options === undefined) return undefined;
-  if (key === "Escape") return { menu: { ...menu, dismissed: menu.text } };
+  if (matchesShortcut("slash-close", { key })) return { menu: { ...menu, dismissed: menu.text } };
   const count = options.length;
   if (count === 0) return undefined;
-  if (key === "ArrowDown") return { menu: { ...menu, active: (menu.active + 1) % count } };
-  if (key === "ArrowUp") return { menu: { ...menu, active: (menu.active - 1 + count) % count } };
+  if (matchesShortcut("slash-move", { key }) && key === "ArrowDown") return { menu: { ...menu, active: (menu.active + 1) % count } };
+  if (matchesShortcut("slash-move", { key }) && key === "ArrowUp") return { menu: { ...menu, active: (menu.active - 1 + count) % count } };
   const command = options[Math.min(menu.active, count - 1)];
   if (command === undefined) return undefined;
-  if (key === "Tab") return { menu, choose: { command, run: false } };
-  if (key === "Enter") return { menu, choose: { command, run: command.args === undefined } };
+  if (matchesShortcut("slash-insert", { key })) return { menu, choose: { command, run: false } };
+  if (matchesShortcut("slash-choose", { key })) return { menu, choose: { command, run: command.args === undefined } };
   return undefined;
 }

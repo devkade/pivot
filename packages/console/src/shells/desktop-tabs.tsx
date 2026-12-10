@@ -1,6 +1,7 @@
 // The centre column's tab bar (v29p): one tab per open view, each with its kind's icon, its title and its close; `+`
 // opens a new tab. The bar runs only above the centre column, as each sidebar's first row runs above its own.
 
+import { matchesShortcut } from "../state/shortcuts.ts";
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
@@ -76,14 +77,14 @@ function TabStrip() {
     const key = event.target instanceof HTMLElement ? event.target.dataset.view : undefined;
     const view = store.state.tabs.find((tab) => viewKey(tab) === key);
     if (view === undefined) return;
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    if (matchesShortcut("tab-move", event.nativeEvent)) {
       event.preventDefault();
       const next = stepTab(store.state.tabs, view, event.key === "ArrowRight" ? 1 : -1);
       if (next === undefined) return;
       if (next.kind === "main") actions.openMainTab();
       else actions.open(next);
       strip.current?.querySelector<HTMLElement>(`[data-view="${CSS.escape(viewKey(next))}"]`)?.focus();
-    } else if (event.key === "Delete") {
+    } else if (matchesShortcut("tab-delete", event.nativeEvent)) {
       event.preventDefault();
       actions.closeTab(view);
     }
