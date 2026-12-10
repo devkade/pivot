@@ -600,6 +600,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Successful slotted commands no longer intermittently leak Bash's internal job-control diagnostics to stderr. The bypass test also releases its holder on assertion failure instead of hanging the unit worker (`machine-slot.test.ts`; Linux amd64 watcher stress reproduction).
+
 - Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
 
 - Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
