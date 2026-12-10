@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 
 /** A command's bounded result; `patternHit` is the stream's verdict, never the preview's. */
-export type Run = { readonly code: number; readonly output: string; readonly patternHit: boolean } | { readonly error: string };
+export type Run = { readonly code: number; readonly output: string; readonly patternHit: boolean } | { readonly error: string; readonly output: string };
 
 // A judged command is bounded: an acceptance check that hangs is not evidence, and the Reporter waits for this.
 export const COMMAND_LIMIT_MS = 10 * 60_000;
@@ -44,7 +44,7 @@ export function runCommand(cmd: readonly string[], cwd: string, limitMs: number,
   const { promise, resolve } = Promise.withResolvers<Run>();
   const [program, ...args] = cmd;
   if (program === undefined) {
-    resolve({ error: "an empty command" });
+    resolve({ error: "an empty command", output: "" });
     return promise;
   }
   const child = spawn(program, args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
@@ -75,14 +75,14 @@ export function runCommand(cmd: readonly string[], cwd: string, limitMs: number,
   child.stderr.on("data", (chunk: Buffer) => collect(stderrDecoder.write(chunk)));
   child.once("error", (error) => {
     clearTimeout(timer);
-    resolve({ error: error.message });
+    resolve({ error: error.message, output: preview(output) });
   });
   child.once("close", (code, signal) => {
     clearTimeout(timer);
     collect(stdoutDecoder.end());
     collect(stderrDecoder.end());
-    if (timedOut) resolve({ error: `timed out after ${limitMs}ms` });
-    else if (signal !== null) resolve({ error: `killed by ${signal}` });
+    if (timedOut) resolve({ error: `timed out after ${limitMs}ms`, output: preview(output) });
+    else if (signal !== null) resolve({ error: `killed by ${signal}`, output: preview(output) });
     else resolve({ code: code ?? 1, output: preview(output), patternHit: matcher?.matched() ?? false });
   });
   return promise;

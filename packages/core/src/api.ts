@@ -101,6 +101,11 @@ export type PlanCheck =
   | { readonly path?: string; readonly sha256?: string; readonly pr?: number }
   | { readonly reason: string };
 
+/** Request conditions retain their complete quotation; added conditions name the context and why the goal needs them. */
+export type PlanCriterionSource =
+  | { readonly kind: "request"; readonly quote: string }
+  | { readonly kind: "context"; readonly ref: string; readonly reason: string };
+
 export type PlanCriterion = {
   /** Short id the reports and the console name (`C1`, `C2`, …); unique within the plan. */
   readonly id: string;
@@ -110,6 +115,8 @@ export type PlanCriterion = {
   readonly check: PlanCheck;
   /** A required criterion must be met for the Ticket to complete; an optional one never blocks. */
   readonly required: boolean;
+  /** Absent on plans written before source attribution was available. */
+  readonly source?: PlanCriterionSource;
 };
 
 export type PlanDeliverable = { readonly path: string; readonly kind: "file" | "dir" | "pr" };
@@ -157,6 +164,7 @@ export type PlanCriterionInput = {
   readonly kind: string;
   readonly check: PlanCheckInput;
   readonly required?: boolean | undefined;
+  readonly source?: PlanCriterionSource | undefined;
 };
 
 export type PlanDeliverableInput = { readonly path: string; readonly kind: string };
@@ -168,6 +176,14 @@ export type PlanInput = {
   readonly criteria: readonly PlanCriterionInput[];
   readonly stop: string;
   readonly assumptions?: readonly string[] | undefined;
+};
+
+/** Enough evidence to act on a failed or unavailable check without reconstructing the plan. */
+export type PlanCriterionFeedback = {
+  readonly id: string;
+  readonly text: string;
+  readonly check: PlanCheck;
+  readonly detail: string;
 };
 
 /** The plan a person approves or rejects. */
@@ -342,7 +358,7 @@ export type ReportResult =
   | {
       readonly result: "rejected";
       readonly stage: Extract<TicketStage, "open">;
-      readonly unmet: readonly { readonly id: string; readonly text: string; readonly detail: string }[];
+      readonly unmet: readonly PlanCriterionFeedback[];
       readonly retry: "returned" | "escalated";
       readonly question?: string;
     }
@@ -354,7 +370,7 @@ export type ReportResult =
   | {
       readonly result: "held";
       readonly stage: Extract<TicketStage, "open">;
-      readonly awaiting: readonly { readonly id: string; readonly text: string; readonly detail: string }[];
+      readonly awaiting: readonly PlanCriterionFeedback[];
     }
   | { readonly result: "ignored"; readonly stage: TicketStage };
 

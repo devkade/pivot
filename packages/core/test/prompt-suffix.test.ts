@@ -6,6 +6,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { test } from "node:test";
 import { appendPrompt, MAIN_PROMPT, workDirText } from "../src/messages.ts";
 import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
+import { readSkill } from "../src/prompt-files.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, withPivot, workDirEnv } from "./kit.ts";
 
@@ -109,5 +110,16 @@ test("Main's prompt follows the suffix of the latest open: an edited role file r
       );
     assert.equal(await run(first), `${MAIN_PROMPT}\n\n${first}`);
     assert.equal(await run(second), `${MAIN_PROMPT}\n\n${second}`);
+  });
+});
+
+test("the built-in planning skill reaches Main even with a custom base prompt and suffix", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), builtin, messengerless: true, mainPrompt: "Custom Main base", mainPromptSuffix: "Instance context" }, async ({ probe }) => {
+      const body = readSkill("pivot-plan");
+      assert.equal(await probe.mainPrompt(), `Custom Main base\n\n${body}\n\nInstance context`);
+      assert.doesNotMatch(await probe.mainPrompt() ?? "", /^name: pivot-plan$/m);
+    });
   });
 });

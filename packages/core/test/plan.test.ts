@@ -102,7 +102,7 @@ test("014: an owner criterion keeps a ready Report from completing: the Ticket w
     }, "the owner question");
     assert.equal(held.outcome, undefined, "no result was recorded");
     assert.equal(held.status, "blocked", "the Inbox question blocks completion");
-    assert.match(held.questions[0]!.text, /C2 \(the note reads well\): an owner criterion waits for a person/);
+    assert.match(held.questions[0]!.text, /C2 \(the note reads well\): a person judges it: a person reads it/);
     assert.ok(config.exec.calls.some((seen) => seen.text.startsWith("report held")), "the Executor is told the report is held");
   });
 });
@@ -119,6 +119,12 @@ test("a check the core cannot run keeps a ready Report from completing", OPTIONS
     assert.equal(held.outcome, undefined, "a check that could not run is not a pass");
     assert.equal(held.status, "blocked");
     assert.match(held.questions[0]!.text, /C1 \(the tool runs\): /);
+    assert.match(held.questions[0]!.text, /ENOENT/);
+    assert.ok(held.questions[0]!.text.includes(JSON.stringify(plan.criteria[0]!.check)));
+    await waitForValue(() => config.exec.calls.find((seen) => seen.text.startsWith("report held")), "the Executor's unavailable-check response");
+    const response = config.exec.calls.find((seen) => seen.text.startsWith("report held"))!.text;
+    assert.match(response, /ENOENT/);
+    assert.ok(response.includes(JSON.stringify(plan.criteria[0]!.check)));
   });
 });
 
@@ -310,5 +316,28 @@ test("planApproval on (the default) waits in the approval status and starts noth
     assert.equal(waiting?.plan?.state, "pending");
     assert.equal(waiting?.assignments, 0, "no Assignment starts before the approval");
     assert.deepEqual((await core.read({ kind: "plans" })).map((plan) => plan.ticketId), [ticketId], "the plan waits in the approval list");
+  });
+});
+
+test("a failed command returns its criterion, argv, expected result and actual output to the Executor and Inbox", OPTIONS, async () => {
+  const cmd = [process.execPath, "-e", "console.error('decision order: got b,a; expected a,b'); process.exit(7)"];
+  const plan: PlanInput = { ...PLAN, criteria: [{ id: "C1", statement: "decisions follow stream order", kind: "command", check: { cmd, expect: 0 } }] };
+  const config = pair(plan);
+  await opened(config, async ({ core }, ticketId) => {
+    config.gate.resolve();
+    const question = await waitForValue(async () => {
+      const view = await core.read({ kind: "ticket", ticketId });
+      return view?.questions[0];
+    }, "the failed command's Inbox question");
+    await waitForValue(() => config.exec.calls.filter((seen) => seen.text.startsWith("report rejected")).length === 3, "the escalation response");
+    const responses = config.exec.calls.filter((seen) => seen.text.startsWith("report rejected"));
+    for (const text of [question.text, ...responses.map((seen) => seen.text)]) {
+      assert.match(text, /C1 \(decisions follow stream order\)/);
+      assert.match(text, /exit 7, expected 0/);
+      assert.ok(text.includes(JSON.stringify({ cmd, expect: 0 })));
+      assert.ok(text.includes(JSON.stringify("decision order: got b,a; expected a,b\n")));
+    }
+    assert.match(responses[0]!.text, /fix the work and report ready again/);
+    assert.match(responses[2]!.text, /wait for the person's answer/);
   });
 });

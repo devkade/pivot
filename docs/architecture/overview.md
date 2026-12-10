@@ -50,6 +50,25 @@ Assignment waits for a person's decision on that revision. `off` approves the pl
 starts as before. Plans are fixed once approved. A rejected plan is replaced through Main's `plan` tool without creating
 another Ticket. These are core API capabilities; the host's approval routes and console window are not implemented here.
 
+The core always includes the body of [`pivot-plan`](../../packages/core/skills/pivot-plan/SKILL.md) in Main's instructions,
+including with a custom base prompt. The skill lives beside the core's prompt assets so releases carry it and source
+watching reloads it through the existing core-change path. The three plan entry references point to this one policy;
+editing the skill changes the instructions on the next process load. `prompt-files.test.ts` pins the composed prompt;
+`prompt-suffix.test.ts` checks mandatory injection. Model compliance with the instructions is unmeasured.
+
+Each criterion can retain a `source`: `request` preserves its exact original `quote`, while `context` names a `ref` and
+`reason` for an additional requirement. Missing attribution remains readable for earlier plans and callers
+(`packages/core/test/plan-source.test.ts`). Every Executor Assignment, including retries, Resume and recovery, receives
+the immutable approved plan's goal, deliverables, complete criteria and checks, stop condition, non-goals and assumptions
+in its brief (`packages/core/test/plan-brief.test.ts`).
+
+The planning rules are independently phrased adaptations of selected design rules from
+[`ulw-plan`](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/packages/shared-skills/skills/ulw-plan/SKILL.md):
+exploration before questions, sufficient context, precise scope, owner decisions, normal and failure checks, and coverage
+review. The source's [Sustainable Use License](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/LICENSE.md) was
+checked; no source text or code was copied. Its persona, draft files, extra approval, review rounds and delegation are
+not part of Pivot's skill.
+
 The pending start retains its thread-opening task. Approval forwards that dependency to the first period, which waits
 for the ordinary opening-success gate before starting the Executor (`packages/core/test/plan-opening.test.ts`).
 Direct delivery and `receive(deliverTo)` refuse a Ticket with no period before writing delivery or handover records;
@@ -63,6 +82,9 @@ Stop follows the existing Assignment stop path (`packages/core/test/plan-stop.te
 For an approved plan, `report(ready)` checks every criterion in the Assignment's working directory. Required failures
 return twice, then open a blocking Inbox question. An owner criterion or a check that cannot run keeps completion pending.
 Only met required checks allow the result and its relay to be committed (`plan.test.ts`, including 014/153/213).
+Failure and pending responses carry the unchanged check alongside the criterion and observed details. Failed commands
+include their exit code and output preview; timeouts and launch failures stay pending and retain any partial output.
+The Executor and Inbox use the same feedback text (`plan.test.ts`, `plan-judgement.test.ts`).
 `plan-approval-recovery.test.ts` covers restart before and after plan writes and approval decisions.
 Completion uses the same relay as an ordinary Report, including the latest follow-up's reply destination and structured
 entry metadata (`packages/core/test/plan-completion-routing.test.ts`).

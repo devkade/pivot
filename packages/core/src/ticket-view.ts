@@ -47,7 +47,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     title: titleOf(input.brief),
-    ...(recordDoc?.plan === undefined ? {} : { plan: recordDoc.plan }),
+    ...(recordDoc?.plan === undefined ? {} : { plan: structuredClone(recordDoc.plan) }),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };

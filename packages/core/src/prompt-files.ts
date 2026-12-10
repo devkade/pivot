@@ -7,6 +7,15 @@ export function readPrompt(name: string): string {
   return text.endsWith("\n") ? text.slice(0, -1) : text;
 }
 
+/** Built-in skills are core assets; Main receives their body without choosing or opening a file. */
+export function readSkill(name: string): string {
+  const text = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n([\s\S]*)$/.exec(text);
+  const body = match?.[1]?.trim();
+  if (body === undefined || body === "") throw new Error(`skill ${name}: expected frontmatter and a nonempty body`);
+  return body;
+}
+
 // Named short texts in one file: `## key` starts a section, its text runs to the next heading, trimmed. A repeated or empty
 // section fails at load so a typo never ships as an empty sentence.
 export function parseSections(text: string, name: string): Readonly<Record<string, string>> {

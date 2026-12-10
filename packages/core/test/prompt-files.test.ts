@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { builtinExecutorPrompt, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { CONTINUE_TEXT, NUDGE_TEXT, SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
-import { parseSections, readPrompt, readSections } from "../src/prompt-files.ts";
+import { parseSections, readPrompt, readSections, readSkill } from "../src/prompt-files.ts";
 import * as messages from "../src/messages.ts";
 import { MAIN_PROMPT } from "../src/messages.ts";
 import { createCoreExtensions } from "../src/tools.ts";
@@ -31,7 +31,10 @@ const PINNED = {
   // 16: a plan rule (what it carries, approval on by default, no secret/deploy/delete in a criterion without the person's
   // word, assumptions) and the plan tool for a rejected plan. Scripted plan lifecycle tests cover tool use;
   // live model behaviour has not been measured. The merge preserves dev's link-formatting rule too.
-  main: "d7acbf952327ba94e69fe61c883918affd0fd79e3fe8a907a147b9ff3a3630af",
+  // Main includes the mandatory built-in skill body; prompt and skill bytes are pinned together.
+  // Only the wording was hashed; live model compliance has not been measured.
+  main: "d49fe552067c80ac0bdf5aa51daae7abaae980752c32232c50cd5875b96997a6",
+  planSkill: "22608b74aeddfb50c63894619860ceafec5ba1b8f441af80b697df7f9c62e489",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   executor: "b908c56b8a05aabc437e446f9877a80c93f4101373f7f1bd59697427f611bfce",
@@ -56,9 +59,9 @@ const TOOL_PINS: Record<string, string> = {
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
   // 16: the plan paragraph: what each criterion's check is, approval on/off, and the secrets/deploy/delete rule.
-  create_ticket: "133ea0c9edd72230937b0c142c0cfece7de0bb3c2e5cc7b9c09dfb32e2a8d134",
-  // 16: a replacement plan while approval waits.
-  plan: "d58a4008966de25e2421b41e56eec99e357e71ddd74c04d640fec4c7e0f76d60",
+  // The plan entry points refer to the mandatory skill instead of keeping their own planning policy.
+  create_ticket: "3229da266169266d9cc993e0d0dd19957e104b650035d9f7321d1ab97e960065",
+  plan: "cb3f892b2a33a094a5d82fb49544999e3add394944e4787211ad5efb90adb932",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "b16d514517678d249ad9be52acf21f46acc51bbb0326938bc4706afb9e9fb985",
@@ -81,6 +84,7 @@ const TOOL_PINS: Record<string, string> = {
 
 test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
+  assert.equal(sha(readSkill("pivot-plan")), PINNED.planSkill);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
   assert.equal(sha(readPrompt("coding-tools.md")), PINNED.codingTools);

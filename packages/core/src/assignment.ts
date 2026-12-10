@@ -1,7 +1,7 @@
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { Assignment } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { finishReservation, reserveSession, type SessionLimit } from "./executor-sessions.ts";
@@ -11,14 +11,19 @@ import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
-export function assignmentOf(input: TicketInput): Assignment {
+export async function assignmentOf(runtime: Runtime, input: TicketInput): Promise<Assignment> {
   const resume = input.resume;
   const reason = input.retry ? "retry" : resume ? "resume" : "start";
+  const brief = input.retry?.text ?? resume?.text ?? input.brief;
+  const plan = (await runtime.harness.snapshot(TicketRecordDoc, input.ticketId, CTX))?.plan;
+  const approved = plan?.state === "approved"
+    ? JSON.stringify({ goal: plan.goal, deliverables: plan.deliverables, nonGoals: plan.nonGoals, criteria: plan.criteria, stop: plan.stop, assumptions: plan.assumptions }, null, 2)
+    : undefined;
   return {
     ticketId: input.ticketId,
     number: input.base + 1,
     reason,
-    brief: input.retry?.text ?? resume?.text ?? input.brief,
+    brief: approved === undefined ? brief : `${brief}\n\nApproved plan:\n${approved}`,
     ...(reason === "start" ? {} : { firstBrief: input.brief }),
   };
 }
@@ -96,6 +101,7 @@ export async function startAssignment(
     if ((await compactBeforeRetry(runtime, input, onError)) === "stop") return;
     if (await startBlocked(runtime, input.ticketId)) return;
   }
+  const assignment = await assignmentOf(runtime, input);
   const session = await reserveSession(runtime, executor, input.ticketId);
   if (session.kind === "full") return reportSessionLimit(runtime, input.ticketId, executor);
   await runtime.failpoint("ticket.after-session-admission");
@@ -107,7 +113,7 @@ export async function startAssignment(
   try {
     const context = executorContextFor(runtime, input, lane);
     runtime.spans.open(input.ticketId, { ticketId: input.ticketId, startThread: input.startThread });
-    await executor.extension.start(assignmentOf(input), context);
+    await executor.extension.start(assignment, context);
   } catch (error) {
     return reportStartFailure(runtime, input.ticketId, session.reserved, error, onError);
   }

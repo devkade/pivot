@@ -21,7 +21,7 @@ import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { ticketJobRunning } from "./jobs.ts";
 import { recoverCompactions } from "./manual-compaction.ts";
-import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
+import { appendPrompt, MAIN_PROMPT, PLAN_INSTRUCTIONS } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
 import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
@@ -118,7 +118,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (Object.keys(change).length > 0) await root.configure(change, CTX);
   }
 
-  const mainPromptText = (): string => appendPrompt(options.mainPrompt ?? MAIN_PROMPT, options.mainPromptSuffix);
+  const mainCorePrompt = options.mainPrompt === undefined ? MAIN_PROMPT : appendPrompt(options.mainPrompt, PLAN_INSTRUCTIONS);
+  const mainPromptText = (): string => appendPrompt(mainCorePrompt, options.mainPromptSuffix);
 
   // Writes Main's instructions only when the composed text differs from the stored one, so a reload that changes
   // nothing writes nothing. Durable applies `agent` only when it creates the conversation, so this is the one way an

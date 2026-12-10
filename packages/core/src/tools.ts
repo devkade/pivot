@@ -2,7 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, lit, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -28,6 +28,7 @@ import { reportPictureSchema } from "./report-picture-schema.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
 import { checkReportParts } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
+import { formatPlanFeedback } from "./plan-feedback.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
@@ -142,6 +143,10 @@ const PLAN_SCHEMA = obj({
         reason: opt(str({ description: "owner: why a command cannot check this; a person answers in the Inbox" })),
       }),
       required: opt(bool({ description: "Whether completion needs it; default true" })),
+      source: opt(union([
+        obj({ kind: lit("request"), quote: str({ minLength: 1, description: "The complete exact original condition, including order, qualifiers and exceptions" }) }),
+        obj({ kind: lit("context"), ref: str({ minLength: 1, description: "The collected input or context this added condition comes from" }), reason: str({ minLength: 1, description: "Why achieving the goal needs this additional condition" }) }),
+      ], { description: "Distinguish every quoted request condition from conditions added from collected context" })),
     }),
     { description: "How completion is judged; at least one, each with its check" },
   ),
@@ -388,7 +393,7 @@ const PLAN_SCHEMA = obj({
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
         if (result.result === "rejected") {
-          const unmet = result.unmet.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+          const unmet = formatPlanFeedback(result.unmet);
           return text(
             result.retry === "escalated"
               ? `report rejected: the ticket is open in the Inbox (question ${result.question}) because the required checks failed again: ${unmet}; wait for the person's answer before reporting ready again`
@@ -396,7 +401,7 @@ const PLAN_SCHEMA = obj({
           );
         }
         if (result.result === "held") {
-          const awaiting = result.awaiting.map((item) => `${item.id} (${item.text}): ${item.detail}`).join("; ");
+          const awaiting = formatPlanFeedback(result.awaiting);
           return text(`report held: the ticket is not complete because required criteria could not be judged — ${awaiting}. A person decides in the Inbox; do not report ready again until they do`);
         }
         const view = await runtime.api.read({ kind: "ticket", ticketId });

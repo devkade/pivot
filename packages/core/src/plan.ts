@@ -98,6 +98,24 @@ function checkOf(kind: string, check: PlanCheckInput | undefined, where: string)
   }
 }
 
+function sourceOf(input: unknown, where: string): NonNullable<PlanCriterion["source"]> {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) refuse(`${where}: source must be an object`);
+  if (!("kind" in input)) refuse(`${where}: source.kind must be request or context`);
+  if (input.kind === "request") {
+    if (Object.keys(input).some((key) => key !== "kind" && key !== "quote")) refuse(`${where}: request source only accepts kind and quote`);
+    if (!("quote" in input) || typeof input.quote !== "string") refuse(`${where}: source.quote must be a string`);
+    filled(input.quote, `${where}: source.quote`);
+    return { kind: "request", quote: input.quote };
+  }
+  if (input.kind === "context") {
+    if (Object.keys(input).some((key) => key !== "kind" && key !== "ref" && key !== "reason")) refuse(`${where}: context source only accepts kind, ref and reason`);
+    if (!("ref" in input) || typeof input.ref !== "string") refuse(`${where}: source.ref must be a string`);
+    if (!("reason" in input) || typeof input.reason !== "string") refuse(`${where}: source.reason must be a string`);
+    return { kind: "context", ref: filled(input.ref, `${where}: source.ref`), reason: filled(input.reason, `${where}: source.reason`) };
+  }
+  return refuse(`${where}: source.kind must be request or context`);
+}
+
 function criterionOf(input: PlanCriterionInput, index: number): PlanCriterion {
   const where = `criteria[${index}]`;
   if (input === null || typeof input !== "object") refuse(`${where} must be an object`);
@@ -105,7 +123,7 @@ function criterionOf(input: PlanCriterionInput, index: number): PlanCriterion {
   const id = filled(input.id, `${where}: id`);
   if (!/^[A-Za-z0-9_-]{1,16}$/.test(id)) refuse(`${where}: id must be 1 to 16 letters, digits, _ or -`);
   const kind = CRITERION_KINDS.includes(input.kind) ? input.kind : refuse(`${where}: kind must be command, artifact or owner, not ${JSON.stringify(input.kind)}`);
-  return { id, statement: filled(input.statement, `${where}: statement`), kind: kind as PlanCriterion["kind"], check: checkOf(kind, input.check, where), required: input.required ?? true };
+  return { id, statement: filled(input.statement, `${where}: statement`), kind: kind as PlanCriterion["kind"], check: checkOf(kind, input.check, where), required: input.required ?? true, ...(input.source === undefined ? {} : { source: sourceOf(input.source, where) }) };
 }
 
 /** The plan as the core stores it, checked: no empty required field, every criterion judged, every path inside the worktree. */
