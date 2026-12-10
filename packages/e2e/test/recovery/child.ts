@@ -425,7 +425,7 @@ async function followedDone(): Promise<boolean> {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: follow.id });
     if (disposition?.kind !== "main-session" || !disposition.delivered.includes(ticketId)) return false;
     const texts = threadBotTexts(follow.channelId) ?? [];
-    if (!texts.includes(followAckFor(ticketId)) || !texts.includes(resultFor(WORLD.file))) return false;
+    if (!texts.includes(followAckFor((await core().read({ kind: "ticket", ticketId }))!.displayId)) || !texts.includes(resultFor(WORLD.file))) return false;
   }
   if ((await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
   return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
@@ -510,7 +510,7 @@ async function stoppedDone(): Promise<boolean> {
     if (ticketId === undefined) return false;
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: stop.id });
     if (disposition?.kind !== "main-session") return false;
-    if (!threadBotTexts(stop.channelId)?.includes(stopConfirmFor(ticketId))) return false;
+    if (!threadBotTexts(stop.channelId)?.includes(stopConfirmFor((await core().read({ kind: "ticket", ticketId }))!.displayId))) return false;
   }
   return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
 }
@@ -639,7 +639,7 @@ async function play(): Promise<void> {
       if (!ask || ticketId === undefined) throw new Error("no Ticket to resume");
       await discord.post(ask.id, FOLLOW_TEXT);
       await until(
-        async () => heldCalled && (threadBotTexts(ask.id) ?? []).includes(followAckFor(ticketId)),
+        async () => heldCalled && (threadBotTexts(ask.id) ?? []).includes(followAckFor((await core().read({ kind: "ticket", ticketId }))!.displayId)),
         "the resumed Executor's model call to be held and the follow-up to be acknowledged",
       );
       await discord.post(ask.id, STOP_TEXT);
@@ -771,6 +771,7 @@ async function collect(): Promise<
     }
     tickets.push({
       ticketId,
+      displayId: view.displayId,
       startThread: view.startThread,
       stage: view.stage,
       assignments: view.assignments,

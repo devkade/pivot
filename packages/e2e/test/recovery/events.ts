@@ -45,6 +45,8 @@ export function readEvents(dir: string): ChildEvent[] {
 
 export interface TicketResult {
   readonly ticketId: string;
+  // Relay headers and Main's acknowledgements name this alias; storage and dispositions use ticketId.
+  readonly displayId: string;
   readonly startThread: string;
   readonly stage: string;
   readonly assignments: number;
