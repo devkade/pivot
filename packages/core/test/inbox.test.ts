@@ -67,6 +67,29 @@ test("notes and explicit progress before the first heartbeat never become arriva
   }
 });
 
+test("progress questions retain their Report reference and Inbox marks while ordinary progress does not", TEST_OPTIONS, async () => {
+  for (const payload of [
+    { question: QUESTION },
+    { interview: { questions: [{ text: QUESTION, kind: "choice" as const, options: [{ key: "a", label: "A", result: "Use A" }, { key: "b", label: "B", result: "Use B" }] }] } },
+  ]) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, ticket }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      await pivot.core.report({ ticketId, state: "progress", text: "work continues; please decide", ...payload });
+      const view = await viewOf(pivot, ticketId);
+      assert.equal(view.status, "attention");
+      assert.equal(view.questions?.length, 1);
+      const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+      const report = entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report;
+      assert.ok(report?.interview, "both plain and choice questions expose a structured Interview");
+      const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+      assert.equal(seen.marks[ticketId]?.seen?.seq, view.latestReport?.seq);
+      assert.equal(seen.marks[ticketId]?.handled?.state, "progress", "question Reports remain valid mark targets");
+    });
+  }
+});
+
 test("IN1: a idle Report is handled by opening it, and only a result Report waits for 처리", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {

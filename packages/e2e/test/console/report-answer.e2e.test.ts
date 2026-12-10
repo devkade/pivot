@@ -77,20 +77,21 @@ const ASK = { state: "blocked", text: "공개 자료 142건을 모았습니다. 
 const DOC = ".report-page[data-report-view='report:T1:3']";
 
 /** A console whose T1 asks `questions` in its Report #3, which sits in Main. */
-function asking(questions: readonly Question[]) {
+function asking(questions: readonly Question[], state = "blocked") {
+  const report = { ...ASK, state };
   return startConsole({
     tickets: [
       {
         ticketId: "T1",
         title: "공개 자료 조사",
-        status: "blocked",
+        status: state === "progress" ? "attention" : "blocked",
         updatedAt: AT,
-        latestReport: ASK,
-        questions: questions.map((question) => ({ id: question.id, text: question.text, blocking: true, askedAt: AT })),
+        latestReport: report,
+        questions: questions.map((question) => ({ id: question.id, text: question.text, blocking: state !== "progress", askedAt: AT, reportSeq: report.seq })),
       },
     ],
     entries: {
-      main: [{ id: "r1", at: AT, kind: "report", text: `[report ticket T1] state: blocked\n${ASK.text}`, report: { ...ASK, ticketId: "T1", interview: interviewOf(questions) } }],
+      main: [{ id: "r1", at: AT, kind: "report", text: `[report ticket T1] state: ${state}\n${ASK.text}`, report: { ...report, ticketId: "T1", interview: interviewOf(questions) } }],
     },
   });
 }
@@ -113,12 +114,15 @@ const viewports: readonly { viewport: Viewport; name: string }[] = [
 ];
 
 for (const { viewport, name } of viewports) {
-  test(`${name}: Inbox question opens its document and its chat composer sends one answer at a time`, async () => {
-    const server = await asking([SCOPE, SINCE]);
+  test(`${name}: progress question opens from Inbox and its chat composer sends one answer at a time`, async () => {
+    const server = await asking([SCOPE, SINCE], "progress");
     try {
-      const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, viewport);
+      const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
+        assert.match((await page.locator('.inbox-band').first().textContent()) ?? "", /정할 것1/);
+        await page.click('.inbox-report[data-inbox-report="T1"]');
         await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
         assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
         assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);

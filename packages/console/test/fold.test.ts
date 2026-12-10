@@ -18,6 +18,16 @@ test("any heartbeat keeps its full text in Main, not an arrival link to a Report
   assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "progress", "notes, explicit and unmarked legacy progress remain Main-only");
 });
 
+test("progress with an Interview keeps its Report link and structured question payload", () => {
+  const interview = { messages: [] };
+  const report = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };
+  const row = buildRows([entry({ id: "question", kind: "report", report })]).rows[0]!;
+  assert.equal(row.kind, "report");
+  assert.equal(row.reportSeq, 8);
+  assert.equal(row.reportReceivedAt, 100);
+  assert.equal(row.reportInterview, interview.messages);
+});
+
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
   entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nand the preview window" }),
