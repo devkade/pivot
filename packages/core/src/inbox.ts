@@ -65,7 +65,7 @@ function checked(action: InboxAction): InboxAction {
     case "seen":
       return action;
     case "handle":
-      if (action.how !== "explicit" && action.how !== "reply") throw invalid('how must be "explicit" or "reply"');
+      if (action.how !== "read" && action.how !== "explicit" && action.how !== "reply") throw invalid('how must be "read", "explicit" or "reply"');
       return action;
     case "unhandle":
     case "unread":

@@ -56,7 +56,7 @@ const answerText = (entry: InterviewDraftEntry | undefined): string => {
  * The questions this card can still answer: open in the Ticket and not closed by an answer it already sent. A question
  * closed elsewhere stays closed here, whether or not this card holds a draft for it.
  */
-function openQuestions(surface: Surface, open: ReadonlySet<string> | undefined, answered: ReadonlySet<string>): SurfaceComponent[] {
+export function openQuestions(surface: Surface, open: ReadonlySet<string> | undefined, answered: ReadonlySet<string>): SurfaceComponent[] {
   return [...surface.components.values()].filter((component) => {
     if (component.component !== "Question") return false;
     const id = asText(component.questionId);

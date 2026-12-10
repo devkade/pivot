@@ -1,11 +1,11 @@
 // The desktop body's tabs as plain values: which views are open as tabs, in what order, and which one a close or an
-// arrow key lands on. No DOM; the desktop shell draws what these return. Main is never a tab: it lives in its own
-// sidebar, so a route that names Main opens no tab. The job list is one, opened from the sidebar footer.
+// arrow key lands on. No DOM; the desktop shell draws what these return. Opening Main opens no tab: it lives in its own
+// sidebar, and only `openMainTab` adds its linked centre tab. The job list and a new tab are tabs like any other.
 
 import { sameView } from "./store.ts";
 import type { View } from "./types.ts";
 
-/** `tabs` with `view` open: unchanged when it already has a tab (opening it again focuses that tab), else appended. */
+/** `tabs` with `view` open: unchanged when it already has a tab (opening it again focuses that tab) or is Main, else appended. */
 export function withTab(tabs: readonly View[], view: View): readonly View[] {
   if (view.kind === "main" || tabs.some((tab) => sameView(tab, view))) return tabs;
   return [...tabs, view];

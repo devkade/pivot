@@ -2,13 +2,15 @@
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
 /**
- * The views a person can open: Main, All, one Ticket, the job list as a body tab, or one accepted Report as its own
- * document. A Report is named by its Ticket and its place in that Ticket's count, which the core never repeats.
+ * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
+ * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its
+ * place in that Ticket's count, which the core never repeats.
  */
 export type View =
   | { readonly kind: "main" }
   | { readonly kind: "all" }
   | { readonly kind: "jobs" }
+  | { readonly kind: "new" }
   | { readonly kind: "ticket"; readonly id: string }
   | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
 

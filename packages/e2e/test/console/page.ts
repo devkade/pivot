@@ -106,7 +106,7 @@ type FakeMark = {
 };
 type FakeInboxAction =
   | { kind: "seen"; ticketId: string; report?: FakeReportRef }
-  | { kind: "handle"; ticketId: string; how: "explicit" | "reply"; report?: FakeReportRef }
+  | { kind: "handle"; ticketId: string; how: "read" | "explicit" | "reply"; report?: FakeReportRef }
   | { kind: "unhandle" | "unread"; ticketId: string }
   | { kind: "aside" | "unaside"; ticketId: string; questionId: string };
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };

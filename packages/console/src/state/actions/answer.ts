@@ -11,14 +11,17 @@ export interface InterviewAnswer {
   readonly text: string;
 }
 
+/** Answers one Interview and re-reads the Tickets, so its questions leave every open list. */
+export async function answerInterview(ctx: Context, ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string): Promise<void> {
+  await ctx.client.post("/api/answer", { ticketId, answers, clientMessageId });
+  await refreshTickets(ctx);
+}
+
 export function answerActions(ctx: Context) {
   return {
     /** A new retry key for one Interview card submission (the page's own id for a sent request). */
     newAnswerId: (): string => ctx.randomId(),
     /** Answers one Interview card and re-reads the Tickets, so its questions leave every open list. */
-    async answerInterview(ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string): Promise<void> {
-      await ctx.client.post("/api/answer", { ticketId, answers, clientMessageId });
-      await refreshTickets(ctx);
-    },
+    answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string): Promise<void> => answerInterview(ctx, ticketId, answers, clientMessageId),
   };
 }

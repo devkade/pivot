@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
-import { JOBS, MAIN } from "../state/store.ts";
+import { JOBS } from "../state/store.ts";
 import { modKey } from "./shortcuts.ts";
 
 type PaletteItem = {
@@ -32,15 +32,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   // The frame's actions, named as they are on screen. A label reads the state it would change.
   const items: PaletteItem[] = [
     { id: "inbox", group: "Workspace", label: "Inbox 열기", run: () => actions.openInbox() },
-    {
-      id: "main",
-      group: "Workspace",
-      label: "Main 열기",
-      run: () => {
-        actions.open(MAIN);
-        actions.setMainWide(true);
-      },
-    },
+    { id: "main", group: "Workspace", label: "Main 열기", run: () => actions.openMainTab() },
     { id: "new-workspace", group: "Workspace", label: "새 Workspace…", run: () => actions.setWorkspaceOpen(true) },
     {
       id: "fold-inbox",

@@ -53,11 +53,10 @@ export async function boot({ store, actions }: Console): Promise<void> {
   history.replaceState({ visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);
 
-  // With no route named, the Inbox is the first screen: Main docked on the desktop, full screen on the phone.
+  // With no route named, Main is the first screen: in its sidebar beside a new tab on the desktop, its drawer's button
+  // on the phone.
   const named = parseRoute(location.hash);
-  const first = firstScreen(named === undefined ? undefined : await actions.resolve(named));
-  if (first.mainWide) actions.setMainWide(true);
-  actions.open(first.view);
+  actions.open(firstScreen(named === undefined ? undefined : await actions.resolve(named)));
   writeRoute(false);
   store.on("view", () => writeRoute(true));
   const followHash = hashFollower({

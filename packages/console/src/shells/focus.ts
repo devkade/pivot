@@ -1,14 +1,17 @@
+// Where the page's own focus moves go in each shell: the skip link's content, and the composer an overlay hands focus
+// back to when the control that opened it is gone.
+
 import type { State } from "../state/store.ts";
 
 type ShellKind = "desktop" | "phone";
 
-export function contentOf(kind: ShellKind, state: State): HTMLElement | null {
-  if (kind === "phone") return document.querySelector(".phone-screens");
-  return document.querySelector(state.mainWide && !state.mainHidden ? ".mainbar" : ".body");
+export function contentOf(kind: ShellKind, _state: State): HTMLElement | null {
+  return document.querySelector(kind === "phone" ? ".phone-item" : ".body");
 }
 
+/** The centre's composer when its open tab has one (a new tab, the job list and a question have none), else Main's. */
 export function inputOf(kind: ShellKind, state: State): HTMLElement | null {
-  if (kind === "phone") return document.querySelector(".phone .composer-input");
-  const region = state.view.kind === "main" || state.mainWide ? ".mainbar" : ".body";
-  return document.querySelector(`${region} .composer-input`);
+  const centre = document.querySelector<HTMLElement>(`${kind === "phone" ? ".phone-item" : ".body"} .composer-input`);
+  if (centre !== null || kind === "phone" || state.mainHidden) return centre;
+  return document.querySelector(".mainbar .composer-input");
 }

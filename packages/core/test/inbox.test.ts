@@ -145,6 +145,26 @@ test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while
   });
 });
 
+test("IN5b: 확인함 handles a result Report quietly: nothing goes to Main or the Executor", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "ready", text: "the work is done" }) : undefined));
+  await withAttention({ exec }, async (world) => {
+    const { pivot, executor, telemetry, main } = world;
+    const { ticketId } = await world.ticket();
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete");
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    const mainCalls = main.calls.length;
+
+    const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "read" });
+    assert.equal(handled.marks[ticketId]?.handled?.how, "read", "the result Report left the list");
+    assert.equal(handled.marks[ticketId]?.seen?.seq, 1, "and counts as read");
+
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
+    assert.equal(main.calls.length, mainCalls, "Main made no turn for a note");
+    assert.deepEqual((await pivot.probe.mainMessages()).filter((message) => message.role === "user" && message.text.includes("[inbox]")), [], "Main was told nothing");
+    assert.equal(executor.deliveries.length, 0, "the Executor was handed nothing");
+  });
+});
+
 test("IN6: opening the upgraded store marks the backlog handled once, and later Reports start unhandled", TEST_OPTIONS, async () => {
   const base = new MemoryStorage();
   const storage = shield(base);

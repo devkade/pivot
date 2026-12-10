@@ -471,16 +471,17 @@ export interface InboxMarks {
 }
 
 /**
- * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the explicit
- * 처리; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh again (and returns an
- * auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
+ * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the person's own
+ * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
+ * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
+ * again (and returns an auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
  * idempotent, and `report` names the Report the page showed: a page whose Report is no longer the newest one changes
  * nothing, so a stale write never marks a Report the person did not see.
  * @slice S12
  */
 export type InboxAction =
   | { readonly kind: "seen"; readonly ticketId: TicketId; readonly report?: InboxReportRef }
-  | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "explicit" | "reply"; readonly report?: InboxReportRef }
+  | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "read" | "explicit" | "reply"; readonly report?: InboxReportRef }
   | { readonly kind: "unhandle"; readonly ticketId: TicketId }
   | { readonly kind: "unread"; readonly ticketId: TicketId }
   | { readonly kind: "aside"; readonly ticketId: TicketId; readonly questionId: string }

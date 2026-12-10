@@ -7,19 +7,6 @@ import { connectionWords, healthSummary } from "../state/status.ts";
 import { MAIN, sameView, viewKey } from "../state/store.ts";
 import { updateChip } from "../state/update.ts";
 
-/** The instance and its home, so a dev page is never mistaken for prod. */
-export function Identity() {
-  const { state } = useStore("access");
-  const identity = state.access?.identity;
-  const nonDefault = identity !== undefined && !identity.defaultHome;
-  return (
-    <div className={cx("identity flex flex-col gap-0 border-b border-solid px-3 pt-3 pb-2", nonDefault ? "non-default-home border-warn" : "border-hair")}>
-      <span className={cx("identity-instance text-sm font-semibold", nonDefault && "text-warn")}>{identity?.instance ?? ""}</span>
-      <span className="identity-home truncate font-mono text-xs leading-auto text-mute">{identity?.home ?? ""}</span>
-    </div>
-  );
-}
-
 /**
  * The update chip: how far this checkout is behind its origin, and what an update would need afterwards. Read-only, so
  * nothing here pulls, installs or restarts, and absent where the check is off or a host is too old to answer, leaving
@@ -159,10 +146,10 @@ export function Health() {
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: A summary is the disclosure's own keyboard-operable control; this only follows its native toggle. */}
       <summary
-        className={cx("health-summary cursor-pointer list-none truncate [&::-webkit-details-marker]:hidden", (words.attention || state.health.failed) && "text-warn")}
+        className={cx("health-summary flex min-h-(--target) cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden", (words.attention || state.health.failed) && "text-warn")}
         onClick={() => setOpen(!open)}
       >
-        {words.label}
+        <span className="min-w-0 truncate">{words.label}</span>
       </summary>
       <ul ref={list} className="health-list fixed z-20 m-0 max-h-[50vh] max-w-[min(640px,calc(100vw-32px))] list-none overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)]">
         {words.entries.map((entry) => (

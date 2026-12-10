@@ -25,9 +25,9 @@ function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
     const toggle = popover && document.querySelector<HTMLElement>(`#app [aria-controls="${CSS.escape(popover.id)}"]`);
     actions.setPicker(state.view, undefined);
     toggle?.focus();
-  } else if (state.phoneList && document.getElementById("app")?.dataset.shell === "phone") {
+  } else if (state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone") {
     event.preventDefault();
-    actions.setPhoneList(false);
+    actions.setDrawer(undefined);
   }
 }
 
@@ -117,13 +117,9 @@ function focusable(node: HTMLElement | null | undefined): node is HTMLElement {
 // The action that closed an overlay can hide the control it would have returned to: hiding Main from the palette
 // takes the Main composer with it. Resolve the fallback against the layout that is visible now.
 function fallbackFocus(kind: "desktop" | "phone", state: State): HTMLElement | null {
-  if (kind === "phone" && state.phoneList) {
-    const search = document.querySelector<HTMLElement>(".phone-search");
-    if (focusable(search)) return search;
-  }
   const input = inputOf(kind, state);
   if (focusable(input)) return input;
-  const control = document.querySelector<HTMLElement>(kind === "desktop" ? ".frame .toggle-main" : ".frame .phone-list-toggle");
+  const control = document.querySelector<HTMLElement>(kind === "desktop" ? ".frame .toggle-main" : ".frame .drawer-left-toggle");
   return focusable(control) ? control : null;
 }
 
@@ -186,11 +182,13 @@ export function App() {
         {kind === "phone" ? <Phone /> : <Desktop />}
       </div>
       {state.settingsOpen && <SettingsPage />}
-      <div
-        className="status-line fixed bottom-0 left-1/2 z-60 flex h-7 max-w-[min(512px,calc(100vw-32px))] items-center overflow-hidden bg-chrome px-3 text-xs text-ellipsis whitespace-nowrap text-ink [transform:translateX(-50%)] empty:h-0 empty:p-0 peer-data-[shell=phone]:top-[calc(48px+env(safe-area-inset-top))] peer-data-[shell=phone]:right-0 peer-data-[shell=phone]:bottom-auto peer-data-[shell=phone]:left-0 peer-data-[shell=phone]:h-auto peer-data-[shell=phone]:min-h-8 peer-data-[shell=phone]:max-w-none peer-data-[shell=phone]:border-b peer-data-[shell=phone]:border-hair peer-data-[shell=phone]:transform-none peer-data-[shell=phone]:empty:min-h-0 peer-data-[shell=phone]:empty:border-0"
-        role="status"
-      >
-        {state.status}
+      {/* v29p's toast: the line fades after a few seconds, but its text stays in the live region until the next one. */}
+      <div className="status-line pointer-events-none fixed top-21 left-1/2 z-70 flex max-w-[calc(100vw-24px)] justify-center [transform:translateX(-50%)] peer-data-[shell=phone]:top-38" role="status">
+        {state.status === "" ? null : (
+          <span key={state.status} className="toast-text animate-toast rounded-[10px] bg-page px-4 py-2 text-center text-sm text-ink shadow-[0_0_0_1px_var(--soft),0_12px_32px_-8px_rgb(0_0_0/0.45)]">
+            {state.status}
+          </span>
+        )}
       </div>
       <CommandPalette
         shell={kind}

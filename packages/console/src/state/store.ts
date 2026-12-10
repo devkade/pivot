@@ -9,6 +9,7 @@ import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 export const MAIN: View = Object.freeze({ kind: "main" });
 export const ALL: View = Object.freeze({ kind: "all" });
 export const JOBS: View = Object.freeze({ kind: "jobs" });
+export const NEW: View = Object.freeze({ kind: "new" });
 export const viewKey = (view: View): string =>
   view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
 /** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
@@ -16,6 +17,7 @@ export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "main") return MAIN;
   if (key === "all") return ALL;
   if (key === "jobs") return JOBS;
+  if (key === "new") return NEW;
   if (typeof key !== "string") return undefined;
   if (key.startsWith("ticket:") && key.length > "ticket:".length) return { kind: "ticket", id: key.slice("ticket:".length) };
   const report = /^report:(.+):(\d+)$/.exec(key);
@@ -32,16 +34,21 @@ const FINISHED = new Set(["completed", "dropped", "stopped", "faulted", "failed"
 /** The Tickets the All view follows: everything not finished. */
 export const openTickets = (tickets: readonly Ticket[]): Ticket[] => tickets.filter((ticket) => !FINISHED.has(ticket.status));
 
+/** What the left sidebar lists (v29p): the Inbox's bands, or every Ticket. */
+export type LeftView = "inbox" | "tickets";
+
+/** The phone's drawer over the open view: the left sidebar, Main's, or none. */
+export type Drawer = "left" | "right" | undefined;
+
 /** What the person chose on an earlier visit, read from storage by the caller. */
 export interface SavedChoices {
   readonly tabs?: readonly View[];
   readonly theme?: Theme;
   readonly finishedOpen?: boolean;
   readonly mainHidden?: boolean;
-  readonly listHidden?: boolean;
+  readonly leftView?: LeftView;
   readonly sidebarHidden?: boolean;
   readonly sidebarWidth?: number;
-  readonly inboxWidth?: number;
   readonly mainWidth?: number;
 }
 
@@ -56,7 +63,8 @@ export interface ReportRef {
 export interface State {
   // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
   view: View;
-  // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
+  // The views open as body tabs on the desktop, in their order. Main is one only when a person opens it in the centre
+  // (v29p's linked Main tab); it lives in its own sidebar either way. Kept between visits, without Main.
   tabs: readonly View[];
   // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
   // a fresh open has no job tab.
@@ -106,12 +114,12 @@ export interface State {
   finishedPages: number;
   // The page's appearance: follow the system, or hold light or dark. Kept between visits.
   theme: Theme;
-  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the Workspace sidebar collapsed, and the side
-  // the Workspace sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
+  // The desktop frame (v29p): Main's sidebar hidden, Main's sidebar widened (넓게), the left sidebar collapsed, and what
+  // the left sidebar lists. The phone shows both sidebars as drawers and ignores the first three.
   mainHidden: boolean;
   mainWide: boolean;
-  // The Inbox list folded to its 40 px rail. Kept between visits, like the sidebar's own choice.
-  listHidden: boolean;
+  // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
+  leftView: LeftView;
   // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
   // durable there, not here, so the phone and the desktop read one list.
   inbox: InboxMarks;
@@ -129,16 +137,16 @@ export interface State {
   // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
   // the last tab.
   inboxView: View | undefined;
-  // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.
-  phoneList: boolean;
-  // What the mounted shell actually shows of the Inbox list: the wide pane, the narrow overlay, the phone list.
+  // The phone: the drawer laid over the open view, the left one (the Inbox and the Tickets) or the right one (Main).
+  // Not kept: opening anything closes it.
+  drawer: Drawer;
+  // What the mounted shell actually shows of the Inbox list: the left sidebar on its Inbox, or the phone's left drawer.
   // Reported by the shell, read by the palette's list label.
   inboxListShown: boolean;
   sidebarHidden: boolean;
-  // How wide each adjustable desktop column is, in px: the Workspace sidebar, the Inbox list and Main. Kept between
-  // visits; the shell fits them to the window (widths.ts), so a saved width never squeezes the body away.
+  // How wide each adjustable desktop column is, in px: the left sidebar and Main. Kept between visits; the shell fits
+  // them to the window (widths.ts), so a saved width never squeezes the body away.
   sidebarWidth: number;
-  inboxWidth: number;
   mainWidth: number;
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
@@ -154,6 +162,8 @@ export interface State {
   status: string;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
+  // How many follow-up requests this page sent Main from a Report's document; Main's head counts them (v29p). Not kept.
+  followUps: number;
 }
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
@@ -189,18 +199,17 @@ export function initialState(saved: SavedChoices = {}): State {
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
     mainHidden: saved.mainHidden === true,
     mainWide: false,
-    listHidden: saved.listHidden === true,
+    leftView: saved.leftView === "tickets" ? "tickets" : "inbox",
     inbox: { marks: {}, asOf: 0 },
     inboxRead: { failed: false, readAt: undefined },
     replyTarget: undefined,
     reportFocus: undefined,
     visit: { at: 0, last: 0 },
     inboxView: undefined,
-    phoneList: false,
+    drawer: undefined,
     inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
-    inboxWidth: clampWidth("inbox", saved.inboxWidth ?? PANE_DEFAULT.inbox),
     mainWidth: clampWidth("main", saved.mainWidth ?? PANE_DEFAULT.main),
     query: "",
     paletteOpen: false,
@@ -209,6 +218,7 @@ export function initialState(saved: SavedChoices = {}): State {
     pictureOpen: false,
     status: "",
     echoes: new Map(),
+    followUps: 0,
   };
 }
 
@@ -216,11 +226,13 @@ export function initialState(saved: SavedChoices = {}): State {
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
- * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `echo` (viewKey).
+ * `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `echo` (viewKey),
+ * `follow-ups`.
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "echo";
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "echo"
+  | "follow-ups";
 
 export interface Store {
   readonly state: State;

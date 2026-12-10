@@ -95,10 +95,14 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
-    // lands in Main.
+    // lands in Main, whose head counts the follow-ups this page sent.
     store.emit("sent", key);
-    if (view.kind === "report") store.emit("sent", viewKey(MAIN));
-    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
+    if (view.kind === "report") {
+      state.followUps += 1;
+      store.emit("sent", viewKey(MAIN));
+      store.emit("follow-ups");
+    }
+    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함 · 보고 처리됨" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
     if (resumed) void refreshTickets(ctx);
     return true;
   } catch (error) {
@@ -111,7 +115,7 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
 }
 
 async function loadOlder(ctx: Context, view: View): Promise<void> {
-  if (view.kind === "all" || view.kind === "report") return;
+  if (view.kind === "all" || view.kind === "report" || view.kind === "jobs" || view.kind === "new") return;
   const conversation = conversationIn(ctx.state, view);
   if (conversation.exhausted) return;
   const before = conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : "";

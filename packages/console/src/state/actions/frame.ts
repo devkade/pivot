@@ -2,13 +2,13 @@
 // writes the store and emits the topic that changed.
 
 import { formatRoute } from "../route.ts";
-import { MAIN, sameView, viewKey } from "../store.ts";
+import { type Drawer, type LeftView, MAIN, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { Theme, View } from "../types.ts";
 import { clampWidth, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, INBOX_HIDDEN_KEY, INBOX_WIDTH_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
@@ -18,23 +18,29 @@ function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit
 }
 
 // One of the desktop frame's on/off choices, kept for the next visit.
-function setFrame({ state, storage, store }: Context, field: "listHidden" | "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
+function setFrame({ state, storage, store }: Context, field: "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
   if (state[field] === on) return;
   state[field] = on;
   storage.setItem(key, on ? "1" : "0");
   store.emit("frame");
 }
 
-// A frame field not kept between visits (Main enlarged, the phone's list): a fresh open starts without it, and only
-// `firstScreen` enlarges Main.
-function setUnsaved({ state, store }: Context, field: "mainWide" | "phoneList", on: boolean): void {
-  if (state[field] === on) return;
-  state[field] = on;
+// Main's sidebar widened (넓게): a choice for this visit only, as v29p's is.
+function setWide({ state, store }: Context, on: boolean): void {
+  if (state.mainWide === on) return;
+  state.mainWide = on;
   store.emit("frame");
 }
 
-const WIDTH_FIELD = { sidebar: "sidebarWidth", inbox: "inboxWidth", main: "mainWidth" } as const;
-const WIDTH_KEY = { sidebar: SIDEBAR_WIDTH_KEY, inbox: INBOX_WIDTH_KEY, main: MAIN_WIDTH_KEY } as const;
+// The phone's drawer: not kept, and opening anything closes it.
+function setDrawer({ state, store }: Context, drawer: Drawer): void {
+  if (state.drawer === drawer) return;
+  state.drawer = drawer;
+  store.emit("frame");
+}
+
+const WIDTH_FIELD = { sidebar: "sidebarWidth", main: "mainWidth" } as const;
+const WIDTH_KEY = { sidebar: SIDEBAR_WIDTH_KEY, main: MAIN_WIDTH_KEY } as const;
 
 // How wide one of the desktop's adjustable columns is: kept between the pane's bounds (widths.ts) and saved, so the next
 // visit opens the way this one was left.
@@ -50,12 +56,12 @@ function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
 /** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
 export function showMain(ctx: Context): void {
   setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-  setUnsaved(ctx, "mainWide", false);
 }
 
 /**
- * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket, All or a Report also opens as
- * a body tab (or focuses the tab it has); Main opens in its own sidebar, which opening it shows.
+ * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket, All, a Report, the job list
+ * or a new tab also opens as a body tab (or focuses the tab it has); Main opens in its own sidebar, which opening it
+ * shows, and in the centre only when its linked tab is open (`openMainTab`).
  */
 export function open(ctx: Context, view: View): void {
   const { state, store } = ctx;
@@ -64,16 +70,14 @@ export function open(ctx: Context, view: View): void {
   // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
   if (view.kind !== "main") state.replyTarget = undefined;
   if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-  // A tab opened from an enlarged Main (a Ticket link, say) has to show: Main goes back to its sidebar.
-  else setUnsaved(ctx, "mainWide", false);
-  // Opening anything on the phone closes the list over it, so what was opened is what shows.
-  setUnsaved(ctx, "phoneList", false);
+  // Opening anything on the phone closes the drawer over it, so what was opened is what shows.
+  setDrawer(ctx, undefined);
   // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
   if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
   if (sameView(view, state.view)) return;
   state.view = view;
   // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
-  if (view.kind !== "main" && view.kind !== "jobs") state.inboxView = view;
+  if (view.kind !== "main" && view.kind !== "jobs" && view.kind !== "new") state.inboxView = view;
   setTabs(ctx, withTab(state.tabs, view));
   // A view opens as it did the first time: its composer sends to its default, with no error left from before.
   state.targets.delete(viewKey(view));
@@ -84,6 +88,17 @@ export function open(ctx: Context, view: View): void {
   if (picker) store.emit("picker");
   // The status line never speaks of a view that is no longer in front.
   if (state.status !== "") announce(ctx, "");
+}
+
+/**
+ * Opens Main in the centre too (v29p's linked Main tab: the left sidebar's Main row, Main's ⤢, a Report's
+ * `Main 대화로`). The same conversation stays in Main's sidebar.
+ */
+export function openMainTab(ctx: Context): void {
+  const { state, store } = ctx;
+  if (!state.tabs.some((tab) => tab.kind === "main")) setTabs(ctx, [...state.tabs, MAIN]);
+  if (state.view.kind === "main") store.emit("view");
+  else open(ctx, MAIN);
 }
 
 export function frameActions(ctx: Context) {
@@ -101,24 +116,32 @@ export function frameActions(ctx: Context) {
     closeTab: (view: View): void => {
       const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
       const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
+      const shown = state.tabs.some((tab) => sameView(tab, state.view)) ? state.view : undefined;
       const next = back === undefined
-        ? closeTabIn(state.tabs, state.view.kind === "main" ? undefined : state.view, view)
+        ? closeTabIn(state.tabs, shown, view)
         : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
       if (next.tabs === state.tabs) return;
       if (view.kind === "jobs") state.jobsReturnTo = undefined;
       // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
       setTabs(ctx, next.tabs, false);
       if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
+      // Closing the linked Main tab while Main is the open view leaves Main in its sidebar and the centre empty.
+      else store.emit("view");
       store.emit("tabs");
     },
-    // Only a person can enlarge Main. It preserves the body's tabs, drafts, and reading positions. Shrinking Main
-    // restores its sidebar without changing the open tab.
+    openMainTab: () => openMainTab(ctx),
+    /** Widens Main's sidebar (넓게) or puts it back (기본). Not kept between visits. */
     setMainWide: (wide: boolean): void => {
       if (wide) setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-      setUnsaved(ctx, "mainWide", wide);
+      setWide(ctx, wide);
     },
-    /** Folds the Inbox list to its rail, or unfolds it (the pane's header button, the rail, `]`, the handle's double-click). */
-    setListHidden: (hidden: boolean) => setFrame(ctx, "listHidden", INBOX_HIDDEN_KEY, hidden),
+    /** What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits. */
+    setLeftView: (view: LeftView): void => {
+      if (state.leftView === view) return;
+      state.leftView = view;
+      ctx.storage.setItem(LEFT_VIEW_KEY, view);
+      store.emit("frame");
+    },
     /** The mounted shell reports what it actually shows of the Inbox list, so the palette's label matches the pane. */
     setInboxListShown: (shown: boolean): void => {
       if (state.inboxListShown === shown) return;
@@ -126,34 +149,30 @@ export function frameActions(ctx: Context) {
       store.emit("inbox-shown");
     },
     /**
-     * Folds or unfolds the Inbox list through the mounted shell: a wide desktop saves its rail, a narrow one toggles
-     * its overlay, and the phone the list over the conversation. The palette's row runs this, not `setListHidden`.
+     * Shows or hides the Inbox list through the mounted shell: the desktop's left sidebar on its Inbox, the phone's left
+     * drawer. The palette's row and `]` run this.
      */
     toggleInboxList: (): void => {
       store.emit("inbox-list");
     },
     /**
-     * The Inbox workspace, from any entry point: Main goes back to its column, the Ticket it had open comes back, and
-     * the shell opens its narrow overlay. Emits `inbox` every time, even when nothing else changed, so `]`, the
-     * header, the rail, the sidebar and the palette all end in the same place.
+     * The Inbox, from any entry point: the left sidebar lists it again, and the shell shows that sidebar (the phone opens
+     * its drawer). Emits `inbox` every time, so `]`, the sidebar and the palette all end in the same place.
      */
     openInbox: (): void => {
-      if (state.mainWide) setUnsaved(ctx, "mainWide", false);
-      if (state.view.kind === "main") {
-        // The remembered view only counts while its tab is still open: a Ticket the person closed stays closed.
-        const remembered = state.inboxView;
-        const back = remembered !== undefined && state.tabs.some((tab) => viewKey(tab) === viewKey(remembered)) ? remembered : state.tabs.at(-1);
-        if (back !== undefined) open(ctx, back);
+      if (state.leftView !== "inbox") {
+        state.leftView = "inbox";
+        ctx.storage.setItem(LEFT_VIEW_KEY, "inbox");
+        store.emit("frame");
       }
       store.emit("inbox");
     },
     /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
     setMainHidden(hidden: boolean) {
-      if (hidden) setUnsaved(ctx, "mainWide", false);
       setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, hidden);
     },
-    /** The phone: lays the list of conversations over the open one, or takes it away (the top bar's list button). */
-    setPhoneList: (shown: boolean) => setUnsaved(ctx, "phoneList", shown),
+    /** The phone: lays the left drawer (Inbox and Tickets) or the right one (Main) over the open view, or closes it. */
+    setDrawer: (drawer: Drawer) => setDrawer(ctx, drawer),
     setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
     /** Sets a column's width from its boundary: a drag, the arrow keys, or the default a double-click restores. */
     setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),

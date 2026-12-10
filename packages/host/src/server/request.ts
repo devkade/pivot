@@ -322,7 +322,7 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) } };
       if (verb === "handle") {
         const how = body.how ?? "explicit";
-        if (how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "explicit" or "reply"');
+        if (how !== "read" && how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "read", "explicit" or "reply"');
         return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) } };
       }
       if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId } };

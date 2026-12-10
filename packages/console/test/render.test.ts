@@ -347,10 +347,11 @@ test("a finished Ticket's result draws a code block with its own copy button", (
   assert.equal(outcome.props.onClick, undefined, "the button carries its own handler");
 });
 
-test("an answer's time and model line are one footer line, not two", () => {
+test("an answer's turn names who answered and when in one head line, and its model line sits under the answer", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
-  const foot = only(root, "row-foot");
-  assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
+  const head = only(root, "turn-head");
+  assert.equal(only(head, "turn-who").textContent, "Executor");
+  assert.equal(only(head, "ts").tagName.toLowerCase(), "time");
   assert.match(only(root, "meta").textContent, /main-1 · 사고 수준 중간/);
 });
 

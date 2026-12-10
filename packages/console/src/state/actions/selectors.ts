@@ -27,7 +27,7 @@ export function conversationIn(state: State, view: View): ConversationState {
  */
 export function entriesOfView(state: State, view: View): Entry[] {
   // A Report's document draws its one entry (`reportEntry`), not a conversation.
-  if (view.kind === "jobs" || view.kind === "report") return [];
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
   return openTickets(state.tickets)
     .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
@@ -36,7 +36,7 @@ export function entriesOfView(state: State, view: View): Entry[] {
 
 /** The answer each conversation of a view is writing now; All tags each with its Ticket, oldest first. */
 export function partialsOfView(state: State, view: View): { readonly partial: StreamingAnswer; readonly tag?: string }[] {
-  if (view.kind === "jobs" || view.kind === "report") return [];
+  if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
   if (view.kind !== "all") {
     const partial = state.conversations.get(viewKey(view))?.partial;
     return partial === undefined ? [] : [{ partial }];
@@ -49,9 +49,9 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
     .sort((a, b) => a.partial.since - b.partial.since || (a.tag ?? "").localeCompare(b.tag ?? ""));
 }
 
-/** The views whose conversations a view reads: All reads the open Tickets, a Report Main, where the core admitted it, and any other view its own. */
+/** The views whose conversations a view reads: All reads the open Tickets, a Report Main, where the core admitted it, a new tab nothing, and any other view its own. */
 export const conversationsOf = (state: State, view: View): View[] =>
-  view.kind === "jobs" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+  view.kind === "jobs" || view.kind === "new" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
 
 /** The Main entry that holds the Report a Report view names, or `undefined` while Main has not been read back to it. */
 export const reportEntry = (state: State, view: View & { kind: "report" }): Entry | undefined =>
@@ -104,8 +104,9 @@ export function currentCatalogueModel(agent: Agent | undefined): CatalogueItem |
   return agent?.catalogue.items.find((item) => item.provider === settings?.model?.provider && item.model === settings?.model?.model);
 }
 
-/** The open view's name: Main, All, the Ticket's title (a Ticket past the list's page by the read of its own), or a Report's place in its Ticket. */
+/** The open view's name: Main, All, a new tab, the Ticket's title (a Ticket past the list's page by the read of its own), or a Report's Ticket. */
 export function titleOf(state: State, view: View): string {
-  if (view.kind === "report") return `${ticketOf(state, view)?.title || view.ticketId} · Report #${view.seq}`;
-  return view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : ticketOf(state, view)?.title || view.id;
+  if (view.kind === "report") return `Report · ${ticketOf(state, view)?.title || view.ticketId}`;
+  if (view.kind === "ticket") return ticketOf(state, view)?.title || view.id;
+  return view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : "새 탭";
 }
