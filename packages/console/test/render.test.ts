@@ -437,3 +437,48 @@ test("a Report's picture is drawn under its summary, without hiding the summary 
   assert.match(unknown.textContent, /summary line/);
   assert.equal(tagged(unknown, "report-picture").length, 0);
 });
+
+test("a Report surface fallback reads its bound copy and traces once per Report", () => {
+  const messages = [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:merge", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+    { version: "1.0", updateComponents: { surfaceId: "report:T1:merge", components: [{ id: "root", component: "Unknown" }] } },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:merge", path: "/", value: { content: { lead: "bound summary", evidence: "bound evidence" } } } },
+  ] as const;
+  const report = { state: "ready", text: "plain copy", evidence: "plain evidence", surface: { messages } };
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => { warnings.push(parts.map(String).join(" ")); };
+  try {
+    const entries = [entry({ id: "merge-fallback", kind: "report", text: "relay header", report })];
+    const root = draw(entries).root;
+    assert.match(root.textContent, /bound summary/);
+    assert.match(root.textContent, /bound evidence/);
+    assert.doesNotMatch(root.textContent, /plain copy|plain evidence|relay header/);
+    assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+    draw(entries);
+    draw([entry({ id: "merge-fallback-other", kind: "report", report })]);
+    assert.equal(warnings.length, 2, "redraws trace once, distinct Reports sharing a surface each trace");
+    assert.match(warnings[0] ?? "", /report=merge-fallback(?:\s|$)/);
+    assert.match(warnings[1] ?? "", /report=merge-fallback-other(?:\s|$)/);
+  } finally {
+    console.warn = original;
+  }
+});
+
+test("a refused surface keeps the summary, evidence and fallback note in its Report row", () => {
+  const root = draw([entry({ id: "merge-unreadable", kind: "report", report: {
+    state: "ready", text: "refused summary", evidence: "refused evidence",
+    surfaceUnreadable: { surfaceId: "report:T1:refused", reason: "invalid" },
+  } })]).root;
+  assert.match(root.textContent, /refused summary/);
+  assert.match(root.textContent, /refused evidence/);
+  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
+test("a refused picture without a surface draws the unreadable picture beside its summary", () => {
+  const root = draw([entry({ id: "merge-picture", kind: "report", report: {
+    state: "ready", text: "picture summary", pictureUnreadable: "tree",
+  } })]).root;
+  assert.match(root.textContent, /picture summary/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
+});

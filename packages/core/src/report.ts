@@ -93,7 +93,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const lowered =
       parts === undefined && interview === undefined
         ? undefined
-        : tryLowerReportSurface({ ticketId: input.ticketId, seq, state: input.state, text: input.text, evidence, parts, picture: normalized, at: now });
+        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, picture: normalized });
     if (lowered === undefined && parts !== undefined) {
       throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
@@ -109,8 +109,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             lowerInterviewSurface({
               ticketId: input.ticketId,
               seq,
-              state: input.state,
-              at: now,
               interview,
               questions: interview.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);

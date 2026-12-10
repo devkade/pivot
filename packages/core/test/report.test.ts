@@ -85,20 +85,15 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     const model = withParts?.report?.surface?.messages.find((message) => "updateDataModel" in message);
     assert.ok(model !== undefined && "updateDataModel" in model);
     const value = model.updateDataModel.value;
-    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value) && "content" in value && "records" in value);
+    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value) && "content" in value);
     assert.deepEqual(value.content, {
       lead: "with parts",
       how: "Rebuilt the wrapper.",
       changed: { lines: ["+ added.ts"], files: ["added.ts"] },
       commands: [{ command: "pnpm run check", output: ["2065 pass"] }],
-      next: { question: "Ship it?", options: parts.next.options },
+      // The display card draws a label, a result and one recommendation, so the option's key stays out of the surface.
+      next: { question: "Ship it?", options: [{ label: "Ship", result: "merges", recommended: true }, { label: "Hold", result: "waits" }] },
     });
-    const records = value.records;
-    assert.ok(records !== null && typeof records === "object" && !Array.isArray(records));
-    assert.ok("ticketId" in records && "state" in records && "at" in records);
-    assert.equal(records.ticketId, ticketId);
-    assert.equal(records.state, "progress");
-    assert.equal(typeof records.at, "number");
 
     // The stored record, not the served one: `reportOf` lowers a surface from a plain record at read time, so only the
     // Durable entry can say what a Report actually stored.

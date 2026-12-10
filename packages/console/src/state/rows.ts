@@ -6,7 +6,7 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { toolSummary } from "./tools.ts";
-import type { Entry, Picture, SurfaceMessages, Usage } from "./types.ts";
+import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
@@ -71,10 +71,12 @@ export interface Row {
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
   readonly reportPicture?: Picture | undefined;
+  /** The kind of a stored picture the core refused; the transcript names it instead of drawing nothing. */
+  readonly reportPictureUnreadable?: string | undefined;
   /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
   readonly reportSurface?: SurfaceMessages | undefined;
-  /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note. */
-  readonly reportSurfaceUnreadable?: boolean | undefined;
+  /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note and trace. */
+  readonly reportSurfaceUnreadable?: SurfaceUnreadable | undefined;
   /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
   readonly reportInterview?: SurfaceMessages | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
@@ -208,7 +210,7 @@ function plainRow(entry: Entry, role: string): Row {
     // Report twice. The plain fields stay for a row the surface cannot draw (a legacy Report, or a stored one that no
     // longer reads); the whole-surface fallback reads the bound lead and evidence for the rest.
     ...(surface === undefined
-      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture }
+      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
       : { reportSurface: surface }),
     reportSurfaceUnreadable: entry.report.surfaceUnreadable,
     reportInterview: entry.report.interview?.messages,

@@ -150,7 +150,7 @@ test("a Report row carries its surface once, not the plain copy it binds", () =>
   assert.equal(withSurface?.reportPicture, undefined);
 
   const unreadable = buildRows(
-    [entry({ id: "10", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", surfaceUnreadable: true } })],
+    [entry({ id: "10", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", surfaceUnreadable: { surfaceId: "report:T1:1", reason: "invalid" } } })],
     { role: "main" },
   ).rows[0];
   assert.equal(unreadable?.reportBody, "Write-up: done", "a row the surface cannot draw keeps its fallback copy");
