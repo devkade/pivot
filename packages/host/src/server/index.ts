@@ -23,6 +23,8 @@ const HEARTBEAT_MS = 15_000;
 const MAX_STREAMS_DEFAULT = 32;
 
 export interface HostServerOptions {
+  // Main's absolute file references are confined to this instance's ticket tree. Absent: unavailable.
+  readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
   readonly core: () => ConsoleCore | undefined;
   readonly models: () => Models;
@@ -140,6 +142,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   const maxStreams = options.maxStreams ?? MAX_STREAMS_DEFAULT;
   const log = options.log ?? ((): void => undefined);
   const deps: HandleDeps = {
+    ...(options.ticketFileRoot === undefined ? {} : { ticketFileRoot: options.ticketFileRoot }),
     core: options.core,
     models: options.models,
     identity: options.identity,

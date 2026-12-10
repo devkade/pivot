@@ -172,7 +172,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
     handled.push({
       id: `handled:${ticketId}`,
       ticketId,
-      title: ticket?.title ?? ticketId,
+      title: ticket?.title ?? "Ticket work report",
       state: mark.handled.state,
       text: mark.handled.text,
       receivedAt: mark.handled.receivedAt,
@@ -191,6 +191,60 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
     report: report.sort(newest),
     aside: aside.sort(oldest),
     handled: handled.sort((a, b) => b.handledAt - a.handledAt || b.receivedAt - a.receivedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
+  };
+}
+
+/** One expanded Ticket group. A waiting Ticket keeps every question and its latest unhandled Report together. */
+export interface InboxTicketGroup {
+  readonly ticketId: string;
+  readonly title: string;
+  readonly displayId?: string;
+  readonly questions: readonly InboxQuestionRow[];
+  readonly report?: InboxReportRow;
+  readonly handled?: InboxHandledRow;
+  readonly attention: number;
+  readonly unread: number;
+}
+
+/** Preserve section priority and ordering, while grouping all items by their canonical Ticket key. */
+export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks): {
+  readonly attention: readonly InboxTicketGroup[];
+  readonly report: readonly InboxTicketGroup[];
+  readonly aside: readonly InboxTicketGroup[];
+  readonly handled: readonly InboxTicketGroup[];
+} {
+  const sections = inboxSections(tickets, marks);
+  const group = (ticket: Ticket, questions: readonly InboxQuestionRow[], report?: InboxReportRow): InboxTicketGroup => ({
+    ticketId: ticket.ticketId,
+    title: ticket.title || "Ticket work report",
+    ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),
+    questions,
+    ...(report === undefined ? {} : { report }),
+    attention: questions.length,
+    unread: report !== undefined && !report.read ? 1 : 0,
+  });
+  const attention = [...sections.stop, ...sections.decide].map(({ ticket }) => {
+    const away = new Set(marks.marks[ticket.ticketId]?.aside ?? []);
+    const questions = (ticket.questions ?? []).filter((item) => item.id === undefined || !away.has(item.id))
+      .map((item) => questionRow(ticket, item))
+      .sort((a, b) => Number(b.question.blocking === true) - Number(a.question.blocking === true) || a.at - b.at);
+    return group(ticket, questions, reportRow(ticket, marks.marks[ticket.ticketId]));
+  });
+  const aside = new Map<string, InboxQuestionRow[]>();
+  for (const row of sections.aside) {
+    const rows = aside.get(row.ticket.ticketId) ?? [];
+    rows.push(row);
+    aside.set(row.ticket.ticketId, rows);
+  }
+  return {
+    attention,
+    report: sections.report.map((row) => group(row.ticket, [], row)),
+    aside: [...aside.values()].flatMap((rows) => rows[0] === undefined ? [] : [group(rows[0].ticket, rows)]),
+    handled: sections.handled.map((row) => ({
+      ticketId: row.ticketId, title: row.title || "Ticket work report",
+      displayId: tickets.find((ticket) => ticket.ticketId === row.ticketId)?.displayId,
+      questions: [], handled: row, attention: 0, unread: 0,
+    })),
   };
 }
 

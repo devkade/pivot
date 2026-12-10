@@ -30,7 +30,7 @@ export function entriesOfView(state: State, view: View): Entry[] {
   if (view.kind === "jobs" || view.kind === "new" || view.kind === "report") return [];
   if (view.kind !== "all") return sortedEntries(conversationIn(state, view));
   return openTickets(state.tickets)
-    .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: `T-${ticket.ticketId}`, role: "executor" })))
+    .flatMap((ticket) => sortedEntries(conversationIn(state, { kind: "ticket", id: ticket.ticketId })).map((entry): Entry => ({ ...entry, tag: ticket.displayId ?? "Ticket", role: "executor" })))
     .sort((a, b) => a.at - b.at);
 }
 
@@ -44,7 +44,7 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
   return openTickets(state.tickets)
     .flatMap((ticket) => {
       const partial = state.conversations.get(viewKey({ kind: "ticket", id: ticket.ticketId }))?.partial;
-      return partial === undefined ? [] : [{ partial, tag: `T-${ticket.ticketId}` }];
+      return partial === undefined ? [] : [{ partial, tag: ticket.displayId ?? "Ticket" }];
     })
     .sort((a, b) => a.partial.since - b.partial.since || (a.tag ?? "").localeCompare(b.tag ?? ""));
 }
@@ -66,6 +66,16 @@ export function reportRefOf(state: State, view: View & { kind: "report" }): Inbo
   if (receivedAt !== undefined) return { seq: view.seq, receivedAt };
   const latest = ticketOf(state, view)?.latestReport;
   return latest?.seq === view.seq ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
+}
+
+/** Only ordinary progress documents are disposable; question and unknown Reports are kept conservatively. */
+export function isOrdinaryProgress(state: State, view: View): boolean {
+  if (view.kind !== "report") return false;
+  const entry = reportEntry(state, view);
+  if (entry?.report?.interview !== undefined || /^question\s/mu.test(entry?.text ?? "")) return false;
+  const ticket = ticketOf(state, view);
+  if ((ticket?.questions?.length ?? 0) > 0) return false;
+  return entry?.report?.state === "progress";
 }
 
 function prefixed<T>(map: ReadonlyMap<string, T>, view: View): Map<string, T> {
@@ -106,7 +116,13 @@ export function currentCatalogueModel(agent: Agent | undefined): CatalogueItem |
 
 /** The open view's name: Main, All, a new tab, the Ticket's title (a Ticket past the list's page by the read of its own), or a Report's Ticket. */
 export function titleOf(state: State, view: View): string {
-  if (view.kind === "report") return `Report · ${ticketOf(state, view)?.title || view.ticketId}`;
-  if (view.kind === "ticket") return ticketOf(state, view)?.title || view.id;
+  if (view.kind === "report") {
+    const ticket = ticketOf(state, view);
+    return `Report · ${ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report"}`;
+  }
+  if (view.kind === "ticket") {
+    const ticket = ticketOf(state, view);
+    return ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report";
+  }
   return view.kind === "main" ? "Main" : view.kind === "all" ? "전체" : view.kind === "jobs" ? "작업" : "새 탭";
 }

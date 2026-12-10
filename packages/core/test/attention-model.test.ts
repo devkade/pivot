@@ -175,8 +175,8 @@ test("PM2: the stage table as data", () => {
       attention: { open: [{ id: "q9", text: "late", blocking: false, seq: 9, askedAt: 5 }, { id: "q2", text: "early", blocking: true, seq: 2, askedAt: 1 }], closed: [] },
     }),
     [
-      { id: "q2", text: "early", blocking: true, askedAt: 1 },
-      { id: "q9", text: "late", blocking: false, askedAt: 5 },
+      { id: "q2", text: "early", blocking: true, askedAt: 1, reportSeq: 2 },
+      { id: "q9", text: "late", blocking: false, askedAt: 5, reportSeq: 9 },
     ],
     "oldest first",
   );

@@ -5,13 +5,13 @@ import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
+import { answerHow, NOTE_MARK } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
+import { shortTitle, shownIn } from "./ticket-names.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
@@ -113,6 +113,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
               questions: interview.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);
                 if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+                item.surfaceSeq = seq;
                 return { id: item.id, blocking: item.blocking };
               }),
             }),
@@ -152,7 +153,14 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ending === undefined
         ? [
             ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
-              (item) => `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+              (item) => [
+                `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+                ...(item.options === undefined ? [] : [
+                  ...item.options.map((option) => `  ${option.key}: ${oneLine(option.label)} — ${oneLine(option.result)}`),
+                  "  선택 안함 (none of these)",
+                  "  Reply with 선택: <option or 선택 안함> / 추가 의견: <optional comment>. Free text is also accepted.",
+                ]),
+              ].join("\n"),
             ),
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
@@ -160,12 +168,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
-        `title: ${titleOf(inputOf(record).brief)}`,
+        `title: ${shortTitle(inputOf(record).title, inputOf(record).brief)}`,
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,

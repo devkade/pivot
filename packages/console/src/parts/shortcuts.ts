@@ -26,6 +26,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     items: [
       { label: "다음 또는 이전 탭으로 이동 (탭 목록에서)", keys: ["\u2190", "\u2192"] },
       { label: "포커스된 탭 닫기", keys: ["del"] },
+      { label: "현재 탭 닫기 (브라우저가 허용할 때)", keys: ["Ctrl", "W"] },
     ],
   },
   {
@@ -49,6 +50,12 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
 export function isSheetKey(event: Partial<Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "code" | "key">>): boolean {
   if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return false;
   return event.code === "Slash" || (!event.code && (event.key === "/" || event.key === "?"));
+}
+
+/** Ctrl (not Cmd) on every platform; browsers that reserve it never deliver this key to the page. */
+export function isCloseTabKey(event: Partial<Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "keyCode" | "code" | "key">>): boolean {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing || event.keyCode === 229) return false;
+  return event.code === "KeyW" || (!event.code && event.key?.toLowerCase() === "w");
 }
 
 /**

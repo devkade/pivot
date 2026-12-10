@@ -1,20 +1,34 @@
 // What a person does to the frame: open a view, close a tab, show or hide a region, open the panel or the sheet. Each
 // writes the store and emits the topic that changed.
 
+import { type LeftLayout, leftLayout } from "../left-layout.ts";
 import { formatRoute } from "../route.ts";
 import { type Drawer, type LeftView, MAIN, type RightView, sameView, viewKey } from "../store.ts";
 import { closeTab as closeTabIn, withTab } from "../tabs.ts";
 import type { Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
+import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
 
 function setTabs({ state, storage, store }: Context, tabs: readonly View[], emit = true): void {
   if (tabs === state.tabs) return;
   state.tabs = tabs;
   storage.setItem(TABS_KEY, JSON.stringify(tabs.map(formatRoute)));
   if (emit) store.emit("tabs");
+}
+
+/** Moving to Main or a new ordinary progress document retires only progress tabs already read. */
+export function replaceReadProgressTabs(ctx: Context, view: View): void {
+  if (view.kind !== "main" && !isOrdinaryProgress(ctx.state, view)) return;
+  const tabs = ctx.state.tabs.filter((tab) => {
+    if (sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
+    const mark = ctx.state.inbox.marks[tab.ticketId];
+    const read = ctx.state.readProgressTabs.has(viewKey(tab)) || mark?.seen?.seq === tab.seq || mark?.handled?.seq === tab.seq;
+    return !read;
+  });
+  if (tabs.length !== ctx.state.tabs.length) setTabs(ctx, tabs);
 }
 
 // One of the desktop frame's on/off choices, kept for the next visit.
@@ -116,7 +130,11 @@ export function open(ctx: Context, view: View): void {
   setDrawer(ctx, undefined);
   // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
   if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
-  if (sameView(view, state.view)) return;
+  replaceReadProgressTabs(ctx, view);
+  if (sameView(view, state.view)) {
+    if (view.kind === "main") store.emit("view", "main");
+    return;
+  }
   state.view = view;
   // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
   if (view.kind !== "main" && view.kind !== "jobs" && view.kind !== "new") state.inboxView = view;
@@ -126,7 +144,7 @@ export function open(ctx: Context, view: View): void {
   state.errors.delete(viewKey(view));
   const picker = state.openPicker !== undefined;
   state.openPicker = undefined;
-  store.emit("view");
+  store.emit("view", view.kind === "main" ? "main" : undefined);
   if (picker) store.emit("picker");
   // The status line never speaks of a view that is no longer in front.
   if (state.status !== "") announce(ctx, "");
@@ -144,8 +162,9 @@ export function openMainTab(ctx: Context): void {
   // Main's tab takes Main's place: the column folds so the same conversation is not twice on screen. The person opens
   // it again by hand and it stays open; this is only where Main lands the first time.
   if (created || state.view.kind !== "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, true);
+  replaceReadProgressTabs(ctx, MAIN);
   clearMainUnread(ctx);
-  if (state.view.kind === "main") store.emit("view");
+  if (state.view.kind === "main") store.emit("view", "main");
   else open(ctx, MAIN);
 }
 
@@ -203,6 +222,11 @@ export function frameActions(ctx: Context) {
       // Emitted every time, as `openInbox` does: the phone lays the right drawer over the centre, which the desktop's
       // frame toggle cannot say.
       store.emit("jobs");
+    },
+    setLeftLayout: (layout: LeftLayout): void => {
+      state.leftLayout = leftLayout(layout);
+      ctx.storage.setItem(LEFT_LAYOUT_KEY, JSON.stringify(state.leftLayout));
+      store.emit("frame");
     },
     setLeftView: (view: LeftView): void => {
       if (state.leftView === view) return;
@@ -288,6 +312,16 @@ export function uiActions(ctx: Context) {
       if (state.handledOpen === shown) return;
       state.handledOpen = shown;
       storage.setItem(HANDLED_OPEN_KEY, shown ? "1" : "0");
+      store.emit("sidebar");
+    },
+    setInboxGroupsCollapsed(collapsed: boolean) {
+      state.inboxGroupsCollapsed = collapsed;
+      state.inboxGroupOpen.clear();
+      storage.setItem(INBOX_GROUPS_COLLAPSED_KEY, collapsed ? "1" : "0");
+      store.emit("sidebar");
+    },
+    setInboxGroupOpen(ticketId: string, open: boolean) {
+      state.inboxGroupOpen.set(ticketId, open);
       store.emit("sidebar");
     },
     setPaletteOpen(shown: boolean) {

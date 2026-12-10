@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
+import { inboxGroups, inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
 import type { Entry, InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
 
 const AT = 1_790_000_000_000;
@@ -13,6 +13,31 @@ const report = (state: string, text: string, receivedAt: number, seq?: number) =
 const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMarks => ({
   marks: Object.fromEntries(Object.entries(entries).map(([id, mark]) => [id, { seen: null, handled: null, aside: [], ...mark }])),
   asOf: AT,
+});
+
+test("Ticket groups keep every question and the latest Report under one short-title/alias header", () => {
+  const tickets = [
+    ticket({ ticketId: "canonical-a", displayId: "T-11", title: "Main 알림 사이드바 표시", questions: [
+      { id: "plain", text: "plain question", askedAt: AT - 4000 },
+      { id: "blocking", text: "blocked question", blocking: true, askedAt: AT - 2000 },
+      { id: "later", text: "later question", askedAt: AT - 1000 },
+    ], latestReport: report("blocked", "long report prose", AT, 3) }),
+    ticket({ ticketId: "canonical-b", displayId: "T-12", title: "footer 복원", latestReport: report("ready", "done", AT + 1, 1) }),
+  ];
+  const grouped = inboxGroups(tickets, marks({ "canonical-a": { aside: ["later"] } }));
+  assert.equal(grouped.attention.length, 1);
+  const group = grouped.attention[0]!;
+  assert.deepEqual([group.ticketId, group.displayId, group.title, group.attention, group.unread], ["canonical-a", "T-11", "Main 알림 사이드바 표시", 2, 1]);
+  assert.deepEqual(group.questions.map((row) => row.question.id), ["blocking", "plain"]);
+  assert.equal(group.report?.seq, 3, "the Report is beside its questions, not duplicated in 새 도착");
+  assert.deepEqual(grouped.report.map((row) => row.ticketId), ["canonical-b"]);
+  assert.deepEqual(grouped.aside[0]?.questions.map((row) => row.question.id), ["later"]);
+  assert.equal(inboxGroups(tickets, marks({ "canonical-a": { seen: { seq: 3, receivedAt: AT } } })).attention[0]?.unread, 0);
+  const handled = inboxGroups(tickets, marks({ "canonical-a": { handled: { seq: 3, receivedAt: AT, at: AT + 1, state: "blocked", text: "long report prose", how: "read" } } }));
+  assert.equal(handled.attention[0]?.report, undefined, "handling removes the report, never the open questions");
+  assert.equal(handled.attention[0]?.attention, 3);
+  assert.equal(handled.handled[0]?.displayId, "T-11");
+  assert.equal(handled.handled[0]?.title, "Main 알림 사이드바 표시");
 });
 
 test("sections: a blocking question wins over a plain one and over the Report, so a Ticket is one row", () => {
@@ -82,7 +107,7 @@ test("handled: one row per handled Report, newest first, named after its Ticket 
     sections.handled.map((row) => [row.ticketId, row.title, row.how, row.superseded]),
     [
       ["T1", "bench", "reply", true],
-      ["GONE", "GONE", "bulk", false],
+      ["GONE", "Ticket work report", "bulk", false],
     ],
     "newest handling first; a Ticket outside the list still names itself",
   );

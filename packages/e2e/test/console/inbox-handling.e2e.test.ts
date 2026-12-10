@@ -27,6 +27,25 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
 }
 
+for (const viewport of [DESKTOP, PHONE]) {
+  test(`${viewport.width} wide: an empty sidebar Inbox has no completion message; the centre summary stays`, async () => {
+    const fixtureServer = await startConsole({ tickets: [], entries: { main: [] } });
+    const { context, page } = await openConsole(browser, `${fixtureServer.url}#/new`, viewport);
+    try {
+      await page.waitForSelector('.new-tab-note');
+      if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
+      await page.waitForSelector('.sidebar .inbox-rows');
+      assert.equal(await page.locator('.sidebar .inbox-row').count(), 0);
+      assert.equal(await page.locator('.sidebar .inbox-empty').count(), 0);
+      assert.equal(await page.locator('.sidebar').getByText('모두 처리했습니다.', { exact: true }).count(), 0);
+      assert.equal(await page.locator('.new-tab-note').textContent().then((text) => text?.trim()), 'Inbox를 모두 처리했습니다');
+    } finally {
+      await context.close();
+      await fixtureServer.close();
+    }
+  });
+}
+
 const READY = { state: "ready", text: "PR #392 열림, 체크 통과", receivedAt: AT, seq: 4 };
 const fixture = {
   tickets: [
@@ -56,10 +75,19 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
   try {
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator(".inbox-row").count(), 4, "one row per Ticket");
+    assert.equal(await page.locator(".inbox-ticket-group").count(), 4, "one active group per Ticket");
+    assert.equal(await page.locator(".inbox-row").count(), 5, "questions and Reports stay together inside their groups");
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
     assert.match(bands, /정할 것2/, "the blocking question and the open one");
-    assert.match(bands, /새 도착2/, "the two Reports");
+    assert.match(bands, /새 도착2안 읽음 2/, "the two Reports share one unread count");
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 2');
+    for (const id of ['T1', 'T2']) {
+      assert.equal(await page.locator(`[data-inbox-ticket="${id}"] .inbox-unread-count`).count(), 0, 'arrival groups do not repeat unread badges');
+      assert.equal(await page.locator(`[data-inbox-ticket="${id}"] .inbox-ticket-counts`).count(), 0, 'no empty metadata line');
+    }
+    await page.locator('[data-inbox-ticket="T1"] .inbox-ticket-toggle').click();
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 2', 'folding does not change the total');
+    await page.locator('[data-inbox-ticket="T1"] .inbox-ticket-toggle').click();
     assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-question"))), ["question:T3:q1", "question:T4:q2"], "the blocking question first");
 
     // A progress Report is handled by opening it, and only once its document draws it.
@@ -67,6 +95,7 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
     assert.match(await handledBand(), /처리됨1/);
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 1', 'reading progress updates the aggregate');
 
     // What was handled sits behind 처리됨, folded as the Ticket list's 종료 is: it cannot be handled again, so the list is
     // there to look back through, and it carries no undo.
@@ -86,6 +115,7 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"][data-unread="1"]').length === 0);
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1, "a result Report stays after opening");
+    assert.equal(await page.locator('.inbox-unread-total').count(), 0, 'read result remains an arrival without an unread badge');
     assert.equal(await page.locator(".inbox-report .inbox-action").count(), 0, "a Report row has no 처리 of its own: the document holds it");
     const sentBeforeRead = fixtureServer.sent.length;
     const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/") && request.url().endsWith("/handle") && request.method() === "POST");
@@ -137,7 +167,7 @@ test("a follow-up from a Report's document handles that Report while another is 
     // The person opens the Ready Report: its document's composer asks Main for follow-up work about it.
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
-    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T2 · Report #4/, "the composer names the Report it answers");
+    assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T-2 · Report #4/, "the composer names the Report it answers");
 
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();

@@ -10,6 +10,38 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The phone console uses compact typography and spacing, with a shorter composer and a destination chip beside the
   Ticket input instead of above it. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
   remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
+- Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).
+- Moving to Main now closes already-read ordinary progress Report tabs, not just opening another progress Report.
+  Unread, unloaded, result and question tabs stay. Selecting Main focuses its composer without resetting the draft or
+  caret. Ctrl+W closes the current centre tab when the browser delivers the key; the palette also offers a close action
+  and the shortcuts sheet lists it. Browser-reserved Ctrl+W cannot be intercepted (`state.test.ts`, `shortcuts.test.ts`,
+  `desktop.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
+- Main answers now show Markdown images inline by default (HTTP(S), image data URLs and local images inside the instance's
+  ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
+  paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
+  the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
+- Choice questions automatically offer 선택 안함 and a per-question 추가 의견 field in both the Interview card and
+  Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
+  without a pick still works. Plain-text relays list the options and explain the same reply format
+  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+- Inbox questions keep their actual text and an answer link even in collapsed Ticket groups. The link names the
+  question's Report independently of Main's loaded history; plain and legacy blocked questions get a free-text
+  Interview surface instead of landing only on a Ticket session. Choice questions show previews, a none-of-these
+  row and an independent additional-comment field (`report-entry.test.ts`, `report.test.ts`, `interview.test.ts`,
+  `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
+
+- Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
+  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
+  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  (`inbox.test.ts`, `state.test.ts`).
+  Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
+  and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
+  on upgrade, without changing their canonical keys (`ticket-names.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`).
+  Settings follow the spacing grid and keep phone selects at 16px even outside the inert shell (`look.e2e.test.ts`).
+
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
@@ -185,6 +217,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console: drag Inbox or Tickets into the lower sidebar to show both in resizable stacked panes, or back onto the top tab strip to merge. The sidebar layout menu offers the same actions by keyboard; mode, order and divider position survive reloads. Phone drawers remain tabbed (`left-layout.e2e.test.ts`, `state.test.ts`).
 - A Report's Interview now has a screen: the card under the report draws its questions, every option with its predicted
   result and the recommendation mark, and a free-text field, and one submit answers the named questions without a chat
   message. The answer route hands them to the Ticket's Executor and closes them in the delivery's commit; only the

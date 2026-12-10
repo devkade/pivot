@@ -251,6 +251,8 @@ export type QuestionState = {
   options?: { key: string; label: string; result: string; recommended?: boolean }[];
   input?: "short" | "long" | "number" | "date";
   interviewId?: string;
+  // The latest Report carrying this question's answer surface; absent on older records, where `seq` is its origin.
+  surfaceSeq?: number;
 };
 
 type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
@@ -340,6 +342,8 @@ type TicketRecordValue = {
   ticketId: string;
   // The newest generation's task; 0 before the first one is created.
   latestTaskId: number;
+  // Stable per-instance person-facing identity, independent of task generations.
+  number?: number;
   // Assignments the Ticket has ever started, across generations.
   generations: number;
   // The Executor conversation a new generation reuses; null when it must create one (a first generation, or a retry that
@@ -362,7 +366,7 @@ export const TICKET_RECORD_KIND = "pivot.ticket-record";
 // records cannot drift.
 export const TICKET_INDEX_KIND = "pivot.ticket-index";
 
-type TicketIndexState = { ticketIds: string[] };
+type TicketIndexState = { ticketIds: string[]; nextNumber?: number };
 
 export const TicketIndexDoc = defineDoc<TicketIndexState>({
   kind: TICKET_INDEX_KIND,

@@ -11,7 +11,7 @@ import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, Entry, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
 
 type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "new" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
 const MAIN: View = { kind: "main" };
@@ -64,7 +64,7 @@ type Route = (call: Call) => Answer | Promise<Answer>;
 
 // The host's answer to the page's list reads, `status=` filter applied: one page, no cursor. A Ticket given without a
 // status is in flight.
-function listed(tickets: readonly { ticketId: string; status?: string }[], call: Call): Answer {
+function listed(tickets: readonly { ticketId: string; displayId?: string; status?: string }[], call: Call): Answer {
   const url = new URL(call.path, "http://console.test");
   if (url.pathname !== "/api/tickets") return undefined;
   const statuses = url.searchParams.getAll("status");
@@ -107,6 +107,23 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   });
   return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
+
+test("sidebar layout persists mode, order and bounded ratio across reopening", () => {
+  const { actions, stored } = harness();
+  const reopen = () => initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null })).leftLayout;
+  actions.setLeftLayout({ mode: "split", top: "tickets", ratio: 0.65 });
+  assert.deepEqual(reopen(), { mode: "split", top: "tickets", ratio: 0.65 });
+  actions.setLeftLayout({ ...reopen(), mode: "tabs", ratio: 9 });
+  assert.deepEqual(reopen(), { mode: "tabs", top: "tickets", ratio: 0.8 });
+  stored.set("pivot.left.layout", '{"mode":"other","top":"other","ratio":"bad"}');
+  assert.deepEqual(reopen(), { mode: "tabs", top: "inbox", ratio: 0.5 });
+  stored.set("pivot.left.layout", "{broken");
+  assert.deepEqual(reopen(), { mode: "tabs", top: "inbox", ratio: 0.5 });
+  actions.setLeftLayout({ mode: "split", top: "inbox", ratio: Number.NaN });
+  assert.equal(reopen().ratio, 0.5);
+  actions.setLeftLayout({ mode: "split", top: "inbox", ratio: -1 });
+  assert.equal(reopen().ratio, 0.2);
+});
 
 // Lets the fake fetch's promises and the actions' awaits behind them run out before the next assertion.
 const settle = () => setImmediate();
@@ -391,7 +408,7 @@ test("loading older assistant history keeps the answer that is still being writt
 });
 
 test("a partial answer draws only prose, and All tags each Ticket's answer with its Ticket", async () => {
-  const { actions, store } = harness((call) => listed([{ ticketId: "T1", status: "working" }], call));
+  const { actions, store } = harness((call) => listed([{ ticketId: "T1", displayId: "T-11", status: "working" }], call));
   await actions.refreshTickets();
   const partial: StreamingAnswer = {
     gen: "task-1:0:1",
@@ -403,7 +420,7 @@ test("a partial answer draws only prose, and All tags each Ticket's answer with 
     ],
   };
   store.state.conversations.set("ticket:T1", { entries: new Map(), oldest: undefined, exhausted: false, loaded: true, error: undefined, partial });
-  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-T1" }]);
+  assert.deepEqual(partialsOfView(store.state, ALL), [{ partial, tag: "T-11" }]);
   assert.deepEqual(partialsOfView(store.state, MAIN), [], "Main's answer is not part of All");
 });
 
@@ -717,6 +734,24 @@ test("the settings page leaves the view it covers exactly as it was, and the the
   assert.equal(initialState().handledOpen, false, "and folded by default");
 });
 
+test("Inbox group folding has a persisted default and independent per-Ticket session choices", () => {
+  const { actions, store, stored } = harness();
+  assert.equal(store.state.inboxGroupsCollapsed, false, "the off/default preference leaves groups expanded");
+  assert.equal(store.state.inboxGroupOpen.size, 0);
+  actions.setInboxGroupOpen("canonical-a", false);
+  actions.setInboxGroupOpen("canonical-b", true);
+  assert.equal(store.state.inboxGroupOpen.get("canonical-a"), false);
+  assert.equal(store.state.inboxGroupOpen.get("canonical-b"), true);
+  actions.setInboxGroupsCollapsed(true);
+  assert.equal(stored.get("pivot.inbox.groupsCollapsed"), "1");
+  assert.equal(store.state.inboxGroupOpen.size, 0, "a new default clears the session overrides");
+  const read = () => initialState(savedChoices({ getItem: (key) => stored.get(key) ?? null }));
+  assert.equal(read().inboxGroupsCollapsed, true, "the next visit opens folded");
+  actions.setInboxGroupsCollapsed(false);
+  assert.equal(read().inboxGroupsCollapsed, false, "changing the saved preference takes effect on reopen");
+  assert.equal(read().handledOpen, false, "the handled section's own fold is independent");
+});
+
 test("the right sidebar switches between Main and the job list, keeps the choice, and its foot button brings it into sight", () => {
   const { actions, store, stored } = harness();
   assert.equal(store.state.rightView, "main", "Main's conversation is what a first visit shows");
@@ -934,6 +969,84 @@ test("the Inbox, from any entry point, puts the left sidebar on its bands and te
   assert.deepEqual(store.state.view, ticket("T1"), "the open document stays where it is");
   actions.openInbox();
   assert.deepEqual(heard, ["inbox", "inbox"], "even a repeat that changes nothing shows the sidebar");
+});
+
+test("read ordinary progress tabs replace each other across Tickets, but results, questions and unread documents stay", async () => {
+  const { actions, store, stored } = harness();
+  const reports: Entry[] = [
+    { id: "a", at: 1, kind: "report", text: "heartbeat", report: { ticketId: "A", seq: 1, state: "progress", text: "heartbeat" } },
+    { id: "b", at: 2, kind: "report", text: "news note", report: { ticketId: "B", seq: 1, state: "progress", text: "news note" } },
+    { id: "c", at: 3, kind: "report", text: "next heartbeat", report: { ticketId: "B", seq: 2, state: "progress", text: "next heartbeat" } },
+    ...["ready", "failed", "blocked"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
+    { id: "question", at: 7, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
+    { id: "legacy-question", at: 8, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy-question", seq: 1, state: "progress", text: "progress" } },
+  ];
+  store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
+  const view = (ticketId: string, seq = 1) => ({ kind: "report" as const, ticketId, seq });
+  const protectedIds = ["ready", "failed", "blocked", "question", "legacy-question", "unknown"];
+  for (const id of protectedIds) {
+    actions.open(view(id));
+    actions.reportRead(view(id));
+  }
+  actions.open(view("A"));
+  actions.reportRead(view("A"));
+  actions.open(view("B"));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:A:1"), false, "a read progress tab closes when another Ticket's progress opens");
+  actions.open(view("B", 2));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:1"), true, "an unread progress document is not silently discarded");
+  actions.reportRead(view("B", 2));
+  actions.open(view("B"));
+  assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:2"), false, "the same replacement also works within one Ticket");
+  for (const id of protectedIds) assert.ok(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), `${id} stays open`);
+  assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), "the retired tab does not return on reload");
+  await settle();
+});
+
+test("moving to Main retires read progress tabs through direct, centre-tab and confirmation navigation", async () => {
+  for (const navigation of ["direct", "centre", "already-main", "persisted-read", "confirm"] as const) {
+    const confirmed = { seq: 1, receivedAt: 700 };
+    const { actions, store, stored } = harness((call) => call.path === "/api/inbox/confirmed/handle" ? { status: 200, body: { marks: { confirmed: { seen: confirmed, handled: { ...confirmed, state: "ready", text: "done", at: 701, how: "read" }, aside: [] } }, asOf: 701 } } : undefined);
+    const reports: Entry[] = [
+      ...["read", "unread", "ready", "failed", "blocked", "confirmed"].map((id): Entry => ({ id, at: 1, kind: "report", text: id, report: { ticketId: id, seq: 1, state: id === "read" || id === "unread" ? "progress" : id === "confirmed" ? "ready" : id, text: id, ...(id === "confirmed" ? { receivedAt: 700 } : {}) } })),
+      { id: "question", at: 2, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
+      { id: "legacy", at: 3, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy", seq: 1, state: "progress", text: "question" } },
+    ];
+    store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
+    const view = (ticketId: string) => ({ kind: "report" as const, ticketId, seq: 1 });
+    const preserved = ["unread", "ready", "failed", "blocked", "question", "legacy", "not-loaded"];
+    actions.open(ticket("work"));
+    for (const id of preserved) {
+      actions.open(view(id));
+      if (id !== "unread" && id !== "not-loaded") actions.reportRead(view(id));
+    }
+    if (navigation === "already-main") actions.openMainTab();
+    actions.open(view("read"));
+    if (navigation === "persisted-read") store.state.inbox = { ...store.state.inbox, marks: { ...store.state.inbox.marks, read: { seen: { seq: 1, receivedAt: 600 }, handled: null, aside: [] } } };
+    else actions.reportRead(view("read"));
+    assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "report:read:1"), "the read progress tab starts open");
+    actions.setDraft(MAIN, "keep Main's draft");
+    const caret = { start: 2, end: 7, focused: false };
+    store.state.caret.set("main", caret);
+    const selections = store.version("view", "main");
+    if (navigation === "direct" || navigation === "persisted-read") actions.open(MAIN);
+    else if (navigation === "already-main") {
+      store.state.view = MAIN; // A restored Main selection can coexist with an old read progress tab.
+      actions.openMainTab();
+    } else if (navigation === "centre") actions.openMainTab();
+    else {
+      actions.open(view("confirmed"));
+      actions.confirmReport(view("confirmed"));
+    }
+    await settle();
+    assert.deepEqual(store.state.view, MAIN, navigation);
+    assert.ok(store.version("view", "main") > selections, `${navigation}: Main selection requests composer focus`);
+    assert.equal(actions.draftOf(MAIN), "keep Main's draft");
+    assert.deepEqual(store.state.caret.get("main"), caret, "navigation does not reset the caret");
+    assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:read:1"), false, `${navigation}: read progress closes`);
+    for (const id of preserved) assert.ok(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), `${navigation}: ${id} stays`);
+    assert.ok(store.state.tabs.some((tab) => viewKey(tab) === "ticket:work"), `${navigation}: Ticket sessions stay`);
+    assert.deepEqual(JSON.parse(stored.get("pivot.tabs") ?? "[]"), store.state.tabs.map(formatRoute), `${navigation}: the saved tabs cannot resurrect retired progress`);
+  }
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {

@@ -33,7 +33,7 @@ export const interviewInputSchema = obj(
   },
   {
     description:
-      "Questions for a person, lowered into one Interview surface. Each question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional preview). Free text is always available. Send an interview instead of question; never both.",
+      "Questions for a person, lowered into one Interview surface. Each question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional preview). The UI always adds a none-of-these choice (선택 안함) and an additional comment field (추가 의견) that can accompany any pick; do not add a decline option yourself. Free text without a pick is also accepted. Answers identify the chosen option or decline plus any comment. Send an interview instead of question; never both.",
   },
 );
 

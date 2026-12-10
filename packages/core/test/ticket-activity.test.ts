@@ -7,7 +7,7 @@ import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/te
 import fc from "fast-check";
 import type { TicketActivity, TicketView } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACTIVITY_ARGUMENT_MAX, ACTIVITY_TEXT_MAX, activityText, ageOf, formatPage, formatTicket, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { call, deferred, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Started } from "./kit.ts";
 import { parseTicketDetail, parseTicketList } from "./read-format.ts";
@@ -62,7 +62,7 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
       await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "Run the long build", slug: "long-build" });
       const view = await activityWhen(pivot, ticketId, (activity) => activity?.run?.tool !== undefined, "the bash call to show as in flight");
       const displayId = view.displayId;
-      assert.equal(displayId, `long-build-${ticketId}`, "the slug-id differs from the bare id");
+      assert.equal(displayId, "T-1", "the slug-id differs from the bare id");
       assert.equal(view.activity?.run?.tool?.name, "bash");
       assert.equal(view.activity?.run?.tool?.since, T0, "the tool's start is the task's start on the core's clock");
       assert.equal(view.activity?.run?.maxTurns, 120);

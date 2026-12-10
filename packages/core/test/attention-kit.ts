@@ -28,7 +28,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 export { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post };
 

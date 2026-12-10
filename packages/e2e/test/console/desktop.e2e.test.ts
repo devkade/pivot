@@ -101,11 +101,20 @@ for (const viewport of [WIDE, LAPTOP]) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-      assert.deepEqual(await tabNames(page), ["Fix the build"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build"]);
       await page.click('.sidebar .ws-item:has-text("Main")');
       assert.equal(new URL(page.url()).hash, "#/main");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       assert.equal(await selectedTab(page), "Main");
+      const mainInput = page.locator('.body .composer[data-view="main"] .composer-input');
+      const focusedMain = () => page.waitForFunction(() => document.activeElement?.closest('.body .composer[data-view="main"]') !== null);
+      await focusedMain();
+      await mainInput.fill("a Main draft kept intact");
+      await mainInput.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(2, 7));
+      await page.click('.tab-label[data-view="ticket:T1"]');
+      await page.click('.tab-label[data-view="main"]');
+      await focusedMain();
+      assert.deepEqual(await mainInput.evaluate((node) => { const input = node as HTMLTextAreaElement; return [input.value, input.selectionStart, input.selectionEnd]; }), ["a Main draft kept intact", 2, 7], "selecting Main restores focus without replacing its draft or caret");
       assert.ok(await page.isVisible('main.body .conv[data-view="main"]'));
       // Main's tab takes Main's column's place: one conversation on screen, not the same one twice.
       assert.equal(await page.isVisible('aside[aria-label="Main"]'), false, "the column folds when Main opens as a tab");
@@ -124,8 +133,9 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
       await page.click('.body-tabs .tab-label[data-view="main"]');
       assert.equal(await page.isVisible('aside.mainbar .conv[data-view="main"]'), true, "their own column outlives a click on the tab");
+      await focusedMain();
       await page.click(".main-center");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Main"]);
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "Main"]);
       await page.click(".tab-add");
       assert.equal(new URL(page.url()).hash, "#/new");
       assert.equal(await selectedTab(page), "새 탭");
@@ -135,6 +145,8 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.click('.new-tab .new-tab-action:has-text("Main")');
       assert.equal(new URL(page.url()).hash, "#/main");
       assert.equal(await selectedTab(page), "Main", "the new tab's Main opens Main in the centre");
+      await focusedMain();
+      assert.equal(await mainInput.inputValue(), "a Main draft kept intact");
       await page.reload();
       await page.waitForSelector(".new-tab");
       assert.ok(!(await tabNames(page)).includes("Main"), "Main tabs are not restored");
@@ -194,7 +206,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       await page.waitForSelector(".settings-page");
       await page.click(".settings-back");
       await page.waitForSelector(".settings-page", { state: "detached" });
-      assert.equal(await page.textContent(BODY_TAB_SELECTED), "Fix the build", "the same tab");
+      assert.equal(await page.textContent(BODY_TAB_SELECTED), "T-1 · Fix the build", "the same tab");
 
       // The job list is the right sidebar's second tab, as the Ticket list is the left sidebar's: the palette's row shows
       // that sidebar on it, the centre's tabs do not change, and Main's tab is one click back. The foot no longer carries
@@ -212,7 +224,7 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.ok(await page.isVisible('aside[aria-label="Main"] .jobs-pane'), "the right sidebar shows the job list");
       assert.equal(await page.getAttribute(".right-jobs", "aria-pressed"), "true");
       assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "false");
-      assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"], "no body tab is added");
+      assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"], "no body tab is added");
       assert.equal(await page.locator('aside[aria-label="Main"] .conv[data-view="main"]').count(), 0, "Main's conversation gives way");
       await page.click(".right-main");
       assert.equal(await page.getAttribute(".right-main", "aria-pressed"), "true");
@@ -281,7 +293,7 @@ for (const viewport of [WIDE, LAPTOP]) {
         open: await selectedTab(page),
       });
       const before = await kept();
-      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["Fix the build", "Write the notes"], open: "Fix the build" });
+      assert.deepEqual(before, { draft: "a note for Main", line: { key: "main.21", offset: 0 }, tabs: ["T-1 · Fix the build", "T-2 · Write the notes"], open: "T-1 · Fix the build" });
 
       await page.click(".mainbar-wide");
       assert.equal(await page.getAttribute(".mainbar-wide", "aria-pressed"), "true");
@@ -340,14 +352,14 @@ test("a fresh open shows a new tab, Main in its sidebar and Inbox on the left", 
     assert.ok(await page.isVisible(".new-tab"));
     assert.deepEqual(await tabNames(page), []);
     assert.ok(await page.isVisible('aside.mainbar .conv[data-view="main"]'));
-    assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
     assert.equal(await page.textContent(".lview h2"), "Inbox");
     await page.click(".left-tickets");
     assert.equal(await page.textContent(".lview h2"), "Tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.reload();
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    assert.equal(await page.getAttribute(".left-tickets", "aria-pressed"), "true");
+    assert.equal(await page.getAttribute(".left-tickets", "aria-selected"), "true");
   } finally {
     await context.close();
   }
@@ -360,12 +372,12 @@ test("a Ticket opens as a tab, opening it again focuses that tab, and a reload r
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
-    assert.equal(await selectedTab(page), "Fix the build");
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"]);
+    assert.equal(await selectedTab(page), "T-1 · Fix the build");
     await page.reload();
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes"]);
-    assert.equal(await selectedTab(page), "Fix the build");
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes"]);
+    assert.equal(await selectedTab(page), "T-1 · Fix the build");
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");
   } finally {
     await context.close();
@@ -378,19 +390,19 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
     await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Write the notes")');
     await page.click(".tab-add");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "Write the notes", "새 탭"]);
-    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["Fix the build 닫기", "Write the notes 닫기", "새 탭 닫기"]);
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "T-2 · Write the notes", "새 탭"]);
+    assert.deepEqual(await page.locator(".tab-close").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label"))), ["T-1 · Fix the build 닫기", "T-2 · Write the notes 닫기", "새 탭 닫기"]);
     await page.focus(`${BODY_TAB}:has-text("새 탭")`);
     await page.keyboard.press("ArrowRight");
-    assert.equal(await selectedTab(page), "Fix the build", "the arrows wrap");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Fix the build");
+    assert.equal(await selectedTab(page), "T-1 · Fix the build", "the arrows wrap");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "T-1 · Fix the build");
     await page.keyboard.press("ArrowRight");
-    assert.equal(await selectedTab(page), "Write the notes");
+    assert.equal(await selectedTab(page), "T-2 · Write the notes");
     await page.keyboard.press("Delete");
-    assert.deepEqual(await tabNames(page), ["Fix the build", "새 탭"]);
+    assert.deepEqual(await tabNames(page), ["T-1 · Fix the build", "새 탭"]);
     assert.equal(await selectedTab(page), "새 탭", "closing the open tab opens its neighbour");
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "새 탭", "and focus lands on it");
-    await page.click('[aria-label="Fix the build 닫기"]');
+    await page.click('[aria-label="T-1 · Fix the build 닫기"]');
     assert.deepEqual(await tabNames(page), ["새 탭"]);
     assert.equal(await selectedTab(page), "새 탭", "closing another tab keeps the open one");
     await page.click('[aria-label="새 탭 닫기"]');
@@ -532,7 +544,7 @@ for (const width of [721, 768, 800]) {
       assert.equal(await page.isVisible(".sidebar"), false, "picking a Ticket closes the sidebar");
       await page.click('.body .toggle-sidebar');
       await page.click(".left-inbox");
-      assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
+      assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
       assert.deepEqual(await room(), first, "the Inbox uses the same overlay");
       await page.click('.sidebar .toggle-sidebar');
       assert.equal(await page.isVisible(".sidebar"), false);
@@ -542,6 +554,38 @@ for (const width of [721, 768, 800]) {
   });
 }
 
+
+test("delivered Ctrl+W closes the current centre tab without losing a composer draft; the palette offers the same action", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  const input = page.locator('.body .composer[data-view="ticket:T1"] .composer-input');
+  try {
+    await input.waitFor();
+    await input.fill("unfinished Ticket draft");
+    await input.evaluate((node) => (node as HTMLTextAreaElement).setSelectionRange(2, 6));
+    await page.keyboard.press("Control+w");
+    await page.waitForFunction(() => document.querySelector('.tab-label[data-view="ticket:T1"]') === null);
+    assert.equal(page.isClosed(), false, "the delivered chord closes Pivot's tab, not the page");
+    assert.equal(await page.evaluate(() => {
+      const field = document.querySelector('.mainbar .composer-input')!;
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ctrlKey: true, code: "KeyW" });
+      field.dispatchEvent(event);
+      return event.defaultPrevented;
+    }), false, "without a centre tab, the Main field retains its native Control editing chord");
+    await page.click(".left-tickets");
+    await page.click('.sidebar .nav-item:has-text("Fix the build")');
+    await input.waitFor();
+    assert.deepEqual(await input.evaluate((node) => { const field = node as HTMLTextAreaElement; return [field.value, field.selectionStart, field.selectionEnd]; }), ["unfinished Ticket draft", 2, 6]);
+    await page.keyboard.press("Control+k");
+    await page.locator(".palette-query").fill("현재 탭 닫기");
+    await page.keyboard.press("Control+w");
+    assert.equal(await page.locator('.tab-label[data-view="ticket:T1"]').count(), 1, "an open palette owns its keys; no background tab closes");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('.tab-label[data-view="ticket:T1"]') === null);
+    assert.equal(await page.isVisible(".command-palette"), false);
+  } finally {
+    await context.close();
+  }
+});
 
 test("opening the selected Ticket from the narrow overlay closes it and focuses the Ticket", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });
@@ -579,7 +623,7 @@ test("the Inbox does not reopen a Ticket whose last tab was closed", async () =>
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
-    await page.click('[aria-label="Fix the build 닫기"]');
+    await page.click('[aria-label="T-1 · Fix the build 닫기"]');
     await page.waitForFunction(() => location.hash === "#/main");
     assert.deepEqual(await tabNames(page), [], "the only tab is closed");
     await page.click(".left-inbox");
@@ -646,8 +690,8 @@ for (const width of [1280, 800]) {
       await page.keyboard.press("Control+KeyK");
       await page.fill(".palette-query", "Inbox 열기");
       await page.keyboard.press("Enter");
-      assert.equal(await page.getAttribute(".left-inbox", "aria-pressed"), "true");
-      assert.equal(await selectedTab(page), "Fix the build");
+      assert.equal(await page.getAttribute(".left-inbox", "aria-selected"), "true");
+      assert.equal(await selectedTab(page), "T-1 · Fix the build");
       await page.focus('.composer[data-view="ticket:T1"] .composer-input');
       await page.keyboard.press("]");
       assert.equal(await page.inputValue('.composer[data-view="ticket:T1"] .composer-input'), "]");

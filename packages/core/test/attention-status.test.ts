@@ -69,7 +69,7 @@ test("ST1: an open Ticket's card carries its status and questions; working and e
     await telemetry.waitEnded("pivot.ticket");
 
     assert.deepEqual(await cardsOf(pivot, relayOf, working.startThread), [
-      { ticketId: working.ticketId, stage: "open", title: "work 0", via: ["start-thread"], latest: "progress: halfway", delivery: "continue" },
+      { ticketId: working.ticketId, stage: "open", title: "Ticket work report", via: ["start-thread"], latest: "progress: halfway", delivery: "continue" },
     ]);
 
     const [asked] = await cardsOf(pivot, relayOf, asking.startThread);

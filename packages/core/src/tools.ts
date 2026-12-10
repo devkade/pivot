@@ -13,7 +13,8 @@ import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
 import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
-import { createdText, titleOf } from "./messages.ts";
+import { createdText } from "./messages.ts";
+import { shortTitle } from "./ticket-names.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
@@ -79,9 +80,8 @@ function triggerFailure(error: unknown, ref: string) {
   return failure(error);
 }
 
-// The boundary for ticket ids, both ways round (slug.ts). A tool takes either form, `ticketIdFrom` pulls out the bare key
-// the core works with; a result names the Ticket as a person reads it, `<slug>-<ticketId>`, and falls back to the id it
-// was given when no Ticket answers.
+// Legacy slug-id inputs are unwrapped here; the shared API boundary resolves T-number aliases from the store.
+// Results use the persisted displayId, so the model can name the same short identity the person sees.
 const idOf = (shown: string): string => ticketIdFrom(shown);
 
 type ListArgs = { readonly [K in "text" | "threadKey" | "cursor"]?: string | undefined } & { readonly limit?: number; readonly status?: readonly (typeof TICKET_STATUSES)[number][] };
@@ -113,7 +113,8 @@ async function shownId(runtime: Runtime, ticketId: string): Promise<string> {
 async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult, title: string): Promise<string> {
   const thread = result.created ? await runtime.harness.snapshot(ThreadDoc, threadDocKeyOf(result.startThread), CTX) : undefined;
   const hasChannel = thread !== undefined && runtime.channel(threadChannelOf(thread)) !== undefined;
-  return createdText(await shownId(runtime, result.ticketId), result.created, result.startThread, title, hasChannel, result.opening);
+  const view = await runtime.api.read({ kind: "ticket", ticketId: result.ticketId });
+  return createdText(view?.displayId ?? result.ticketId, result.created, result.startThread, view?.title ?? title, hasChannel, result.opening);
 }
 
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
@@ -123,8 +124,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       triggerRef: str({ description: `The triggerRef shown on the message, ${TRIGGER_REF_SHAPE}` }),
       brief: str({ description: "What the Executor Session must do, complete enough to work from alone" }),
-      title: opt(str({ description: "Short name for the ticket thread and for the person; write it in the person's own language" })),
-      slug: opt(str({ description: "The same name in English, two keywords, when the title is not English" })),
+      title: opt(str({ description: "3–5 words (2 for a compact phrase), at most 64 characters, in the person's language, ending in a noun or nominal action. Name the work, never copy brief instructions or paths" })),
+      slug: opt(str({ description: "The same work as 2–5 English keywords for a branch slug, not a sentence or path" })),
       index: opt(int({ minimum: 0, description: "Separates several tickets from one message; default 0" })),
       executor: opt(str({ description: "The id of the Executor to run it on, from the executors line of the trigger card; omit for the default" })),
       workspace: opt(
@@ -151,7 +152,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
-        return text(await ticketOpeningResult(runtime, result, args.title?.trim() || titleOf(args.brief)));
+        return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -163,7 +164,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
       triggerRef: str({ description: `The triggerRef of the message to hand over, ${TRIGGER_REF_SHAPE}` }),
-      ticketId: str({ description: "One of the candidate tickets shown with that message, as slug-id or its bare id" }),
+      ticketId: str({ description: "One of the candidate tickets shown with that message, as T-11, a legacy slug-id or its bare id" }),
       attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
       answers: opt(
         arr(str(), {
@@ -232,7 +233,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "stop_ticket",
     description: readPrompt("tools/stop_ticket.md"),
     parameters: obj({
-      ticketId: str({ description: "The ticket the person asked to stop, as slug-id or its bare id" }),
+      ticketId: str({ description: "The ticket the person asked to stop, as T-11, a legacy slug-id or its bare id" }),
     }),
     replay: "safe",
     async execute(args) {
@@ -258,7 +259,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "read_tickets",
     description: readPrompt("tools/read_tickets.md"),
     parameters: obj({
-      ticketId: opt(str({ description: "One ticket to read in detail: the slug-id a card, a relay or a list showed, or its bare id. The other arguments are then ignored" })),
+      ticketId: opt(str({ description: "One ticket to read in detail: T-11, the legacy slug-id a card showed, or its bare id. The other arguments are then ignored" })),
       text: opt(str({ description: "Words to look for in the ticket's title, brief, latest report, outcome and questions" })),
       threadKey: opt(str({ description: "A thread key the ticket is subscribed to" })),
       status: opt(arr(oneOf(TICKET_STATUSES), { description: "Only tickets with one of these statuses" })),

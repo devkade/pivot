@@ -36,12 +36,14 @@ test("every Ticket in flight is listed, Blocked then Attention first, each row s
   try {
     await page.click(".left-tickets");
     await page.waitForSelector(`${rows}:has-text("Old and quiet")`);
+    assert.equal(await page.locator('.left-tickets .lview-count').textContent(), "31", "30 Working and one Attention; Idle, Blocked and finished do not count");
+    assert.equal(await page.locator('#left-panel-tickets .lview-h .lview-count').textContent(), "53", "heading retains the full loaded list count: 33 in flight plus the first 20 finished");
     const listed = await page.$$eval(rows, (items) => items.map((item) => [item.querySelector(".nav-title")?.textContent, item.querySelector(".nav-word")?.textContent]));
     // The list is the Tickets themselves (Main is the sidebar's own row, and there is no All row above them).
     assert.deepEqual(listed.slice(0, 3), [["Waits on a person", "답 필요"], ["Carries on with a question", "질문 있음"], ["Busy 0", "진행 중"]]);
     assert.equal(listed.filter(([title]) => title?.startsWith("Busy")).length, 30, "past the list's first page");
     assert.deepEqual(listed.find(([title]) => title === "Old and quiet"), ["Old and quiet", "대기 중"], "a quiet Ticket in flight never drops off");
-    assert.match((await page.getAttribute(`${rows}:has-text("Waits on a person")`, "aria-label")) ?? "", /^Waits on a person, 답 필요, \d+시간 전$/);
+    assert.match((await page.getAttribute(`${rows}:has-text("Waits on a person")`, "aria-label")) ?? "", /^Waits on a person, T-32, 답 필요, \d+시간 전$/);
   } finally {
     await context.close();
   }

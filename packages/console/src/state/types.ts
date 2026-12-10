@@ -131,6 +131,7 @@ export interface Entry {
 
 export interface Question {
   readonly id?: string;
+  readonly reportSeq?: number;
   readonly text?: string;
   readonly blocking?: boolean;
   readonly askedAt: number;
@@ -161,6 +162,7 @@ export interface InboxMarks {
 /** One Ticket as `/api/tickets` lists it. */
 export interface Ticket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly title?: string;
   readonly status: string;
   readonly updatedAt: number;

@@ -29,6 +29,7 @@ import { reconcileExecutors } from "./executor-sessions.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { migrateIdentity } from "./migrate-identity.ts";
 import { migrateInboxMarks } from "./migrate-inbox.ts";
+import { migrateTicketNumbers } from "./ticket-names.ts";
 import { migrateLatchWaits } from "./migrate-latch.ts";
 import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
@@ -214,6 +215,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       CTX,
     );
     // The Inbox's deploy-time sweep, before Main exists so no run sees a half-marked list.
+    await migrateTicketNumbers(harness);
     await migrateInboxMarks(harness, now());
     const mainPrompt = mainPromptText();
     const root = await harness.root(CTX, {

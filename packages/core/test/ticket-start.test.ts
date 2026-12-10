@@ -39,7 +39,7 @@ test("TS1: create_ticket's result tells Main the ticket, its title and its empty
     assert.ok(result, "the tool result reached Main in the same turn");
     const parsed = parseCreateResult(result.text)!;
     assert.equal(parsed.thread, opened.threadKey, "it names the thread the messenger opened");
-    assert.match(result.text, /title "Write the example"/, "and the title");
+    assert.match(result.text, /title "Ticket work report"/, "and the title");
     assert.ok(result.text.includes(`\nnext: Reply in thread ${opened.threadKey} now`), "and asks Main to answer there");
     // Nothing about a start notice anywhere Main reads it: the core posts none.
     for (const entry of main.conversations.flat()) assert.doesNotMatch(entry.text, /start notice/i);
@@ -74,7 +74,7 @@ test("TS3: a thread nobody wrote in gets one fact-only line after the delay, onc
     const posts = messenger.posts(thread);
     assert.equal(posts.length, 1, "exactly one line, and a second sweep sends nothing more");
     assert.equal(posts[0]!.messageId, openingMessageId(ticketId));
-    assert.ok(posts[0]!.text.includes(ticketId), "it carries the Ticket's id: the one fact the person is missing");
+    assert.ok(posts[0]!.text.includes("T-1"), "it carries the Ticket's id: the one fact the person is missing");
     assert.deepEqual(
       events.filter((event) => event.kind === "ticket-unanswered"),
       [{ kind: "ticket-unanswered", ticketId, threadKey: thread }],
