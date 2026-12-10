@@ -45,10 +45,12 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const report = entry?.report;
   const handled = state.inbox.marks[view.ticketId]?.handled;
   const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
-  const asking = entry !== undefined && (ticket?.questions ?? []).some((question) => askingReportSeq([entry], view.ticketId, question.id) === view.seq);
+  const questions = (ticket?.questions ?? []).filter((question) => (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], view.ticketId, question.id))) === view.seq);
+  const asking = questions.length > 0;
   // Question links keep their answer document, but an interim Report's body belongs only in Main.
   const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
-    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages }
+    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages,
+      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") } : {}) }
     : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>

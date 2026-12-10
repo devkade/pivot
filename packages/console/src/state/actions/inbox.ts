@@ -81,7 +81,7 @@ export function inboxActions(ctx: Context) {
       ctx.store.emit("report-focus");
     },
 
-    /** The document drew its Report: it is read now, and a progress one is handled by that alone. */
+    /** The document drew its Report: a final Report can now be marked read; interim bodies have no Inbox marks. */
     reportRead(view: View & { kind: "report" }): void {
       if (isOrdinaryProgress(state, view)) {
         state.readProgressTabs.add(viewKey(view));
@@ -91,7 +91,7 @@ export function inboxActions(ctx: Context) {
       if (ref !== undefined) void writeInbox(ctx, view.ticketId, "seen", { report: ref });
     },
 
-    /** Main drew the focused Report card: the Report is read now, and a progress one is handled by that alone. */
+    /** Main drew the focused Report card: a final Report can now be marked read. */
     reportShown(ticketId: string): void {
       const focus = state.reportFocus;
       if (focus === undefined || focus.ticketId !== ticketId) return;
@@ -134,7 +134,7 @@ export function inboxActions(ctx: Context) {
       announce(ctx, `답변 → ${shown} Executor · Main에 확인 알림 없음`);
     },
 
-    /** A Report read at a glance and not really read: bold again, and a progress one returns to the list. */
+    /** A final Report read at a glance and not really read: make it unread again. */
     unreadReport(ticketId: string): void {
       void writeInbox(ctx, ticketId, "unread", {});
     },

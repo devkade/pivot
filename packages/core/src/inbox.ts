@@ -151,7 +151,7 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
 /**
  * One Inbox write. The mark and Main's note commit together; the Executor's delivery follows the commit and is
  * best-effort, because a sealed period has nobody to tell and a closing core may fail the hand-over. A mark handled by a
- * reading has neither: it commits alone.
+ * quiet confirmation has neither: it commits alone.
  */
 export async function inboxAction(rt: Runtime, input: InboxAction): Promise<InboxMarks> {
   const action = checked(input);
@@ -177,9 +177,7 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         const applied = applyReportMark(mark, latest, action, now);
         if (!applied.changed) return undefined;
         marks.marks[action.ticketId] = mark;
-        // A reading is the whole of the handling and says nothing. A note to Main is another turn and another cache read
-        // for news it took no part in, and a note to the Executor wakes a run that had reported and stopped, which reports
-        // again and refreshes the Inbox for the next reading to wake it once more.
+        // Reading and quiet confirmation send no news to Main and never wake an Executor.
         if (applied.handled === undefined || applied.handled === "read") return undefined;
         const note = handledOf(action.ticketId, await shownIn(tx, action.ticketId), latest, applied.handled);
         await rt.root.admit(tx, {

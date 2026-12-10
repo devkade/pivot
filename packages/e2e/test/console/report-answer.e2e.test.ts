@@ -120,6 +120,8 @@ for (const { viewport, name } of viewports) {
       const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        await page.waitForSelector('.conv[data-view="main"] [data-interview-question="q1"]', { state: "attached" });
+        assert.equal(await page.locator('.conv[data-view="main"] .report-open').count(), 0, "an interim question stays inline, not a Report arrival");
         if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
         await page.waitForSelector('.inbox-question-row[data-inbox-question="question:T1:q1"]');
         assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0);
@@ -152,6 +154,25 @@ for (const { viewport, name } of viewports) {
     } finally { await server.close(); }
   });
 }
+
+test("a legacy interim question without an Interview keeps its question text and composer, not the Report body", async () => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Legacy question", status: "blocked", updatedAt: AT, latestReport: ASK,
+      questions: [{ id: "q1", text: "Which date range?", blocking: true, askedAt: AT, reportSeq: 3 }] }],
+    entries: { main: [{ id: "legacy", kind: "report", at: AT, report: { ...ASK, ticketId: "T1", text: "Interim summary stays in Main" } }] },
+  });
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    await page.click('.inbox-question-row .inbox-open');
+    await page.waitForSelector(`${DOC} .report-gate`);
+    assert.match((await page.textContent(`${DOC} .report-body`)) ?? "", /Which date range\?/);
+    assert.doesNotMatch((await page.textContent(`${DOC} .report-body`)) ?? "", /Interim summary stays in Main/);
+    await page.fill(`${DOC} .composer-input`, "Since 2020");
+    await page.click(`${DOC} .composer-send`);
+    await page.waitForFunction(() => document.querySelector(".status-line")?.textContent?.startsWith("답변 →") === true);
+    assert.deepEqual(answerBodies(server.sent)[0]!.answers, ["q1"]);
+  } finally { await context.close(); await server.close(); }
+});
 
 test("a Report choice can be declined with its comment in chat", async () => {
   const server = await asking([SCOPE]);
