@@ -17,7 +17,7 @@ async function readHistory(messenger: DiscordMessenger, args: Parameters<typeof 
   models.setProvider(faux.provider);
   let result: { text: string; isError: boolean } | undefined;
   faux.setResponses([
-    () => fauxAssistantMessage([fauxToolCall("discord_read_history", args)], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage([fauxToolCall("discord_read_history_test", args)], { stopReason: "toolUse" }),
     (context) => {
       for (const message of context.messages) {
         if (message.role !== "toolResult") continue;
