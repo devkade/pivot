@@ -13,6 +13,26 @@ import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const latestOf = async (pivot: Parameters<typeof viewOf>[0], ticketId: string) => (await pivot.core.read({ kind: "ticket", ticketId }))?.latestReport;
 
+test("interim Reports stay in Main and history without Inbox marks, even when they ask questions", TEST_OPTIONS, async () => {
+  for (const state of ["progress", "idle", "blocked"] as const) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, ticket, main }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      await pivot.core.report({ ticketId, state, text: `${state} interim update` });
+      await main.whenRelays(1);
+      assert.match(main.relays()[0]!.body, new RegExp(`${state} interim update`));
+      const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+      assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
+      for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
+        const marks = await pivot.core.inbox({ ...action, ticketId });
+        assert.equal(marks.marks[ticketId], undefined, `${state} is not an Inbox Report, including an implicit blocked question`);
+      }
+      if (state === "blocked") assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+    });
+  }
+});
+
 test("kickoff heartbeats remain in Main and history but cannot become Inbox marks; later notes stay Main-only", TEST_OPTIONS, async () => {
   const exec = execForQuestions(() => say("working"));
   const clock = { t: Date.now() };
