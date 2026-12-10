@@ -32,7 +32,7 @@ for (const judged of [false, true]) {
       const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: PLAN.goal, ...(judged ? { plan: PLAN } : {}) });
       const running = await waitForValue(async () => {
         const view = await pivot.core.read({ kind: "ticket", ticketId });
-        return view?.assignments === 1 ? view : undefined;
+        return view?.assignments === 1 && view.workingDir !== undefined ? view : undefined;
       }, "the Assignment to start");
       assert.ok(running.workingDir);
       const follow = await pivot.messenger.emit({ text: `send the result here for {thread:${startThread}}`, inThread: followThread });

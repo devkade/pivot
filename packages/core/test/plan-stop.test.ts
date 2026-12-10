@@ -76,7 +76,7 @@ for (const point of ["stop.before-commit", "stop.after-intent-commit"] as const)
       await first.stop();
     }
     const main = idleMain();
-    const pivot = await startPivot({ main, executor: executor.restart(), messenger: createFakeMessenger(), storage: shield(base) });
+    const pivot = await startPivot({ main, executor: executor.restart(), messenger: first.messenger, storage: shield(base) });
     try {
       const restored = await pivot.core.read({ kind: "ticket", ticketId });
       assert.equal(restored?.status, point === "stop.before-commit" ? "approval" : "stopped");
