@@ -3,9 +3,9 @@
 // the open questions it set aside. The console derives the Inbox's sections from these marks and the Ticket list; this
 // module owns the rules and the durable writes.
 //
-// Two rules come from the owner's decisions (research/pivot-inbox-design/decisions.md): a progress Report (any state that
-// is not an ending one) is handled by being opened, and a result Report (ready, failed, dropped) waits for the 처리 action
-// or an answer to Main. An explicit 처리 tells Main, and the Ticket's Executor while its period is still open; a reading
+// Only result Reports (ready, failed, dropped) enter the Inbox. Interim Reports stay in Main and Ticket history;
+// their open questions have independent Inbox items. A result waits for the 처리 action or an answer to Main.
+// An explicit 처리 tells Main, and the Ticket's Executor while its period is still open; a reading
 // tells nobody, since the run that reported need not be woken for news it can do nothing with. The one bulk sweep at
 // deploy stays quiet too.
 
@@ -13,17 +13,12 @@ import type { InboxAction, InboxHow, InboxMarks, InboxReportRef, TicketId } from
 import type { ReportState } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { deliverJobEnd } from "./deliver.ts";
+import { endingOf } from "./attention.ts";
 import { InboxMarksDoc, TicketStateDoc, type InboxMarkState, type StoredReport, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
 import { shownIn } from "./ticket-names.ts";
 import { endedOf, findTicketIn, resultOf, type TicketRecord } from "./ticket-lookup.ts";
-
-// The Report states that end a period: only these wait for the explicit 처리. Every other state is news, and opening it is
-// all the handling it needs.
-const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
-
-export const isResult = (state: string): boolean => RESULT_STATES[state] === true;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -45,8 +40,7 @@ function latestOf(record: TicketRecord, state: TicketStateValue | undefined): La
   if (result !== undefined) return { state: result.state, text: result.text, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) };
   const latest: StoredReport | null | undefined = state?.latestReport;
   if (latest === undefined || latest === null) return undefined;
-  // Progress without a question is Main-only; asking while work continues still has a Report surface.
-  if (latest.state === "progress" && !latest.question?.trim() && latest.interview === undefined) return undefined;
+  if (endingOf(latest.state) === undefined) return undefined;
   return { state: latest.state as ReportState, text: latest.text, receivedAt: latest.receivedAt, ...(latest.seq === undefined ? {} : { seq: latest.seq }) };
 }
 
@@ -128,14 +122,8 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
   switch (action.kind) {
     case "seen": {
       const wasSeen = mark.seen !== null && sameReportRef(mark.seen, ref);
-      const wasHandled = mark.handled !== null && sameReportRef(mark.handled, ref);
-      if (wasSeen && (wasHandled || isResult(report.state))) return { changed: false };
+      if (wasSeen) return { changed: false };
       mark.seen = ref;
-      // A progress Report is handled by the reading itself; a result Report stays in the list, read, until 처리.
-      if (!isResult(report.state) && !wasHandled) {
-        mark.handled = { ...ref, state: report.state, text: report.text, at: now, how: "read" };
-        return { changed: true, handled: "read" };
-      }
       return { changed: true };
     }
     case "handle": {
@@ -153,7 +141,7 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
       const handledByRead = mark.handled?.how === "read";
       if (mark.seen === null && !handledByRead) return { changed: false };
       mark.seen = null;
-      // A progress Report was handled by the reading; making it unread returns it to the list too.
+      // Undo a quiet confirmation as well as its read mark.
       if (handledByRead) mark.handled = null;
       return { changed: true };
     }

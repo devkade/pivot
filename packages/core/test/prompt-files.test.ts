@@ -29,10 +29,12 @@ const PINNED = {
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
   // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
-  // The combined MAIN_PROMPT measures 10085 characters; both branches' appended guidance is retained.
+  // The combined MAIN_PROMPT measures 10585 characters; both branches' appended guidance is retained.
   // The per-Ticket thinking level: one appended bullet, the same rule the model's two already carry. MAIN_PROMPT
-  // measures 10260 characters (+175); the combined text above is left byte for byte.
-  main: "b310565857f4e72c011a11781c215aeaf9e657543a76b98a0a116a8315e53c91",
+  // measured 10260 characters (+175) on its own; the combined text above is left byte for byte.
+  // Generalize Main-only routing to all interim Reports without hiding questions; that text alone measured 10410
+  // characters, so this pin is the two changes together, recomputed from main.md rather than either side's value.
+  main: "fa7818c5c07aff267525ed75af7ca2a4d29efbd4725739e5d53a9a67753e5a4a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.

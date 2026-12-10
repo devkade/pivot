@@ -7,7 +7,7 @@ import { checkReportPicture } from "./report-picture.ts";
 import { endedAs, type Ended } from "./ticket-types.ts";
 
 // The ending Report a state is, if it is one. Every other state leaves the period open.
-export const endingOf = (state: Report["state"]): EndingState | undefined => (state === "ready" || state === "dropped" || state === "failed" ? state : undefined);
+export const endingOf = (state: string): EndingState | undefined => (state === "ready" || state === "dropped" || state === "failed" ? state : undefined);
 
 // The pure model of S5: open questions, the idle flag, and the person-visible status. Nothing here touches storage; the
 // callers (report, deliver, read, candidates) apply it inside their own commits.

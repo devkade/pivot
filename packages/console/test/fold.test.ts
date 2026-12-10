@@ -18,6 +18,16 @@ test("any heartbeat keeps its full text in Main, not an arrival link to a Report
   assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "progress", "notes, explicit and unmarked legacy progress remain Main-only");
 });
 
+test("every ordinary interim Report keeps full text in Main without a Report-tab arrival", () => {
+  for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
+    const text = `${state} full interim body\nNo truncation.`;
+    const row = buildRows([entry({ id: state, kind: "report", report: { state, text, ticketId: "ticket", seq: 8 } })]).rows[0]!;
+    assert.equal(row.kind, "progress", state);
+    assert.equal(row.text, text);
+    assert.equal(row.reportSeq, undefined, "there is no Report-tab arrival link");
+  }
+});
+
 test("progress with an Interview keeps its Report link and structured question payload", () => {
   const interview = { messages: [] };
   const report = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };

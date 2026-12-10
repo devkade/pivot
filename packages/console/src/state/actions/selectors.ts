@@ -66,7 +66,7 @@ export function reportRefOf(state: State, view: View & { kind: "report" }): Inbo
   if (receivedAt !== undefined) return { seq: view.seq, receivedAt };
   const ticket = ticketOf(state, view);
   const latest = ticket?.latestReport;
-  return latest?.seq === view.seq && (latest.state !== "progress" || ticket?.questions?.some((question) => question.reportSeq === view.seq) === true) ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
+  return latest?.seq === view.seq ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
 }
 
 /** The core ignores older Reports; questions need answers, so only the newest unhandled result offers confirmation. */
@@ -77,14 +77,14 @@ export function canConfirmReport(state: State, view: View | undefined): view is 
   return latest !== undefined && latest.seq === view.seq && isResult(latest.state) && !(handled != null && handled.seq === view.seq);
 }
 
-/** Only ordinary progress documents are disposable; question and unknown Reports are kept conservatively. */
+/** Legacy interim documents are disposable; question and not-yet-loaded Reports are kept conservatively. */
 export function isOrdinaryProgress(state: State, view: View): boolean {
   if (view.kind !== "report") return false;
   const entry = reportEntry(state, view);
   if (entry?.report?.interview !== undefined || /^question\s/mu.test(entry?.text ?? "")) return false;
   const ticket = ticketOf(state, view);
   if ((ticket?.questions?.length ?? 0) > 0) return false;
-  return entry?.report?.state === "progress";
+  return entry?.report !== undefined && !isResult(entry.report.state);
 }
 
 function prefixed<T>(map: ReadonlyMap<string, T>, view: View): Map<string, T> {
