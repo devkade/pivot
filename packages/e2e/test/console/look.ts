@@ -33,7 +33,7 @@ export interface LookReport {
 /** The type scale's steps and the smallest target, measured at a window wider than a phone. */
 export const DESKTOP_RULES: LookRules = { scale: [11, 13, 15, 19, 22], target: 24 };
 /** The same on a phone, where a text field must also keep the browser from zooming into it. */
-export const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
+export const PHONE_RULES: LookRules = { scale: [11, 13, 15, 16, 19, 22], target: 44, fieldPx: 16 };
 
 export function measureLook(rules: LookRules): LookReport {
   const app = document.querySelector(rules.root ?? "#app")!;

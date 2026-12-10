@@ -210,12 +210,14 @@ function Destination({ view, inputId, input, actions, state }: {
   const sending = state.sending.has(key);
   const slash = useCommandMenu(view, key, input);
   const chips = view.kind === "report" || view.kind === "ticket";
+  // On a phone the Ticket destination shares the input row to save one 44 px target's height. Reports keep their
+  // reference on its own row; notes and the model/thinking footer always span the full width.
   return (
-    <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)]">
+    <div className={cx("composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1", view.kind === "ticket" && "phone:grid phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-1")}>
       {slash.menu}
       <label className="composer-label sr-only" htmlFor={inputId}>{to.label}</label>
       {chips ? (
-        <div className="composer-head flex flex-wrap items-center gap-2">
+        <div className={cx("composer-head flex flex-wrap items-center gap-2", view.kind === "ticket" && "phone:col-start-1 phone:row-start-1")}>
           <button
             type="button"
             className={cx("target-chip composer-to rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 font-medium text-brand disabled:cursor-default", "[&:hover:enabled]:bg-[color-mix(in_oklch,var(--brand)_22%,transparent)]")}
@@ -228,11 +230,11 @@ function Destination({ view, inputId, input, actions, state }: {
           {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${view.ticketId} · Report #${view.seq}`}</span> : null}
         </div>
       ) : null}
-      <p className="composer-note m-0 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
-      <div className="cmp-row flex items-end gap-1">
+      <p className="composer-note m-0 text-xs text-warn phone:col-span-full" hidden={to.note === undefined}>{to.note}</p>
+      <div className={cx("cmp-row flex items-end gap-1", view.kind === "ticket" && "phone:col-start-2 phone:row-start-1")}>
         <textarea
           ref={input}
-          className="composer-input block max-h-80 min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-0.5 py-1 text-sm leading-5 text-ink placeholder:text-faint focus:outline-none"
+          className="composer-input block max-h-80 min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-0.5 py-1 text-sm leading-5 text-ink placeholder:text-faint focus:outline-none phone:max-h-40"
           id={inputId}
           rows={1}
           aria-describedby={view.kind === "report" ? `${inputId}-ref` : undefined}
@@ -256,7 +258,7 @@ function Destination({ view, inputId, input, actions, state }: {
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
-      <div className="composer-foot flex min-w-0 items-center gap-2">
+      <div className="composer-foot flex min-w-0 items-center gap-2 phone:col-span-full phone:gap-1">
         <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono)} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
           {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
@@ -280,7 +282,7 @@ export function Composer({ view }: { readonly view: View }) {
   const inputId = `composer-input-${useId()}`;
   return (
     <form
-      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]"
+      className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:px-2 phone:pt-1 phone:pb-[calc(4px+env(safe-area-inset-bottom))]"
       data-view={key}
       hidden={view.kind === "all"}
       onSubmit={async (event) => {

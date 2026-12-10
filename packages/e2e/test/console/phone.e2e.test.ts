@@ -169,6 +169,36 @@ for (const viewport of PHONES) {
   });
 }
 
+for (const viewport of PHONES) {
+  test(`${viewport.width} wide: compact composers keep 44 px controls and 16 px fields`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      const composer = page.locator('.phone-item .composer');
+      await composer.waitFor();
+      const box = await composer.boundingBox();
+      assert.ok(box !== null && box.height <= 105, `empty Ticket composer is at most 105 px: ${box?.height}`);
+      const chip = await composer.locator('.composer-to').boundingBox();
+      const input = composer.locator('.composer-input');
+      const field = await input.boundingBox();
+      assert.ok(chip !== null && field !== null && Math.abs(chip.y - field.y) <= 1, 'destination and input share a row');
+      assert.equal(await input.evaluate(node => getComputedStyle(node).fontSize), '16px', 'no focus zoom');
+      for (const selector of ['.composer-to', '.composer-send', '.model-toggle', '.thinking-toggle']) {
+        const control = composer.locator(selector);
+        const size = await control.boundingBox();
+        assert.ok(size !== null && size.width >= 44 && size.height >= 44, `${selector} keeps the phone target`);
+      }
+      await input.fill(Array.from({ length: 30 }, () => 'A longer phone draft').join('\n'));
+      assert.ok((await input.boundingBox())!.height <= 160, 'long drafts stop growing at 160 px');
+      assert.deepEqual(await overflowing(page), []);
+      await page.click('.drawer-right-toggle');
+      const main = await page.locator('#phone-right .composer').boundingBox();
+      assert.ok(main !== null && main.height <= 105, `Main composer is at most 105 px: ${main?.height}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("either drawer makes the open view inert; Escape and the scrim close it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {

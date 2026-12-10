@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The phone console uses compact typography and spacing, with a shorter composer and a destination chip beside the
+  Ticket input instead of above it. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
+  remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
+
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
   (`prompt-files.test.ts` pins the wording; model compliance is untested).
