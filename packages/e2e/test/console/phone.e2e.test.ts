@@ -177,12 +177,20 @@ for (const viewport of PHONES) {
       await composer.waitFor();
       const box = await composer.boundingBox();
       assert.ok(box !== null && box.height <= 105, `empty Ticket composer is at most 105 px: ${box?.height}`);
-      const chip = await composer.locator('.composer-to').boundingBox();
+      assert.equal(await composer.locator('.composer-to').isVisible(), false, 'no ambiguous arrow chip on the phone');
+      const recipient = composer.getByRole('combobox', { name: '받는 대상' });
+      assert.equal(await recipient.inputValue(), 'ticket');
+      assert.deepEqual(await recipient.locator('option').allTextContents(), ['Executor', 'Main']);
+      const recipientBox = await recipient.boundingBox();
+      const footer = await composer.locator('.composer-foot').boundingBox();
+      assert.ok(recipientBox !== null && footer !== null && recipientBox.y >= footer.y, 'recipient is in the model/thinking footer');
+      await recipient.selectOption('main');
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Main에게'));
+      await recipient.selectOption('ticket');
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Executor에게'));
       const input = composer.locator('.composer-input');
-      const field = await input.boundingBox();
-      assert.ok(chip !== null && field !== null && Math.abs(chip.y - field.y) <= 1, 'destination and input share a row');
       assert.equal(await input.evaluate(node => getComputedStyle(node).fontSize), '16px', 'no focus zoom');
-      for (const selector of ['.composer-to', '.composer-send', '.model-toggle', '.thinking-toggle']) {
+      for (const selector of ['.recipient-select', '.composer-send', '.model-toggle', '.thinking-toggle']) {
         const control = composer.locator(selector);
         const size = await control.boundingBox();
         assert.ok(size !== null && size.width >= 44 && size.height >= 44, `${selector} keeps the phone target`);

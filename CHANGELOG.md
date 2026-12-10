@@ -7,8 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
-- The phone console uses compact typography and spacing, with a shorter composer and a destination chip beside the
-  Ticket input instead of above it. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
+- The phone console uses compact typography and spacing, with a shorter composer and an explicit recipient selector
+  beside the Ticket composer's model and thinking controls instead of an ambiguous arrow chip. Long phone drafts stop growing at 160 px; touch targets remain 44 px and fields
   remain 16 px to avoid focus zoom. Desktop sizing is unchanged (`console/phone.e2e.test.ts`, `console/look.e2e.test.ts`).
 - Sidebar Inbox new arrivals show one combined unread count on the section heading instead of repeating a badge per Ticket. Report unread marks and attention-group counts remain; the sidebar's empty completion message is removed while the centre summary stays (`inbox-handling.e2e.test.ts`, `inbox-reports.e2e.test.ts`).
 - The left sidebar's Ticket tab badge counts only running work (`working` and non-blocking `attention`), not every Ticket. The `Tickets` heading above search keeps its total (`ticket-list.test.ts`, `sidebar.e2e.test.ts`, `left-layout.e2e.test.ts`).

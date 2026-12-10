@@ -210,14 +210,14 @@ function Destination({ view, inputId, input, actions, state }: {
   const sending = state.sending.has(key);
   const slash = useCommandMenu(view, key, input);
   const chips = view.kind === "report" || view.kind === "ticket";
-  // On a phone the Ticket destination shares the input row to save one 44 px target's height. Reports keep their
-  // reference on its own row; notes and the model/thinking footer always span the full width.
+  // A phone names the recipient beside the model controls, leaving the input row for writing. The native selector
+  // offers explicit choices instead of an arrow that could be mistaken for navigation or sending.
   return (
-    <div className={cx("composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1", view.kind === "ticket" && "phone:grid phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-1")}>
+    <div className="composer-frame cmp relative mx-auto my-0 flex w-full max-w-184 flex-col gap-1 rounded-lg bg-page p-2 [box-shadow:inset_0_0_0_1px_var(--soft)] phone:gap-0 phone:p-1">
       {slash.menu}
       <label className="composer-label sr-only" htmlFor={inputId}>{to.label}</label>
       {chips ? (
-        <div className={cx("composer-head flex flex-wrap items-center gap-2", view.kind === "ticket" && "phone:col-start-1 phone:row-start-1")}>
+        <div className={cx("composer-head flex flex-wrap items-center gap-2", view.kind === "ticket" && "phone:hidden")}>
           <button
             type="button"
             className={cx("target-chip composer-to rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 font-medium text-brand disabled:cursor-default", "[&:hover:enabled]:bg-[color-mix(in_oklch,var(--brand)_22%,transparent)]")}
@@ -230,8 +230,8 @@ function Destination({ view, inputId, input, actions, state }: {
           {view.kind === "report" ? <span className="composer-ref rounded-full bg-block px-2 font-mono text-xs leading-5 text-mute" id={`${inputId}-ref`}>{`${ticketOf(state, view)?.displayId ?? "Ticket"} · Report #${view.seq}`}</span> : null}
         </div>
       ) : null}
-      <p className="composer-note m-0 text-xs text-warn phone:col-span-full" hidden={to.note === undefined}>{to.note}</p>
-      <div className={cx("cmp-row flex items-end gap-1", view.kind === "ticket" && "phone:col-start-2 phone:row-start-1")}>
+      <p className="composer-note m-0 text-xs text-warn" hidden={to.note === undefined}>{to.note}</p>
+      <div className="cmp-row flex items-end gap-1">
         <textarea
           ref={input}
           className="composer-input block max-h-80 min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-0.5 py-1 text-sm leading-5 text-ink placeholder:text-faint focus:outline-none phone:max-h-40"
@@ -258,11 +258,28 @@ function Destination({ view, inputId, input, actions, state }: {
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
-      <div className="composer-foot flex min-w-0 items-center gap-2 phone:col-span-full phone:gap-1">
-        <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono)} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
+      <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1")}>
+        {view.kind === "ticket" ? (
+          <label className="composer-recipient hidden flex-none items-center gap-1 text-xs text-mute phone:flex">
+            <span>받는 대상:</span>
+            <select
+              className="recipient-select max-w-28 rounded-sm border border-soft bg-page text-ink"
+              aria-label="받는 대상"
+              value={to.to}
+              disabled={!to.switchable}
+              onChange={({ currentTarget }) => {
+                if (currentTarget.value !== to.to) actions.toggleTarget(view);
+              }}
+            >
+              <option value="ticket">Executor</option>
+              <option value="main">Main</option>
+            </select>
+          </label>
+        ) : null}
+        <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
           {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
-        <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono)}>{state.errors.get(key)}</span>
+        <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono, view.kind === "ticket" && "phone:order-last phone:basis-full phone:empty:hidden")}>{state.errors.get(key)}</span>
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
       </div>
     </div>
