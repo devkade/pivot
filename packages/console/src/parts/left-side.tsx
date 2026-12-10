@@ -55,17 +55,18 @@ export function LeftSide({
       </div>
       <button
         type="button"
-        className={cx("lnav ws-item mx-2 mt-1 flex min-w-0 flex-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm", mainTab ? "bg-[var(--selection)] text-ink" : "text-ink [box-shadow:inset_0_0_0_1px_var(--hair)] hover:bg-block")}
+        className={cx("lnav ws-item mx-2 mt-1 flex min-w-0 flex-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-ink", mainTab ? "bg-[var(--selection)]" : "hover:bg-block")}
+        title="Main 중앙 탭 열기"
         aria-current={mainTab ? "page" : undefined}
         onClick={() => actions.openMainTab()}
       >
         {/* The same 20 px icon column and 8 px gap every row under it puts its state dot in, so the sidebar has one
             column of marks from the Main row down to the Ticket list. */}
-        <span className="flex size-5 flex-none items-center justify-center text-mute"><Icon name="message" size={16} /></span>
+        <span className="flex size-5 flex-none items-center justify-center text-brand"><Icon name="message" size={16} /></span>
         <span className="min-w-0 truncate">Main</span>
         <span className="flex-1" />
         <MainUnread />
-        <span className="lnav-hint flex-none font-mono text-xs text-faint">중앙 탭으로 열기</span>
+        <span aria-hidden="true" className="lnav-hint flex-none font-mono text-xs text-faint">↗</span>
       </button>
       <div className="lview flex min-h-0 flex-1 flex-col">
         <div className="lview-h flex flex-none items-center gap-2 pt-3 pr-2 pb-1 pl-3">

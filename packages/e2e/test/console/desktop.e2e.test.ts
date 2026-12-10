@@ -47,6 +47,22 @@ after(async () => {
   await server?.close();
 });
 
+test("Main is a plain accent row that still opens the centre tab", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
+  try {
+    const main = page.locator(".lnav");
+    assert.equal(await main.getAttribute("title"), "Main 중앙 탭 열기");
+    assert.equal(await main.locator(".lnav-hint").textContent(), "↗");
+    assert.equal(await main.locator(".text-brand").count(), 1);
+    assert.equal(await main.evaluate((element) => getComputedStyle(element).boxShadow), "none");
+    await main.click();
+    await page.waitForSelector('.lnav[aria-current="page"]');
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent().then((text) => text?.includes("Main")), true);
+  } finally {
+    await context.close();
+  }
+});
+
 // The body's tab strip in the bar above the body.
 const BODY_TAB = '.body-tabs [role="tab"]';
 const BODY_TAB_SELECTED = '.body-tabs [role="tab"][aria-selected="true"]';
