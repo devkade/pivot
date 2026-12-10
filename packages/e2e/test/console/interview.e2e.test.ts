@@ -210,13 +210,14 @@ for (const { viewport, name } of viewports) {
         await page.keyboard.press("ArrowRight");
         assert.equal(await page.locator(`${first} [data-interview-option="b"]`).getAttribute("data-selected"), "1");
         assert.equal(await send.isDisabled(), false);
+        await page.locator(`${first} input.interview-text`).fill("추가 확인 후");
         await page.keyboard.press("Enter");
         await page.waitForSelector(`${first} [data-interview-state="sent"]`);
         const sentChoice = server.sent.filter((each) => each.route === "answer");
         assert.equal(sentChoice.length, 1, "one answer request, no chat message");
         const choiceBody = sentChoice[0]!.body as { answers: readonly string[]; trigger: { text: string } };
         assert.deepEqual(choiceBody.answers, ["q7"], "the question id reaches the core");
-        assert.equal(choiceBody.trigger.text, "release/0.4", "the chosen label is what the Executor reads");
+        assert.equal(choiceBody.trigger.text, "선택: release/0.4 / 추가 의견: 추가 확인 후", "the chosen label is what the Executor reads");
         assert.match((await page.textContent(first)) ?? "", /답변함/);
         assert.equal(await page.evaluate(() => document.activeElement?.className.includes("interview-form") ?? false), true, "focus returns to the card");
 
@@ -280,15 +281,16 @@ for (const { viewport, name } of viewports) {
         await page.waitForSelector(`${sixth} .interview-failed`);
         const failedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { failed?: boolean; trigger: { triggerId: string; text: string } };
         assert.equal(failedBody.failed, true);
-        assert.equal(failedBody.trigger.text, "그대로", "the failed request carried the first choice");
+        assert.equal(failedBody.trigger.text, "선택: 그대로", "the failed request carried the first choice");
 
-        await page.locator(`${sixth} input[type="radio"][value="change"]`).click();
+        await page.locator(`${sixth} input.interview-text`).fill("다른 방향 제안");
+        await page.locator(`${sixth} input[type="radio"][value=""]`).click();
         assert.equal(await page.locator(`${sixth} .interview-failed`).count(), 0, "editing clears the failure and its retry");
         await page.locator(`${sixth} button[type="submit"]`).click();
         await page.waitForSelector(`${sixth} [data-interview-state="sent"]`);
         const editedBody = server.sent.filter((each) => each.route === "answer").at(-1)!.body as { failed?: boolean; trigger: { triggerId: string; text: string } };
         assert.equal(editedBody.failed, undefined);
-        assert.equal(editedBody.trigger.text, "바꿔서", "the edited draft is what is sent");
+        assert.equal(editedBody.trigger.text, "선택: 선택 안함 / 추가 의견: 다른 방향 제안", "the edited draft is what is sent");
         assert.notEqual(editedBody.trigger.triggerId, failedBody.trigger.triggerId, "a changed draft is a new submission, not the old retry");
 
         // A surface outside the catalog falls back whole, with the existing note and none of its questions.

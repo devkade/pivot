@@ -152,7 +152,14 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ending === undefined
         ? [
             ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
-              (item) => `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+              (item) => [
+                `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+                ...(item.options === undefined ? [] : [
+                  ...item.options.map((option) => `  ${option.key}: ${oneLine(option.label)} — ${oneLine(option.result)}`),
+                  "  선택 안함 (none of these)",
+                  "  Reply with 선택: <option or 선택 안함> / 추가 의견: <optional comment>. Free text is also accepted.",
+                ]),
+              ].join("\n"),
             ),
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]

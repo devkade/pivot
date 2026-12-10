@@ -11,6 +11,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   ticket tree), including while streaming. Local images use the host's bounded, symlink-confined file reader; Report file
   paths retain their stricter Ticket-relative boundary. Main's existing tables, lists, code and Mermaid diagrams share
   the Report Markdown renderer (`markdown.test.ts`, `server-file.test.ts`, `main-media.e2e.test.ts`).
+- Choice questions automatically offer 선택 안함 and a per-question 추가 의견 field in both the Interview card and
+  Report document. A comment no longer replaces the selected option; declining can also carry a comment, and typing
+  without a pick still works. Plain-text relays list the options and explain the same reply format
+  (`interview.test.ts`, `report.test.ts`, `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
 
 - Main's prompt and the Executor's report tool now tell models to write links a person should open as bare URLs or
   markdown links, not inline code, so those links can stay clickable; paths, commands and code still use backticks
