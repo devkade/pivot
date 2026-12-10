@@ -34,6 +34,16 @@ test("every heartbeat is history only: no Inbox group, unread count or report be
   assert.equal(inboxGroups([{ ...start, latestReport: report("progress", "legacy progress", AT, 1) }], marks({})).report.length, 0, "legacy progress is Main-only too");
 });
 
+test("a progress question keeps its decision entry and Report link, not a later ordinary note", () => {
+  const asking = ticket({ ticketId: "asking", status: "attention", latestReport: report("progress", "Choose while I work", AT, 3), questions: [{ id: "q1", text: "Choose", askedAt: AT, reportSeq: 3 }] });
+  const group = inboxGroups([asking], marks({})).attention[0]!;
+  assert.equal(group.questions.length, 1);
+  assert.equal(group.report?.seq, 3);
+  assert.equal(group.unread, 1);
+  const later = { ...asking, latestReport: report("progress", "Still working", AT + 1, 4) };
+  assert.equal(inboxGroups([later], marks({})).attention[0]?.report, undefined, "an older question does not turn an ordinary note into an arrival");
+});
+
 test("Ticket groups keep every question and the latest Report under one short-title/alias header", () => {
   const tickets = [
     ticket({ ticketId: "canonical-a", displayId: "T-11", title: "Main 알림 사이드바 표시", questions: [

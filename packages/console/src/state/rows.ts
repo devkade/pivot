@@ -204,8 +204,8 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  // Every progress Report keeps its full content in Main, without an arrival link into a Report tab.
-  if (entry.report.state === "progress") return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
+  // Ordinary progress stays in Main; a question keeps its rich Report and Interview controls.
+  if (entry.report.state === "progress" && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
   const surface = entry.report.surface?.messages;
   return {
     ...base,

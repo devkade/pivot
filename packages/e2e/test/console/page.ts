@@ -264,7 +264,8 @@ function fakeCore(
       const ticket = tickets.find((each) => each.ticketId === action.ticketId);
       if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
       const latest = ticket.latestReport;
-      const report = latest?.state === "progress" ? undefined : latest;
+      const asks = Object.values(fixture.entries).flat().some((entry) => entry.report?.ticketId === action.ticketId && entry.report.seq === latest?.seq && entry.report.interview !== undefined);
+      const report = latest?.state === "progress" && !asks ? undefined : latest;
       const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
       const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
       const current = action.kind === "seen" || action.kind === "handle" ? report !== undefined && (action.report === undefined || sameRef(action.report, ref!)) : false;
