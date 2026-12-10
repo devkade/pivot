@@ -261,8 +261,6 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
-  // Most recent non-heartbeat Report: a later heartbeat must not erase an unread substantive arrival.
-  inboxReport?: StoredReport;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
   // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
   result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;
@@ -358,6 +356,8 @@ type TicketRecordValue = {
   // The Report relay counter's last value for this Ticket, carried across generations: a Report is relayed under
   // `report:<ticketId>:<seq>`, so a resumed generation's first Report must not dedupe onto an earlier one's relay.
   reportSeq: number;
+  // Last accepted non-question progress Report; shared across periods and both Executor tools.
+  lastProgressReportAt?: number;
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";

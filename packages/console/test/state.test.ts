@@ -1093,13 +1093,11 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
   }
 });
 
-test("a retained note supplies its Report reference even while the newer heartbeat is Main-only", () => {
+test("a progress note never supplies an Inbox Report reference", () => {
   const state = { ...initialState(), tickets: [{ ticketId: "T1", title: "work", status: "working", updatedAt: 600,
-    latestReport: { state: "progress", text: "heartbeat", receivedAt: 600, seq: 8, heartbeat: true },
-    inboxReport: { state: "progress", text: "substantive note", receivedAt: 500, seq: 7 },
+    latestReport: { state: "progress", text: "substantive note", receivedAt: 600, seq: 8 },
   }] };
-  assert.deepEqual(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 7 }), { seq: 7, receivedAt: 500 });
-  assert.equal(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 6 }), undefined);
+  assert.equal(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 8 }), undefined);
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {

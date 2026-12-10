@@ -364,7 +364,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       blocker: opt(str({ description: "What a long step is waiting on; optional" })),
       // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
       // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
-      note: opt(str({ maxLength: NOTE_MAX, description: "Substantive finding, plan change, risk or decision and its consequence; write proactively as work develops. Sent at once to Main and the Inbox, up to 600 characters; optional" })),
+      note: opt(str({ maxLength: NOTE_MAX, description: "Substantive finding, plan change, risk or decision and its consequence, not a plan restatement or routine step completion. Sent at once to Main only, up to 600 characters; optional" })),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -386,9 +386,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
         if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
         if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
-        const minutes = Math.max(1, Math.ceil(result.waitMs / 60_000));
+        const seconds = Math.max(0, Math.ceil(result.waitMs / 1000));
         const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than fifteen minutes ago";
-        return text(`progress not relayed: ${why}; keep working and call it again in about ${minutes}m, or report when the step is done`);
+        return text(`progress not relayed: ${why}; ${seconds} seconds remain in the heartbeat cadence; keep working and do not retry before then, or send a non-progress report when needed`);
       } catch (error) {
         return failure(error);
       }

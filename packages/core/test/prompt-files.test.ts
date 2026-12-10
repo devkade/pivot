@@ -29,12 +29,12 @@ const PINNED = {
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
   // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
-  // The combined MAIN_PROMPT measures 10065 characters; both branches' appended guidance is retained.
-  main: "91c4e432c1144a2d61242d43c5e9272f60f1dcd4b2adf837040a920d5bb98169",
+  // The combined MAIN_PROMPT measures 10085 characters; both branches' appended guidance is retained.
+  main: "22f10b2e7a1379784c9755128f801e583626aa7d25dbd6dc90998ce60c64f00c",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
-  // Append proactive substantive-note guidance, retaining the original core text and the existing note limits.
-  executor: "46716bbefaa1a6ea23210abb704aecebde17c4c7b6f181ec714a9d1972d150b2",
+  // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
+  executor: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -73,8 +73,8 @@ const TOOL_PINS: Record<string, string> = {
   report: "d6beafd2544875f81b3f16b03026df36101d706e2f30b0f7a7a02c7715248cf0",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
-  // Append frequent substantive notes and full Main-only heartbeats; no new cap or truncation.
-  progress: "497c61b860f5a9b77523b1ffbae08ee639be1bc277f85a2ee3bd50e011f38aeb",
+  // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
+  progress: "21e28e72d92c8af64bb5dd801d842844f3bde7b2b3eb2a6efffb7fb51d32e59f",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

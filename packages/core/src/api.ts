@@ -385,8 +385,6 @@ export interface TicketView {
   readonly model?: { readonly provider: string; readonly model: string };
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
-  /** The latest Inbox arrival retained when a newer heartbeat is Main-only. */
-  readonly inboxReport?: Pick<NonNullable<TicketView["latestReport"]>, "state" | "text" | "receivedAt" | "seq">;
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -428,11 +426,9 @@ export interface TicketSummary {
     readonly text: string;
     readonly receivedAt: number;
     readonly seq?: number;
-    /** A progress-tool heartbeat without a note: Main and history only, not an Inbox arrival. */
+    /** A progress-tool heartbeat without a note. Every progress-state Report is Main/history only. */
     readonly heartbeat?: boolean;
   };
-  /** The latest Inbox arrival retained when a newer heartbeat is Main-only. */
-  readonly inboxReport?: TicketView["inboxReport"];
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
   /** As `TicketView.activity`. */
@@ -816,10 +812,12 @@ export interface Core {
    * An Executor Session tells the Main Session what it is doing now, and — when it has news — what the person should hear
    * before the work ends. `progress` rides the Report relay: each call is recorded as a `progress` Report, so the Main
    * Session relays its full content in the Ticket's thread, and no result is recorded and no stage changes. A heartbeat
-   * is Main-only; substantive notes also remain Inbox arrivals even when a later heartbeat is recorded. Without `note`
+   * and every other progress-state Report are Main-only, outside the Inbox. Without `note`
    * it is a heartbeat: the step is relayed only when it differs from the last relayed
    * heartbeat and at least the relay window has passed; otherwise nothing is written and nothing reaches the Main Session.
-   * With `note` it is a news report (S11): the words go out at once, with no window, because a note exists for the moment
+   * Both forms share a three-minute minimum interval with explicit progress Reports; early calls are refused with the
+   * remaining seconds. Questions and non-progress states bypass it. With `note` it is a news report (S11): eligible words
+   * go out at once, without the fifteen-minute heartbeat window, because a note exists for the moment
    * the window would hold; the cap in `NOTE_CAP` and the refusal of the same text twice are what bound it. Both forms move
    * the Ticket's progress signal and neither records a result, so a run that ends right after one is still asked for its
    * Report.

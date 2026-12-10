@@ -1,5 +1,5 @@
 // The Inbox's handling rules on the real page, against the fake core that keeps the marks: one row per Ticket in v29p's
-// bands (정할 것, 새 도착, 처리됨), a progress Report handled by opening its document, a result Report read but kept
+// bands (정할 것, 새 도착, 처리됨), a idle Report handled by opening its document, a result Report read but kept
 // until its document's 확인함, the 처리됨 band with undo, and a question put away under 나중에. The owner asked for these
 // shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR).
 import assert from "node:assert/strict";
@@ -49,7 +49,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 const READY = { state: "ready", text: "PR #392 열림, 체크 통과", receivedAt: AT, seq: 4 };
 const fixture = {
   tickets: [
-    { ticketId: "T1", title: "벤치 B", status: "working", updatedAt: AT, latestReport: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT - 1_800_000, seq: 1 } },
+    { ticketId: "T1", title: "벤치 B", status: "working", updatedAt: AT, latestReport: { state: "idle", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT - 1_800_000, seq: 1 } },
     { ticketId: "T2", title: "PR 392", status: "completed", updatedAt: AT, latestReport: READY },
     {
       ticketId: "T3",
@@ -64,12 +64,12 @@ const fixture = {
   entries: {
     main: [
       { id: "r2", at: AT, kind: "report", text: "[report ticket T2] state: ready\nPR #392 열림, 체크 통과", report: { ...READY, ticketId: "T2" } },
-      { id: "r1", at: AT - 1_800_000, kind: "report", text: "[report ticket T1] state: progress\n벤치 B 62% · 08:45 종료 예상", report: { state: "progress", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", receivedAt: AT - 1_800_000, seq: 1 } },
+      { id: "r1", at: AT - 1_800_000, kind: "report", text: "[report ticket T1] state: idle\n벤치 B 62% · 08:45 종료 예상", report: { state: "idle", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", receivedAt: AT - 1_800_000, seq: 1 } },
     ],
   },
 };
 
-test("the Inbox groups by Ticket, handles a progress Report by reading it, and a result one by 확인함 without messaging Main", async () => {
+test("the Inbox groups by Ticket, handles a idle Report by reading it, and a result one by 확인함 without messaging Main", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
@@ -90,12 +90,12 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     await page.locator('[data-inbox-ticket="T1"] .inbox-ticket-toggle').click();
     assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-question"))), ["question:T3:q1", "question:T4:q2"], "the blocking question first");
 
-    // A progress Report is handled by opening it, and only once its document draws it.
+    // A idle Report is handled by opening it, and only once its document draws it.
     await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
     assert.match(await handledBand(), /처리됨1/);
-    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 1', 'reading progress updates the aggregate');
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 1', 'reading an idle report updates the aggregate');
 
     // What was handled sits behind 처리됨, folded as the Ticket list's 종료 is: it cannot be handled again, so the list is
     // there to look back through, and it carries no undo.
@@ -150,7 +150,7 @@ test("the Inbox groups by Ticket, handles a progress Report by reading it, and a
     // The marks are the core's: a reload reads the same list.
     await page.reload();
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0, "the progress Report read once stays handled: there is no undo");
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0, "the idle Report read once stays handled: there is no undo");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 0, "the handled result Report is still gone");
     assert.match(await handledBand(), /처리됨2/, "both are counted under 처리됨");
   } finally {
@@ -180,12 +180,12 @@ test("a follow-up from a Report's document handles that Report while another is 
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     fixtureServer.say.release();
 
-    // Both leave: T2 because the follow-up handled it, T1 because opening a progress Report does. Their rows sit behind
+    // Both leave: T2 because the follow-up handled it, T1 because opening a idle Report does. Their rows sit behind
     // the folded 처리됨 band.
     await page.click('.inbox-band-toggle:has-text("처리됨")');
     await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 2);
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "reply", "the follow-up handled its original Report");
-    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').getAttribute("data-how"), "read", "opening the progress Report handled it by reading");
+    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').getAttribute("data-how"), "read", "opening the idle Report handled it by reading");
   } finally {
     await context.close();
     await fixtureServer.close();

@@ -117,8 +117,8 @@ const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
 });
 
 function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
-  const report = ticket.inboxReport ?? ticket.latestReport;
-  if (report === undefined || report.heartbeat === true || report.receivedAt <= 0) return undefined;
+  const report = ticket.latestReport;
+  if (report === undefined || report.state === "progress" || report.receivedAt <= 0) return undefined;
   // A handled Report left the list; a newer one returns the Ticket to it, fresh.
   if (mark?.handled !== null && mark?.handled !== undefined && sameReport(mark.handled, report)) return undefined;
   const ref: InboxReportRef = { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
@@ -166,9 +166,9 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
   const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
   const handled: InboxHandledRow[] = [];
   for (const [ticketId, mark] of Object.entries(marks.marks)) {
-    if (mark.handled === null) continue;
+    if (mark.handled === null || mark.handled.state === "progress") continue;
     const ticket = byId.get(ticketId);
-    const latest = ticket?.inboxReport ?? ticket?.latestReport;
+    const latest = ticket?.latestReport;
     handled.push({
       id: `handled:${ticketId}`,
       ticketId,

@@ -25,7 +25,8 @@ test("question views link to their answer Report, updating when a later Intervie
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();
-  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+  let now = Date.now();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, now: () => (now += 180_000) }, async (pivot) => {
     const { core, messenger, storage } = pivot;
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });

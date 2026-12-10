@@ -25,7 +25,7 @@ const BEFORE = {
   // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
   // reports (one table, no code).
   // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
-  promptSha256: "46716bbefaa1a6ea23210abb704aecebde17c4c7b6f181ec714a9d1972d150b2",
+  promptSha256: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

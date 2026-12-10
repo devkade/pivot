@@ -15,7 +15,7 @@ test("any heartbeat keeps its full text in Main, not an arrival link to a Report
   assert.equal(row.text, text);
   assert.equal(row.reportTicketId, "ticket");
   assert.equal(row.reportSeq, undefined);
-  assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "report", "explicit and unmarked legacy reports remain arrivals");
+  assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "progress", "notes, explicit and unmarked legacy progress remain Main-only");
 });
 
 /** One turn: a thought, then three tool calls, the last of which failed. */

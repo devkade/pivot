@@ -3,13 +3,14 @@ import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
+import { checkProgressRate } from "./progress-rate.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { shortTitle, shownIn } from "./ticket-names.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -78,9 +79,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const recorded = state.result;
     if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
-    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
-
     const now = rt.now();
+    const limited = input.state === "progress" && !input.question?.trim() && interview === undefined;
+    if (limited) await checkProgressRate(tx, input.ticketId, now);
+    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
@@ -120,6 +122,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
           );
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
+    if (limited) (await tx.doc(TicketRecordDoc, input.ticketId, null)).lastProgressReportAt = now;
     state.latestReport = {
       state: input.state,
       text: input.text,
@@ -137,8 +140,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (input.heartbeat !== true) state.inboxReport = state.latestReport;
-    else if (state.inboxReport === undefined && latest !== null && latest.heartbeat !== true) state.inboxReport = latest;
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;

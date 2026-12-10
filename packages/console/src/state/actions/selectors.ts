@@ -64,9 +64,8 @@ export const reportEntry = (state: State, view: View & { kind: "report" }): Entr
 export function reportRefOf(state: State, view: View & { kind: "report" }): InboxReportRef | undefined {
   const receivedAt = reportEntry(state, view)?.report?.receivedAt;
   if (receivedAt !== undefined) return { seq: view.seq, receivedAt };
-  const ticket = ticketOf(state, view);
-  const report = [ticket?.inboxReport, ticket?.latestReport].find((item) => item?.seq === view.seq);
-  return report === undefined ? undefined : { seq: view.seq, receivedAt: report.receivedAt };
+  const latest = ticketOf(state, view)?.latestReport;
+  return latest?.seq === view.seq && latest.state !== "progress" ? { seq: view.seq, receivedAt: latest.receivedAt } : undefined;
 }
 
 /** Only ordinary progress documents are disposable; question and unknown Reports are kept conservatively. */

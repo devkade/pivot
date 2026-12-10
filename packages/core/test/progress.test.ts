@@ -105,7 +105,7 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
       return call("progress", { step: "running the checks", detail: "pnpm test" });
     }
     if (call_ === 4) {
-      clock.t += MIN;
+      clock.t += 3 * MIN;
       return call("progress", { step: "running the checks", detail: "pnpm test" });
     }
     return call("report", { state: "ready", text: "checks pass", evidence: "pnpm test printed ok" });
@@ -135,9 +135,9 @@ test("S10-progress: a step is relayed, a repeating or too-soon step is dropped, 
     assert.ok(heartbeats[1]!.includes("\nrunning the checks — pnpm test (for 16m)\n"));
 
     // What the Executor Session was told, so a model learns the throttle instead of hammering it.
-    const skipped = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
+    const skipped = exec.calls.filter((entry) => /progress (not relayed|refused)/u.test(entry.text));
     assert.equal(skipped.length, 2);
-    assert.ok(skipped[0]!.text.includes("a heartbeat or a note went out less than fifteen minutes ago"));
+    assert.ok(skipped[0]!.text.includes("120 seconds remain"));
     assert.ok(skipped[1]!.text.includes("that is the step the last heartbeat gave"));
 
     const view = await core.read({ kind: "ticket", ticketId });
@@ -191,11 +191,11 @@ test("S11-note: news is relayed at once, is refused when it repeats, and never b
     call_ += 1;
     if (call_ === 1) return call("progress", { step: "checking the brief", note: "the brief's premise is wrong: there is no config file to edit" });
     if (call_ === 2) {
-      clock.t += 20_000;
+      clock.t += 3 * MIN;
       return call("progress", { step: "checking the brief", note: "the brief's premise is wrong: there is no config file to edit" });
     }
     if (call_ === 3) {
-      clock.t += 20_000;
+      clock.t += 3 * MIN;
       return call("progress", { step: "writing hello.txt", note: "a partial result is ready: hello.txt exists and reads hi" });
     }
     return call("report", { state: "ready", text: "wrote hello.txt", evidence: "cat hello.txt printed hi" });
@@ -260,7 +260,7 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 4);
     const history = (await core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.kind === "report");
-    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.heartbeat === true), [false, true, false], "a note remains an arrival; even a heartbeat after a note stays out of Inbox");
+    assert.deepEqual(history.toSorted((a, b) => a.report!.seq! - b.report!.seq!).map((entry) => entry.report?.heartbeat === true), [false, true, false], "notes retain their distinct relay identity, without becoming Inbox arrivals");
 
     const thread = messenger.openedThreads[0]!.threadKey;
     const [ack, note, heartbeat, result] = afterStart(messenger.posts(thread));
@@ -270,13 +270,13 @@ test("S11-window: a relayed note restarts the heartbeat's window, so no heartbea
     assert.equal(result?.text, "wrote hello.txt");
     assert.equal(messenger.posts(thread).length, 4, "the heartbeat one minute after the note was held back");
 
-    const held = exec.calls.filter((entry) => entry.text.includes("progress not relayed"));
+    const held = exec.calls.filter((entry) => entry.text.includes("progress refused"));
     assert.equal(held.length, 1);
-    assert.ok(held[0]!.text.includes("a heartbeat or a note went out less than fifteen minutes ago"));
+    assert.ok(held[0]!.text.includes("120 seconds remain"));
   });
 });
 
-test("a later Main-only heartbeat cannot hide or supersede an unread substantive note", OPTIONS, async () => {
+test("a later Main-only heartbeat and a substantive note both stay outside Inbox", OPTIONS, async () => {
   const clock = { t: Date.now() };
   let count = 0;
   const exec = scripted(() => {
@@ -296,13 +296,11 @@ test("a later Main-only heartbeat cannot hide or supersede an unread substantive
     await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.latestReport?.seq === 2, "heartbeat after note");
     const view = await core.read({ kind: "ticket", ticketId });
     assert.equal(view?.latestReport?.heartbeat, true);
-    assert.equal(view?.inboxReport?.seq, 1);
-    assert.match(view?.inboxReport?.text ?? "", /compatibility risk/);
-    const cards = await core.read({ kind: "tickets" });
-    assert.equal(cards.items.find((item) => item.ticketId === ticketId)?.inboxReport?.seq, 1);
-    const marks = await core.inbox({ kind: "seen", ticketId, report: { seq: 1, receivedAt: view!.inboxReport!.receivedAt } });
-    assert.equal(marks.marks[ticketId]?.handled?.seq, 1, "the note remains the Inbox's current mark target");
-    assert.equal(marks.marks[ticketId]?.seen?.seq, 1);
+    const marks = await core.inbox({ kind: "seen", ticketId });
+    assert.equal(marks.marks[ticketId]?.handled ?? null, null);
+    assert.equal(marks.marks[ticketId]?.seen ?? null, null);
+    const history = await core.entries({ conversation: "main", limit: 20 });
+    assert.ok(history.items.some((entry) => entry.report?.text.includes("compatibility risk")), "the note remains in Main history");
   });
 });
 
@@ -316,7 +314,7 @@ test("S11-cap: news beyond the period's cap is refused, and news does not count 
     call_ += 1;
     // One more news report than the cap allows, each with new words so the repeat rule never fires.
     if (call_ <= NOTE_CAP + 1) {
-      clock.t += 1_000;
+      clock.t += 3 * MIN;
       return call("progress", { step: `step ${call_}`, note: `step ${call_} is worth telling` });
     }
     return say("finished");
@@ -373,7 +371,7 @@ test("S11-schema: the limit is declared in the tool's own signature, and the pro
 test("progress guidance encourages substantive notes during work, keeps their limits and preserves full Main relays", () => {
   const prompt = readPrompt("tools/progress.md");
   const executor = readPrompt("executor.md");
-  assert.match(prompt, /Use note proactively/);
+  assert.match(prompt, /not a plan restatement or routine step completion/);
   for (const text of [prompt, executor]) {
     for (const concept of ["finding", "plan change", "risk", "decision"]) assert.ok(text.includes(concept));
     assert.ok(text.includes("600-character"));
@@ -381,6 +379,8 @@ test("progress guidance encourages substantive notes during work, keeps their li
     assert.ok(text.includes("full text"));
   }
   assert.match(prompt, /twelve notes per period/);
+  assert.match(prompt, /three-minute minimum interval/);
+  assert.match(prompt, /Questions and non-progress states are never limited/);
   assert.match(readPrompt("main.md"), /preserve the full useful content/);
 });
 

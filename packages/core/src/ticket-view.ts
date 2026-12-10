@@ -74,7 +74,6 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
   const doc = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
   const latest = doc?.latestReport;
   const picture = readReportPicture(latest?.picture);
-  const inbox = latest?.heartbeat === true ? doc?.inboxReport : undefined;
   const result = doc?.result;
   const activity = [
     ...known,
@@ -106,10 +105,6 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
           },
         }
       : {}),
-    ...(inbox === undefined ? {} : { inboxReport: {
-      state: inbox.state as NonNullable<TicketView["latestReport"]>["state"], text: inbox.text, receivedAt: inbox.receivedAt,
-      ...(inbox.seq === undefined ? {} : { seq: inbox.seq }),
-    } }),
     ...(result
       ? { outcome: { state: result.state ?? ("ready" as const), text: result.text, ...(result.evidence === null ? {} : { evidence: result.evidence }), endedAt: result.at } }
       : {}),

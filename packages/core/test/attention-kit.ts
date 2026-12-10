@@ -279,7 +279,7 @@ export function selfCheckExecutor(base: ReturnType<typeof profileExecutor> = pro
 
 export type ExecutorKit = ReturnType<typeof profileExecutor>;
 
-interface AttentionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "resumeWaitMs"> {
+interface AttentionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "resumeWaitMs" | "now"> {
   readonly exec?: ExecQ;
   readonly main?: MainQ;
   readonly executor?: ExecutorKit;
@@ -307,6 +307,7 @@ export async function withAttention(options: AttentionOptions, body: (world: Att
     exec,
     executor: executor.extension,
     telemetry,
+    ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
     ...(options.resumeWaitMs === undefined ? {} : { resumeWaitMs: options.resumeWaitMs }),

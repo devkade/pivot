@@ -170,7 +170,6 @@ export interface Ticket {
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
   readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
-  readonly inboxReport?: NonNullable<Ticket["latestReport"]>;
   readonly questions?: readonly Question[];
 }
 
