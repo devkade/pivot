@@ -14,9 +14,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   lands, except a revision that weakens the criteria, which always waits for a person. Main can attach or revise a plan on
   a running Ticket; an Executor never writes the card, it proposes to Main. A Resume whose message shares no word with
   the approved card's goal opens no Assignment: the Ticket reads attention until an approved revision promises the
-  message, and criteria are judged per Assignment, not inherited (`plan.test.ts`). The console lists the cards waiting
-  for a person above the Ticket list, with one 승인 or 거절 each (`GET/POST /api/plans`), and `read_tickets` prints the
-  card and any waiting proposal with each criterion's judged status, so Main can read back the contract it wrote.
+  message, and criteria are judged per Assignment, not inherited (`plan.test.ts`). The console lists a waiting card as
+  an Inbox row — the title, its revision and that it awaits a decision — and opening that row draws the whole card in the
+  body pane, criteria as checkboxes with the core's verdict, and one 승인 or 거절 (`GET/POST /api/plans`,
+  `plan-inbox.test.ts`), and `read_tickets` prints the card and any waiting proposal with each criterion's judged status,
+  so Main can read back the contract it wrote.
 
 - A plan card's criteria are judged on every Ready report and recorded (card statuses, ledger, completion): the core
   runs the card's command and artifact checks in the Assignment's working directory. By default

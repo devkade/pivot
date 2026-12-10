@@ -2,7 +2,9 @@
 
 import { collectPages, joinReads, SECTION_STATUSES } from "../model.ts";
 import type { Access, HealthRow, InboxMarks, Page, PlanCard, Ticket, TicketRead, UpdateInfo, View } from "../types.ts";
-import { message, type Context } from "./context.ts";
+import type { Context } from "./context.ts";
+import { message } from "./context.ts";
+import { samePlan } from "../inbox.ts";
 
 // The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
 const IN_FLIGHT_PAGE = 25;
@@ -60,13 +62,17 @@ export async function refreshInbox(ctx: Context): Promise<void> {
   store.emit("inbox-marks");
 }
 
-/** The plan cards waiting for a person (GET /api/plans): a standalone plan at the create gate or a Ticket revision. */
+/** The plan cards waiting for a person (GET /api/plans): a standalone plan at the create gate or a Ticket revision. A card
+ * opened in the body pane is kept current by this read, and leaves the pane with its row once it is no longer waiting (a
+ * decision, or another hand on the card). */
 export async function refreshPlans(ctx: Context): Promise<void> {
   const { state, store } = ctx;
   try {
     const plans = await ctx.client.request<readonly PlanCard[]>("/api/plans");
     if (!Array.isArray(plans)) throw new Error("no plan list");
     state.plans = plans;
+    const open = state.planOpen;
+    if (open !== undefined) state.planOpen = plans.find((plan) => samePlan(plan, open));
     state.plansRead = { failed: false, readAt: ctx.now() };
   } catch {
     state.plansRead = { ...state.plansRead, failed: true };

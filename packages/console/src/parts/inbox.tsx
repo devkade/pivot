@@ -1,13 +1,14 @@
-// The Inbox pane: one row per Ticket, in the section its strongest reason names (멈춤, 결정, 보고), plus the open questions
-// put away under 나중에 and, in the second view, the handled Reports newest first. A report row opens the card the core
-// admitted; the 처리 action handles a result Report, and a progress one is handled by being opened.
+// The Inbox pane: one row per Ticket, in the section its strongest reason names (멈춤, 결정, 보고), a row per plan card
+// waiting for a decision (계획), plus the open questions put away under 나중에 and, in the second view, the handled Reports
+// newest first. A report row opens the card the core admitted; a plan row opens its whole card in the body pane; the 처리
+// action handles a result Report, and a progress one is handled by being opened.
 
 import { useStore, useTick } from "../lib/hooks.ts";
 import { cx } from "../lib/cx.ts";
-import { inboxSections, isResult, reportTitle, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow } from "../state/inbox.ts";
+import { inboxSections, isResult, reportTitle, samePlan, type InboxHandledRow, type InboxPlanRow, type InboxQuestionRow, type InboxReportRow } from "../state/inbox.ts";
 import { stateLabel } from "../state/tools.ts";
 import { ago, clock } from "../state/time.ts";
-import type { InboxHow } from "../state/types.ts";
+import type { InboxHow, PlanCard } from "../state/types.ts";
 
 const AGE_REDRAW_MS = 30_000;
 
@@ -40,11 +41,42 @@ function Band({ label, count, hint }: { readonly label: string; readonly count: 
   );
 }
 
-export function InboxList() {
-  const { state, actions } = useStore("tickets", "inbox-marks");
+/**
+ * One waiting plan as an Inbox row: its title, the revision a decision names, and that it awaits a decision. The row only
+ * opens the card — the decision belongs to the card itself, in the body pane.
+ */
+export function PlanRow({ row, now, opened, open }: { readonly row: InboxPlanRow; readonly now: number; readonly opened: boolean; readonly open: (plan: PlanCard) => void }) {
+  const plan = row.plan;
+  const where = plan.source === "ticket" ? `티켓 ${plan.ticketId ?? ""}` : "새 티켓";
+  return (
+    <div className={cx(ROW, "inbox-plan", opened && "bg-block")} data-inbox-plan={row.id} data-plan-rev={plan.rev}>
+      <button
+        type="button"
+        className={OPEN}
+        aria-current={opened ? "true" : undefined}
+        aria-label={`승인 대기 계획, rev ${plan.rev}, ${plan.title}`}
+        onClick={() => open(plan)}
+      >
+        <span className="inbox-line flex min-w-0 items-baseline gap-2">
+          <span className={cx(KIND, "text-warn")}>계획</span>
+          <span className="inbox-question truncate text-sm text-ink">{plan.title}</span>
+        </span>
+        <span className={META}>
+          <span className="plan-rev flex-none">rev {plan.rev}</span>
+          <span className="min-w-0 truncate">{where}</span>
+          <span className="flex-none text-warn">승인 대기</span>
+          <span className="tabular-nums">{ago(row.at, now)}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+export function InboxList({ quiet = false }: { readonly quiet?: boolean } = {}) {
+  const { state, actions } = useStore("tickets", "inbox-marks", "plans");
   useTick(AGE_REDRAW_MS);
   const now = Date.now();
-  const sections = inboxSections(state.tickets, state.inbox);
+  const sections = inboxSections(state.tickets, state.inbox, state.plans);
 
   if (state.handledOpen) {
     if (sections.handled.length === 0) return <div className="inbox-empty px-4 py-2 text-mute">처리한 보고가 없습니다</div>;
@@ -86,8 +118,9 @@ export function InboxList() {
     return <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">{sections.handled.map(handled)}</div>;
   }
 
-  if (sections.stop.length === 0 && sections.decide.length === 0 && sections.report.length === 0 && sections.aside.length === 0) {
-    return <div className="inbox-empty px-4 py-2 text-mute">처리할 것이 없습니다</div>;
+  if (sections.stop.length === 0 && sections.plan.length === 0 && sections.decide.length === 0 && sections.report.length === 0 && sections.aside.length === 0) {
+    // A shell that folds the Inbox beside other lists draws nothing rather than a line saying there is nothing.
+    return quiet ? null : <div className="inbox-empty px-4 py-2 text-mute">처리할 것이 없습니다</div>;
   }
 
   const question = (row: InboxQuestionRow, section: "stop" | "decide" | "aside") => {
@@ -157,10 +190,19 @@ export function InboxList() {
   return (
     <div className="inbox-rows flex min-h-0 flex-col overflow-y-auto py-2">
       {state.inboxRead.failed && <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
+      {state.plansRead.failed && <p className="inbox-stale flex-none px-4 py-1 text-xs text-warn">계획 목록을 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       {sections.stop.length > 0 && (
         <>
           <Band label="멈춤" count={sections.stop.length} hint="Executor가 답을 기다림" />
           {sections.stop.map((row) => question(row, "stop"))}
+        </>
+      )}
+      {sections.plan.length > 0 && (
+        <>
+          <Band label="계획" count={sections.plan.length} hint="승인을 기다림" />
+          {sections.plan.map((row) => (
+            <PlanRow key={row.id} row={row} now={now} opened={samePlan(state.planOpen, row.plan)} open={actions.openPlan} />
+          ))}
         </>
       )}
       {sections.decide.length > 0 && (

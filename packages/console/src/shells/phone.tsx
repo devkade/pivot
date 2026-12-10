@@ -5,7 +5,9 @@ import { Composer } from "../parts/composer.tsx";
 import { Conversation } from "../parts/conversation.tsx";
 import { Connection, Identity, StopMain, Tailnet, Update, ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
+import { InboxList } from "../parts/inbox.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
+import { PlanCardPane } from "../parts/plans.tsx";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
 import { Usage } from "../parts/usage.tsx";
@@ -36,7 +38,7 @@ function useVisualViewport() {
 }
 
 export function Phone() {
-  const { actions, store, state } = useStore("frame", "view", "query");
+  const { actions, store, state } = useStore("frame", "view", "query", "plans");
   const frame = useVisualViewport();
   const list = useRef<HTMLElement>(null);
   const item = useRef<HTMLElement>(null);
@@ -108,7 +110,9 @@ export function Phone() {
       </header>
       <main className="phone-screens relative flex min-h-0 min-w-0 flex-col [grid-area:screens]">
         <section ref={item} className="phone-item flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={listShown}>
-          {state.view.kind === "jobs" ? (
+          {state.planOpen !== undefined ? (
+            <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} close={actions.closePlan} />
+          ) : state.view.kind === "jobs" ? (
             <JobsPane />
           ) : (
             <>
@@ -158,6 +162,11 @@ export function Phone() {
             value={state.query}
             onChange={(event) => actions.setQuery(event.currentTarget.value)}
           />
+          {/* The Inbox, where the phone can reach it: the same rows the desktop lists, quiet when it has nothing. A plan
+              row opens its card in the body behind this list, which closes with the pick. */}
+          <div className="phone-inbox flex max-h-[50%] min-h-0 flex-none flex-col overflow-hidden border-b border-hair">
+            <InboxList quiet />
+          </div>
           <TicketList mainItem={false} />
           <div className="drawer-foot flex-none border-t border-hair px-2 py-2">
             <div className="drawer-actions flex items-center gap-1">

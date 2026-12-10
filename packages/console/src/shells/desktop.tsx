@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../parts/icons.tsx";
 import { JobsPane } from "../parts/jobs.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { InboxList } from "../parts/inbox.tsx";
-import { PlanList } from "../parts/plans.tsx";
+import { PlanCardPane } from "../parts/plans.tsx";
 import { inboxRows, inboxSections } from "../state/inbox.ts";
 import { TicketHead } from "../parts/ticket-head.tsx";
 import { TicketList } from "../parts/tickets.tsx";
@@ -96,7 +96,7 @@ function Toggle({ name, label, icon, text, onClick, pressed }: ToggleProps) {
 }
 
 export function Desktop() {
-  const { actions, store, state } = useStore("frame", "view", "query", "tickets", "inbox-marks", "theme");
+  const { actions, store, state } = useStore("frame", "view", "query", "tickets", "inbox-marks", "plans", "theme");
   const narrow = useMedia(NARROW_QUERY);
   const dark = useMedia("(prefers-color-scheme: dark)");
   // Narrow windows overlay the Workspace sidebar or the Inbox list on the body; peeking doesn't change the saved
@@ -105,15 +105,16 @@ export function Desktop() {
   const sideShown = narrow ? peek === "sidebar" : !state.sidebarHidden;
   const inboxShown = narrow ? peek === "inbox" : true;
   const folded = !narrow && state.listHidden;
-  // The rail counts only what waits on a person (멈춤 and 결정), one dot each; unread Reports are not a number.
-  const sections = inboxSections(state.tickets, state.inbox);
+  // The rail counts only what waits on a person (멈춤, 계획 and 결정), one dot each; unread Reports are not a number.
+  const sections = inboxSections(state.tickets, state.inbox, state.plans);
   const decisions = inboxRows(sections);
   const waiting = decisions.length;
-  const dots = decisions.map(({ ticket, question }) => ({
-    id: `${ticket.ticketId}:${question.id ?? question.askedAt}`,
-    title: question.text ?? ticket.title ?? ticket.ticketId,
-    tone: lookOf(ticket.status).tone,
-  }));
+  // A card's dot takes the tone a waiting decision has: it is neither running nor finished.
+  const dots = decisions.map((row) =>
+    row.kind === "plan"
+      ? { id: row.id, title: row.plan.title, tone: "attention" }
+      : { id: `${row.ticket.ticketId}:${row.question.id ?? row.question.askedAt}`, title: row.question.text ?? row.ticket.title ?? row.ticket.ticketId, tone: lookOf(row.ticket.status).tone },
+  );
   const hidden = state.mainHidden;
   const wide = state.mainWide && !hidden;
   // An enlarged Main covers the body and the Inbox inside it, and the body is inert, so neither is in reach; the body's
@@ -385,8 +386,7 @@ export function Desktop() {
         </nav>
         {/* The owner's v24p decision: a Ticket's session entry lives here, under the Workspace list, not in the Inbox pane. */}
         <div className="side-tickets flex min-h-0 flex-1 flex-col border-t border-hair pt-1">
-          {/* Plans wait above the list: a decision is needed before a Ticket can open or a card change applies. */}
-          <PlanList />
+          {/* A waiting plan card is an Inbox row now, so there is one place to see it and one way to open it. */}
           <h2 className={cx("side-tickets-title mx-4 mt-1 mb-1 font-mono text-xs leading-auto text-mute")}>Ticket</h2>
           <TicketList mainItem={false} />
         </div>
@@ -473,8 +473,10 @@ export function Desktop() {
             />
           )}
           <div className="body-col flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab ? tabId(state.view) : undefined}>
-              {jobs ? (
+            <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={tab && state.planOpen === undefined ? tabId(state.view) : undefined}>
+              {state.planOpen !== undefined ? (
+                <PlanCardPane plan={state.planOpen} decide={actions.decidePlan} close={actions.closePlan} />
+              ) : jobs ? (
                 <JobsPane />
               ) : (
                 <>

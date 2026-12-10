@@ -38,7 +38,7 @@ test("sections: a blocking question wins over a plain one and over the Report, s
   assert.deepEqual(sections.report.map((row) => row.ticket.ticketId), ["R1", "R2"], "newest Report first; the blocked Ticket shows its question instead");
   assert.deepEqual(sections.aside, []);
   assert.deepEqual(sections.handled, []);
-  assert.deepEqual(inboxRows(sections).map((row) => row.ticket.ticketId), ["B", "A"], "the rail counts what waits on a person");
+  assert.deepEqual(inboxRows(sections).map((row) => (row.kind === "question" ? row.ticket.ticketId : row.id)), ["B", "A"], "the rail counts what waits on a person");
 });
 
 test("reports: read marks, a handled Report leaving, and a newer one bringing the Ticket back", () => {

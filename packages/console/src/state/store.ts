@@ -113,6 +113,10 @@ export interface State {
   // GET /api/plans: the plan cards waiting for a person, and whether the latest read failed (the last list is kept).
   plans: readonly PlanCard[];
   plansRead: { failed: boolean; readAt: number | undefined };
+  // The plan card a person opened from the Inbox, drawn whole in the body pane in place of the open Ticket. Not a view:
+  // a card has no conversation and no URL, so the view and the tabs stay as they were. The plan list keeps it current;
+  // a decision, the card's own close, or opening anything else clears it. Not kept between visits.
+  planOpen: PlanCard | undefined;
   // The Inbox's second view: the handled Reports, newest first, kept till the person presses 처리됨 again.
   handledOpen: boolean;
   // The Report a person opened from the Inbox and has not answered yet: a message to Main from here about it counts as
@@ -189,6 +193,7 @@ export function initialState(saved: SavedChoices = {}): State {
     inboxRead: { failed: false, readAt: undefined },
     plans: [],
     plansRead: { failed: false, readAt: undefined },
+    planOpen: undefined,
     handledOpen: false,
     replyTarget: undefined,
     reportFocus: undefined,

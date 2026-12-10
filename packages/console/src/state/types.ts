@@ -161,7 +161,10 @@ export interface TicketDetail extends Ticket {
 /** The read of one Ticket on its own: the view, or the reason it failed. */
 export type TicketRead = TicketDetail | { readonly error: string };
 
-/** A plan card waiting for a person: GET /api/plans, the list the approval panel draws. */
+/**
+ * A plan card waiting for a person: GET /api/plans, the card the Inbox lists and opens. The card is the core's `PlanView`;
+ * the page reads only the fields it draws, and one an older host does not send is left absent rather than guessed.
+ */
 export interface PlanCard {
   readonly rev: number;
   readonly state: string;
@@ -171,7 +174,19 @@ export interface PlanCard {
   readonly inputs: readonly string[];
   readonly deliverables: readonly { readonly path: string; readonly kind: string; readonly mustExist?: boolean }[];
   readonly stop: string;
-  readonly criteria: readonly { readonly id: string; readonly statement: string; readonly kind: string; readonly required?: boolean }[];
+  /** One row each: the id the reports name it by, how it is judged, whether it must pass, and the core's verdict. */
+  readonly criteria: readonly {
+    readonly id: string;
+    readonly statement: string;
+    readonly kind: string;
+    readonly required?: boolean;
+    /** `pending`, `met`, `unmet` or `waived`; absent on a card from a host that does not send it. */
+    readonly status?: string;
+  }[];
+  /** What the card deliberately leaves out, what it assumes, and what could go wrong; a host may send none. */
+  readonly nonGoals?: readonly string[];
+  readonly assumptions?: readonly string[];
+  readonly risks?: readonly string[];
   readonly source: "plan" | "ticket";
   readonly planId?: string;
   readonly ticketId?: string;

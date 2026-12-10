@@ -4,7 +4,7 @@
 // plain one.
 
 import type { ReportRef } from "./store.ts";
-import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
+import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, PlanCard, Question, Ticket } from "./types.ts";
 
 /** The states that end a period: only these wait for the explicit 처리. Every other Report is handled by being opened. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
@@ -50,9 +50,37 @@ export interface InboxHandledRow {
   readonly superseded: boolean;
 }
 
+/**
+ * A plan card waiting for a person, as the Inbox lists it: its own row, not a Ticket's and not a faked Ticket status. The
+ * row names the card; the body pane draws the whole of it, and the decision is the card's own.
+ */
+export interface InboxPlanRow {
+  readonly id: string;
+  readonly kind: "plan";
+  readonly plan: PlanCard;
+  /** When the card was last written: the card that has waited longest comes first, like a question. */
+  readonly at: number;
+}
+
+/** What a wait on a person is: a question it must answer, or a plan card it must decide. */
+export type InboxWaitingRow = InboxQuestionRow | InboxPlanRow;
+
+/** The id a decision names the card by: a standalone plan's own id, or the Ticket whose card it proposes to change. */
+export const planIdOf = (plan: PlanCard): string => (plan.source === "plan" ? plan.planId : plan.ticketId) ?? "";
+
+/** One card, named by where it came from, its id and the revision a decision applies to. */
+export const planRowId = (plan: PlanCard): string => `plan:${plan.source}:${planIdOf(plan)}:${plan.rev}`;
+
+/** Whether two cards are the one waiting plan: the same id at the same revision. */
+export function samePlan(a: PlanCard | undefined, b: PlanCard | undefined): boolean {
+  return a !== undefined && b !== undefined && a.source === b.source && planIdOf(a) === planIdOf(b) && a.rev === b.rev;
+}
+
 interface InboxSections {
   /** Blocking questions: an Executor waits. Longest wait first. */
   readonly stop: readonly InboxQuestionRow[];
+  /** Card rows waiting for a decision: the longest-pending card first. */
+  readonly plan: readonly InboxPlanRow[];
   /** Open questions that do not block. Longest wait first. */
   readonly decide: readonly InboxQuestionRow[];
   /** Newest Report first. */
@@ -119,12 +147,14 @@ function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow 
 }
 
 /**
- * The Inbox's lists from the Ticket list and the marks. A Ticket in 멈춤 or 결정 shows that question instead of its
- * Report; a set-aside question leaves its section but stays under 나중에. The handled list keeps a Report after its
+ * The Inbox's lists from the Ticket list, the marks and the plan cards waiting (GET /api/plans). A Ticket in 멈춤 or 결정
+ * shows that question instead of its Report; a set-aside question leaves its section but stays under 나중에. A card is a
+ * row of its own in 계획, so it is listed once and opened like any other row. The handled list keeps a Report after its
  * Ticket moves on, and marks it superseded when a newer Report has arrived.
  */
-export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): InboxSections {
+export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks, plans: readonly PlanCard[] = []): InboxSections {
   const stop: InboxQuestionRow[] = [];
+  const plan: InboxPlanRow[] = [];
   const decide: InboxQuestionRow[] = [];
   const report: InboxReportRow[] = [];
   const aside: InboxQuestionRow[] = [];
@@ -148,6 +178,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
   }
 
   const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
+  for (const card of plans) plan.push({ id: planRowId(card), kind: "plan", plan: card, at: card.updatedAt });
   const handled: InboxHandledRow[] = [];
   for (const [ticketId, mark] of Object.entries(marks.marks)) {
     if (mark.handled === null) continue;
@@ -169,8 +200,10 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
 
   const oldest = (a: InboxQuestionRow, b: InboxQuestionRow): number => a.at - b.at || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
   const newest = (a: InboxReportRow, b: InboxReportRow): number => b.receivedAt - a.receivedAt || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
+  const pending = (a: InboxPlanRow, b: InboxPlanRow): number => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   return {
     stop: stop.sort(oldest),
+    plan: plan.sort(pending),
     decide: decide.sort(oldest),
     report: report.sort(newest),
     aside: aside.sort(oldest),
@@ -178,7 +211,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
   };
 }
 
-/** The rail's rows: only the ones a person must act on (멈춤 and 결정), as the design counts them. */
-export function inboxRows(sections: InboxSections): readonly InboxQuestionRow[] {
-  return [...sections.stop, ...sections.decide];
+/** The rail's rows: what a person must act on (멈춤, 계획 and 결정), as the design counts them. */
+export function inboxRows(sections: InboxSections): readonly InboxWaitingRow[] {
+  return [...sections.stop, ...sections.plan, ...sections.decide];
 }

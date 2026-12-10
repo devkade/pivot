@@ -1,0 +1,157 @@
+// A waiting plan in the Inbox: its own row kind (not a faked Ticket status), the row the pane draws, and the whole card
+// the row opens in the body pane — every field of it, the criteria as checkboxes with the core's verdict, and the one
+// decision. Drawn with the real components, without a browser (see `tree.ts`).
+
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement } from "react";
+import { inboxRows, inboxSections, planRowId, samePlan } from "../src/state/inbox.ts";
+import type { InboxMark, InboxMarks, PlanCard, Ticket } from "../src/state/types.ts";
+import type * as InboxModule from "../src/parts/inbox.tsx";
+import type * as PlansModule from "../src/parts/plans.tsx";
+import { closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
+
+const inboxPart = await load<typeof InboxModule>("parts/inbox.tsx");
+const plansPart = await load<typeof PlansModule>("parts/plans.tsx");
+after(closeLoader);
+
+const AT = 1_790_000_000_000;
+
+const emptyMarks = (): InboxMarks => ({ marks: {}, asOf: AT });
+const ticket = (over: Partial<Ticket> & Pick<Ticket, "ticketId">): Ticket => ({ status: "working", updatedAt: AT, ...over });
+const mark = (over: Partial<InboxMark>): InboxMark => ({ seen: null, handled: null, aside: [], ...over });
+
+/** A card like the one this console change waits on: every field the opened pane must show. */
+const card = (over: Partial<PlanCard> = {}): PlanCard => ({
+  rev: 2,
+  state: "proposed",
+  approval: "on",
+  title: "승인 대기 계획을 Inbox 행으로 열기",
+  goal: "Make waiting plan cards arrive as Inbox rows and open in the body pane",
+  inputs: ["packages/console/src/state/inbox.ts", "the brief"],
+  deliverables: [{ path: "packages/console/src/parts/plans.tsx", kind: "file", mustExist: true }],
+  stop: "Done when a waiting plan opens as a card",
+  criteria: [
+    { id: "C1", statement: "the static checks pass", kind: "command", required: true, status: "met" },
+    { id: "C2", statement: "the console still builds", kind: "command", required: true, status: "pending" },
+    { id: "C4", statement: "the criteria are checkboxes", kind: "owner", required: false, status: "waived" },
+  ],
+  nonGoals: ["no plan schema change"],
+  assumptions: ["the host sends a criterion status"],
+  risks: ["an opened card outlives its row"],
+  source: "plan",
+  planId: "plan-abc",
+  updatedAt: AT,
+  ...over,
+});
+
+test("a waiting plan is an Inbox row of its own kind, listed once and counted with what waits on a person", () => {
+  const older = card({ planId: "plan-old", updatedAt: AT - 5000 });
+  const ticketCard = card({ source: "ticket", planId: undefined, ticketId: "T1", rev: 3, updatedAt: AT - 1000 });
+  const reported = ticket({ ticketId: "T9", latestReport: { state: "progress", text: "still working", receivedAt: AT - 10 } });
+  const sections = inboxSections([reported], emptyMarks(), [ticketCard, older]);
+
+  assert.deepEqual(
+    sections.plan.map((row) => [row.kind, row.id, row.plan.rev, row.plan.title]),
+    [
+      ["plan", "plan:plan:plan-old:2", 2, older.title],
+      ["plan", "plan:ticket:T1:3", 3, ticketCard.title],
+    ],
+    "the longest-pending card first, named by its id and the revision a decision applies to",
+  );
+  assert.equal(sections.plan[0]?.at, AT - 5000, "the row carries when the card was written");
+  assert.deepEqual(sections.report.map((row) => row.ticket.ticketId), ["T9"], "a Ticket with a waiting card is still its own Report row");
+  assert.deepEqual(inboxRows(sections).map((row) => row.kind), ["plan", "plan"], "the rail counts a waiting decision");
+  assert.equal(planRowId(older), sections.plan[0]?.id, "the row id is the card's id and revision");
+  assert.equal(samePlan(older, card({ planId: "plan-old", updatedAt: AT + 1 })), true, "a rewritten card is the same waiting plan");
+  assert.equal(samePlan(older, card({ planId: "plan-old", rev: 3 })), false, "a new revision is a different decision");
+  assert.equal(samePlan(undefined, older), false, "nothing open is no plan");
+});
+
+test("the card is not a Ticket's: a Ticket with a question keeps its question row, and no Ticket status is faked", () => {
+  const ticketCard = card({ source: "ticket", planId: undefined, ticketId: "T2", rev: 1 });
+  const waiting = ticket({ ticketId: "T2", status: "working", questions: [{ id: "q1", text: "which file?", blocking: false, askedAt: AT - 10 }] });
+  const sections = inboxSections([waiting], { marks: { T2: mark({}) }, asOf: AT }, [ticketCard]);
+  assert.deepEqual(sections.decide.map((row) => row.question.id), ["q1"], "the Ticket keeps its own row");
+  assert.deepEqual(sections.plan.map((row) => row.plan.ticketId), ["T2"], "and its proposal is a row of its own");
+  assert.equal(sections.plan[0]?.plan.state, "proposed", "the card is a proposed plan, not a Ticket in some status");
+});
+
+test("the Inbox row names the card, and opening it hands that card on", () => {
+  const plan = card();
+  const opened: PlanCard[] = [];
+  const root = draw(createElement(inboxPart.PlanRow, { row: { id: planRowId(plan), kind: "plan", plan, at: AT - 60_000 }, now: AT, opened: false, open: (picked: PlanCard) => opened.push(picked) }));
+  const row = only(root, "inbox-plan");
+  assert.equal(row.getAttribute("data-plan-rev"), "2", "the row carries the revision a decision names");
+  assert.match(row.textContent, /rev 2/);
+  assert.match(row.textContent, /승인 대기/, "the row says it is a plan awaiting a decision");
+  assert.match(row.textContent, /승인 대기 계획을 Inbox 행으로 열기/, "and shows the card's title");
+  assert.match(row.textContent, /새 티켓/, "and where the card came from");
+  assert.equal(tagged(root, "inbox-open").length, 1, "the row's one control is the whole row");
+  only(root, "inbox-open").click();
+  assert.deepEqual(opened, [plan], "picking the row opens exactly that card");
+
+  const openedRow = draw(createElement(inboxPart.PlanRow, { row: { id: planRowId(plan), kind: "plan", plan, at: AT }, now: AT, opened: true, open: () => undefined }));
+  assert.equal(only(openedRow, "inbox-open").getAttribute("aria-current"), "true", "the card open in the body is the row marked open");
+});
+
+test("the opened card shows every field of the plan, its criteria as checkboxes, and the one decision", () => {
+  const plan = card();
+  const decisions: [number, string][] = [];
+  let closed = 0;
+  const root = draw(
+    createElement(plansPart.PlanCardPane, {
+      plan,
+      decide: async (picked: PlanCard, decision: "approve" | "reject") => {
+        decisions.push([picked.rev, decision]);
+      },
+      close: () => {
+        closed += 1;
+      },
+    }),
+  );
+  const pane = only(root, "plan-pane");
+  assert.equal(pane.getAttribute("data-plan-rev"), "2", "the pane is the card's revision");
+  for (const part of [
+    plan.title,
+    plan.goal,
+    "packages/console/src/state/inbox.ts",
+    "packages/console/src/parts/plans.tsx",
+    plan.stop,
+    "the static checks pass",
+    "no plan schema change",
+    "the host sends a criterion status",
+    "an opened card outlives its row",
+    "rev 2",
+    "승인 대기",
+  ]) {
+    assert.ok(pane.textContent.includes(part), `the card shows ${part}`);
+  }
+  const criteria = tagged(pane, "plan-criterion");
+  assert.equal(criteria.length, 3, "one row per criterion");
+  assert.match(criteria[0]?.textContent ?? "", /C1 · command · 필수 · 충족/);
+  assert.match(criteria[2]?.textContent ?? "", /C4 · owner · 선택 · 면제/, "kind, required and the core's verdict");
+  const boxes = walk(pane).filter((node) => node.tagName === "input");
+  assert.equal(boxes.length, 3, "each criterion is a checkbox");
+  assert.deepEqual(boxes.map((box) => box.props.checked), [true, false, false], "a box is ticked where the core says met");
+  assert.deepEqual(boxes.map((box) => box.props.disabled), [true, true, true], "the core judges a criterion; the box only shows it");
+  assert.match(only(root, "plan-criteria").textContent, /C1/, "the criteria list is the checklist");
+  assert.match(pane.textContent, /체크는 코어의 판정입니다/, "the page says what a tick is, so the decision stays the buttons");
+
+  only(root, "plan-approve").click();
+  only(root, "plan-reject").click();
+  assert.deepEqual(decisions, [[2, "approve"], [2, "reject"]], "the decision goes out with the card's revision");
+  only(root, "plan-close").click();
+  assert.equal(closed, 1, "and the card can be put away without deciding it");
+});
+
+test("a host that sends no criterion status leaves the boxes a review aid, and says so", () => {
+  const plan = card({ criteria: [{ id: "C1", statement: "the static checks pass", kind: "command" }], nonGoals: [], assumptions: undefined, risks: [] });
+  const root = draw(createElement(plansPart.PlanCardPane, { plan, decide: async () => undefined, close: () => undefined }));
+  const box = walk(root).find((node) => node.tagName === "input");
+  assert.ok(box !== undefined, "the criterion is still a checkbox");
+  assert.equal(box.props.disabled, false, "without a verdict the box is the person's own mark");
+  assert.match(only(root, "plan-pane").textContent, /체크는 검토용 표시입니다/, "and the page says the tick decides nothing");
+  assert.equal(tagged(root, "plan-non-goals").length, 0, "an empty list draws no section");
+  assert.equal(tagged(root, "plan-assumptions").length, 0);
+});
