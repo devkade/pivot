@@ -118,7 +118,7 @@ const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
 
 function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
   const report = ticket.latestReport;
-  if (report === undefined || report.receivedAt <= 0) return undefined;
+  if (report === undefined || report.kickoff === true || report.receivedAt <= 0) return undefined;
   // A handled Report left the list; a newer one returns the Ticket to it, fresh.
   if (mark?.handled !== null && mark?.handled !== undefined && sameReport(mark.handled, report)) return undefined;
   const ref: InboxReportRef = { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };

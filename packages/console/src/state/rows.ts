@@ -204,6 +204,8 @@ function plainRow(entry: Entry, role: string): Row {
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  // Kickoff is a status line in Main, not an arrival link that opens a Report tab. The entry remains in history.
+  if (entry.report.kickoff === true) return { ...base, kind: "progress", text: entry.report.text };
   const surface = entry.report.surface?.messages;
   return {
     ...base,

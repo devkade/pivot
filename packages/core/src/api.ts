@@ -380,7 +380,7 @@ export interface TicketView {
    */
   readonly workingDir?: string;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
-  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number };
+  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly kickoff?: boolean };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -420,6 +420,8 @@ export interface TicketSummary {
     readonly text: string;
     readonly receivedAt: number;
     readonly seq?: number;
+    /** First accepted Report of a period was a heartbeat without a note; not an Inbox arrival. */
+    readonly kickoff?: boolean;
   };
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
@@ -656,6 +658,8 @@ export interface ConversationEntry {
      */
     readonly seq?: number;
     readonly receivedAt?: number;
+    /** Kept in history and relayed to Main, but excluded from Inbox arrivals. */
+    readonly kickoff?: boolean;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {

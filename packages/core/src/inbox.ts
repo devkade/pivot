@@ -44,7 +44,7 @@ function latestOf(record: TicketRecord, state: TicketStateValue | undefined): La
   const result = resultOf(record);
   if (result !== undefined) return { state: result.state, text: result.text, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) };
   const latest: StoredReport | null | undefined = state?.latestReport;
-  if (latest === undefined || latest === null) return undefined;
+  if (latest === undefined || latest === null || latest.kickoff === true) return undefined;
   return { state: latest.state as ReportState, text: latest.text, receivedAt: latest.receivedAt, ...(latest.seq === undefined ? {} : { seq: latest.seq }) };
 }
 
