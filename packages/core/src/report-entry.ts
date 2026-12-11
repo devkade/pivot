@@ -74,7 +74,7 @@ function legacyInterview(data: unknown): ReportSurface | undefined {
  * marked unreadable with its id and the reason, and the page drops the structured parts whole with its note.
  */
 export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
-  const { state, text, evidence, ticketId, picture, surface, interview, seq, at, heartbeat } = (data ?? {}) as {
+  const { state, text, evidence, ticketId, picture, surface, interview, seq, at, heartbeat, note } = (data ?? {}) as {
     state?: unknown;
     text?: unknown;
     evidence?: unknown;
@@ -85,6 +85,7 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
     seq?: unknown;
     at?: unknown;
     heartbeat?: unknown;
+    note?: unknown;
   };
   if (typeof state !== "string" || typeof text !== "string") return {};
   const drawn = readReportPicture(picture);
@@ -101,6 +102,9 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
       state,
       text,
       ...(heartbeat === true ? { heartbeat: true } : {}),
+      // The news form of a progress Report. Served as the entry stored it, never inferred from a heartbeat's absence:
+      // an older entry marked neither is ordinary progress.
+      ...(note === true ? { note: true } : {}),
       ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
       ...(typeof ticketId === "string" && ticketId !== "" ? { ticketId } : {}),
       ...(drawn === undefined ? {} : { picture: drawn }),
