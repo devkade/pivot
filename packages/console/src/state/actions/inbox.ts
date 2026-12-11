@@ -3,10 +3,10 @@
 // action and take the answer. A Report row opens that Report as its own document; Main still holds the arrival the core
 // admitted, and the document can open Main on it. v29p's 확인함 handles a Report quietly (`how: "read"`): nobody is told.
 
-import type { InboxMarks, InboxReportRef, View } from "../types.ts";
+import type { InboxMark, InboxMarks, InboxReportRef, View } from "../types.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
-import { installInbox, message, setError } from "./context.ts";
+import { installInbox, installMark, message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
 import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
@@ -19,9 +19,29 @@ function reportBody(report: { readonly receivedAt: number; readonly seq?: number
   return { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
 }
 
+/** The one Ticket's mark, as `?mark=1` answers it; an older host answers the whole Inbox, which is read as before. */
+type WriteAnswer = { readonly mark: InboxMark | null; readonly asOf: number } | InboxMarks;
+
+/**
+ * The mark a handled Report leaves at once, before the core answers: what the row says (`state`, its words, the time)
+ * is the Report the person is looking at, so the Inbox never waits on the round trip to look right.
+ */
+function handledLocally(ctx: Context, view: ReportView, ref: InboxReportRef): InboxMark {
+  const mark = ctx.state.inbox.marks[view.ticketId];
+  const latest = ticketOf(ctx.state, view)?.latestReport;
+  return {
+    seen: mark?.seen ?? null,
+    aside: mark?.aside ?? [],
+    handled: { ...ref, state: latest?.state ?? "ready", text: latest?.text ?? "", at: ctx.now(), how: "read" },
+  };
+}
+
 async function writeInbox(ctx: Context, ticketId: string, action: string, body: unknown): Promise<boolean> {
   try {
-    installInbox(ctx, await ctx.client.post<InboxMarks>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}`, body));
+    const answer = await ctx.client.post<WriteAnswer>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}?mark=1`, body);
+    // A host that knows the flag answers one mark; an older one answers the whole Inbox, and both are the truth.
+    if ("marks" in answer && typeof answer.marks === "object" && answer.marks !== null) installInbox(ctx, answer);
+    else if ("mark" in answer) installMark(ctx, ticketId, answer.mark ?? undefined, answer.asOf);
     return true;
   } catch (error) {
     // A write that failed leaves the marks as they were; the row stays where it is and the status line says why.
@@ -107,11 +127,15 @@ export function inboxActions(ctx: Context) {
       const ref = reportRefOf(state, view);
       if (ref === undefined) return;
       if (state.replyTarget?.ticketId === view.ticketId) state.replyTarget = undefined;
+      // The Report leaves the Inbox, its tab closes and the next place opens on the key press; the write follows, and a
+      // write that fails puts the mark back and says why. Waiting for the round trip first is what made E feel slow.
+      const before = state.inbox.marks[view.ticketId];
+      installMark(ctx, view.ticketId, handledLocally(ctx, view, ref), state.inbox.asOf);
+      closeTab(ctx, view);
+      openMainTab(ctx);
+      announce(ctx, "확인함 · Main에 보내지 않았습니다");
       void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => {
-        if (!ok) return;
-        closeTab(ctx, view);
-        openMainTab(ctx);
-        announce(ctx, "확인함 · Main에 보내지 않았습니다");
+        if (!ok) installMark(ctx, view.ticketId, before, state.inbox.asOf);
       });
     },
 

@@ -83,6 +83,21 @@ export function installInbox(ctx: Context, answer: InboxMarks): void {
   ctx.store.emit("inbox-marks");
 }
 
+/**
+ * One Ticket's mark from a write that answered with just that mark: the same stamp rule as a whole answer, so an older
+ * answer still never overwrites newer marks.
+ */
+export function installMark(ctx: Context, ticketId: string, mark: InboxMark | undefined, asOf: number): void {
+  ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
+  if (asOf >= ctx.state.inbox.asOf) {
+    const marks = { ...ctx.state.inbox.marks };
+    if (mark === undefined) delete marks[ticketId];
+    else marks[ticketId] = mark;
+    ctx.state.inbox = { marks, asOf };
+  }
+  ctx.store.emit("inbox-marks");
+}
+
 export const message = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : String(error);
 
