@@ -46,7 +46,11 @@ const MAIN: readonly FakeEntry[] = [
   { id: "r5", at: AT - 10_000, kind: "report", text: "report 5", report: { ticketId: "T1", seq: 5, receivedAt: AT - 10_000, state: "progress", text: "안내 문구를 반영했습니다.", note: true } },
 ];
 
-const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocked", updatedAt: AT, questions: [{ id: "q1", text: "호환성 안내 문구를 확정해 주세요.", blocking: true, askedAt: AT - 20_000 }] }];
+const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocked", updatedAt: AT, questions: [
+  { id: "q1", text: "호환성 안내 문구를 확정해 주세요.", blocking: true, askedAt: AT - 20_000 },
+  // A Report from before Interviews: its question is only the Ticket's record of it, tied to its place in the count.
+  { id: "q2", reportSeq: 5, text: "범위를 릴리스 준비로 확정할까요?", blocking: false, askedAt: AT - 9_000 },
+] }];
 
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: a Ticket's consecutive Reports are one card that starts shut, opens to all of them, and keeps the place being read`, async () => {
@@ -77,6 +81,11 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.match((await pointer.textContent()) ?? "", /호환성 안내 문구/, "the question itself, not only that there is one");
       assert.equal(await questionCard.locator(".report-item").count(), 0, "and its Report is still behind the fold");
       assert.match((await groups.nth(1).locator(".report-group-head").textContent()) ?? "", /계속/, "the run after Main's own steps is a resumption");
+      // A question a Report carried before Interviews existed still points at it, from a shut card.
+      const stored = groups.nth(2).locator(".report-pointer");
+      assert.equal(await stored.getAttribute("data-pointer"), "waiting", "the Ticket still lists the stored question open");
+      assert.match((await stored.textContent()) ?? "", /범위를 릴리스 준비로 확정할까요\?/, "the question text comes from the Ticket's record");
+      assert.match((await stored.textContent()) ?? "", /질문 보고 #5/, "and it links the Report that asked it");
       await shot(page, `main-report-groups-${name}-shut`);
 
       await head.click();

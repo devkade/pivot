@@ -16,6 +16,7 @@ import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
 import { askedQuestions, InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
+import type { Question } from "../state/types.ts";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -84,6 +85,8 @@ interface RowListProps extends CardProps {
   readonly readFile?: ReadFile;
   /** The Ticket's open question ids; a missing one is answered, so an Interview card draws it as answered. */
   readonly openQuestions: (ticketId: string | undefined) => readonly string[] | undefined;
+  /** The Ticket's open question records, for a Report that asked before Interviews existed. */
+  readonly ticketQuestions: (ticketId: string | undefined) => readonly Question[] | undefined;
   /** Sends one Interview card's answers; the card names the retry key, and a repeat is a duplicate in the core. */
   readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newAnswerId: () => string;
@@ -380,12 +383,12 @@ function stateChip(state: string | undefined, tone: string) {
   );
 }
 
-interface GroupProps extends Pick<ReportContentProps, "readFile" | "openQuestions" | "answerInterview" | "newAnswerId">, Pick<RowListProps, "onOpenReport" | "ticketNames"> {
+interface GroupProps extends Pick<ReportContentProps, "readFile" | "openQuestions" | "answerInterview" | "newAnswerId">, Pick<RowListProps, "onOpenReport" | "ticketNames" | "ticketQuestions"> {
   readonly now?: number;
 }
 
 /** One Report inside its group: its own state, title and time, the body its document draws, and its own link to it. */
-function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...content }: { readonly item: Row; readonly markdownKey: string } & GroupProps) {
+function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...content }: { readonly item: Row; readonly markdownKey: string } & Omit<GroupProps, "ticketQuestions">) {
   const tone = reportTone(item.reportState);
   const ticketId = item.reportTicketId;
   const seq = item.reportSeq;
@@ -423,18 +426,25 @@ function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...cont
 /**
  * The questions a group's Reports asked, drawn outside the fold so a shut group never hides one. It waits in amber while
  * the Ticket still lists the question open, reads `답함` once it does not, and says it cannot be checked when the page
- * holds no record of that Ticket rather than deciding the question was answered.
+ * holds no record of that Ticket rather than deciding the question was answered. A Report that asked before Interviews
+ * existed has no surface of its own: its question is the Ticket's record of it, tied to the Report's place in the count.
  */
-function GroupQuestions({ row, open, onOpenReport }: { readonly row: Row; readonly open: readonly string[] | undefined } & Pick<GroupProps, "onOpenReport">) {
-  const asked = (row.reports ?? []).flatMap((item) => askedQuestions(item.reportInterview).map((question) => ({ ...question, item })));
-  const waiting = asked.filter((question) => open?.includes(question.id) === true);
-  const last = asked.at(-1);
-  if (last === undefined) return null;
-  const state = open === undefined ? "unknown" : waiting.length > 0 ? "waiting" : "closed";
+function GroupQuestions({ row, open, ticketQuestions, onOpenReport }: { readonly row: Row; readonly open: readonly string[] | undefined } & Pick<GroupProps, "onOpenReport" | "ticketQuestions">) {
+  const reports = row.reports ?? [];
+  const asked = reports.flatMap((item) => askedQuestions(item.reportInterview).map((question) => ({ id: question.id as string | undefined, text: question.text, seq: item.reportSeq })));
+  const seqs = new Set(reports.map((item) => item.reportSeq).filter((seq): seq is number => seq !== undefined));
+  const stored = (ticketQuestions(row.reportTicketId) ?? [])
+    .filter((question) => question.reportSeq !== undefined && seqs.has(question.reportSeq))
+    .map((question) => ({ id: question.id, text: question.text ?? "", seq: question.reportSeq }));
+  // An old Report's question can be both: the core lowers one from its `question` field and the Ticket lists it too.
+  const known = [...asked, ...stored.filter((question) => question.id === undefined || !asked.some((each) => each.id === question.id))];
+  if (known.length === 0) return null;
+  const waiting = known.filter((question) => question.id === undefined || open?.includes(question.id) === true);
+  const state = open === undefined && stored.length === 0 ? "unknown" : waiting.length > 0 ? "waiting" : "closed";
   const word = state === "waiting" ? "답변 대기" : state === "closed" ? "답함" : "질문 상태 미확인";
-  const question = waiting.at(-1) ?? last;
+  const question = waiting.at(-1) ?? (known.at(-1) as (typeof known)[number]);
   const ticketId = row.reportTicketId;
-  const seq = question.item.reportSeq;
+  const seq = question.seq;
   return (
     <div className={cx("report-pointer flex min-w-0 flex-wrap items-baseline gap-2 border-t border-hair px-3 py-2", MONO)} data-pointer={state}>
       <span className="pointer-state flex-none font-medium">{word}</span>
@@ -455,7 +465,7 @@ function GroupQuestions({ row, open, onOpenReport }: { readonly row: Row; readon
  * drawn by the same `ReportContent` a Report's document uses. It starts shut and stays the line it is at either level;
  * a question the run asked is drawn under the head whether or not the group is open.
  */
-function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, onOpenReport, openQuestions, ...content }: FoldProps & GroupProps & Pick<GroupProps, "openQuestions"> & { readonly cacheKey?: string }) {
+function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, ticketQuestions, onOpenReport, openQuestions, ...content }: FoldProps & GroupProps & Pick<GroupProps, "openQuestions"> & { readonly cacheKey?: string }) {
   const reports = row.reports ?? [];
   const open = level !== "folded";
   const key = row.key ?? row.id;
@@ -488,7 +498,7 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, onOp
           <span className="group-open text-faint" aria-hidden="true">{open ? "접기" : "열기"}</span>
         </span>
       </button>
-      <GroupQuestions row={row} open={openQuestions(ticketId)} onOpenReport={onOpenReport} />
+      <GroupQuestions row={row} open={openQuestions(ticketId)} ticketQuestions={ticketQuestions} onOpenReport={onOpenReport} />
       {open ? (
         <div className="report-group-body flex flex-col gap-2 border-t border-hair px-3 py-2">
           {reports.map((item) => (
@@ -564,13 +574,13 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
+    case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;

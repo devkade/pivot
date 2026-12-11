@@ -83,16 +83,20 @@ export function useReportReaders(actions: Actions, state: State) {
     (ticketId: string, path: string) => actions.request<TicketFile>(`/api/tickets/${encodeURIComponent(ticketId)}/file?path=${encodeURIComponent(path)}`),
     [actions],
   );
+  // The Ticket as the list holds it, or as it was read on its own: an older Ticket opened by a link is still that Ticket.
+  const record = useCallback((ticketId: string | undefined) => {
+    if (ticketId === undefined) return undefined;
+    const view = state.ticketViews.get(ticketId);
+    return state.tickets.find((each) => each.ticketId === ticketId) ?? (view !== undefined && !("error" in view) ? view : undefined);
+  }, [state.tickets, state.ticketViews]);
   const openQuestions = useCallback(
-    (ticketId: string | undefined): readonly string[] | undefined => {
-      if (ticketId === undefined) return undefined;
-      const view = state.ticketViews.get(ticketId);
-      const ticket = state.tickets.find((each) => each.ticketId === ticketId) ?? (view !== undefined && !("error" in view) ? view : undefined);
-      return ticket?.questions?.map((question) => question.id).filter((id): id is string => typeof id === "string");
-    },
-    [state.tickets, state.ticketViews],
+    (ticketId: string | undefined): readonly string[] | undefined => record(ticketId)?.questions?.map((question) => question.id).filter((id): id is string => typeof id === "string"),
+    [record],
   );
-  return { readFile, openQuestions };
+  // A Report from before Interviews carries no surface of its own: its question is the Ticket's record of it, tied to the
+  // Report's place in the count.
+  const ticketQuestions = useCallback((ticketId: string | undefined) => record(ticketId)?.questions, [record]);
+  return { readFile, openQuestions, ticketQuestions };
 }
 
 export function Conversation({ view }: { view: View }) {
@@ -127,7 +131,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const reportPaging = useRef<ReportRef | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
-  const { readFile, openQuestions } = useReportReaders(actions, state);
+  const { readFile, openQuestions, ticketQuestions } = useReportReaders(actions, state);
   const readMarkdownFile = useCallback((path: string) => actions.request<TicketFile>(`/api/main/file?path=${encodeURIComponent(path)}`), [actions]);
 
   function updateBottom(scroller: HTMLElement) {
@@ -272,7 +276,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
             <MarkdownFiles.Provider value={readMarkdownFile}>
-            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>
             {echoes.tail}
