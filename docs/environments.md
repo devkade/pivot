@@ -257,12 +257,13 @@ addressed, as it does for every other Trigger, so anyone who can post there can 
 `<@pivot> /clear` in a channel where Pivot is addressed by name is not the command (only the bare word is), and a leading
 space sends the word itself as a message.
 
-Compaction and `/clear` take nothing away from what Main can read back. A person who replies to one of Main's own messages,
-or to a relayed Report, gives its entry id on the trigger card's `in reply to:` line, and the `read_entry` tool returns that
-entry as the console draws it: what kind it is, when, and the whole text, with an optional `around` for the entries beside
-it. The transcript is never rewritten, so the message a person points at reads whole after the compaction or the reset that
-took it out of Main's context; ids are global, so an id from a Ticket's Executor conversation is refused
-(`packages/core/test/read-entry.test.ts`).
+Compaction and `/clear` take nothing away from what Main can read back. A reply to one of Main's own messages, or to a
+relayed Report, can name that message's entry id on the trigger card's `in reply to:` line, and the `read_entry` tool then
+returns that entry as the console draws it: what kind it is, when, and the whole text, with an optional `around` for the
+entries beside it. The transcript is never rewritten, so the message a person points at reads whole after the compaction or
+the reset that took it out of Main's context; ids are global, so an id from a Ticket's Executor conversation is refused
+(`packages/core/test/read-entry.test.ts`). No source sends an entry id yet: the console's reply UI is where a person will
+pick the message to point at, and until then the line names the platform message id alone.
 
 ## The host's own HTTP server
 
