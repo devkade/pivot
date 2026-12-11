@@ -121,7 +121,10 @@ test("a full check records a pass for the tree whatever the base and whether one
   assert.equal(script("--all", "true"), 0);
   git("commit", "-q", "--allow-empty", "-m", "same tree");
   assert.equal(passed("all"), 0);
+  // The push hook refuses a working tree that is not the pushed commit before it asks, so a commit is what changes it.
   writeFileSync(join(dir, "a.txt"), "two\n");
+  git("add", "a.txt");
+  git("commit", "-q", "-m", "other bytes");
   assert.equal(passed("all"), 1, "bytes the run never saw");
 });
 
