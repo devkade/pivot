@@ -7,6 +7,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- A person can start Main's session over with `/clear` in Main's composer (or a Thread, or `POST /api/clear`), instead of
+  compaction summaries of summaries piling up. The next request carries the system prompt and the ticket-state snapshot
+  and nothing else; Tickets, Reports, Threads, the Inbox, open questions and the whole transcript stay, and the console
+  draws a `세션 초기화` divider where the session started over. A message already waiting in Main's queue lands after the
+  reset and is answered there, and a run in flight is never cut mid-request: the reset is placed at that run's next
+  boundary, which leaves the answer it was writing unfinished. Only a person can do it (`packages/core/test/clear.test.ts`, `packages/host/test/server-request.test.ts`,
+  `packages/host/test/server-http.test.ts`, `commands.test.ts`, `state.test.ts`, `render.test.ts`, `slash.e2e.test.ts`).
 - Final Reports now have code, research, prototype, plan and ops templates in a bundled `report-templates` skill, discovered through the default skills entry and read only before the final Report. Each maps a short conclusion to design, changes, verification and remaining work; ordinary tables use short Markdown cells without consuming the picture slot, numeric comparisons prefer charts, and diagrams use structured objects rather than inline Markdown documents (`prompt-files.test.ts`, core and agent-skills `report-templates.test.ts`; Ticket-folder discovery/read test and local console examples at desktop and phone widths). Options in questions, Interviews and follow-ups use labels, one-line results and recommendations without preview cards. This is guidance, not a runtime format restriction.
 
 - Reports write tables as Markdown in text or how; table pictures, including option previews, are refused with guidance. Markdown tables keep safe clickable links and legible cell widths with horizontal scrolling on narrow screens. Stored table pictures still render with safe links and narrow-screen row cards; chart data tables keep their existing view (`report-table-policy.test.ts`, `report-tables.e2e.test.ts`, `picture.test.ts`).

@@ -90,7 +90,9 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     ];
   }
   if (CompactionEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) }];
-  if (ResetEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) || "context reset" }];
+  // A reset starts the context over: `/clear` writes one, and the page draws it as the divider a person looks for. The
+  // header its message carries is model-facing, so it is not served as a transcript line.
+  if (ResetEntry.is(entry)) return [{ id, at, kind: "reset", text: "" }];
   if (SystemEntry.is(entry)) return [{ id, at, kind: "system", text: "prompt or tools changed" }];
   if (message?.role === "user") {
     const text = textOf(message);

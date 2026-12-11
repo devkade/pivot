@@ -54,6 +54,12 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(post("/api/abort", { target: "main" }), { ok: true, request: { kind: "abort", target: "main" } });
   const target = post("/api/abort", { target: "everything" });
   assert.equal(target.ok === false && target.error.code, "invalid_input", "only Main's run can be stopped from the page");
+  assert.deepEqual(post("/api/clear", { requestId: "c1" }), { ok: true, request: { kind: "clear", requestId: "c1" } }, "a person starts Main over");
+  for (const body of [{}, { requestId: "" }, { requestId: "c".repeat(BOUNDS.id + 1) }]) {
+    const refused = post("/api/clear", body);
+    assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 60));
+  }
+  assert.equal(get("/api/clear").ok, false, "a clear is a POST");
   assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
 
   assert.deepEqual(get("/api/compaction"), { ok: true, request: { kind: "compaction", conversation: "main" } }, "Main by default");

@@ -14,7 +14,9 @@ export type DispositionState =
   | { kind: "filtered" }
   | { kind: "main-session"; candidates: string[]; started: string[]; delivered: string[] }
   // The user typed into this Ticket's Executor (`receive`'s `deliverTo`); Main never saw the Trigger as a message to route.
-  | { kind: "ticket"; ticketId: string };
+  | { kind: "ticket"; ticketId: string }
+  // A person's `/clear`: Main's context started over instead of the Trigger reaching it (clear.ts).
+  | { kind: "cleared" };
 
 export type ReplyState = { messageId: string; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
 

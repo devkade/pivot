@@ -103,7 +103,7 @@ The record of one outgoing message through a Channel: the text, the Thread, the 
 _Avoid_: message (when naming the record), delivery record
 
 **Disposition**:
-The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, or delivered to a Ticket.
+The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, delivered to a Ticket, or was a person's `/clear` that started the Main Session's context over without reaching it.
 
 ## Work
 

@@ -21,6 +21,10 @@ const ENDED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stoppe
 const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
 const NOTE = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
+// The header a `/clear` starts Main's context with (clear.ts): the same snapshot, no digest of what was said, and one
+// line saying why the context holds nothing else.
+export const CLEARED_LINE = "session: cleared on a person's request; earlier turns are not in this context";
+export const CLEARED_NOTE = "note: a snapshot taken when the session was cleared; read_tickets and read_health show the current truth.";
 // The line a person's instructions become on a manual compaction (`Core.compact`): Main's summary has no model to give them to.
 export const KEPT_ON_REQUEST = "kept on request: ";
 
@@ -42,13 +46,13 @@ interface Detail {
   readonly questionMax: number;
 }
 
-function render(input: SummaryInput, detail: Detail): string {
+function render(input: SummaryInput, detail: Detail, cleared = false): string {
   const open = input.open.slice(0, SUMMARY_OPEN_MAX);
   const openTotal = Math.max(input.openTotal, input.open.length);
   const ended = input.ended.slice(0, detail.ended);
   const endedTotal = Math.max(input.endedTotal, input.ended.length);
   const digest = detail.digest === 0 ? [] : input.digest.slice(-Math.min(DIGEST_MAX, detail.digest));
-  const lines = [`pivot-state asof=${isoOf(input.asOf)}`, `open-tickets: ${openTotal}`];
+  const lines = [`pivot-state asof=${isoOf(input.asOf)}`, ...(cleared ? [CLEARED_LINE] : []), `open-tickets: ${openTotal}`];
   for (const item of open) {
     const attached = item.threads.filter((thread) => thread !== item.startThread);
     lines.push(
@@ -70,7 +74,8 @@ function render(input: SummaryInput, detail: Detail): string {
     if (detail.latest && item.latest !== undefined) lines.push(`  outcome: ${item.latest}`);
   }
   if (endedTotal > ended.length) lines.push(`older-ended: ${endedTotal - ended.length}; call read_tickets`);
-  lines.push("digest:", ...digest, NOTE);
+  if (cleared) lines.push(CLEARED_NOTE);
+  else lines.push("digest:", ...digest, NOTE);
   return lines.join("\n");
 }
 
@@ -87,22 +92,41 @@ export function renderSummary(input: SummaryInput): string {
   return `${renderBounded(input, SUMMARY_MAX_CHARS - note.length - 1)}\n${note}`;
 }
 
-function renderBounded(input: SummaryInput, max: number): string {
+export type ClearHeaderInput = Omit<SummaryInput, "digest" | "requested">;
+
+/**
+ * The text `/clear` starts Main's new context with (clear.ts): the snapshot a compaction writes, without the digest of what
+ * was said, and with one line saying the earlier turns are gone. Bounded like a summary; ends re-read the open Tickets.
+ */
+export function renderClearHeader(input: ClearHeaderInput): string {
+  return renderBounded({ ...input, digest: [] }, SUMMARY_MAX_CHARS, true);
+}
+
+/** The durable state a summary or a `/clear` header is built from: open Tickets, then the newest ended ones. */
+export interface TicketStateSnapshot {
+  readonly asOf: number;
+  readonly open: readonly TicketSummary[];
+  readonly openTotal: number;
+  readonly ended: readonly TicketSummary[];
+  readonly endedTotal: number;
+}
+
+function renderBounded(input: SummaryInput, max: number, cleared = false): string {
   const digest = input.digest.map((line) => clip(line, DIGEST_LINE_MAX));
   const bounded: SummaryInput = { ...input, digest };
   let digestShown = Math.min(digest.length, DIGEST_MAX);
   let endedShown = Math.min(input.ended.length, SUMMARY_ENDED_MAX);
-  let text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 });
+  let text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 }, cleared);
   while (text.length > max && digestShown > 0) {
     digestShown -= 1;
-    text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 });
+    text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 }, cleared);
   }
   while (text.length > max && endedShown > 0) {
     endedShown -= 1;
-    text = render(bounded, { digest: 0, ended: endedShown, latest: true, questionMax: 400 });
+    text = render(bounded, { digest: 0, ended: endedShown, latest: true, questionMax: 400 }, cleared);
   }
-  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: 400 });
-  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: QUESTION_TRIM });
+  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: 400 }, cleared);
+  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: QUESTION_TRIM }, cleared);
   return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }
 
@@ -167,6 +191,13 @@ async function openTickets(rt: Runtime): Promise<{ items: TicketSummary[]; total
   return { items, total };
 }
 
+// Read by the `beforeCompact` hook and by `/clear`: one place, so the two headers can never disagree about the state.
+export async function readTicketSnapshot(rt: Runtime): Promise<TicketStateSnapshot> {
+  const open = await openTickets(rt);
+  const ended = await rt.api.read({ kind: "tickets", where: { status: ENDED_STATUSES }, limit: SUMMARY_ENDED_MAX });
+  return { asOf: rt.now(), open: open.items, openTotal: open.total, ended: ended.items, endedTotal: ended.total };
+}
+
 /**
  * The `beforeCompact` hook of the Main Session. It never fails the compaction: any error (a read, the render, a failpoint) is
  * reported through `onReport` and the hook returns `undefined`, so Durable summarises with the model.
@@ -177,14 +208,13 @@ export function createCompactionHook(runtimeOf: () => Runtime): HookRegistration
       const rt = runtimeOf();
       try {
         await rt.failpoint("compaction.before-summary");
-        const open = await openTickets(rt);
-        const ended = await rt.api.read({ kind: "tickets", where: { status: ENDED_STATUSES }, limit: SUMMARY_ENDED_MAX });
+        const snapshot = await readTicketSnapshot(rt);
         const summary = renderSummary({
-          asOf: rt.now(),
-          open: open.items,
-          openTotal: open.total,
-          ended: ended.items,
-          endedTotal: ended.total,
+          asOf: snapshot.asOf,
+          open: snapshot.open,
+          openTotal: snapshot.openTotal,
+          ended: snapshot.ended,
+          endedTotal: snapshot.endedTotal,
           digest: digestOf(compaction.messages),
           ...(compaction.instructions === undefined ? {} : { requested: compaction.instructions }),
         });

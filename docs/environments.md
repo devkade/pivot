@@ -215,12 +215,41 @@ it as a message. A path such as `/tmp/notes.md` is sent as usual (`packages/cons
 `packages/e2e/test/console/slash.e2e.test.ts`). The other commands act on the open conversation the same way:
 `/model [provider/model]` and `/thinking [level]` open their pickers or, given a name, change to it; `/copy` puts the
 newest answer on the clipboard as written; `/session` shows the model, the message counts and the tokens and cost of
-what the page has read, and the conversation's size as the host counts it. Esc in Main's composer while Main works stops
+what the page has read, and the conversation's size as the host counts it; `/clear` starts Main's context over (see
+[Starting the session over](#starting-the-session-over)). Esc in Main's composer while Main works stops
 Main's run, as the header's 중지 does; an open slash menu, picker, panel or sheet closes first, and Esc in a Ticket's
 composer stops nothing (`packages/e2e/test/console/commands.e2e.test.ts`).
 
 Main has no tool to compact itself: when to give up the verbatim context is a person's call, compaction already runs on
 its own near the window, and a tool Main calls mid-run would drop the context the run is using.
+
+### Starting the session over
+
+Compaction replaces the old context with a summary, so summaries of summaries pile up as a long Main session goes on.
+`/clear` throws the context away instead: type it in Main's composer, or send it in a Thread, or `POST /api/clear` with
+`{ requestId }` (the same loopback `Origin` as every write). Main's next request then carries its system prompt and the
+snapshot compaction writes (the open Tickets with their questions, the newest ended ones, no digest of what was said),
+and nothing else (`packages/core/test/clear.test.ts`).
+
+Nothing durable is lost, because none of it lived in the context: Tickets, Reports, Threads, the Inbox, open questions
+and the transcript are their own records, `read_tickets` reads them, and the console keeps drawing every row it already
+had, with a `세션 초기화` divider where the session started over. An answer the run was writing still lands in the
+transcript. A message already waiting in Main's queue is not dropped either: Durable places queued writes before queued
+inputs, so a Report or Trigger waiting behind the reset lands in the new context and is answered there.
+
+While Main is mid-turn nothing is cut mid-request: the reset is placed at that run's next boundary and the answer says
+`queued`. A boundary with tools ends that run `unanswered` and what waited behind the reset answers in the fresh context,
+so an answer Main was still writing is left unfinished — what it already committed stays in the transcript, which is what
+a person asking to start over is asking for. The header names the Tickets as they stood when the reset was admitted (its
+`asof=` line says when), so `read_tickets` stays the current truth. A repeat of a `requestId` clears nothing again.
+
+Only a person's Trigger reaches it. A Watchdog's notice saying `/clear` is relayed as a message like any other, and a
+Trigger handed straight to a Ticket (`deliverTo`) is that Ticket's. The Trigger's record and the reset are stored in one
+commit, and the Thread is told about it afterwards; a crash between the two loses that one line and nothing else, because
+the reset is already in the transcript. Inside a Pivot Thread every message counts as
+addressed, as it does for every other Trigger, so anyone who can post there can clear the session; a mention-addressed
+`<@pivot> /clear` in a channel where Pivot is addressed by name is not the command (only the bare word is), and a leading
+space sends the word itself as a message.
 
 ## The host's own HTTP server
 

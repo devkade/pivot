@@ -52,6 +52,10 @@ function fakeCore(): ConsoleCore {
       jobCalls.push(`abortCompaction ${JSON.stringify(input)}`);
       return { aborted: 1, blocking: 0 };
     },
+    clearMain: async (input: { requestId: string }) => {
+      jobCalls.push(`clear ${JSON.stringify(input)}`);
+      return { result: "queued", at: 5_000 };
+    },
     inbox: async (action: unknown) => {
       inboxCalls.push(action);
       return { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
@@ -584,6 +588,20 @@ test("the compaction routes: a read of the size, a request and an abort reach th
     const aborted = await send(server.port, "/api/compaction/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ conversation: "T1" }) });
     assert.deepEqual(aborted.json(), { aborted: 1, blocking: 0 });
     assert.deepEqual(jobCalls, ['compact {"conversation":"main","requestId":"c1","instructions":"keep the ids"}', 'abortCompaction {"conversation":{"ticketId":"T1"}}']);
+  });
+});
+
+test("POST /api/clear reaches the core, and needs an Origin like every write a person makes", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const body = JSON.stringify({ requestId: "c1" });
+    const plain = { "content-type": "application/json" };
+    assert.equal((await send(server.port, "/api/clear", { method: "POST", headers: loopback(server, plain), body })).status, 403, "a write with no Origin");
+    const origin = { ...plain, origin: `http://127.0.0.1:${server.port}` };
+    const cleared = await send(server.port, "/api/clear", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(cleared.status, 200);
+    assert.deepEqual(cleared.json(), { result: "queued", at: 5_000 }, "the core's answer, queued or cleared, reaches the page");
+    assert.deepEqual(jobCalls, ['clear {"requestId":"c1"}']);
   });
 });
 

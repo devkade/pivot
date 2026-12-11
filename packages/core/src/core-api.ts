@@ -4,6 +4,7 @@ import { type Harness, ReadOnlySession, SessionFailed, StorageRequestError } fro
 import { abortMain } from "./abort-main.ts";
 import { setAgent } from "./agent-settings.ts";
 import type { ConsoleCore, ReadQuery } from "./api.ts";
+import { clearMain } from "./clear.ts";
 import { createTicket } from "./create-ticket.ts";
 import { deliver } from "./deliver.ts";
 import { readEntries, watchEntries } from "./entries.ts";
@@ -76,6 +77,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
     compact: (input) => guarded(() => compact(runtime, input)),
     abortCompaction: (input) => guarded(() => abortCompaction(runtime, input)),
+    clearMain: (input) => guarded(() => clearMain(runtime, input)),
     inbox: (action) => guarded(() => inboxAction(runtime, action)),
   };
 }
