@@ -125,9 +125,9 @@ The requested model belongs to that Ticket, overrides its Executor's configured 
 
 ## A thinking level requested for one Ticket
 
-Every Executor's Tickets run at one level: `models.executor.thinkingLevel`, or the shared `models.thinkingLevel` when the Executor's own model entry names none. An Executor that names a level of its own (`executors.builtin.thinking` for the built-in one) outranks both, and a person's request for one Ticket outranks that. A level is one of Pi's: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
+Every Executor's Tickets run at one level: `models.executor.thinkingLevel`, or the shared `models.thinkingLevel` when the Executor's own model entry names none. An Executor that names a level of its own (`executors.builtin.thinking` for the built-in one) outranks both, and a person's request for one Ticket outranks that. Set `models.executor.thinkingLevel` to give every Executor a level of its own; set `executors.builtin.thinking` only to narrow the built-in Executor while the others keep the shared one. A level is one of Pi's: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
 
-When a person explicitly asks for a thinking level for particular work, Main passes `thinkingLevel` to `create_ticket`. Main must not choose a level on its own judgement. An unknown level returns `invalid_input` before a Ticket or thread is created, and so does a level for an Executor that manages its own session: a level Pivot cannot apply is refused rather than shown. The level belongs to that Ticket, is kept on resume and reopen, and shows in Ticket detail (`read_tickets`), candidate cards, status output, the compaction snapshot and the console's active Ticket head; an omitted level leaves existing text and execution unchanged. Retry refuses a switch to an Executor that cannot apply it. `ticket-thinking.test.ts` covers the configured level, the precedence above it, refusal, default behaviour and resume.
+When a person explicitly asks for a thinking level for particular work, Main passes `thinkingLevel` to `create_ticket`. Main must not choose a level on its own judgement. An unknown level returns `invalid_input` before a Ticket or thread is created, and so does a level for an Executor that manages its own session: a level Pivot cannot apply is refused rather than shown. The level belongs to that Ticket, is kept on resume and reopen, and shows in Ticket detail (`read_tickets`), candidate cards, status output, the compaction snapshot and the console's active Ticket head as the level that was asked for; an omitted level leaves existing text and execution unchanged. A level the chosen model does not support is kept and shown as asked, exactly as a configured level is: Pi maps each level through the model's own `thinkingLevelMap` when it sends the request. An Executor conversation that already exists keeps the level it was created with, so a changed setting reaches the next Ticket rather than one already running. Retry refuses a switch to an Executor that cannot apply it. `ticket-thinking.test.ts` covers the configured level, the precedence above it, refusal, default behaviour and resume.
 
 ## Tuning
 
@@ -135,10 +135,10 @@ Optional keys in `config.json`. Leave one out and the default stays. Every key b
 
 | Key | Meaning | Default | Applies |
 |---|---|---|---|
+| `models.executor.thinkingLevel` | Thinking level for every Executor's Tickets, unless an Executor names one of its own or a Ticket asks for one | `models.thinkingLevel` | automatic |
 | `executors.builtin.maxTurns` | Tool rounds the built-in Executor takes in one run. A run cut off at the cap is continued for up to three more runs and then ends with a `failed` Report, so one Ticket can take four times this many rounds | 120 | automatic |
-| `models.executor.thinkingLevel` | Thinking level for every Executor's Tickets, unless the Executor's own entry or the Ticket names one | `models.thinkingLevel` | automatic |
 | `executors.builtin.model` | The model the built-in Executor's Tickets run on | `models.executor` | automatic swap |
-| `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets | `models.thinkingLevel` | automatic swap |
+| `executors.builtin.thinking` | Thinking level for the built-in Executor's Tickets, which outranks `models.executor.thinkingLevel` for that Executor alone | `models.executor.thinkingLevel` | automatic swap |
 | `executors.builtin.extensions` | Durable extensions added to the built-in Executor by name | none | automatic swap |
 | `executors.builtin.images` | Downscale a large image in `read`, Main's and the Executor's; off, an image over the model's size limits is refused | true | automatic swap |
 | `executors.builtin.codemode.enabled` | The codemode experiment: a script calls the session's tools | true | automatic swap |
