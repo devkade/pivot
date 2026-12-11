@@ -11,6 +11,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the panes' facing edges, but the rail's own controls outrank it, so pressing the top edge of a lower pane's tab button
   or its layout menu acts on that control instead of starting a resize, and the line still drags from everywhere else on
   the band (`left-layout.e2e.test.ts`, #486).
+- Console: a Report's file document carries the policy that confines it at the front of the document, right after its
+  doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
+  place the browser ignores and can load images of its own; the frame keeps its empty sandbox, so the document still runs
+  no script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
 - An Inbox mark survives its own no-op. A write that changed nothing answers the mark the Ticket already had instead of
   an empty one, so opening an already-read Report again no longer makes it unread and its handled and aside flags stay;
   and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both

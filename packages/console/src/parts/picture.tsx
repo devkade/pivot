@@ -573,12 +573,15 @@ function ChartTable({ picture }: { readonly picture: Extract<Picture, { readonly
 const FILE_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
 
 /**
- * A document carrying the policy that confines it.
+ * A document carrying the policy that confines it. The policy goes right after the doctype and before every other byte: a
+ * `<meta>` policy covers only the markup that follows it, and looking for the document's own `<head>` to insert it into is
+ * fooled by a `<header>` or a comment that spells `<head>`, which leaves the policy where a browser ignores it and the
+ * document free to load what it likes (#421). The doctype stays first, so the document keeps its standards mode, and the
+ * parser reads a leading `<meta>` into the head it makes for it, which is what makes the policy apply at all.
  */
 export function withPolicy(html: string): string {
-  const head = /<head[^>]*>/i.exec(html);
-  if (head !== null) return html.slice(0, head.index + head[0].length) + FILE_POLICY + html.slice(head.index + head[0].length);
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  // A comment before the doctype is legal and is not content, so it stays in front and the policy follows the doctype.
+  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
   const at = doctype === null ? 0 : doctype[0].length;
   return html.slice(0, at) + FILE_POLICY + html.slice(at);
 }
