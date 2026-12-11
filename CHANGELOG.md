@@ -5,6 +5,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
+  Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
+  status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),
+  which an older host ignores and answers as before. Measured on the console harness at 1440 px with the same fixture,
+  median keypress to visible result falls from 205.6 ms (p95 468 ms, 19 samples, every one waiting for the write) to
+  16 ms (p95 187 ms, 5 samples that held clean on a loaded machine, none of them waiting for the write)
+  (`state.test.ts`, `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
+- On the phone, E and `]` work with the Inbox drawer open. The drawer is a view of the workspace rather than a dialog
+  over it, so what a person does to what it lists is admitted there while a field in the drawer keeps its own keys;
+  Escape still closes it (`shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
+
 ## 0.4.1 — 2026-12-11
 
 ### Fixed
@@ -16,16 +29,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console: the page answers its shortcut keys from the first frame it draws, so a key pressed the moment the shell appears is not lost (`mounted.e2e.test.ts`, #463).
 - A command's timeout keeps its cleanup alive until the whole process group is gone, so a descendant that ignored the deadline's SIGTERM is still killed before the collector exits (`shell-runner.test.ts`, #336).
 - The console's sidebar split divider is one hairline instead of a band with a rule at each end: it takes a single pixel of the sidebar's height, and its full-size grab area lies invisibly over the panes' facing edges. Drag, double-click, keyboard and aria values are unchanged, and hovering or focusing only strengthens that line (`left-layout.e2e.test.ts`).
-- E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
-  Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
-  status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),
-  which an older host ignores and answers as before. Measured on the console harness at 1440 px with the same fixture,
-  median keypress to visible result falls from 205.6 ms (p95 468 ms, 19 samples, every one waiting for the write) to
-  16 ms (p95 187 ms, 5 samples that held clean on a loaded machine, none of them waiting for the write)
-  (`state.test.ts`, `inbox.test.ts`, `inbox-handling.e2e.test.ts`, `.scratch/perf/run-after2.json`).
-- On the phone, E and `]` work with the Inbox drawer open. The drawer is a view of the workspace rather than a dialog
-  over it, so what a person does to what it lists is admitted there while a field in the drawer keeps its own keys;
-  Escape still closes it (`shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
 
 - Console letter and digit shortcuts now accept their physical key with Korean input selected, while still accepting the Latin letter on layouts such as Dvorak. Editing scopes, composition and modifier guards are unchanged; help keeps Latin labels (`layout-shortcuts.test.ts`, `shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
 
