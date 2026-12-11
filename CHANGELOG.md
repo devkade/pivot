@@ -623,6 +623,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A check that holds the machine's slot no longer dies when a queued session's connection resets: the slot answers each waiter on a socket with its own error listener, so the run under it finishes with its own result instead of stopping with no summary (`machine-slot.test.ts`; the new test fails on the base with `read ECONNRESET` and passes with the fix).
+
 - Successful slotted commands no longer intermittently leak Bash's internal job-control diagnostics to stderr. The bypass test also releases its holder on assertion failure instead of hanging the unit worker (`machine-slot.test.ts`; Linux amd64 watcher stress reproduction).
 
 - Returning to a long Ticket summary preserves its reading position after the entrance animation settles. The newest row still fades in, without temporary movement distorting scroll anchor measurements (`console/ended-ticket.e2e.test.ts`).
