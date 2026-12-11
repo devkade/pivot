@@ -19,7 +19,8 @@ const refuses = (value: unknown): string => {
 test("every kind a Report may draw round-trips", () => {
   const sequence = { type: "sequence", actors: ["a", "b"], messages: [{ from: "a", to: "b", label: "ask" }, { from: "b", to: "b", label: "think" }] } as const;
   assert.deepEqual(accepts(sequence), sequence);
-  assert.deepEqual(accepts({ type: "structure", columns: [["api"], ["db", "cache"]] }), { type: "structure", columns: [["api"], ["db", "cache"]] });
+  const graph = { type: "structure", nodes: [{ id: "web", label: "web" }, { id: "api", label: "api", group: "server" }], edges: [{ from: "web", to: "api", label: "calls" }] } as const;
+  assert.deepEqual(accepts(graph), graph);
   assert.deepEqual(accepts({ type: "mermaid", source: "flowchart LR\nA-->B" }), { type: "mermaid", source: "flowchart LR\nA-->B" });
   assert.deepEqual(accepts({ type: "tree", lines: ["+ a.ts"] }), { type: "tree", lines: ["+ a.ts"] });
   assert.deepEqual(accepts({ type: "code", lines: ["$ pnpm test", "", "pass 821"] }), { type: "code", lines: ["$ pnpm test", "", "pass 821"] }, "a blank output line is kept");
@@ -32,6 +33,26 @@ test("every kind a Report may draw round-trips", () => {
     accepts({ type: "chart", variant: "scatter", xLabel: "t", series: [{ name: "p", points: [{ x: 1, y: 2 }] }] }),
     { type: "chart", variant: "scatter", xLabel: "t", series: [{ name: "p", points: [{ x: 1, y: 2 }] }] },
   );
+});
+
+test("a structure is a graph: its edges name nodes it lists, exactly once each", () => {
+  const nodes = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
+  assert.match(refuses({ type: "structure", nodes, edges: [{ from: "a", to: "c" }] }), /names a node the graph does not list/);
+  assert.match(refuses({ type: "structure", nodes: [{ id: "a", label: "A" }, { id: "a", label: "B" }], edges: [{ from: "a", to: "a" }] }), /distinct/);
+  assert.match(refuses({ type: "structure", nodes, edges: [] }), /at least 1/);
+  assert.match(refuses({ type: "structure", nodes: Array.from({ length: 33 }, (_, index) => ({ id: `n${index}`, label: "n" })), edges: [{ from: "n0", to: "n1" }] }), /at most 32/);
+  assert.deepEqual(accepts({ type: "structure", nodes, edges: [{ from: "a", to: "a", label: "retries" }] }), { type: "structure", nodes, edges: [{ from: "a", to: "a", label: "retries" }] }, "a self edge is a loop, not a mistake");
+});
+
+test("the old columns-only structure is refused with the graph it should send instead", () => {
+  const error = refuses({ type: "structure", columns: [["api"], ["db", "cache"]] });
+  assert.match(error, /nodes and edges/);
+  assert.match(error, /not supported in new Reports/);
+});
+
+test("a stored columns structure keeps rendering, and stays out of a new Report", () => {
+  assert.deepEqual(readReportPicture({ type: "structure", columns: [["api"], ["db"]] }), { type: "structure", columns: [["api"], ["db"]] });
+  assert.equal(readReportPicture({ type: "structure", columns: [] }), undefined, "an empty stored columns structure is dropped, not thrown");
 });
 
 test("a sequence message must name an actor the picture lists", () => {

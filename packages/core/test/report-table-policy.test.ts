@@ -11,7 +11,7 @@ import { createCoreExtensions } from "../src/tools.ts";
 import { reportOf } from "../src/report-entry.ts";
 import { checkReportPicture, readReportPicture } from "../src/report-picture.ts";
 import { reportPictureSchema } from "../src/report-picture-schema.ts";
-import { checkReportParts } from "../src/report-surface.ts";
+import { checkReportBody, checkReportParts } from "../src/report-surface.ts";
 import { checkInterviewInput } from "../src/interview-surface.ts";
 import { call, observedTelemetry, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout } from "./kit.ts";
 
@@ -23,8 +23,8 @@ test("the advertised picture schema excludes tables and explains the Markdown pa
   assert.equal(compile(reportPictureSchema).validate(table).ok, false);
   const description = String(reportPictureSchema.description ?? "");
   assert.match(description, /Markdown.*(?:text|how)/i);
-  assert.equal(createHash("sha256").update(description).digest("hex"), "df8b5ffd17c898c579767e09cdb66016c59fb1f0cb8a0b2d4133f618155d341e", "pin the model-facing picture guidance (475 characters)");
-  assert.equal(compile(reportPictureSchema).validate({ type: "structure", columns: [["web"], ["api"]] }).ok, true);
+  assert.equal(createHash("sha256").update(description).digest("hex"), "277d8cbe6ea9ade38aa3667df1bfe10fa96ebba29ff82b44c1b7a88450b9ac2b", "pin the model-facing picture guidance (561 characters)");
+  assert.equal(compile(reportPictureSchema).validate({ type: "structure", nodes: [{ id: "web", label: "web" }], edges: [{ from: "web", to: "web" }] }).ok, true);
 });
 
 test("new table pictures are refused with actionable guidance in every Report slot", () => {
@@ -48,6 +48,20 @@ test("the real report tool gives Markdown guidance before schema validation, wit
   }
   const args = { state: "progress", text: markdown, parts: { how: markdown } };
   assert.equal(tool.prepareArguments?.(args), args, "valid arguments are passed unchanged to normal schema validation");
+});
+
+test("a new structure is a graph, and the old columns form is refused with the graph to send", () => {
+  const columns = { type: "structure", columns: [["web"], ["api"]] };
+  const graphError = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input" && /nodes and edges/.test(error.message);
+  assert.throws(() => checkReportPicture(columns), graphError);
+  assert.throws(() => checkReportBody([{ kind: "picture", picture: columns }]), graphError);
+  const extensions = createCoreExtensions(() => { throw new Error("preparation must not read runtime state"); }, {} as never);
+  type Tool = { name: string; prepareArguments?: (value: unknown) => unknown };
+  const tool = (extensions.executor as unknown as { tools: Tool[] }).tools.find((item) => item.name === "report");
+  assert.ok(tool);
+  for (const extra of [{ picture: columns }, { body: [{ kind: "picture", picture: columns }] }, { parts: { picture: columns } }]) {
+    assert.throws(() => tool.prepareArguments?.({ state: "progress", text: "results", ...extra }), graphError, "the model sees the fix, not a union error");
+  }
 });
 
 test("stored table pictures retain their data, while malformed old tables are refused", () => {

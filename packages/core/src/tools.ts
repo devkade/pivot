@@ -25,11 +25,11 @@ import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
-import { checkReportPicture, refuseTablePicture, refuseTablePreviews } from "./report-picture.ts";
+import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
-import { reportPartsSchema } from "./report-parts-schema.ts";
-import { checkReportParts } from "./report-surface.ts";
+import { reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { checkReportBody, checkReportParts } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
@@ -310,6 +310,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
     text: str({ description: "The summary a person reads" }),
     evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+    body: opt(reportBodySchema),
     parts: opt(reportPartsSchema),
     picture: opt(reportPictureSchema),
     question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
@@ -323,18 +324,20 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: reportParameters,
     replay: "safe",
     prepareArguments(args) {
-      // The harness validates the schema before execute; stale table calls need guidance before its generic union error.
+      // The harness validates the schema before execute; a stale picture shape needs guidance before its generic union
+      // error, in every slot a picture can sit in.
       if (isRecord(args)) {
-        refuseTablePicture(args.picture);
+        refuseOldPictureShape(args.picture);
+        if (Array.isArray(args.body)) for (const block of args.body) if (isRecord(block)) refuseOldPictureShape(block.picture);
         if (isRecord(args.parts)) {
-          refuseTablePicture(args.parts.picture);
-          if (isRecord(args.parts.next)) refuseTablePreviews(args.parts.next.options);
+          refuseOldPictureShape(args.parts.picture);
+          if (isRecord(args.parts.next)) refuseOldPicturePreviews(args.parts.next.options);
         }
         if (isRecord(args.interview) && Array.isArray(args.interview.questions)) {
-          for (const question of args.interview.questions) if (isRecord(question)) refuseTablePreviews(question.options);
+          for (const question of args.interview.questions) if (isRecord(question)) refuseOldPicturePreviews(question.options);
         }
       }
-      // Preparation only refuses tables. The harness still validates and coerces this unchanged value next.
+      // Preparation only refuses retired picture shapes. The harness still validates and coerces this unchanged value.
       return args as Static<typeof reportParameters>;
     },
     async execute(args, api) {
@@ -342,9 +345,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
-        // The schema types the chart union loosely; this check gives the core the exact ReportParts the API expects and
-        // refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
+        // The schema types the chart union loosely; this check gives the core the exact blocks and parts the API expects
+        // and refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
         const picture = args.picture === undefined ? undefined : checkReportPicture(args.picture);
+        const body = args.body === undefined ? undefined : checkReportBody(args.body);
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
         const result = await runtime.api.report({
@@ -352,6 +356,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
+          ...(body === undefined ? {} : { body }),
           ...(parts === undefined ? {} : { parts }),
           ...(picture === undefined ? {} : { picture }),
           ...(interview === undefined ? {} : { interview }),

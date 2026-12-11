@@ -80,7 +80,10 @@ const TOOL_PINS: Record<string, string> = {
   // Existing report.md stays an exact prefix; report-templates assets are pinned in agent-skills tests.
   // 22: disallow option preview cards in every Report, superseding the earlier preview allowance.
   // Description: 3,781 → 4,087 UTF-8 bytes, 603 → 648 words; skill: 9,082 → 9,428 bytes.
-  report: "b9cfcd1f8e1de4cd19a9789adc95fd91c8800eb4fdf18d8f8b417d13b84bb417",
+  // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
+  // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
+  // earlier prefixes are untouched and the guidance is appended.
+  report: "51bbc866ecd4d14f52e25fe8da67673876c3a68bce708c31dd065ffb04cac6be",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.

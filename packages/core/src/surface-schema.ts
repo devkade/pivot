@@ -31,6 +31,8 @@ const REPORT: SurfaceCatalogContract = {
   props: {
     Report: ["children"],
     Lead: ["text"],
+    // A body's prose block: Markdown, drawn in the author's order rather than under a fixed section title.
+    Prose: ["text"],
     How: ["text"],
     Changed: ["lines", "files"],
     Picture: ["picture"],

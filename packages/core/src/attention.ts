@@ -60,6 +60,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
     stored.text === input.text &&
     stored.evidence === (input.evidence ?? null) &&
     isDeepStrictEqual(stored.parts ?? null, input.parts ?? null) &&
+    isDeepStrictEqual(stored.body ?? null, input.body ?? null) &&
     isDeepStrictEqual(stored.interview ?? null, input.interview ?? null) &&
     isDeepStrictEqual(stored.picture ?? null, input.picture ?? null) &&
     (stored.question ?? null) === questionOf(input) &&
