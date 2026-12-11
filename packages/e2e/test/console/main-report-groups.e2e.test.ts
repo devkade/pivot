@@ -1,0 +1,138 @@
+// Main draws one Ticket's consecutive Reports as one card: a single line while it is shut, its Reports in order once it
+// is open, and a question it asked outside the fold. The grep here is about the page a person reads, at 1440 and 390:
+// what is on the line, what a click shows, what a new Report does to the place being read, and where the Inbox lands.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { DESKTOP, type FakeEntry, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+
+const AT = 1_790_000_000_000;
+let browser: Browser;
+before(async () => { browser = await launchBrowser(); });
+after(async () => { await browser?.close(); });
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
+  if (dir === undefined) return;
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
+}
+
+const interview = (questionId: string, text: string) => ({
+  messages: [
+    { version: "1.0", createSurface: { surfaceId: "interview:T1:4", catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
+    { version: "1.0", updateComponents: { surfaceId: "interview:T1:4", components: [
+      { id: "root", component: "Interview", title: "배포 승인", children: [questionId] },
+      { id: questionId, component: "Question", questionId, kind: "text" as const, text, blocking: true },
+    ] } },
+    { version: "1.0", updateDataModel: { surfaceId: "interview:T1:4", path: "/", value: {} } },
+  ],
+});
+
+/** A day of Main as a person reads it: one Ticket reporting three times, an answer, then the run resuming. */
+const MAIN: readonly FakeEntry[] = [
+  { id: "p1", at: AT - 60_000, kind: "trigger", text: "0.4.0 릴리스를 준비해 줘. 배포는 하지 말고 준비까지만." },
+  { id: "a1", at: AT - 55_000, kind: "assistant", text: "T-1로 진행하겠습니다. 검증과 롤백 준비까지만 하고 배포는 멈춥니다." },
+  { id: "r1", at: AT - 50_000, kind: "report", text: "report 1", report: { ticketId: "T1", seq: 1, state: "progress", text: "dev의 변경 범위와 릴리스 체크리스트를 읽고 있습니다." } },
+  { id: "r2", at: AT - 40_000, kind: "report", text: "report 2", report: { ticketId: "T1", seq: 2, state: "progress", text: "사용자가 알아야 할 변경과 내부 변경을 나눴습니다." } },
+  { id: "r3", at: AT - 30_000, kind: "report", text: "report 3", report: { ticketId: "T1", seq: 3, state: "ready", text: "릴리스 준비를 마쳤습니다.", evidence: "정적 검사와 릴리스 테스트를 통과했습니다." } },
+  { id: "a2", at: AT - 25_000, kind: "assistant", text: "준비는 끝났고 배포하지 않았습니다." },
+  { id: "r4", at: AT - 20_000, kind: "report", text: "report 4", report: { ticketId: "T1", seq: 4, state: "blocked", text: "호환성 안내 문구를 확정해 주세요.", interview: interview("q1", "호환성 안내 문구를 확정해 주세요.") } },
+  { id: "t1", at: AT - 18_000, kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "pnpm run check:static" }) },
+  { id: "t2", at: AT - 17_000, kind: "tool_result", tool: "bash", callId: "c1", text: "ok" },
+  { id: "r5", at: AT - 10_000, kind: "report", text: "report 5", report: { ticketId: "T1", seq: 5, state: "progress", text: "안내 문구를 반영했습니다.", note: true } },
+];
+
+const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocked", updatedAt: AT, questions: [{ id: "q1", text: "호환성 안내 문구를 확정해 주세요.", blocking: true, askedAt: AT - 20_000 }] }];
+
+for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  test(`${name}: a Ticket's consecutive Reports are one card that starts shut, opens to all of them, and keeps the place being read`, async () => {
+    const fixture = await startConsole({ tickets: LIST, entries: { main: MAIN } });
+    const { context, page } = await openConsole(browser, `${fixture.url}#/main`, viewport);
+    try {
+      if (viewport.width === PHONE.width) await page.click(".drawer-right-toggle");
+      const groups = page.locator('.conv[data-view="main"] .report-group');
+      await groups.first().waitFor();
+      // A person, an answer, then the run: the Reports of one Ticket with nothing between them are one card.
+      assert.deepEqual(await groups.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-ticket"))), ["T1", "T1", "T1"], "each run of Reports is its own card");
+      assert.deepEqual(await groups.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-count"))), ["3", "1", "1"]);
+
+      const head = groups.first().locator(".report-group-head");
+      const line = (await head.textContent()) ?? "";
+      assert.match(line, /T-1/, "the Ticket's id");
+      assert.match(line, /0\.4\.0 릴리스 준비/, "its title");
+      assert.match(line, /Ready/, "the state of the last Report in the run");
+      assert.match(line, /3건/);
+      assert.match(line, /열기/);
+      assert.equal(await head.getAttribute("aria-expanded"), "false", "a group starts shut");
+      assert.equal(await groups.first().locator(".report-item").count(), 0, "a shut group draws none of its Reports");
+      // The question is outside the fold: what is being asked, and the way into the Report that asked it.
+      const pointer = groups.first().locator(".report-pointer");
+      assert.equal(await pointer.getAttribute("data-pointer"), "waiting", "the Ticket still lists the question open");
+      assert.match((await pointer.textContent()) ?? "", /답변 대기/);
+      assert.match((await pointer.textContent()) ?? "", /호환성 안내 문구/, "the question itself, not only that there is one");
+      assert.match((await groups.nth(1).locator(".report-group-head").textContent()) ?? "", /계속/, "the run after Main's own steps is a resumption");
+      await shot(page, `main-report-groups-${name}-shut`);
+
+      await head.click();
+      assert.equal(await head.getAttribute("aria-expanded"), "true");
+      assert.deepEqual(await groups.first().locator(".report-item").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-seq"))), ["1", "2", "3"], "oldest first, each with its place in the count");
+      assert.doesNotMatch((await head.textContent()) ?? "", /열기$/, "the line now offers the fold it just made");
+      assert.match(line, /Ready/);
+      assert.equal(await groups.first().locator(".report-item.report-ready").count(), 1, "a finished Report keeps its own tone inside the run");
+      assert.equal(await groups.first().locator(".report-item.report-note").count(), 0);
+      assert.equal(await groups.nth(2).locator(".report-item.report-note").count(), 1, "the note is marked as one");
+      await shot(page, `main-report-groups-${name}-open`);
+
+      // The Report's own document is one click from the item, and the group stays where it was.
+      await groups.first().locator(".report-ref").last().click();
+      await page.waitForSelector('.tab-label[aria-selected="true"][data-view="report:T1:3"]');
+      assert.equal(await page.locator('.conv[data-view="main"] .report-group').count(), 3, "the group is not rebuilt by opening a document");
+
+      // A Report that arrives while the run is open joins that card, and the line being read does not move.
+      await page.click('.tab-label[data-view="main"]');
+      const anchor = await groups.first().boundingBox();
+      fixture.push("main", [{ id: "r6", at: AT + 1_000, kind: "report", text: "report 6", report: { ticketId: "T1", seq: 6, state: "progress", text: "마지막 정리를 하고 있습니다." } }]);
+      await page.waitForFunction(() => document.querySelectorAll('.conv[data-view="main"] .report-group [data-report-seq="6"]').length === 1);
+      const moved = await groups.first().boundingBox();
+      assert.ok(anchor !== null && moved !== null);
+      assert.ok(Math.abs(moved.y - anchor.y) < 2, `the card being read stayed put (${anchor.y} -> ${moved.y})`);
+      assert.equal(await groups.last().locator(".report-item").count(), 2, "the new Report joined the run that was open");
+
+      // A narrower window rewraps the same line without letting it run off the side.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const overflow = await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>('.conv[data-view="main"] .conv-scroller');
+        return scroller === null ? -1 : scroller.scrollWidth - scroller.clientWidth;
+      });
+      assert.equal(overflow, 0, "the shut card wraps at 390 instead of scrolling sideways");
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+
+  test(`${name}: an Inbox arrival opens the group it sits in and marks that Report`, async () => {
+    const fixture = await startConsole({
+      tickets: [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "completed", updatedAt: AT, latestReport: { state: "ready", text: "릴리스 준비를 마쳤습니다.", receivedAt: AT - 30_000, seq: 3 } }],
+      entries: { main: MAIN.slice(0, 6) },
+    });
+    const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T1`, viewport as Viewport);
+    try {
+      await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
+      await shot(page, `main-report-groups-${name}-inbox`);
+      await page.click('.inbox-report[data-inbox-report="T1"]');
+      const marked = page.locator('.conv[data-view="main"] .report-group [data-report-focus]');
+      await marked.waitFor();
+      assert.equal(await marked.getAttribute("data-report-seq"), "3", "the Report the Inbox named, not the run's first");
+      assert.equal(await page.locator('.conv[data-view="main"] .report-group-head[aria-expanded="true"]').count(), 1, "its group was opened to show it");
+      await shot(page, `main-report-groups-${name}-focused`);
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+}

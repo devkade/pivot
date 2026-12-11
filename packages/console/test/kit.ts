@@ -18,3 +18,11 @@ export function runOf(rows: readonly Row[], index = 0): Row & { readonly items: 
   assert.ok(run !== undefined, `expected a steps row at ${index}`);
   return run;
 }
+
+/** The Ticket report group at `index` among `rows`, asserting there is one. */
+export function groupOf(rows: readonly Row[], index = 0): Row & { readonly reports: NonNullable<Row["reports"]> } {
+  const groups = rows.filter((row): row is Row & { reports: NonNullable<Row["reports"]> } => row.kind === "report-group" && row.reports !== undefined);
+  const group = groups[index];
+  assert.ok(group !== undefined, `expected a report-group row at ${index}`);
+  return group;
+}

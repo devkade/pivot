@@ -5,7 +5,7 @@
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
-import { isResult } from "../state/inbox.ts";
+import { isResult, reportTitle } from "../state/inbox.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
@@ -13,7 +13,7 @@ import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
-import { InterviewCard } from "./interview.tsx";
+import { askedQuestions, InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
 
@@ -29,13 +29,32 @@ const ROW = "row relative";
 const CODE = "code m-0 max-h-80 overflow-auto whitespace-pre-wrap [word-break:break-word] rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6]";
 const THOUGHT = "thought border-l-2 border-hair pl-3";
 
+/** The accent a Ticket's reports are drawn in: one of six, from the id, so the same Ticket is the same colour every time
+ * and no colour is a state's (red, amber and green belong to error, a wait and a finish). */
+const TICKET_ACCENTS = 5;
+function accentClass(ticketId: string | undefined): string {
+  if (ticketId === undefined) return "ticket-accent-0";
+  let hash = 0;
+  for (const character of ticketId) hash = (hash * 31 + (character.codePointAt(0) ?? 0)) % 1_000_003;
+  return `ticket-accent-${(hash % TICKET_ACCENTS) + 1}`;
+}
+
+/** Who spoke, as the mark beside their name is drawn: the person, Main, or a Ticket's Executor. */
+type Speaker = "you" | "main" | "executor";
+
+/** Who answers in a conversation, as each of its turns' heads names them. */
+export interface SpeakerName {
+  readonly name: string;
+  readonly kind: Speaker;
+}
+
 interface CardProps {
   readonly cards: ReadonlyMap<string, boolean>;
   readonly onCard: (itemId: string, open: boolean) => void;
   readonly now?: number;
 }
 
-type ToggleRow = (rowKey: string, role: string | undefined, kind: "steps" | "thought") => void;
+type ToggleRow = (rowKey: string, role: string | undefined, kind: "steps" | "thought" | "report-group") => void;
 
 interface RowProps {
   readonly row: Row;
@@ -43,7 +62,7 @@ interface RowProps {
   /** Names this row's growing Markdown store: a view and an entry, stable across chunks. */
   readonly markdownKey?: string;
   /** Who answers in this conversation, as a turn's head names it: Main, or a Ticket's Executor. */
-  readonly speaker?: string;
+  readonly speaker?: SpeakerName;
 }
 
 interface FoldProps extends RowProps {
@@ -70,22 +89,34 @@ interface RowListProps extends CardProps {
   /** Opens a Report's own document; absent, a Report row draws no link to it. */
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
-  /** Who answers in this conversation, as a turn's head names it (v29p): Main, or a Ticket's Executor. */
-  readonly speaker?: string;
+  /** Who answers in this conversation, as a turn's head names it: Main, or a Ticket's Executor. */
+  readonly speaker?: SpeakerName;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
   return <time className={cx(STAMP, "flex-none", !footer && "ml-2")} dateTime={at ? new Date(at).toISOString() : undefined}>{clock(at, now ?? at)}</time>;
 }
 
-/** A turn's head (v29p's `.msg-h`): who spoke, in muted mono, and when, at the right end. */
-function TurnHead({ who, tag, at, now }: { readonly who: string; readonly tag?: string | undefined; readonly at: number; readonly now?: number | undefined }) {
+/** A turn's head: the mark of who spoke, their name in their own accent, and when, at the right end. A person's message
+ * and Main's answer are told apart by this line and its colour, not by a chat bubble's side or shape. */
+function TurnHead({ who, kind = "executor", tag, at, now }: { readonly who: string; readonly kind?: Speaker; readonly tag?: string | undefined; readonly at: number; readonly now?: number | undefined }) {
   return (
     <div className="turn-head flex min-w-0 items-baseline gap-2">
-      <span className={cx("turn-who flex-none font-medium text-mute", MONO)}>{who}</span>
+      <SpeakerMark who={who} kind={kind} />
+      <span className={cx("turn-who flex-none font-medium speaker", `speaker-${kind}`, MONO)}>{who}</span>
       <Tag label={tag} />
       <span className="ml-auto flex-none"><Stamp at={at} now={now} footer /></span>
     </div>
+  );
+}
+
+/** The small square in front of a name: its first character, in that speaker's accent on a wash of it. */
+function SpeakerMark({ who, kind }: { readonly who: string; readonly kind: Speaker }) {
+  const first = [...who.trim()][0] ?? "?";
+  return (
+    <span className={cx("speaker-mark flex-none", `speaker-${kind}`)} aria-hidden="true">
+      {first}
+    </span>
   );
 }
 
@@ -315,46 +346,15 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
 }
 
 /**
- * The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. In Main a
- * Report with its place in the count is an arrival line (v29p): its body lives in its own document, which the row
- * opens, so the Report is read in one place.
+ * A Report from a core that sent no structured fields: its state and body come from Main's own header line, and that line
+ * is the only body there is. A structured Report is drawn inside its Ticket's group (`ReportGroupRow`) instead.
  */
-function ReportRow({ row, now, onOpenReport, ticketNames, ...content }: RowProps & ReportContentProps & Pick<RowListProps, "onOpenReport" | "ticketNames">) {
-  const state = row.reportState;
-  const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
-  const error = tone === "failed" || tone === "blocked" || tone === "attention";
-  const text = row.text ?? "";
-  const ticketId = row.reportTicketId;
-  const seq = row.reportSeq;
-  const ticket = ticketId === undefined ? undefined : ticketNames?.get(ticketId);
-  const shown = ticket?.displayId ?? "Ticket";
-  const title = ticket?.title ?? "Ticket work report";
-  const arrival = state !== undefined && isResult(state) && onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
-  const chip = (
-    <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
-      {state === undefined ? "Report" : stateLabel(state)}
-    </span>
-  );
-  if (arrival) {
-    // v29p's arrival turn: the Executor's name, one line saying what arrived, and the way into its document. A failure
-    // keeps its chip, so it never reads as quiet as a finished Report; a question says so in its own line.
-    return (
-      <div className={cx(ROW, "report arrival flex flex-col gap-1", `report-${tone}`)} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} data-report-arrival="1" title={title}>
-        <TurnHead who={`${shown} Executor`} tag={row.tag} at={row.at} now={now} />
-        <p className="report-arrival m-0 line-clamp-2 text-base text-ink">{`Report 도착 · ${title}`}</p>
-        <div className="report-meta flex flex-wrap items-center gap-2">
-          {tone === "failed" || tone === "attention" ? chip : null}
-          <button type="button" className={cx("report-open report-ref min-h-6 rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
-            {`${shown} / Report #${seq} \u2197`}
-          </button>
-        </div>
-      </div>
-    );
-  }
+function ReportRow({ row, now, ...content }: RowProps & ReportContentProps) {
+  const tone = reportTone(row.reportState);
   return (
-    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} title={(text.split("\n")[0] ?? "").trim()}>
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, tone === "failed" || tone === "blocked" || tone === "attention" ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} title={(row.text ?? "").split("\n")[0]?.trim()}>
       <div className="report-meta flex items-center gap-2">
-        {chip}
+        {stateChip(row.reportState, tone)}
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
@@ -363,10 +363,142 @@ function ReportRow({ row, now, onOpenReport, ticketNames, ...content }: RowProps
   );
 }
 
+/** A Report's first line as a one-row title: whitespace collapsed, never longer than a row (`reportTitle`). */
+const reportLine = (row: Row): string => reportTitle(row.reportText ?? row.text ?? "");
+
+/** A Report's state as the tone its card is drawn in; an unfamiliar state reads as ordinary progress. */
+const reportTone = (state: string | undefined): string => (state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress");
+
+/** A Report's state chip: a failure keeps its own red, an approval wait is amber, and a finish is green. */
+function stateChip(state: string | undefined, tone: string) {
+  return (
+    <span className={cx("chip flex-none rounded-sm border px-2", `chip-${tone}`, MONO, tone === "failed" ? "border-current bg-error-bg text-error" : tone === "blocked" || tone === "attention" ? "border-current text-warn" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
+      {state === undefined ? "Report" : stateLabel(state)}
+    </span>
+  );
+}
+
+interface GroupProps extends Pick<ReportContentProps, "readFile" | "openQuestions" | "answerInterview" | "newAnswerId">, Pick<RowListProps, "onOpenReport" | "ticketNames"> {
+  readonly now?: number;
+}
+
+/** One Report inside its group: its own state, title and time, the body its document draws, and its own link to it. */
+function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...content }: { readonly item: Row; readonly markdownKey: string } & GroupProps) {
+  const tone = reportTone(item.reportState);
+  const ticketId = item.reportTicketId;
+  const seq = item.reportSeq;
+  const shown = (ticketId === undefined ? undefined : ticketNames?.get(ticketId)?.displayId) ?? "Ticket";
+  const body = <ReportContent row={item} markdownKey={markdownKey} {...content} />;
+  // A note, a question and a finished Report are the Report itself, so they are read the moment the group is open. A
+  // progress line is a step of the run: its body waits one click, as an interim body did before groups existed.
+  const readAtOnce = isResult(item.reportState ?? "") || item.reportNote === true || askedQuestions(item.reportInterview).length > 0;
+  return (
+    <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`, item.reportNote === true && "report-note")} data-row-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
+      <header className="report-item-head flex min-w-0 flex-wrap items-baseline gap-2">
+        {stateChip(item.reportState, tone)}
+        {/* The body of a Report read at once starts with its own first line: a title above it would say it twice. */}
+        {readAtOnce ? null : <span className="report-item-title min-w-0 flex-1 text-sm text-ink">{reportLine(item)}</span>}
+        <span className="ml-auto flex-none"><Stamp at={item.at} now={now} footer /></span>
+      </header>
+      {readAtOnce ? body : (
+        <details className="report-item-more">
+          <summary className={cx("report-item-summary cursor-pointer text-mute [&:hover]:text-ink", MONO)}>본문</summary>
+          <div className="mt-1">{body}</div>
+        </details>
+      )}
+      {seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
+        <button type="button" className={cx("report-open report-ref report-ref-link self-start rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
+          {`${shown} / Report #${seq} \u2197`}
+        </button>
+      )}
+    </article>
+  );
+}
+
+/**
+ * The questions a group's Reports asked, drawn outside the fold so a shut group never hides one. It waits in amber while
+ * the Ticket still lists the question open, reads `답함` once it does not, and says it cannot be checked when the page
+ * holds no record of that Ticket rather than deciding the question was answered.
+ */
+function GroupQuestions({ row, open, onOpenReport }: { readonly row: Row; readonly open: readonly string[] | undefined } & Pick<GroupProps, "onOpenReport">) {
+  const asked = (row.reports ?? []).flatMap((item) => askedQuestions(item.reportInterview).map((question) => ({ ...question, item })));
+  const waiting = asked.filter((question) => open?.includes(question.id) === true);
+  const last = asked.at(-1);
+  if (last === undefined) return null;
+  const state = open === undefined ? "unknown" : waiting.length > 0 ? "waiting" : "closed";
+  const word = state === "waiting" ? "답변 대기" : state === "closed" ? "답함" : "질문 상태 미확인";
+  const question = waiting.at(-1) ?? last;
+  const ticketId = row.reportTicketId;
+  const seq = question.item.reportSeq;
+  return (
+    <div className={cx("report-pointer flex min-w-0 flex-wrap items-baseline gap-2 border-t border-hair px-3 py-2", MONO)} data-pointer={state}>
+      <span className="pointer-state flex-none font-medium">{word}</span>
+      {waiting.length > 1 ? <span className="pointer-count flex-none">{`외 ${waiting.length - 1}건`}</span> : null}
+      <span className="pointer-text min-w-0 flex-1">{question.text}</span>
+      {seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
+        <button type="button" className="pointer-open flex-none cursor-pointer underline [&:hover]:text-ink phone:min-h-(--target)" onClick={() => onOpenReport(ticketId, seq)}>
+          {`질문 보고 #${seq} \u2197`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One Ticket's consecutive Reports as the run of its execution: a card whose head is one line saying which Ticket, what
+ * it is called, how it last stood and how many Reports the run holds, and whose body is those Reports, oldest first,
+ * drawn by the same `ReportContent` a Report's document uses. It starts shut and stays the line it is at either level;
+ * a question the run asked is drawn under the head whether or not the group is open.
+ */
+function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, onOpenReport, openQuestions, ...content }: FoldProps & GroupProps & Pick<GroupProps, "openQuestions"> & { readonly cacheKey?: string }) {
+  const reports = row.reports ?? [];
+  const open = level !== "folded";
+  const key = row.key ?? row.id;
+  const ticketId = row.reportTicketId;
+  const ticket = ticketId === undefined ? undefined : ticketNames?.get(ticketId);
+  const shown = ticket?.displayId ?? "Ticket";
+  const tone = reportTone(row.reportState);
+  const first = reports[0] ?? row;
+  const title = ticket?.title ?? reportLine(first);
+  const count = `${reports.length.toLocaleString("ko-KR")}건`;
+  return (
+    <section className={cx("report-group flex flex-col overflow-hidden rounded-md border border-hair bg-page", accentClass(ticketId), `report-${tone}`)} data-row-key={key} data-report-ticket={ticketId} data-report-seq={row.reportSeq} data-report-at={row.reportReceivedAt} data-report-count={reports.length} data-source="executor" title={title}>
+      <button
+        type="button"
+        className={cx("report-group-head flex min-w-0 flex-wrap items-baseline gap-2 px-3 py-2 text-left text-mute [&:hover]:text-ink", MONO)}
+        aria-expanded={open}
+        aria-label={`${shown} ${title} 보고 ${count} \u2014 ${open ? "접기" : "열기"}`}
+        onClick={() => onToggle(key, row.role, "report-group")}
+      >
+        <Chevron open={open} />
+        <span className="group-mark flex-none" aria-hidden="true" />
+        <span className="group-ticket flex-none font-semibold">{shown}</span>
+        <span className="group-title min-w-0 flex-1 truncate text-ink phone:order-last phone:basis-full phone:whitespace-normal phone:[text-overflow:clip]">{title}</span>
+        <span className="group-meta ml-auto flex flex-none items-baseline gap-2 text-mute">
+          <span className={cx("group-state", tone === "ready" && "text-ok", tone === "failed" && "text-error", (tone === "blocked" || tone === "attention") && "text-warn")}>{row.reportState === undefined ? "Report" : stateLabel(row.reportState)}</span>
+          <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
+          {row.reportContinued === true ? <><span className="group-continued">{"계속"}</span><span className="group-dot" aria-hidden="true">{"\u00b7"}</span></> : null}
+          <span className="group-count text-faint">{count}</span>
+          <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
+          <span className="group-open text-faint">{open ? "접기" : "열기"}</span>
+        </span>
+      </button>
+      <GroupQuestions row={row} open={openQuestions(ticketId)} onOpenReport={onOpenReport} />
+      {open ? (
+        <div className="report-group-body flex flex-col gap-2 border-t border-hair px-3 py-2">
+          {reports.map((item) => (
+            <ReportItem key={item.key ?? item.id} item={item} now={now} markdownKey={`${cacheKey ?? ""}:${item.key ?? item.id}:${item.at}`} ticketNames={ticketNames} onOpenReport={onOpenReport} openQuestions={openQuestions} {...content} />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function UserRow({ row, now }: RowProps) {
   return (
     <div className={cx(ROW, "user", COLUMN)} data-row-key={row.key ?? row.id}>
-      <TurnHead who="나" tag={row.tag} at={row.at} now={now} />
+      <TurnHead who="나" kind="you" tag={row.tag} at={row.at} now={now} />
       <div className="bubble rounded-lg border border-soft bg-page px-3 py-2 text-base leading-[1.6] whitespace-pre-wrap [word-break:break-word]">
         {row.text}
       </div>
@@ -386,7 +518,7 @@ function AssistantRow({ row, now, markdownKey, speaker }: RowProps) {
   const meta = assistantMeta(row);
   return (
     <div className={cx(ROW, "assistant", COLUMN)} data-row-key={row.key ?? row.id}>
-      <TurnHead who={speaker ?? "Executor"} tag={row.tag} at={row.at} now={now} />
+      <TurnHead who={speaker?.name ?? "Executor"} kind={speaker?.kind ?? "executor"} tag={row.tag} at={row.at} now={now} />
       <div className="prose">
         <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
       </div>
@@ -396,12 +528,12 @@ function AssistantRow({ row, now, markdownKey, speaker }: RowProps) {
 }
 
 /** The answer being written now: a normal assistant row whose text grows, replaced by the entry when it commits. */
-export function StreamingRow({ partial, tag, now, speaker }: { readonly partial: StreamingAnswer; readonly tag?: string; readonly now?: number; readonly speaker?: string }) {
+export function StreamingRow({ partial, tag, now, speaker }: { readonly partial: StreamingAnswer; readonly tag?: string; readonly now?: number; readonly speaker?: SpeakerName }) {
   const blocks = partial.blocks.filter((block) => block.kind === "text" && block.text.length > 0);
   if (blocks.length === 0) return null;
   return (
     <div className={cx(ROW, "assistant", "streaming", COLUMN)} data-row-key={`partial:${partial.gen}`}>
-      <TurnHead who={speaker ?? "Executor"} tag={tag} at={partial.since} now={now} />
+      <TurnHead who={speaker?.name ?? "Executor"} kind={speaker?.kind ?? "executor"} tag={tag} at={partial.since} now={now} />
       <div className="prose">
         {/* One Markdown block per element: a closed block is lexed once and kept, and only the open tail is lexed again.
             The open block also draws the markers it has not closed yet as what they will become. */}
@@ -412,18 +544,6 @@ export function StreamingRow({ partial, tag, now, speaker }: { readonly partial:
       </div>
       <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0 text-faint">
         <span className={cx("ts", MONO)}>작성 중…</span>
-      </div>
-    </div>
-  );
-}
-
-function ProgressRow({ row, now, markdownKey, ticketNames }: RowProps & Pick<ReportContentProps, "markdownKey"> & Pick<RowListProps, "ticketNames">) {
-  const ticket = row.reportTicketId === undefined ? undefined : ticketNames?.get(row.reportTicketId);
-  return (
-    <div className={cx(ROW, "progress", COLUMN)} data-row-key={row.key ?? row.id}>
-      <TurnHead who={`${ticket?.displayId ?? "Ticket"} Executor · 진행`} tag={row.tag} at={row.at} now={now} />
-      <div className={REPORT_TEXT_CLASS}>
-        <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
       </div>
     </div>
   );
@@ -445,8 +565,8 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-    case "progress": return <ProgressRow key={key} row={row} now={now} markdownKey={markdownKey} ticketNames={ticketNames} />;
-    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
+    case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
     default: return <QuietRow key={key} row={row} now={now} />;

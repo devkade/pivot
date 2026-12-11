@@ -60,6 +60,8 @@ export interface FakeEntry {
     readonly interview?: unknown;
     readonly seq?: number;
     readonly receivedAt?: number;
+    /** The news form of a progress Report, as the core stores it on the entry. */
+    readonly note?: boolean;
   };
 }
 

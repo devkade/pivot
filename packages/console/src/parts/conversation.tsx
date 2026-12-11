@@ -5,7 +5,7 @@ import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, cardsFor, conversationsOf, entriesOfView, overridesFor, partialsOfView } from "../state/actions/index.ts";
-import { buildRows } from "../state/rows.ts";
+import { buildRows, rowHolding } from "../state/rows.ts";
 import { reportEntryOf } from "../state/inbox.ts";
 import { openTickets, type ReportRef, type State, viewKey } from "../state/store.ts";
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
@@ -155,6 +155,13 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       void readBackToReport(focus);
       return;
     }
+    // A Report now lives inside its Ticket's group, which starts shut: the card it names does not exist yet, so the
+    // group is opened first and the draw that follows finds it. Opening is a fold, remembered as any other.
+    const holder = rowHolding(built.rows, entry.id);
+    if (holder !== undefined && holder.kind === "report-group" && (overrides.get(holder.key ?? holder.id) ?? "folded") === "folded") {
+      actions.toggleRow(view, holder.key ?? holder.id, holder.role, "report-group");
+      return;
+    }
     const card = rows.querySelector<HTMLElement>(rowSelector(entry.id));
     // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
     if (card === null || rows.clientHeight === 0) return;
@@ -235,19 +242,20 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     updateBottom(scroller);
   });
 
-  function toggleRow(rowKey: string, role: string | undefined, kind: "steps" | "thought") {
+  function toggleRow(rowKey: string, role: string | undefined, kind: "steps" | "thought" | "report-group") {
     const row = rowsRef.current?.querySelector(rowSelector(rowKey));
     keepRow.current = row ? { key: rowKey, top: row.getBoundingClientRect().top } : undefined;
     actions.toggleRow(view, rowKey, role, kind);
   }
 
-  const built = buildRows(entriesOfView(state, view));
+  const built = buildRows(entriesOfView(state, view), { groups: view.kind === "main" });
+  const overrides = overridesFor(state, view);
   const partials = partialsOfView(state, view);
   const echoes = placeEchoes(view, state.echoes.get(key), built.rows.map((row) => row.key));
   const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
   const hideOlder = view.kind === "all" || state.conversations.get(key)?.exhausted === true;
-  // Who answers here, as each turn's head names it (v29p): Main, or the Ticket's Executor.
-  const speaker = view.kind === "main" ? "Main" : view.kind === "ticket" ? `${ticket?.displayId ?? "Ticket"} Executor` : "Executor";
+  // Who answers here, as each turn's head names it: Main, or the Ticket's Executor.
+  const speaker = view.kind === "main" ? { name: "Main", kind: "main" as const } : { name: view.kind === "ticket" ? `${ticket?.displayId ?? "Ticket"} Executor` : "Executor", kind: "executor" as const };
   return (
     <>
       <div className="conv-scroller flex-1 overflow-y-auto" ref={scrollerRef} onScroll={(event) => updateBottom(event.currentTarget)}>
@@ -256,7 +264,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
             <MarkdownFiles.Provider value={readMarkdownFile}>
-            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overridesFor(state, view)} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }) : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>
             {echoes.tail}

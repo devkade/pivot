@@ -55,6 +55,15 @@
   --error-bg: oklch(0.48 0.18 25 / 0.09);
   --ok: oklch(0.45 0.13 155);
   --warn: oklch(0.45 0.11 70);
+  /* Main's own voice in a transcript; the person's is the brand, because that is where a person acts. */
+  --speaker-main: oklch(0.46 0.09 255);
+  /* A Ticket's identity accent, five of them, chosen per Ticket from its id. They sit below --ok's lightness and away
+     from its, --error's and --warn's hues, so an accent never reads as a state. */
+  --ticket-1: oklch(0.46 0.13 245);
+  --ticket-2: oklch(0.46 0.13 305);
+  --ticket-3: oklch(0.44 0.09 200);
+  --ticket-4: oklch(0.46 0.12 350);
+  --ticket-5: oklch(0.46 0.11 40);
   /* Chart series colours, distinct at 12 px and in both appearances. */
   --chart-1: oklch(0.55 0.16 250);
   --chart-2: oklch(0.58 0.16 30);
@@ -87,6 +96,12 @@
   --error-bg: oklch(0.74 0.17 25 / 0.14);
   --ok: oklch(0.8 0.14 155);
   --warn: oklch(0.84 0.13 80);
+  --speaker-main: oklch(0.78 0.1 255);
+  --ticket-1: oklch(0.78 0.12 245);
+  --ticket-2: oklch(0.78 0.12 305);
+  --ticket-3: oklch(0.78 0.1 200);
+  --ticket-4: oklch(0.78 0.12 350);
+  --ticket-5: oklch(0.8 0.12 45);
   --chart-1: oklch(0.75 0.14 250);
   --chart-2: oklch(0.78 0.15 35);
   --chart-3: oklch(0.8 0.14 155);
@@ -412,7 +427,8 @@
 .left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
 
 /* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
-.row.report[data-report-focus] {
+.row.report[data-report-focus],
+.report-item[data-report-focus] {
   animation: report-focus 2s ease-out;
 }
 @keyframes report-focus {
@@ -420,5 +436,51 @@
   100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .row.report[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
+  .row.report[data-report-focus],
+  .report-item[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
 }
+
+/* Who spoke. A person's message and Main's answer are told apart by the head of the turn: a mark with their first
+   character, their name, and the colour that belongs to them. No bubble side, no second alignment to learn. */
+.speaker-you { --speaker-accent: var(--brand); }
+.speaker-main { --speaker-accent: var(--speaker-main); }
+.speaker-executor { --speaker-accent: var(--mute); }
+.turn-who.speaker { color: var(--speaker-accent); }
+.speaker-mark {
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--speaker-accent) 12%, var(--paper));
+  color: var(--speaker-accent);
+  font: var(--fs-1)/1 var(--sans);
+  font-weight: 600;
+}
+
+/* A Ticket's Reports, as one card per run of them. The card is the Ticket's colour: its rule, its dot and its name. */
+.ticket-accent-0 { --card-accent: var(--line); }
+.ticket-accent-1 { --card-accent: var(--ticket-1); }
+.ticket-accent-2 { --card-accent: var(--ticket-2); }
+.ticket-accent-3 { --card-accent: var(--ticket-3); }
+.ticket-accent-4 { --card-accent: var(--ticket-4); }
+.ticket-accent-5 { --card-accent: var(--ticket-5); }
+.report-group { margin: 16px 0; border-left: 2px solid var(--card-accent); }
+[data-shell="phone"] .report-group { margin: 8px 0; }
+.report-group-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.report-group-head:focus-visible { outline-offset: -2px; }
+.group-mark { align-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--card-accent); }
+.group-ticket { color: var(--card-accent); }
+.group-continued { color: var(--faint); }
+/* A question waits in amber, reads answered once it is not, and says so plainly when the page cannot check it. */
+.report-pointer { color: var(--mute); }
+.report-pointer[data-pointer="waiting"] { background: color-mix(in oklch, var(--warn) 10%, var(--page)); color: var(--warn); }
+.pointer-open { color: inherit; }
+/* One Report inside its run: its own state rule, and the violet edge a note has always had in this console. */
+.report-item { border-left: 2px solid var(--hair); }
+.report-item.report-ready { border-left-color: var(--ok); }
+.report-item.report-failed, .report-item.report-attention { border-left-color: var(--error); }
+.report-item.report-blocked { border-left-color: var(--warn); }
+.report-item.report-note { border-left-color: var(--brand); }
+.report-item-more > summary { font: var(--fs-1) var(--mono); }
