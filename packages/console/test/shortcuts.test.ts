@@ -33,7 +33,7 @@ test("Ctrl+W closes a tab only as an unmodified, non-composing Control chord, ne
   for (const extra of [{ metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyW", ...extra }), false);
   assert.equal(isCloseTabKey({ metaKey: true, code: "KeyW" }), false);
   assert.equal(isCloseTabKey({ key: "w" }), false);
-  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), false);
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), true, "non-QWERTY letter fallback");
   assert.equal(tagged(list("현재 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
 });
 
@@ -83,7 +83,7 @@ test("non-editable globals and thinking are confined to their approved scopes", 
 });
 test("E handles only a targeted result Report, outside editing and composition", () => {
   const result = { ...outside, hasReport: true };
-  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }, { key: "e", shiftKey: true }]) {
+  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }, { key: "e", shiftKey: true }, { key: "ㄷ", code: "KeyE" }, { key: "ㄸ", code: "KeyE", shiftKey: true }, { key: "e", code: "KeyD" }]) {
     assert.equal(pageShortcut(event, result), "handle-report");
     assert.equal(pageShortcut(event, { ...result, editable: true }), undefined, "input, textarea and contenteditable keep their text");
     assert.equal(pageShortcut(event, outside), undefined, "questions, handled Reports and no target have no action");
@@ -94,7 +94,7 @@ test("E handles only a targeted result Report, outside editing and composition",
       assert.equal(pageShortcut(event, { ...result, overlay }), undefined);
     }
   }
-  assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), undefined, "the typed key, not a physical layout position");
+  assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), "handle-report", "physical position works independently of the produced character");
   assert.equal(tagged(list("보고 확인", true), "shortcut-keys")[0]?.textContent, "E", "help includes the registered shortcut");
 });
 
