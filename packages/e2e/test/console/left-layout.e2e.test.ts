@@ -23,6 +23,51 @@ async function shot(page: Page, name: string) {
   await mkdir(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", scale: "css" });
 }
+/**
+ * One grey level per row of a screenshot clip, read back in the page: what the divider actually paints across its band.
+ * A row is 0–255 of its pixels' mean channels, so an empty band's rows repeat one value and a painted line stands out.
+ */
+async function rowLevels(page: Page, clip: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Promise<number[]> {
+  const png = await page.screenshot({ clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height }, animations: "disabled", scale: "css" });
+  return page.evaluate(async (data: string) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data: pixels } = context.getImageData(0, 0, canvas.width, canvas.height);
+    const rows: number[] = [];
+    for (let y = 0; y < canvas.height; y++) {
+      let sum = 0;
+      for (let x = 0; x < canvas.width; x++) {
+        const at = (y * canvas.width + x) * 4;
+        sum += pixels[at] + pixels[at + 1] + pixels[at + 2];
+      }
+      rows.push(Math.round(sum / (canvas.width * 3)));
+    }
+    return rows;
+  }, png.toString("base64"));
+}
+/** The rows of a band that are not the band's own colour, by more than a hairline's worth of shading. */
+function paintedRows(rows: readonly number[]): number[] {
+  const counts = new Map<number, number>();
+  for (const row of rows) counts.set(row, (counts.get(row) ?? 0) + 1);
+  const band = [...counts].sort((a, b) => b[1] - a[1])[0]![0];
+  return rows.map((row, y) => ({ row, y })).filter(({ row }) => Math.abs(row - band) > 10).map(({ y }) => y);
+}
+/** Those rows as runs of adjacent rows: a 1px line snapped off the pixel grid leaves one run of two. */
+function runs(rows: readonly number[]): number[][] {
+  const runs: number[][] = [];
+  for (const y of rows) {
+    const run = runs.at(-1);
+    if (run !== undefined && run.at(-1) === y - 1) run.push(y);
+    else runs.push([y]);
+  }
+  return runs;
+}
 async function beginDrag(page: Page, view: "inbox" | "tickets") {
   const box = await page.locator(`.sidebar .left-${view}`).boundingBox();
   assert.ok(box);
@@ -84,6 +129,42 @@ for (const bottom of ["tickets", "inbox"] as const) {
     } finally { await context.close(); }
   });
 }
+test("the divider paints one hairline, grabs 8px and still drags", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 1440, height: 900 });
+  try {
+    await page.focus('.sidebar summary[aria-label="사이드바 배치"]');
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(`${area}[data-layout="split"]`);
+    const gutter = page.getByRole("separator", { name: "사이드바 높이", exact: true });
+    const band = await gutter.boundingBox();
+    assert.ok(band);
+    assert.ok(band.height >= 8, `the grab area is ${band.height}px tall`);
+    assert.equal(await gutter.evaluate((element) => getComputedStyle(element).cursor), "row-resize");
+    // The empty part of the band is the separator too, not just the line down its middle.
+    assert.deepEqual(await page.evaluate(({ x, top, bottom }) => [document.elementFromPoint(x, top)?.getAttribute("aria-label"), document.elementFromPoint(x, bottom)?.getAttribute("aria-label")], { x: band.x + band.width / 2, top: band.y + 1, bottom: band.y + band.height - 1 }), ["사이드바 높이", "사이드바 높이"]);
+    // What a person sees: one line down the band's middle, not a border on either edge, and hovering it fills nothing.
+    const resting = await rowLevels(page, band);
+    const lines = runs(paintedRows(resting));
+    assert.equal(lines.length, 1, `the band paints ${lines.length} lines, not one: ${resting.join(",")}`);
+    const line = lines[0]!;
+    assert.ok(line.length <= 2, `the line is ${line.length}px tall: ${resting.join(",")}`);
+    assert.ok(line.every((y) => Math.abs(y - (resting.length - 1) / 2) <= resting.length / 3), `the line is in the middle of the band: ${resting.join(",")}`);
+    await shot(page, "split-hairline");
+    await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2);
+    const hovered = await rowLevels(page, band);
+    assert.equal(runs(paintedRows(hovered)).length, 1, `hovering fills the band: ${hovered.join(",")}`);
+    assert.notDeepEqual(paintedRows(hovered), [], "the hairline answers the pointer");
+    assert.ok(Math.min(...paintedRows(hovered).map((y) => hovered[y]!)) < Math.min(...line.map((y) => resting[y]!)), "the hovered line is stronger");
+    await shot(page, "split-hairline-hover");
+    // Dragging the line, rather than the pane, still resizes.
+    await page.mouse.down();
+    await page.mouse.move(band.x + band.width / 2, band.y - 60, { steps: 8 });
+    await page.mouse.up();
+    assert.ok(Number(await gutter.getAttribute("aria-valuenow")) < 50, "dragging the hairline up shrinks the top pane");
+  } finally { await context.close(); }
+});
 test("keyboard menu splits and merges, tabs navigate, splitter arrows resize, phone ignores saved split", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 1280, height: 800 });
   try {
