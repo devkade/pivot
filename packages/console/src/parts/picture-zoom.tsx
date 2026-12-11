@@ -2,7 +2,7 @@
 // scaled by one transform, zoomed by wheel, pinch or the dock, panned by dragging, and a file's own document fills the
 // stage in a frame that runs no script. Every one of them closes on Escape, the close button or a click beside the
 // picture, and gives focus back to the card that opened it (#392, #414).
-import { ignoredKey, matchesShortcut } from "../state/shortcuts.ts";
+import { ignoredKey, matchesKey, matchesShortcut } from "../state/shortcuts.ts";
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useConsole } from "../lib/console.tsx";
@@ -390,22 +390,17 @@ function ArtViewer({ large, label, returnTo, onClose }: {
 
   function onKeys(event: ReactKeyboardEvent<HTMLDivElement>): void {
     if (!["picture-zoom", "picture-fit", "picture-pan"].some((id) => matchesShortcut(id, event.nativeEvent))) return;
-    if (event.key === "+" || event.key === "=") {
+    if (matchesShortcut("picture-zoom", event.nativeEvent)) {
       event.preventDefault();
-      zoomCenter(ZOOM_STEP);
+      zoomCenter(event.key === "+" || event.key === "=" ? ZOOM_STEP : 1 / ZOOM_STEP);
       return;
     }
-    if (event.key === "-" || event.key === "_") {
-      event.preventDefault();
-      zoomCenter(1 / ZOOM_STEP);
-      return;
-    }
-    if (event.key === "0") {
+    if (matchesKey(event.nativeEvent, "0")) {
       event.preventDefault();
       setView(fit());
       return;
     }
-    if (event.key === "1") {
+    if (matchesKey(event.nativeEvent, "1")) {
       event.preventDefault();
       showActual();
       return;

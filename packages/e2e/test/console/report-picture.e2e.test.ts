@@ -194,6 +194,11 @@ for (const { viewport, name } of viewports) {
         }), [], "the viewer's copy renames every id instead of duplicating the card's");
         await shot(page, `mermaid-viewer-${name}`);
         const fittedPercent = await percent();
+        await viewer.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", { key: "+", code: "Digit1", bubbles: true, cancelable: true })));
+        await page.waitForFunction(() => document.querySelector(".diagram-zoom-scale")?.textContent === "100%");
+        assert.equal(await percent(), 100, "Digit1 shows actual size even when its unshifted character is +");
+        await viewer.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", { key: "à", code: "Digit0", bubbles: true, cancelable: true })));
+        await page.waitForFunction((expected) => Number.parseInt(document.querySelector(".diagram-zoom-scale")?.textContent ?? "0", 10) === expected, fittedPercent);
         await page.keyboard.press("Equal");
         assert.ok((await percent()) > fittedPercent, "+ zooms the viewer");
         const beforeArrow = await page.locator(".diagram-zoom-art").boundingBox();

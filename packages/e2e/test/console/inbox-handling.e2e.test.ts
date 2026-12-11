@@ -159,7 +159,7 @@ test("the Inbox groups by Ticket, handles a idle Report by reading it, and a res
   }
 });
 
-test("E uses the open result's confirmation action and ignores editors, questions, composition and modifiers", async () => {
+test("Korean-layout E confirms a Report and Alt+M folds Main while editing and composition stay guarded", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handles: unknown[] = [];
@@ -171,6 +171,10 @@ test("E uses the open result's confirmation action and ignores editors, question
     await page.locator('.frame .toggle-main').focus();
     await page.keyboard.press("e");
     assert.equal(handles.length, 0, "Main has no Report target");
+    const expanded = await page.getAttribute(".frame .toggle-main", "aria-expanded");
+    await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㅡ", code: "KeyM", altKey: true, bubbles: true })));
+    await page.waitForFunction((previous) => document.querySelector(".frame .toggle-main")?.getAttribute("aria-expanded") !== previous, expanded);
+    await page.click(".frame .toggle-main");
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.evaluate(async () => {
@@ -179,13 +183,13 @@ test("E uses the open result's confirmation action and ignores editors, question
         if (tag === "div") field.contentEditable = "true";
         document.body.append(field);
         field.focus();
-        field.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true }));
         field.remove();
       }
       const button = document.querySelector<HTMLButtonElement>(".location-bar .report-handle")!;
       button.focus();
       for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
-        button.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, ...guard }));
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true, ...guard }));
       }
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     });
@@ -195,7 +199,7 @@ test("E uses the open result's confirmation action and ignores editors, question
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1);
     await page.locator('.location-bar .report-handle').focus();
     const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T2/handle") && request.method() === "POST");
-    await page.keyboard.press("Shift+E");
+    await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true, cancelable: true })));
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 4, receivedAt: AT } });
     assert.equal(handles.length, 1, "only the positive E press sent a handle request");
     await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T2"]') === null);
