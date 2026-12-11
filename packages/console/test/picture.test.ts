@@ -161,3 +161,24 @@ test("a file picture says it cannot read one when the page has no reader", () =>
   assert.match(root.textContent, /out\/report\.html/);
   assert.match(root.textContent, /파일을 열 수 없습니다/);
 });
+
+test("a document's own script never runs, and the full-window frame carries only the viewer's Escape bridge", () => {
+  const document = '<!doctype html><html><head><title>t</title></head><body><h1>report body</h1><script>window.ran = 1</script></body></html>';
+  // The card's frame: nothing may run at all, and the policy allows none of it.
+  const card = part.confinedDocument(document);
+  assert.match(card, /Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">/);
+  assert.doesNotMatch(card, /script-src/, "the card admits no script at all");
+  // The full window: one script, admitted by a nonce the document's own bytes cannot name.
+  const nonce = "35a1f6d0-6b1a-4a1f-9f0e-2c1b3f4d5e6f";
+  const frame = part.confinedDocument(document, nonce);
+  assert.match(frame, new RegExp(`script-src 'nonce-${nonce}'`), "only that nonce's script may run");
+  assert.equal(frame.match(/<script/g)?.length, 2, "the document's own script is still there, unrun, beside the bridge");
+  assert.match(frame, /<script nonce="35a1f6d0-6b1a-4a1f-9f0e-2c1b3f4d5e6f">addEventListener\("keydown"/, "the bridge is the one script carrying the nonce");
+  assert.match(frame, /<script>window.ran = 1<\/script>/, "and the document's own script carries none");
+});
+
+test("the policy lands inside the head, or after the doctype for a document with no head", () => {
+  assert.ok(part.confinedDocument("<html><head><title>t</title></head><body></body></html>").startsWith('<html><head><meta http-equiv="Content-Security-Policy"'));
+  assert.ok(part.confinedDocument("<!doctype html><h1>bare</h1>").startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"'));
+  assert.ok(part.confinedDocument("<h1>bare</h1>").startsWith('<meta http-equiv="Content-Security-Policy"'));
+});

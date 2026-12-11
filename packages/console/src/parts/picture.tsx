@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatRoute } from "../state/route.ts";
 import type { GraphNode, Picture, TicketFile } from "../state/types.ts";
 import { InlineMarkdown, TableWrap } from "./markdown.tsx";
-import { DiagramZoom, imageLarge, type Large, PictureViewer } from "./picture-zoom.tsx";
+import { DiagramZoom, imageLarge, type Large, PictureViewer, pictureCloseBridge } from "./picture-zoom.tsx";
 import { MermaidDiagram } from "./mermaid.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -560,16 +560,29 @@ function ChartTable({ picture }: { readonly picture: Extract<Picture, { readonly
   );
 }
 
-// The html a file picture shows runs no script: the frame has an empty sandbox, and this policy keeps it from loading
-// anything either. Both are the viewer's promise (#180/#226), not the file's.
-const FILE_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
+// The html a file picture shows runs no script of its own: the card's frame has an empty sandbox, and this policy keeps
+// it from loading anything either. The viewer's frame carries one script of ours, named by a nonce this policy allows
+// and the document cannot know, so the only script that can run in it is the viewer's own (see `PICTURE_CLOSE`). Both
+// are the viewer's promise (#180/#226, #421), not the file's.
+const filePolicy = (nonce?: string): string =>
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'${nonce === undefined ? "" : `; script-src 'nonce-${nonce}'`}">`;
 
-function withPolicy(html: string): string {
+export function confinedDocument(html: string, nonce?: string): string {
+  const at = insertionPoint(html);
+  return html.slice(0, at) + filePolicy(nonce) + (nonce === undefined ? "" : pictureCloseBridge(nonce)) + html.slice(at);
+}
+
+/** A name this open invents for its own script; `getRandomValues` works on a page served over plain http as well. */
+function openNonce(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Where the policy goes: the head where there is one, else after the doctype, which Chrome still honours. */
+function insertionPoint(html: string): number {
   const head = /<head[^>]*>/i.exec(html);
-  if (head !== null) return html.slice(0, head.index + head[0].length) + FILE_POLICY + html.slice(head.index + head[0].length);
+  if (head !== null) return head.index + head[0].length;
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  const at = doctype === null ? 0 : doctype[0].length;
-  return html.slice(0, at) + FILE_POLICY + html.slice(at);
+  return doctype === null ? 0 : doctype[0].length;
 }
 
 type FileState = { readonly state: "loading" } | { readonly state: "error"; readonly message: string } | { readonly state: "ready"; readonly file: TicketFile };
@@ -603,8 +616,9 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
 
   const loaded = read.state === "ready" ? read.file : undefined;
   // A document opens full window as the same confined page the card's frame draws, never as the file's own bytes: the
-  // policy keeps its script from running wherever it is shown (#180/#226).
-  const confined = loaded?.kind === "html" ? withPolicy(loaded.text ?? "") : undefined;
+  // policy keeps its script from running wherever it is shown (#180/#226). The full window adds the viewer's own Escape
+  // bridge, which the same policy admits by a nonce this open invents (#421).
+  const confined = loaded?.kind === "html" ? confinedDocument(loaded.text ?? "") : undefined;
 
   const body = ((): ReactNode => {
     if (ticketId === undefined || readFile === undefined) return <p className="file-note">파일을 열 수 없습니다: 이 Report가 Ticket을 이름 짓지 않았습니다.</p>;
@@ -642,13 +656,13 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
         <div className="file-head">
           <span className="file-kind">{picture.kind.toUpperCase()}</span>
           <code className="file-path">{picture.path}</code>
-          {confined === undefined ? null : (
+          {confined === undefined || loaded?.kind !== "html" ? null : (
             <button
               type="button"
               className="file-open"
               aria-label={`${picture.path} 전체 창으로 보기`}
               title="전체 창으로 보기"
-              onClick={(event) => open(event.currentTarget, { kind: "frame", title: picture.path, html: confined })}
+              onClick={(event) => open(event.currentTarget, { kind: "frame", title: picture.path, html: confinedDocument(loaded.text ?? "", openNonce()) })}
             >
               <Icon name="expand" size={14} />
             </button>

@@ -471,10 +471,14 @@ for (const { viewport, name } of viewports) {
           await frame.waitForSelector("h1");
           assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body");
           assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "the document's script does not run in the full window either");
-          assert.equal(await frameElement.getAttribute("sandbox"), "", "the frame keeps its empty sandbox");
+          assert.equal(await frameElement.getAttribute("sandbox"), "allow-scripts", "the frame's only script is the viewer's Escape bridge, and the policy above blocks the document's own");
           const full = await page.locator(".diagram-zoom-frame").boundingBox();
           assert.ok(full !== null && full.width >= viewport.width - 1 && full.height >= viewport.height - 1, `the document fills the window (${full?.width}x${full?.height})`);
           await shot(page, `file-frame-${name}-${colorScheme}`);
+          // Read the document first: a click inside it takes the focus its own browsing context keeps, so Escape has to
+          // cross the frame to close the viewer (#421).
+          await frame.click("h1");
+          assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("diagram-zoom-frame") ?? false), true, "the click left the reader inside the document");
           await page.keyboard.press("Escape");
           await viewer.waitFor({ state: "detached" });
           await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);

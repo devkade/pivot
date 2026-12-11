@@ -1,7 +1,7 @@
 // A picture in a card, and the same picture large over the page: a diagram or an image is copied into a stage, moved and
 // scaled by one transform, zoomed by wheel, pinch or the dock, panned by dragging, and a file's own document fills the
-// stage in a frame that runs no script. Every one of them closes on Escape, the close button or a click beside the
-// picture, and gives focus back to the card that opened it (#392, #414).
+// stage in a frame. Every one of them closes on Escape, the close button or a click beside the picture, and gives focus
+// back to the card that opened it (#392, #414).
 import { ignoredKey, matchesKey, matchesShortcut } from "../state/shortcuts.ts";
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +29,16 @@ interface Art {
 export type Large =
   | ({ readonly kind: "art" } & Art)
   | { readonly kind: "frame"; readonly title: string; readonly html: string };
+
+// A frame is a browsing context of its own: once the reader clicks into the document, its key events never reach this
+// page, so Escape would stop closing the viewer in the middle of reading (#421). The document therefore carries one
+// script of the viewer's, named by a per-open nonce in its policy; the document's own scripts stay blocked by that same
+// policy, and its opaque origin keeps it away from this one. That script reports Escape here.
+export const PICTURE_CLOSE = "pivot:picture-close";
+
+/** The one script a document frame carries: it reports the key it cannot send, and nothing else. */
+export const pictureCloseBridge = (nonce: string): string =>
+  `<script nonce="${nonce}">addEventListener("keydown",function(event){if(event.key!=="Escape")return;event.preventDefault();parent.postMessage("${PICTURE_CLOSE}","*")},true)</script>`;
 
 type Positioned = Extract<Large, { readonly kind: "art" }>;
 
@@ -110,11 +120,28 @@ export function PictureViewer({
   if (large.kind === "frame") {
     return (
       <Overlay label={label} returnTo={returnTo} onClose={onClose}>
-        <iframe className="diagram-zoom-frame absolute inset-0" title={large.title} sandbox="" srcDoc={large.html} />
+        <FrameStage title={large.title} html={large.html} onClose={onClose} />
       </Overlay>
     );
   }
   return <ArtViewer large={large} label={label} returnTo={returnTo} onClose={onClose} />;
+}
+
+/**
+ * A file's own document, filling the stage. Its script reports the Escape its own browsing context would otherwise keep
+ * (see `PICTURE_CLOSE`), so the key closes the viewer wherever the reader's focus is.
+ */
+function FrameStage({ title, html, onClose }: { readonly title: string; readonly html: string; readonly onClose: () => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    function onMessage(event: MessageEvent): void {
+      if (event.source !== frame.current?.contentWindow || event.data !== PICTURE_CLOSE) return;
+      onClose();
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [onClose]);
+  return <iframe ref={frame} className="diagram-zoom-frame absolute inset-0" title={title} sandbox="allow-scripts" srcDoc={html} />;
 }
 
 /** The viewer's chrome: a modal over the page, its close, and whatever stage and dock the picture needs. */
