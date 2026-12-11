@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, ImageRef, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -709,6 +709,12 @@ export interface ConversationEntry {
     /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
     readonly cost: number;
   };
+  /**
+   * `trigger` only: the images the person sent with the message, by ref, in the order they were sent. The bytes are not
+   * here (a transcript page would be megabytes); a reader fetches them by ref. Absent on a message without images and on
+   * an entry written before images existed.
+   */
+  readonly images?: readonly ImageRef[];
 }
 
 /** @slice S9 */

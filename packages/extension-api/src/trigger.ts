@@ -1,4 +1,5 @@
 import type { EntryId } from "./entry.ts";
+import type { TriggerImage } from "./image.ts";
 import type { ThreadKey } from "./thread.ts";
 
 // Ticket ids derive from (entry, triggerId, index), so the entry must be stable across restarts. Identity is the
@@ -48,6 +49,12 @@ export interface Trigger {
   // Platform data. The core stores it with the primary threadKey and text as the Trigger's entry data (e2). Replies are
   // routed by a per-Thread reply call, never by reading entries back: under `steer`, two Threads shared one answer entry.
   readonly raw: Readonly<Record<string, unknown>>;
+  // Images the person sent with this message, already prepared by the Source at its boundary: decoded, upright and
+  // scaled with Durable's `fitImage` to `preparationLimits`, in a format a provider takes inline. The core keys each by
+  // its own hash, stores the bytes once in the `pivot.attachment` family, and puts the image itself into Main's message;
+  // no routing record holds the bytes. Absent on a text message, and on a Trigger rebuilt from its record it carries the
+  // ref metadata alone.
+  readonly images?: readonly TriggerImage[];
 }
 
 // Resolves once the core has durably taken the Trigger, so an extension may advance its cursor afterwards. Delivering the

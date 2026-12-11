@@ -1,4 +1,4 @@
-import type { RunOutcome } from "@pivot/extension-api";
+import type { RunOutcome, Trigger } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 
 // Closed list of awaited points in the core. They are no-ops unless `PivotCoreOptions.testHooks.failpoint` is set; a test
@@ -95,6 +95,21 @@ export interface PivotProbe {
   // The Ticket's Executor conversation's stored text (Durable's `instructions` field): the profile's prompt, plus
   // `executorPromptSuffix`.
   executorPrompt(ticketId: string): Promise<string | undefined>;
+  // The image stored under `ref`, exactly as `receive` kept it: a test reads back the one copy of a message's bytes.
+  attachment(ref: string): Promise<StoredAttachment | undefined>;
+  // The Trigger as its record keeps it (`triggerFromState`), so a test reads what a routing document holds, which is the
+  // refs of its images and never their bytes.
+  trigger(ref: string): Promise<Trigger | undefined>;
+}
+
+/** An attachment as the probe hands it over: the stored value without its document wrapper. */
+export interface StoredAttachment {
+  readonly ref: string;
+  readonly mimeType: string;
+  readonly data: string;
+  readonly base64Length: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 interface PeriodView {

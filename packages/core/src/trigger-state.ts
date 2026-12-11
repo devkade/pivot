@@ -21,6 +21,9 @@ export function triggerFromState(state: Readonly<TriggerState>): Trigger {
     addressed: state.addressed,
     receivedAt: state.receivedAt,
     ...(state.replyTo === undefined ? {} : { replyTo: replyOf(state.replyTo) }),
+    // The refs alone: the bytes are the attachment family's, so a Trigger read back from its record names them and
+    // never holds them.
+    ...(state.images === undefined || state.images.length === 0 ? {} : { images: state.images.map((image) => ({ ...image })) }),
     raw: state.raw,
   };
 }

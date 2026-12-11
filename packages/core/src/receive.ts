@@ -1,6 +1,7 @@
 import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
-import type { Trigger } from "@pivot/extension-api";
+import type { ImageRef, Trigger } from "@pivot/extension-api";
+import { attachmentDrafts, imageNotes, preparedAttachments, storeAttachments } from "./attachment.ts";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
@@ -28,6 +29,22 @@ function validReply(reply: Trigger["replyTo"]): boolean {
   );
 }
 
+// The images are checked whole by `preparedAttachments`; this much only says the field is a list of objects with the
+// strings it is read for, so a malformed Trigger is refused as one instead of part-way through the loop that keys them.
+function validImages(images: Trigger["images"]): boolean {
+  return (
+    images === undefined ||
+    (Array.isArray(images) &&
+      images.every(
+        (image) =>
+          typeof image === "object" &&
+          image !== null &&
+          typeof image.mimeType === "string" &&
+          (!("data" in image) || image.data === undefined || typeof image.data === "string"),
+      ))
+  );
+}
+
 function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
@@ -41,6 +58,7 @@ function validate(trigger: Trigger): void {
     typeof trigger.text === "string" &&
     typeof trigger.addressed === "boolean" &&
     Number.isFinite(trigger.receivedAt) &&
+    validImages(trigger.images) &&
     (trigger.replyTo === undefined || validReply(trigger.replyTo));
   if (!ok) throw new CoreError("invalid_input", "receive: the Trigger is malformed");
 }
@@ -55,8 +73,9 @@ function replyStateOf(reply: NonNullable<Trigger["replyTo"]>): ReplyState {
   };
 }
 
-// The Trigger as its record keeps it; the Disposition and deliveries are written by the caller.
-function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[], trace: Record<string, string> | undefined): void {
+// The Trigger as its record keeps it; the Disposition and deliveries are written by the caller. `images` are the refs of
+// the message's images, never the bytes: a routing document is read on every route, and one picture outweighs all of them.
+function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[], trace: Record<string, string> | undefined, images: readonly ImageRef[]): void {
   if (trace !== undefined) doc.trace = { ...trace };
   doc.received = true;
   doc.source = { entry: trigger.source.entry };
@@ -68,6 +87,7 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
   doc.addressed = trigger.addressed;
   doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
   doc.references = references;
+  if (images.length > 0) doc.images = images.map((image) => ({ ...image }));
   if (trigger.replyTo !== undefined) doc.replyTo = replyStateOf(trigger.replyTo);
 }
 
@@ -88,7 +108,7 @@ function executorsCard(rt: Runtime): string | undefined {
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasChannel: boolean, executors: string | undefined): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasChannel: boolean, executors: string | undefined, images: readonly ImageRef[] = []): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
@@ -102,6 +122,9 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
   if (executors !== undefined) lines.push(executors);
   lines.push(...candidateLines(candidates, { canAttach }));
   lines.push("", trigger.text);
+  // The images are part of what Main is told, not only what it is sent: a summary made after compaction keeps this line,
+  // and the model reading a picture also has words to quote back.
+  if (images.length > 0) lines.push("", ...imageNotes(images));
   return lines.join("\n");
 }
 
@@ -170,7 +193,7 @@ async function confirmCleared(rt: Runtime, trigger: Trigger, key: string, result
 
 // Main's copy of a relayed Trigger. `from` and `answerBy` are for `usage`: a Watchdog notice is no person's message, and a
 // Source with a messenger is answered by `reply`, one without by text in Main's conversation.
-function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean) {
+function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean, images: readonly ImageRef[]) {
   return {
     triggerRef: triggerRefOf(trigger.source, trigger.triggerId), receivedAt: trigger.receivedAt,
     from: fromWatchdog ? "watchdog" : "source",
@@ -178,12 +201,22 @@ function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean)
     threadKey: trigger.threadKeys[0],
     replyOwed: trigger.addressed && hasChannel,
     text: trigger.text,
+    ...(images.length === 0 ? {} : { images: images.map((image) => ({ ...image })) }),
   };
 }
 
 export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
   const deliverTo = options.deliverTo;
+  // Before the commit and before anything is stored: an image the core cannot vouch for is refused whole, so no entry
+  // ever holds one that would fail every later request. A repeat of a Trigger already received re-checks its images
+  // here, so only a limit tightened between versions can turn a retry from `duplicate` into `invalid_input`.
+  // A Ticket's Executor is handed text alone until PR 4 carries images across the handoff; accepting an image here
+  // would store it and let it vanish without a word.
+  if (deliverTo !== undefined && trigger.images !== undefined && trigger.images.length > 0) {
+    throw new CoreError("invalid_input", "receive: an image cannot reach a Ticket's Executor yet, so deliverTo takes text alone");
+  }
+  const prepared = preparedAttachments(trigger.images);
   return rt.telemetry.startSpan(
     { name: "pivot.receive", attributes: { entry: trigger.source.entry, triggerId: trigger.triggerId } },
     async (span) => {
@@ -220,6 +253,10 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
 
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
           const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
+          // Still the read phase: whether each image's bytes are already stored. A Trigger nobody will read stores no
+          // images: a filtered one reaches no conversation, and a `/clear` discards the message it came on.
+          const attachments = filtered || resetHeader !== undefined ? [] : await attachmentDrafts(tx, prepared);
+          const images = attachments.map((attachment) => attachment.image);
           let candidates: Candidate[] = [];
           if (deliverTo === undefined && !filtered) {
             const found: Found[] = [];
@@ -244,7 +281,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
           }
 
-          recordTrigger(doc, trigger, references, span.propagation?.inject(span));
+          recordTrigger(doc, trigger, references, span.propagation?.inject(span), images);
+          storeAttachments(attachments, rt.now());
 
           if (filtered) {
             doc.disposition = { kind: "filtered" };
@@ -275,12 +313,17 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.admit(tx, {
             type: "input",
-            content: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)),
+            // The image itself goes into the entry, before the text that names it: Main reads the picture, and the bytes
+            // are what Durable stores, so the context (and its prompt cache) never changes under a later request.
+            content: prepared === undefined ? relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)) : [
+              ...prepared.images.map((image) => image.content),
+              { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images) },
+            ],
             requestId: `relay:${key}`,
             whenBusy: "followUp", onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
-              data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true),
+              data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           });
           return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };
