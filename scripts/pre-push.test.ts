@@ -15,7 +15,7 @@ const SLOT = "extensions/coding-tools/src/machine-slot.ts";
 function copyScripts(work: string): void {
   mkdirSync(join(work, "scripts"));
   const seen = new Set<string>();
-  const queue = ["affected.ts", "test-unit.ts"];
+  const queue = ["affected.ts", "checked-tree.ts", "test-unit.ts"];
   while (queue.length > 0) {
     const name = queue.pop()!;
     if (seen.has(name)) continue;
@@ -166,6 +166,43 @@ test("pre-push rejects a tip whose reached tests fail, and leaves the destinatio
   assert.notEqual(result.status, 0);
   assert.match(result.stdout + result.stderr, /fail 1\b/);
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), "");
+});
+
+test("pre-push skips the checks and tests a passing run already made for exactly this tree", (t) => {
+  const repo = testedRepository(t);
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  // A new branch's base is the remote's default branch. The tip's tests fail, so only a skip lets this push through.
+  repo.redTest();
+  const base = repo.git(["rev-parse", "origin/main"]);
+  const recorded = spawnSync(process.execPath, ["scripts/checked-tree.ts", `true --base ${base}`], { cwd: work, env: repo.gitEnv(), stdio: "ignore" });
+  assert.equal(recorded.status, 0, "the fixture records the pass a real run would");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /not running the checks again/);
+  assert.doesNotMatch(result.stdout + result.stderr, /fail 1\b/);
+});
+
+test("pre-push runs the tests when the recorded pass is for another base or another tree", (t) => {
+  const repo = testedRepository(t);
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  repo.redTest();
+  const base = repo.git(["rev-parse", "origin/main"]);
+  const pass = (against: string) => {
+    const recorded = spawnSync(process.execPath, ["scripts/checked-tree.ts", `true --base ${against}`], { cwd: work, env: repo.gitEnv(), stdio: "ignore" });
+    assert.equal(recorded.status, 0, "the fixture records the pass a real run would");
+  };
+  // A pass against another base selects other tests, so this push's selection is not covered.
+  pass(repo.git(["rev-parse", "HEAD"]));
+  const otherBase = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(otherBase.status, 0);
+  assert.match(otherBase.stdout + otherBase.stderr, /fail 1\b/);
+  // A pass on the tree before the last commit says nothing about the tree that commit made.
+  pass(base);
+  repo.write("NOTE.md", "note\n");
+  const otherTree = repo.push("HEAD:refs/heads/topic");
+  assert.notEqual(otherTree.status, 0);
+  assert.match(otherTree.stdout + otherTree.stderr, /fail 1\b/);
+  assert.doesNotMatch(otherTree.stderr, /not running the checks again/);
 });
 
 test("pre-commit runs no tests, so the failing-test commit is made without --no-verify", (t) => {
