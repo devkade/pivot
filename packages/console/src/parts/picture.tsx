@@ -144,6 +144,8 @@ const GRAPH_CAPTION = 16;
 const GRAPH_ROW_GAP = 30;
 const GRAPH_LAYER_GAP = 26;
 const GRAPH_PER_ROW = 3;
+// The loop an edge draws when it returns to its own node: it leaves and re-enters the node's right edge, as tall as this.
+const GRAPH_LOOP_HEIGHT = 20;
 
 type GraphPicture = Extract<Picture, { readonly type: "structure"; readonly nodes: readonly GraphNode[] }>;
 
@@ -248,8 +250,10 @@ function graphLayout(picture: GraphPicture) {
     const label = edge.label;
     if (from.id === to.id) {
       const x = from.x + from.w;
-      const top = from.y + 8;
-      edges.push({ path: `M ${x} ${top} c 26 0 26 20 0 20`, labelX: x + 30, labelY: top + 8, ...(label === undefined ? {} : { label }) });
+      // The loop sits on the node's vertical middle, so the two ends straddle the same point an arrow from a neighbour
+      // would meet: the edge leaving the middle looks unlike one leaving near the top.
+      const top = from.y + (GRAPH_NODE_HEIGHT - GRAPH_LOOP_HEIGHT) / 2;
+      edges.push({ path: `M ${x} ${top} c 26 0 26 ${GRAPH_LOOP_HEIGHT} 0 ${GRAPH_LOOP_HEIGHT}`, labelX: x + 30, labelY: top + 8, ...(label === undefined ? {} : { label }) });
       continue;
     }
     const forward = to.y > from.y + GRAPH_NODE_HEIGHT / 2;
@@ -293,7 +297,9 @@ function StructureGraph({ picture }: { readonly picture: GraphPicture }) {
         </pre>
       ) : (
         <DiagramZoom label="구조 그림">
-          <svg role="img" aria-label={aria} className="picture-svg" width={GRAPH_WIDTH} height={layout.height} viewBox={`0 0 ${GRAPH_WIDTH} ${layout.height}`}>
+          {/* The drawing is a fixed width, and a card on a wide screen is wider than it: centred, so the diagram reads as
+              the card's own rather than as a drawing pinned to its left edge with an empty band beside it. */}
+          <svg role="img" aria-label={aria} className="picture-svg" width={GRAPH_WIDTH} height={layout.height} viewBox={`0 0 ${GRAPH_WIDTH} ${layout.height}`} style={{ marginInline: "auto" }}>
             <defs>
               <marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0,0 L8,4 L0,8 Z" fill="var(--soft)" />
