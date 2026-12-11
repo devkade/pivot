@@ -46,7 +46,7 @@ Recent PRs, refilled by LEARN: risk, files, intent, and what to ask when a PR to
 
 ## 검사 / Checks
 
-Names are `package.json` scripts; [docs/ci.md](docs/ci.md) says what each runs and when. For the review loop: `pnpm run check:changed --base origin/dev` on each head it may merge, `pnpm run check` once on `dev` after a batch of merges, and `PIVOT_KILL_SET=all pnpm run check` before tagging a release. CI minutes can run out: a local `check:changed` result in the PR text is the evidence when GitHub shows no check.
+Names are `package.json` scripts; [docs/ci.md](docs/ci.md) says what each runs and when. For the review loop: GitHub CI green on the exact head it may merge, `pnpm run check` once on `dev` after a batch of merges, and `PIVOT_KILL_SET=all pnpm run check` before tagging a release. When GitHub shows no check for a head (a change that touches only `docs/**` or `**/*.md` runs none), the PR says so and names the local run behind its claim.
 
 ## 위험 경로 / Risky paths
 
