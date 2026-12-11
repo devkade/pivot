@@ -59,7 +59,8 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
     return false;
   }
   setError(ctx, view, undefined);
-  const after = buildRows(entriesOfView(ctx.state, view)).rows.at(-1)?.key;
+  // The rows the same view draws, folded the same way: what a slash command placed after a row is found by that row's key.
+  const after = buildRows(entriesOfView(ctx.state, view), { groups: view.kind === "main" }).rows.at(-1)?.key;
   if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
   ctx.store.emit("sent", viewKey(view));
   echoCount += 1;
@@ -217,9 +218,17 @@ export function memoryActions({ state, store }: Context) {
     /** One row's own line opens it or shuts it. Landing on the default drops the override, so the policy governs it again. */
     toggleRow(view: View, rowKey: string, role: string | undefined, kind: string) {
       const key = `${viewKey(view)}:${rowKey}`;
-      const base = defaultLevel(kind === "thought" ? "thought" : "steps", role);
+      const level = kind === "report-group" || kind === "thought" ? kind : "steps";
+      const base = defaultLevel(level, role);
       const next = toggleFold(state.rowOverrides.get(key) ?? base);
       remember(state.rowOverrides, key, next === base ? undefined : next);
+      store.emit("rows", viewKey(view));
+    },
+    /** Opens one row and says nothing when it is open: two transcripts of the same view may both ask for one Report. */
+    openRow(view: View, rowKey: string) {
+      const key = `${viewKey(view)}:${rowKey}`;
+      if (state.rowOverrides.get(key) === "lines") return;
+      remember(state.rowOverrides, key, "lines");
       store.emit("rows", viewKey(view));
     },
     rememberCard: (view: View, itemId: string, open: boolean) => remember(state.cardOpen, `${viewKey(view)}:${itemId}`, open),

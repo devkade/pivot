@@ -73,7 +73,7 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
-  /** The Report's own text, whatever draws its body: Main's arrival line names a Report by its first line. */
+  /** The Report's own text, whatever draws its body: a card's head names a Report by its first line. */
   readonly reportText?: string | undefined;
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
@@ -276,7 +276,8 @@ function reportRow(entry: Entry, role: string): Row {
 }
 
 /** A group of one Ticket's consecutive Reports. Its state is its last Report's, kept as it was: a later Report never
- * rewrites what an earlier run ended as. */
+ * rewrites what an earlier run ended as. Its key is its first Report's, so an expansion and a scroll anchor name the run
+ * by where it started: reading older history back into Main can move that start, and the run is then a new row. */
 function groupRow(reports: readonly Row[], continued: boolean): Row {
   const first = reports[0] as Row;
   const last = reports.at(-1) as Row;

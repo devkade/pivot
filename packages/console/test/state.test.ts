@@ -994,6 +994,21 @@ test("a row opened by hand stays open across views, and putting it back drops th
   assert.equal(store.state.rowOverrides.has("ticket:T1:r1"), false);
 });
 
+test("a Report's group is opened, never toggled shut, when two transcripts of Main ask for it", () => {
+  // Main's tab and Main's sidebar can both be on screen, and both run the pass that opens the group a Report is in.
+  const { actions, store } = harness();
+  actions.openRow(MAIN, "r1");
+  assert.equal(store.state.rowOverrides.get("main:r1"), "lines");
+  actions.openRow(MAIN, "r1");
+  assert.equal(store.state.rowOverrides.get("main:r1"), "lines", "the second ask leaves the group open");
+  // A click still shuts it, and a card left at its own default keeps no override.
+  actions.toggleRow(MAIN, "r1", "main", "report-group");
+  assert.equal(store.state.rowOverrides.has("main:r1"), false, "a group's default is shut, so shutting it is the default");
+  actions.openRow(MAIN, "r2");
+  actions.toggleRow(MAIN, "r2", "main", "report-group");
+  assert.equal(store.state.rowOverrides.has("main:r2"), false, "a click on an opened card shuts it, back to its default");
+});
+
 test("the settings page leaves the view it covers exactly as it was, and the theme is kept for the next visit", () => {
   const { actions, store, stored, topics } = harness();
   actions.open(ticket("T1"));
