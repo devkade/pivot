@@ -170,6 +170,8 @@ export interface Ticket {
   readonly displayId?: string;
   readonly title?: string;
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's thinking-level override for this Ticket, as `TicketView.thinkingLevel`; absent when it follows the Executor's own. */
+  readonly thinkingLevel?: string;
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
