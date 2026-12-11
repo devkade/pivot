@@ -37,7 +37,7 @@ interface DrawOptions {
 
 /** Builds the rows with `buildRows` and draws them with the real `RowList`, exactly as the conversation does. */
 function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: readonly Row[]; root: Fake } {
-  const built = buildRows(entries, { role: options.role ?? "main" });
+  const built = buildRows(entries, { role: options.role ?? "main", groups: true });
   const root = drawTree(
     createElement(transcript.RowList, {
       rows: built.rows,
