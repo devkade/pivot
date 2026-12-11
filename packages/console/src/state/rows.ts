@@ -324,6 +324,9 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   // alone decides, with no time window to explain a boundary.
   let reports: Row[] = [];
   const reported = new Set<string>();
+  // Every accepted Report already drawn, by its Ticket and its place in that Ticket's count. A Report read again under a
+  // second entry is drawn once wherever the two reads fall, so no card's count names a Report the page drew in another.
+  const drawn = new Set<string>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
@@ -354,9 +357,13 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
       // never a continuation of the run that ended.
       const ended = reports.at(-1)?.reportState;
       if (reports.some((each) => each.reportTicketId !== report.ticketId) || (ended !== undefined && isResult(ended))) flushReports();
-      // A Report delivered twice (the same accepted Report, read again) is drawn once.
-      const twice = item.reportSeq !== undefined && reports.some((each) => each.reportSeq === item.reportSeq);
-      if (!twice) reports.push(item);
+      // A Report delivered twice (the same accepted Report, read again) is drawn once. Its place in its Ticket's count is
+      // the whole of its identity, and that place outlives the group: a second read after any other entry is the same
+      // Report, not a new card with a count of its own.
+      const identity = item.reportSeq === undefined ? undefined : `${report.ticketId}#${item.reportSeq}`;
+      if (identity !== undefined && drawn.has(identity)) continue;
+      if (identity !== undefined) drawn.add(identity);
+      reports.push(item);
       continue;
     }
     flushReports();
