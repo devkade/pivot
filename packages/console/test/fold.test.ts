@@ -99,9 +99,15 @@ test("a Report from a core with no structured fields keeps its own row and ends 
   assert.match(rows[1]?.reportBody ?? "", /Write-up: done/);
 });
 
-test("a Report the core delivered twice is drawn once, and a Report with no Ticket is its own row", () => {
-  const rows = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r1-again", "A", "progress", 1), reportOf("r2", "A", "progress", 2)]);
-  assert.deepEqual(groupOf(rows).reports.map((item) => item.id), ["r1", "r2"], "the same place in the count is one Report");
+test("a Report the core delivered twice is drawn once, wherever the two reads fall", () => {
+  const twice = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r1-again", "A", "progress", 1), reportOf("r2", "A", "progress", 2)]);
+  assert.deepEqual(groupOf(twice).reports.map((item) => item.id), ["r1", "r2"], "the same place in the count is one Report");
+  // A second read after anything else is still the same Report: its place in the count is the whole of its identity, so
+  // it cannot be drawn again in a card of its own with a count of one.
+  const afterAnswer = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "answer", at: 1_500, kind: "assistant", text: "on it" }), reportOf("r1-again", "A", "progress", 1)]);
+  assert.deepEqual(afterAnswer.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1"], "a read after Main's own answer is not a second card");
+  const afterEnd = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "ready", 2), reportOf("r1-again", "A", "progress", 1)]);
+  assert.deepEqual(afterEnd.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1", "r2"], "nor is one after the run it ended");
   const unnamed = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "loose", kind: "report", report: { state: "progress", text: "no ticket", seq: 1 } })]);
   assert.deepEqual(unnamed.map((row) => row.kind), ["report-group", "report"], "a Report that names no Ticket cannot join one");
 });
