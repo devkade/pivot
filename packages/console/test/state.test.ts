@@ -2333,3 +2333,23 @@ test("a write's answer and a read's answer keep the newest snapshot, whichever l
   await read;
   assert.deepEqual(Object.keys(store.state.inbox.marks), ["T1"], "the older read does not erase the write's mark");
 });
+
+test("an answer that is older than the marks still clears a failed Inbox read", async () => {
+  const pending: ((answer: Answer) => void)[] = [];
+  let fail = true;
+  const route: Route = (call) => {
+    if (call.path !== "/api/inbox") return undefined;
+    return fail ? { status: 500, body: {} } : new Promise<Answer>((resolve) => pending.push(resolve));
+  };
+  const { actions, store } = harness(route);
+  await actions.refreshInbox();
+  assert.equal(store.state.inboxRead.failed, true, "a refused read says so");
+  // The marks the page holds came from a later moment on the host than the answer now arriving.
+  store.state.inbox = { marks: { T1: { seen: null, handled: null, aside: [] } }, asOf: 2_000 };
+  fail = false;
+  const read = actions.refreshInbox();
+  pending[0]!({ status: 200, body: { marks: {}, asOf: 1_000 } });
+  await read;
+  assert.equal(store.state.inboxRead.failed, false, "the host answered, so the read did not fail");
+  assert.deepEqual(Object.keys(store.state.inbox.marks), ["T1"], "and the older answer still does not roll the marks back");
+});
