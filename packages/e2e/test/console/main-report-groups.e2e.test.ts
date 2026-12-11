@@ -74,12 +74,11 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await head.getAttribute("aria-expanded"), "false", "a group starts shut");
       assert.equal(await groups.first().locator(".report-item").count(), 0, "a shut group draws none of its Reports");
       // The question is outside the fold: what is being asked, and the way into the Report that asked it.
-      const questionCard = groups.filter({ has: page.locator(".report-pointer") });
-      const pointer = questionCard.locator(".report-pointer");
+      const pointer = groups.nth(1).locator(".report-pointer");
       assert.equal(await pointer.getAttribute("data-pointer"), "waiting", "the Ticket still lists the question open");
       assert.match((await pointer.textContent()) ?? "", /답변 대기/);
       assert.match((await pointer.textContent()) ?? "", /호환성 안내 문구/, "the question itself, not only that there is one");
-      assert.equal(await questionCard.locator(".report-item").count(), 0, "and its Report is still behind the fold");
+      assert.equal(await groups.nth(1).locator(".report-item").count(), 0, "and its Report is still behind the fold");
       assert.match((await groups.nth(1).locator(".report-group-head").textContent()) ?? "", /계속/, "the run after Main's own steps is a resumption");
       // A question a Report carried before Interviews existed still points at it, from a shut card.
       const stored = groups.nth(2).locator(".report-pointer");
