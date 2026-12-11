@@ -35,7 +35,9 @@ test("a changed test file runs itself and the tests that import it, not its pack
   // commits deleted, and a test naming a deleted file fails for a reason that has nothing to do with selection.
   assert.deepEqual(selected("scripts/checked-tree.test.ts"), ["scripts/checked-tree.test.ts"]);
   const own = selected("scripts/checked-tree.ts");
-  assert.deepEqual(own, ["scripts/checked-tree.test.ts"], "one script's own test, not the whole scripts area");
+  // Two tests reach it by path: its own, and the push hook's, whose fixture copies the script into the repository it
+  // pushes from. Still far from the whole scripts area, which is the property this holds.
+  assert.deepEqual(own, ["scripts/checked-tree.test.ts", "scripts/pre-push.test.ts"], "a script's own tests, not the whole scripts area");
   assert.ok(unitFilesFor(["scripts/checked-tree.ts"], all, unitAreas(root)).length > own.length, "the package rule runs the whole area");
 });
 
