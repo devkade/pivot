@@ -9,6 +9,10 @@ Read only the matching file beside this SKILL.md: `code.md`, `research.md`, `pro
 
 Each template is a six-section content checklist: conclusion → request/scope → approach/design → changes/findings → verification → remaining. Map it to the named fields, not literal headings in `text`. The console still renders parts in its fixed order. Omit sections with nothing to say; do not leave empty placeholders. Include `changed` for code even when no files changed. `evidence` is top-level, not inside `parts`.
 
+## Options without preview cards
+
+Do not attach `preview` pictures to question/interview options or `next` options. Option content is just a label, a one-line predicted result and a recommendation when useful. Retain schema-required keys, but do not add visual preview cards. This applies to every Report, including questions sent before ready.
+
 ## Ordinary tables
 
 Use Markdown in `how`, or in `text` only when it preserves a short standalone conclusion. Do not spend the single picture on an ordinary table Markdown already renders. This supersedes older general advice about table pictures for plans/check matrices.
