@@ -281,7 +281,7 @@ test("a Ticket's reports are one card headed by its short id, its title, its las
   const head = only(root, "report-group-head");
   assert.match(head.textContent, /T-11/, "the Ticket's short id, not its canonical key");
   assert.match(head.textContent, /Main 알림 사이드바 표시/, "its title, not the Report's prose");
-  assert.match(head.textContent, /Progress/, "the state of the last Report");
+  assert.match(head.textContent, /진행/, "the state of the last Report");
   assert.match(head.textContent, /2건/);
   assert.match(head.textContent, /열기/, "the line says what pressing it does");
   assert.equal(head.getAttribute("aria-expanded"), "false", "a group starts shut");
@@ -307,7 +307,7 @@ test("a group opens to its Reports in order, each with its own state, body and l
   assert.deepEqual(links.map((link) => link.textContent), ["T1 / Report #2 \u2197"], "a result keeps its way into its document; an interim body is read here");
   for (const link of links) link.click();
   assert.deepEqual(opened, ["T1#2"]);
-  assert.match(only(root, "report-group-head").textContent, /Ready/, "the head says where the run last stood, not what was opened");
+  assert.match(only(root, "report-group-head").textContent, /완료/, "the head says where the run last stood, not what was opened");
 });
 
 test("the second group of one Ticket says it is a resumption, and a finished run's group is never rewritten", () => {
@@ -319,10 +319,10 @@ test("the second group of one Ticket says it is a resumption, and a finished run
   const { root } = draw(entries);
   const heads = tagged(root, "report-group-head");
   assert.equal(heads.length, 2);
-  assert.match(heads[0]?.textContent ?? "", /Blocked/, "the earlier run keeps the state it ended at");
+  assert.match(heads[0]?.textContent ?? "", /승인 대기/, "the earlier run keeps the state it ended at");
   assert.doesNotMatch(heads[0]?.textContent ?? "", /계속/);
   assert.match(heads[1]?.textContent ?? "", /계속/, "the run after the person's message is a resumption");
-  assert.match(heads[1]?.textContent ?? "", /Ready/);
+  assert.match(heads[1]?.textContent ?? "", /완료/);
 });
 
 test("a question is drawn outside the fold, in amber while it waits and as answered once it does not", () => {
@@ -363,7 +363,7 @@ test("a note is marked as one and a failure keeps its loud chip, inside the grou
   assert.equal(tagged(note as Fake, "report-item-more").length, 0, "a note's body is not behind a second click");
   const heads = tagged(root, "report-group-head");
   assert.match(heads[0]?.textContent ?? "", /실패/, "a failed Report ended its run, so the head says so");
-  assert.match(heads[1]?.textContent ?? "", /Progress/, "the run after it carries on as a resumption");
+  assert.match(heads[1]?.textContent ?? "", /진행/, "the run after it carries on as a resumption");
   assert.match(heads[1]?.textContent ?? "", /계속/);
 });
 
@@ -398,7 +398,7 @@ test("a Report from a core that sent no structured fields is still its own card,
   const row = only(root, "report");
   assert.equal(tagged(root, "report-group").length, 0, "it names no Ticket this page can group");
   assert.equal(tagged(root, "report-ref").length, 0, "and no place in a count to open");
-  assert.equal(only(row, "chip").textContent, "Progress", "its state is the one Main's own header line named");
+  assert.equal(only(row, "chip").textContent, "진행", "its state is the one Main's own header line named");
   assert.equal(only(row, "report-text").textContent, "Write-up: done", "and its body is what follows that line");
 });
 
@@ -408,7 +408,7 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   const { root } = draw([ready, failed]);
   const reports = tagged(root, "report");
   assert.equal(reports.length, 2, "a report is its own row at every level");
-  assert.equal(only(reports[0]!, "chip").textContent, "Ready");
+  assert.equal(only(reports[0]!, "chip").textContent, "완료");
   assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
   assert.equal(classes(reports[1]!.className).includes("report-failed"), true);
   assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
@@ -427,7 +427,7 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "pnpm test: 3 pass" } });
   const { root } = draw([report]);
   const row = only(root, "report");
-  assert.equal(only(row, "chip").textContent, "Ready");
+  assert.equal(only(row, "chip").textContent, "완료");
   const body = only(row, "report-text");
   assert.deepEqual(
     body.children.map((child) => child.tagName.toLowerCase()),

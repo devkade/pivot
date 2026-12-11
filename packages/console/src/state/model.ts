@@ -36,6 +36,15 @@ export function reportBody(text: unknown): string {
   return match === null ? raw : raw.slice(match[0].length);
 }
 
+/** What a Report's state is called where a person reads it: Main's card, its Reports and a Report's own document. A
+ * Ticket's status keeps its own words (`stateLabel`), which name how the work stands rather than how a Report ended. */
+const REPORT_STATE_WORDS: Readonly<Record<string, string>> = {
+  progress: "진행", ready: "완료", blocked: "승인 대기", attention: "확인 필요", idle: "대기", failed: "실패", dropped: "중단", faulted: "오류",
+};
+
+/** A Report's state in one word, in the language the rest of the console is written in; an unfamiliar state as itself. */
+export const reportStateWord = (state: string): string => REPORT_STATE_WORDS[state] ?? state;
+
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> = {

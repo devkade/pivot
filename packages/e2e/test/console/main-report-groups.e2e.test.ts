@@ -68,7 +68,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       const line = (await head.textContent()) ?? "";
       assert.match(line, /T-1/, "the Ticket's id");
       assert.match(line, /0\.4\.0 릴리스 준비/, "its title");
-      assert.match(line, /Ready/, "the state of the last Report in the run");
+      assert.match(line, /완료/, "the state of the last Report in the run");
       assert.match(line, /3건/);
       assert.match(line, /열기/);
       assert.equal(await head.getAttribute("aria-expanded"), "false", "a group starts shut");
@@ -92,7 +92,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await head.getAttribute("aria-expanded"), "true");
       assert.deepEqual(await groups.first().locator(".report-item").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-seq"))), ["1", "2", "3"], "oldest first, each with its place in the count");
       assert.doesNotMatch((await head.textContent()) ?? "", /열기$/, "the line now offers the fold it just made");
-      assert.match((await head.textContent()) ?? "", /Ready/, "the head keeps the state its run ended at, opened or not");
+      assert.match((await head.textContent()) ?? "", /완료/, "the head keeps the state its run ended at, opened or not");
       assert.equal(await groups.first().locator(".report-item.report-ready").count(), 1, "a finished Report keeps its own tone inside the run");
       assert.equal(await groups.first().locator(".report-item.report-note").count(), 0);
       assert.equal(await groups.first().locator(".report-ref").count(), 1, "only the finished Report links to its own document");
