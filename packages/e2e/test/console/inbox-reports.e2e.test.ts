@@ -214,11 +214,13 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     await page.goto(`${fixture.url}#/report/T1/1`);
     await doc.locator('.report-body').waitFor();
 
-    // 'Main 대화로' shows the arrival in Main; non-progress documents remain available.
+    // 'Main 대화로' shows the Report in Main, where the card that holds it opens; the transcript is drawn twice at a
+    // desktop (Main's centre tab and Main's sidebar), so the picture is counted where it is being read.
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
     const focused = page.locator('.conv[data-view="main"] .report-group[data-report-ticket="T1"] [data-report-focus]');
     await focused.waitFor();
-    assert.equal(await page.locator('.conv[data-view="main"] .report-group[data-report-ticket="T1"] .report-picture').count(), 1, "the group opened itself to show the Report it was asked for");
+    const centre = page.locator('.center .conv[data-view="main"]');
+    assert.equal(await centre.locator('.report-group[data-report-ticket="T1"] .report-picture').count(), 1, "the group opened itself to show the Report it was asked for");
     assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 1, "the final Report document remains available on Main navigation");
     assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "main", "Main is now the selected centre tab");
 

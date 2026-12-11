@@ -482,7 +482,7 @@
 /* One Report inside its run: its own state rule, and the violet edge a note has always had in this console. */
 .report-item { border-left: 2px solid var(--hair); }
 .report-item.report-ready { border-left-color: var(--ok); }
-.report-item.report-failed, .report-item.report-attention { border-left-color: var(--error); }
-.report-item.report-blocked { border-left-color: var(--warn); }
+.report-item.report-failed { border-left-color: var(--error); }
+.report-item.report-attention, .report-item.report-blocked { border-left-color: var(--warn); }
 .report-item.report-note { border-left-color: var(--brand); }
 .report-item-more > summary { font: var(--fs-1) var(--mono); }
