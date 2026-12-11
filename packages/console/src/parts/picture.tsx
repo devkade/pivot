@@ -577,11 +577,14 @@ function openNonce(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Where the policy goes: the head where there is one, else after the doctype, which Chrome still honours. */
+/**
+ * Where the policy goes: after the doctype, so the document keeps its standards mode, and before every other byte of it.
+ * A `<meta>` policy covers only the markup that follows it, and searching for the document's own `<head>` can be fooled
+ * by a `<header>`, a comment that spells one, or a script placed before it — so nothing is inserted in the middle. The
+ * parser reads a leading `<meta>` into the head it makes for it, which is what makes the policy apply at all.
+ */
 function insertionPoint(html: string): number {
-  const head = /<head[^>]*>/i.exec(html);
-  if (head !== null) return head.index + head[0].length;
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
   return doctype === null ? 0 : doctype[0].length;
 }
 

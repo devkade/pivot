@@ -182,3 +182,21 @@ test("the policy lands inside the head, or after the doctype for a document with
   assert.ok(part.confinedDocument("<!doctype html><h1>bare</h1>").startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"'));
   assert.ok(part.confinedDocument("<h1>bare</h1>").startsWith('<meta http-equiv="Content-Security-Policy"'));
 });
+
+test("the policy leads every byte of a document, whatever it opens with", () => {
+  // A `<meta>` policy covers only what follows it, so it goes first: a script before the head, a `<header>` that looks
+  // like one, or a comment that spells one must all come after it (#421, review).
+  for (const document of [
+    "<!doctype html><script>window.ran = 1</script><html><head><title>t</title></head><body></body></html>",
+    '<!doctype html><html><body><header><h1>t</h1></header><script>window.ran = 1</script></body></html>',
+    "<!doctype html><!-- <head> --><html><body><script>window.ran = 1</script></body></html>",
+    "<script>window.ran = 1</script>",
+  ]) {
+    const confined = part.confinedDocument(document, "n0nce");
+    const policy = confined.indexOf('http-equiv="Content-Security-Policy"');
+    assert.ok(policy !== -1, `the policy is there: ${document}`);
+    assert.ok(policy < confined.indexOf("<script"), `the policy precedes every script: ${document}`);
+    assert.ok(policy < confined.indexOf("<header"), `and every header: ${document}`);
+    assert.ok(!/<!--[^>]*http-equiv/.test(confined.slice(0, policy)), "and is never sealed inside a comment");
+  }
+});
