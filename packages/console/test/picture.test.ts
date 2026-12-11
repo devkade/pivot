@@ -45,7 +45,7 @@ test("a structure is a graph: every node, an arrow per edge, and the edges named
   const svg = only(root, "picture-svg");
   for (const label of ["person", "core", "db"]) assert.match(svg.textContent, new RegExp(label));
   assert.match(svg.textContent, /asks/, "an edge keeps its label in the drawing");
-  const arrows = walk(svg).filter((node) => (node.tagName === "path" || node.tagName === "line") && String(node.getAttribute("marker-end") ?? "").includes("url(#"));
+  const arrows = walk(svg).filter((node) => node.tagName === "path" && String(node.getAttribute("markerEnd") ?? "").includes("url(#"));
   assert.equal(arrows.length, 2, "one arrow per edge, and no unconnected boxes");
   assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
 });
@@ -53,7 +53,8 @@ test("a structure is a graph: every node, an arrow per edge, and the edges named
 test("a graph draws a loop for an edge that returns to its own node", () => {
   const root = render({ type: "structure", nodes: [{ id: "worker", label: "worker" }], edges: [{ from: "worker", to: "worker", label: "retries" }] });
   const svg = only(root, "picture-svg");
-  assert.equal(walk(svg).filter((node) => node.tagName === "path").length, 1);
+  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
+  assert.equal(arrows.length, 1, "the loop is drawn as one arrow back to its own node");
   assert.match(svg.textContent, /retries/);
 });
 

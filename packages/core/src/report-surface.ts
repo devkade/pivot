@@ -196,7 +196,7 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   };
   if (parts?.how !== undefined) add({ id: "how", component: "How", text: { "@path": "/content/how" } });
   if (parts?.changed !== undefined) add({ id: "changed", component: "Changed", lines: { "@path": "/content/changed/lines" }, files: { "@path": "/content/changed/files" } });
-  if (parts !== undefined && pictureValue !== undefined) add({ id: "picture", component: "Picture", picture: { "@path": "/content/picture" } });
+  if (pictureValue !== undefined) add({ id: "picture", component: "Picture", picture: { "@path": "/content/picture" } });
   if (parts?.commands !== undefined) add({ id: "commands", component: "Commands", items: { "@path": "/content/commands" } });
   if (evidence !== null) add({ id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } });
   if (parts?.next !== undefined) add({ id: "next", component: "Next", question: { "@path": "/content/next/question" }, options: { "@path": "/content/next/options" } });

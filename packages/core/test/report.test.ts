@@ -257,7 +257,9 @@ test("a Report with explicit parts is refused when its surface cannot fit, then 
 test("a Report may carry an ordered body with several pictures, and never parts as well", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();
-  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+  // Each Report is past the progress interval: this test is about the body, not about the heartbeat rate.
+  let now = Date.now();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, now: () => (now += 180_000) }, async (pivot) => {
     const { core, messenger } = pivot;
     const trigger = await messenger.emit({ text: "body work", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "body work" });
@@ -309,6 +311,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
       ["Report", "Lead", "Prose", "Picture", "Picture", "Prose"],
       "two pictures and two prose blocks in the order the Executor wrote them",
     );
+    await withTimeout(main.whenCalls(1), "the one relayed body Report");
     assert.equal(main.calls.length, 1, "the refused Reports were never relayed");
   });
 });

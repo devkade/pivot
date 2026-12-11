@@ -83,7 +83,7 @@ const TOOL_PINS: Record<string, string> = {
   // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
   // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
   // earlier prefixes are untouched and the guidance is appended.
-  report: "51bbc866ecd4d14f52e25fe8da67673876c3a68bce708c31dd065ffb04cac6be",
+  report: "52175695cc0dc1507023eeeef8a2e94d28a8cc6b5db88a0012a999b0454b5776",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
