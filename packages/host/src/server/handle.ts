@@ -245,8 +245,12 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "inbox":
       return json(await need().read({ kind: "inbox" }));
 
-    case "inbox-write":
-      return json(await need().inbox(request.action));
+    case "inbox-write": {
+      const answer = await need().inbox(request.action);
+      // A page that asked for `?mark=1` takes only the mark its own write left, so a 확인함's answer no longer grows with
+      // the Inbox; every other caller, including an older page, still reads the whole map exactly as before.
+      return json(request.mark === true ? { mark: answer.changed?.mark ?? null, asOf: answer.asOf } : answer);
+    }
 
     case "tickets": {
       const { status, cursor, limit } = request;
