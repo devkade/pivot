@@ -41,9 +41,9 @@ test("every workspace with a test directory is a unit area, and the repository's
   for (const area of areas) assert.ok(area.files.length > 0, `${area.dir} has no test file`);
 });
 
-// The push hook runs this runner for a new branch (`.githooks/pre-push`), and from a linked worktree git hands it
-// GIT_DIR. The whole unit layer used to inherit it, so one fixture's `git init` rewrote the shared repository's config.
-test("run from a push hook in a linked worktree, the whole unit layer cannot reach the shared repository", (t) => {
+// A test runner reads the repository from a linked worktree, where git hands it GIT_DIR. The whole unit layer used to
+// inherit it, so one fixture's `git init` rewrote the shared repository's config.
+test("run from a hook in a linked worktree, the whole unit layer cannot reach the shared repository", (t) => {
   const fixture = hookFixture();
   t.after(fixture.remove);
   // Node flushes reporter files with fsync, which Linux rejects for /dev/null.

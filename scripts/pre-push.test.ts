@@ -50,7 +50,7 @@ function repository(t: TestContext) {
   };
   // The whole static run is stubbed: the whole-tree checks have no project to read here. Nothing the hook starts takes
   // the machine's test slot any more, so this fixture names no slot port.
-  writeFileSync(join(work, "package.json"), JSON.stringify({ private: true, type: "module", scripts: { "check:static": "echo static ran" } }));
+  writeFileSync(join(work, "package.json"), JSON.stringify({ private: true, type: "module", scripts: { "check:static": "echo static ran", test: "echo tests ran", "test:unit": "echo tests ran", "test:e2e": "echo tests ran" } }));
   // The commit hook reads the record this writes; copied so the commit below is the hook's real path, not a missing file.
   mkdirSync(join(work, "scripts"));
   copyFileSync(new URL("./checked-tree.ts", import.meta.url), join(work, "scripts", "checked-tree.ts"));
@@ -70,6 +70,7 @@ test("pre-push allows clean updates, new branches and deletions without rechecki
   const clean = repo.commit("contributor@local.example.com");
   const update = repo.push("main", "HEAD:refs/heads/topic");
   assert.equal(update.status, 0, update.stderr);
+  assert.match(update.stdout + update.stderr, /static ran/, "several refs at once still get one static run");
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), `${clean}\trefs/heads/topic`);
   const deletion = repo.push(":refs/heads/topic");
   assert.equal(deletion.status, 0, deletion.stderr);
@@ -110,8 +111,8 @@ for (const [role, suffix, ref] of [
   });
 }
 
-// The tests run in CI on the pull request's head, not at push: a narrow local re-run of the same selection only added
-// a wait in the machine's one test slot. This file is the rule, as `package.json`'s check:static is for the commit hook.
+// The tests run in CI on the pull request, not at push: a narrow local re-run of the same selection only added a wait in
+// the machine's one test slot. This file is the rule, as `package.json`'s check:static is for the commit hook.
 test("pre-push runs the static checks and no tests, so a branch whose tests are red still reaches CI", (t) => {
   const repo = repository(t);
   writeFileSync(join(repo.work, "sum.test.ts"), 'import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("red", () => assert.equal(1, 2));\n');
@@ -119,9 +120,10 @@ test("pre-push runs the static checks and no tests, so a branch whose tests are 
   const result = repo.push("HEAD:refs/heads/topic");
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout + result.stderr, /static ran/);
-  assert.doesNotMatch(result.stdout + result.stderr, /fail 1\b/);
+  // The fixture's test scripts are markers, so any path that starts a test run shows its name here.
+  assert.doesNotMatch(result.stdout + result.stderr, /tests ran|fail 1\b/);
   assert.equal(repo.git(["ls-remote", "origin", "refs/heads/topic"]), `${repo.git(["rev-parse", "HEAD"])}\trefs/heads/topic`);
-  assert.doesNotMatch(HOOK, /machine-slot|affected\.ts|test-unit\.ts/, "the push path starts no test run and waits in no slot");
+  assert.doesNotMatch(HOOK, /machine-slot|affected\.ts|test-unit\.ts|node --test|pnpm (?:run )?test|--test-shard/, "the push path starts no test run and waits in no slot");
 });
 
 test("pre-push checks the pushed head even when the destination already has the commit under another branch", (t) => {
