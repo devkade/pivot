@@ -8,7 +8,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - Console: a structure picture whose graph has a cycle draws every node instead of failing to render, because the layout no longer reads an empty level as a row (`picture.test.ts`, #480).
-- Console: Escape closes the full-window document viewer even after the reader has clicked into the document; the frame carries one script of the viewer's, named by a per-open nonce the document's own policy admits to nothing else (`report-picture.e2e.test.ts`, `picture.test.ts`, #421).
 - Console: an installed release says `릴리스 · 확인 안 함` in the update chip, instead of `최신` for a comparison release mode never makes (`update.test.ts`, #409).
 - Console: an Inbox answer that arrives after a newer one no longer puts handled Reports back into the waiting list or drops the read marks, since the snapshot the host stamped later is the one kept (`state.test.ts`, #405).
 - Console: in the All view an interleaved tool result stays with its own Ticket's call, and one Ticket's call can no longer be closed by another's result (`render.test.ts`, #396).
