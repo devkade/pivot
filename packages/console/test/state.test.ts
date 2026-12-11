@@ -164,6 +164,41 @@ test("a coalesced fast run or committed answer clears queued feedback, and a rel
   assert.equal(workingOf(store.state, MAIN), undefined, "a closed follow must not leave a live badge");
 });
 
+for (const status of [200, 503]) {
+  test(`opening idle preserves an unresolved send and its later ${status === 200 ? "acknowledgement" : "delivery error"}`, async () => {
+    let acknowledge!: (answer: Answer) => void;
+    const { store, actions, timers } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { acknowledge = resolve; }) : undefined);
+    const release = actions.watch(MAIN);
+    await setImmediate();
+    FakeEventSource.streams.open[0]!.onerror?.();
+    const view = ticket("T1");
+    store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+    actions.toggleTarget(view);
+    const sent = actions.send(view, "follow up");
+    const sending = store.state.conversations.get("main")?.working;
+    try {
+      timers.shift()!();
+      await setImmediate();
+      const idle = () => FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+      idle();
+      assert.equal(workingOf(store.state, MAIN)?.kind, "sending", "opening idle must not erase an unresolved delivery");
+      assert.equal(store.state.conversations.get("main")?.working, sending);
+      assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN);
+      acknowledge({ status, body: { message: "offline" } });
+      assert.equal(await sent, status === 200);
+      assert.equal(workingOf(store.state, MAIN)?.kind, status === 200 ? "waiting" : "error");
+      if (status === 503) assert.equal(workingOf(store.state, MAIN)?.name, "offline");
+      idle();
+      assert.equal(workingOf(store.state, MAIN)?.kind, status === 200 ? undefined : "error");
+      assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, status === 200 ? undefined : MAIN);
+    } finally {
+      acknowledge({ status: 200, body: {} });
+      await sent;
+      release();
+    }
+  });
+}
+
 test("reconnect idle clears a send acknowledged while history was reopening, and expires its origin feedback", async () => {
   let holdHistory = false;
   let history!: (answer: Answer) => void;
