@@ -89,6 +89,19 @@ if ! sh -c "$same_tree"; then
     printf 'pre-push: the working tree differs from the pushed commit (edited or untracked files), so its tests cannot run here. Commit, stash (-u) or ignore them and push again.\n' >&2
     exit 1
 fi
+# The same tree is not checked twice: a `check:changed` or `check:dev` against this base, or a full `check`, recorded
+# its pass for exactly these bytes in this worktree (scripts/checked-tree.ts), which is this run's selection or more.
+# Anything else (a different tree, a different or unknown base) runs as before.
+if git cat-file -e "$test_tip:scripts/checked-tree.ts" 2>/dev/null; then
+    if [ -n "$test_base" ]; then
+        target=$(git rev-parse --verify --quiet "$test_base^{commit}") || target=
+    else
+        target=all
+    fi
+    if [ -n "$target" ] && node scripts/checked-tree.ts --passed "$target" </dev/null; then
+        exit 0
+    fi
+fi
 if [ -n "$test_base" ]; then
     tests="node scripts/affected.ts --base $test_base"
 else

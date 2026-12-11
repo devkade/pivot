@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- A tree that already passed a check is not checked again. The pre-commit and pre-push hooks skip when the working tree's exact bytes passed a `check:changed`, a `check:dev` or a full `check` in that worktree, and a passing `check:dev` on the committed head satisfies the `check:changed` step a pull request asks for, so a session no longer queues for the machine's one test slot three times over the same tree. A different tree, a different or unknown base, or a `base:` pass made before the commit being pushed still runs the checks (`checked-tree.test.ts`, `pre-push.test.ts`).
+
 - Final Reports now have code, research, prototype, plan and ops templates in a bundled `report-templates` skill, discovered through the default skills entry and read only before the final Report. Each maps a short conclusion to design, changes, verification and remaining work; ordinary tables use short Markdown cells without consuming the picture slot, numeric comparisons prefer charts, and diagrams use structured objects rather than inline Markdown documents (`prompt-files.test.ts`, core and agent-skills `report-templates.test.ts`; Ticket-folder discovery/read test and local console examples at desktop and phone widths). Options in questions, Interviews and follow-ups use labels, one-line results and recommendations without preview cards. This is guidance, not a runtime format restriction.
 
 - Report guidance now asks Executors to mix short summaries with A2UI parts for design, file changes, verification and one supporting picture, rather than long Markdown tables. Follow-up previews are not extra body pictures (`prompt-files.test.ts`; local console fixture).
