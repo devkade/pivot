@@ -79,11 +79,14 @@ test("the page answers its shortcut keys from the first frame it draws", async (
   const page = await context.newPage();
   try {
     await page.addInitScript(() => {
-      const press = (): void => {
+      // One press, on the first mutation that shows the shell, and then nothing: a second press after the listener was
+      // attached would let a listener attached after paint pass this test too.
+      const observer = new MutationObserver(() => {
         if (document.querySelector("#app[data-shell] .conv-rows") === null) return;
+        observer.disconnect();
         document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", code: "Comma", ctrlKey: true, bubbles: true }));
-      };
-      new MutationObserver(press).observe(document, { childList: true, subtree: true });
+      });
+      observer.observe(document, { childList: true, subtree: true });
     });
     await page.goto(`${server.url}#/main`);
     await page.waitForSelector(".settings-page");
