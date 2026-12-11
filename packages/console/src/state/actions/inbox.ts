@@ -6,7 +6,7 @@
 import type { InboxMark, InboxMarks, InboxReportRef, View } from "../types.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
-import { installInbox, installMark, message, setError } from "./context.ts";
+import { installInbox, installMark, markStamp, message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
 import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
@@ -130,12 +130,16 @@ export function inboxActions(ctx: Context) {
       // The Report leaves the Inbox, its tab closes and the next place opens on the key press; the write follows, and a
       // write that fails puts the mark back and says why. Waiting for the round trip first is what made E feel slow.
       const before = state.inbox.marks[view.ticketId];
-      installMark(ctx, view.ticketId, handledLocally(ctx, view, ref), state.inbox.asOf);
+      const optimistic = handledLocally(ctx, view, ref);
+      // The mark is as new as this Ticket's newest answer, so a write that had already answered lands on top of it.
+      const asOf = markStamp(ctx, view.ticketId);
+      installMark(ctx, view.ticketId, optimistic, asOf);
       closeTab(ctx, view);
       openMainTab(ctx);
       announce(ctx, "확인함 · Main에 보내지 않았습니다");
       void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => {
-        if (!ok) installMark(ctx, view.ticketId, before, state.inbox.asOf);
+        // A newer answer about this Ticket is what the page shows now, so a captured older mark must not land over it.
+        if (!ok && state.inbox.marks[view.ticketId] === optimistic) installMark(ctx, view.ticketId, before, asOf);
       });
     },
 

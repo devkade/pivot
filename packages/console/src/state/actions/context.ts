@@ -72,30 +72,47 @@ export function createContext(deps: ActionDeps): Context {
 }
 
 /**
- * Installs one answer about the Inbox's marks. The host stamps every answer with its own clock (`asOf`), and the marks
+ * Puts one answer's marks in place, Ticket by Ticket. The host stamps every answer with its own clock, and the marks
  * live in one core, so a later stamp is later state: an answer that took longer to arrive than a newer one would
- * otherwise put back marks the person already changed - a handled Report waiting again (#405).
+ * otherwise put back marks the person already changed - a handled Report waiting again (#405). A write answers about one
+ * Ticket, so each Ticket keeps its own stamp: two writes whose answers arrive in reverse order both land, while an
+ * answer older than that Ticket's own newest one still changes nothing (#493).
  */
+function putMarks(ctx: Context, marks: Readonly<Record<string, InboxMark | undefined>>, tickets: readonly string[], asOf: number): void {
+  const stamp = { ...(ctx.state.inbox.stamp ?? {}) };
+  const next = { ...ctx.state.inbox.marks };
+  for (const ticketId of tickets) {
+    // A Ticket no answer named yet is as old as the last read that covered the Inbox, which `asOf` records.
+    if (asOf < (stamp[ticketId] ?? ctx.state.inbox.asOf)) continue;
+    stamp[ticketId] = asOf;
+    const mark = marks[ticketId];
+    if (mark === undefined) delete next[ticketId];
+    else next[ticketId] = mark;
+  }
+  ctx.state.inbox = { ...ctx.state.inbox, marks: next, stamp };
+}
+
+/** Installs one answer about the whole Inbox: every Ticket it lists, and one it no longer lists, is as of `asOf`. */
 export function installInbox(ctx: Context, answer: InboxMarks): void {
   // The host answered, so the read did not fail, whatever its stamp: only the marks themselves are the older ones.
   ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
-  if (answer.asOf >= ctx.state.inbox.asOf) ctx.state.inbox = answer;
+  const gone = Object.keys(ctx.state.inbox.marks).filter((ticketId) => !(ticketId in answer.marks));
+  // The read is what a Ticket with no answer of its own is now known by, and it never walks the whole map back in time.
+  ctx.state.inbox = { ...ctx.state.inbox, asOf: Math.max(ctx.state.inbox.asOf, answer.asOf) };
+  putMarks(ctx, answer.marks, [...Object.keys(answer.marks), ...gone], answer.asOf);
   ctx.store.emit("inbox-marks");
 }
 
-/**
- * One Ticket's mark from a write that answered with just that mark: the same stamp rule as a whole answer, so an older
- * answer still never overwrites newer marks.
- */
+/** One Ticket's mark from a write that answered with just that mark; its stamp orders this Ticket alone. */
 export function installMark(ctx: Context, ticketId: string, mark: InboxMark | undefined, asOf: number): void {
   ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
-  if (asOf >= ctx.state.inbox.asOf) {
-    const marks = { ...ctx.state.inbox.marks };
-    if (mark === undefined) delete marks[ticketId];
-    else marks[ticketId] = mark;
-    ctx.state.inbox = { marks, asOf };
-  }
+  putMarks(ctx, { [ticketId]: mark }, [ticketId], asOf);
   ctx.store.emit("inbox-marks");
+}
+
+/** The host's clock of the newest answer about one Ticket: its own stamp, or the whole read that covered it. */
+export function markStamp(ctx: Context, ticketId: string): number {
+  return ctx.state.inbox.stamp?.[ticketId] ?? ctx.state.inbox.asOf;
 }
 
 export const message = (error: unknown): string =>
