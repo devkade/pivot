@@ -18,9 +18,9 @@ export type DispositionState =
   // A person's `/clear`: Main's context started over instead of the Trigger reaching it (clear.ts).
   | { kind: "cleared" };
 
-// What one Trigger said about the message it replied to, as `ReplyTarget` carried it. `entryId` is a runtime entry id (the
-// id the console's rows carry), not a `SourceInstance` entry key: absent when the reply named none, and on rows written
-// before the field existed (no migration: absent reads as no entry named).
+// What one Trigger said about the message it replied to, as `ReplyTarget` carried it. `entryId` is the id of a stored entry
+// of Main's conversation (the integer before any `.` of a `ConversationEntry.id`), not a `SourceInstance` entry key: absent
+// when the reply named none, and on rows written before the field existed (no migration: absent reads as no entry named).
 export type ReplyState = { messageId: string; entryId?: number; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
 
 export type TriggerState = {

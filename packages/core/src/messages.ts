@@ -154,15 +154,15 @@ export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: s
 export const REPLY_TEXT_MAX = 300;
 
 // What a person replied to, quoted on one line: Main and the Executor read which message the reply points at without
-// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was. A target that names
-// its entry id (`ReplyTarget.entryId`) says it too, because that id is the one `read_entry` reads: a message the core
-// relayed has no triggerId in any Thread.
-export function replyOf(trigger: Trigger): string | undefined {
+// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was. `nameEntry` adds the
+// conversation entry id a `ReplyTarget.entryId` carries, which is the id `read_entry` reads: an Executor has no such tool,
+// so only Main's card asks for it.
+export function replyOf(trigger: Trigger, nameEntry = false): string | undefined {
   const reply = trigger.replyTo;
   if (reply === undefined) return undefined;
   const who = reply.author === undefined ? undefined : (reply.author.name ?? reply.author.id);
   const from = who === undefined ? (reply.fromPivot === true ? " from Pivot" : "") : ` from ${who}${reply.fromPivot === true ? " (Pivot's own message)" : ""}`;
-  const entry = reply.entryId === undefined ? "" : ` (entry ${reply.entryId})`;
+  const entry = nameEntry && reply.entryId !== undefined ? ` (conversation entry ${reply.entryId}, read it with read_entry)` : "";
   const head = `message ${triggerRefOf(trigger.source, reply.messageId)}${from}${entry}`;
   if (reply.text === undefined) return `${head} (its text could not be read)`;
   const flat = reply.text.replace(/\s+/g, " ").trim();
@@ -170,13 +170,11 @@ export function replyOf(trigger: Trigger): string | undefined {
   return `${head}: "${flat.length > REPLY_TEXT_MAX ? `${cutGrapheme(flat, REPLY_TEXT_MAX - 3)}...` : flat}"`;
 }
 
-// The trigger card's line for a reply. Only Main reads this line, so it carries the one thing only Main can do with the
-// entry id: read that entry whole. An Executor reads the same reply through `deliveryText`, and the hint would name a tool
-// it is not offered.
+// The trigger card's line for a reply. Only Main reads this line, so it names the conversation entry id the reply carries:
+// that is the id Main can read whole with `read_entry`, and an Executor's delivery of the same reply leaves it out.
 export function replyLine(trigger: Trigger): string | undefined {
-  const reply = replyOf(trigger);
-  if (reply === undefined) return undefined;
-  return `in reply to: ${reply}${trigger.replyTo?.entryId === undefined ? "" : " (read it with read_entry)"}`;
+  const reply = replyOf(trigger, true);
+  return reply === undefined ? undefined : `in reply to: ${reply}`;
 }
 
 // What Main adds to a delivery beside the person's words (`deliver`'s `context` and `pointsAt`). Both are optional, and a
