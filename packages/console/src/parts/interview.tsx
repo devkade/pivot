@@ -24,6 +24,25 @@ export const answerText = (entry: InterviewDraftEntry | undefined): string => {
 export function openQuestions(surface: Surface, open: ReadonlySet<string> | undefined, answered: ReadonlySet<string>): SurfaceComponent[] {
   return [...surface.components.values()].filter((component) => component.component === "Question" && !answered.has(asText(component.questionId)) && (open === undefined || open.has(asText(component.questionId))));
 }
+
+/** A question a Report asked, as its Interview surface holds it. */
+export interface AskedQuestion {
+  readonly id: string;
+  readonly text: string;
+  readonly blocking: boolean;
+}
+
+/** The questions a Report's Interview asked, in the order it asked them: what a folded group still has to say, and what
+ * its pointer card waits on. An unreadable surface asked nothing this page can name. */
+export function askedQuestions(messages: SurfaceMessages | undefined): readonly AskedQuestion[] {
+  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
+  if (surface === undefined) return [];
+  return [...surface.components.values()].flatMap((component) => {
+    if (component.component !== "Question") return [];
+    const id = asText(component.questionId);
+    return id === "" ? [] : [{ id, text: asText(resolve(surface, component.text)), blocking: component.blocking === true }];
+  });
+}
 interface InterviewContext {
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;

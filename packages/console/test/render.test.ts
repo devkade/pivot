@@ -27,6 +27,12 @@ interface DrawOptions {
   readonly role?: string;
   /** Draw every row at this level, as if each had been clicked to it. */
   readonly level?: "folded" | "lines";
+  /** The Ticket's open question ids, as the conversation reads them from the Ticket list. */
+  readonly openQuestions?: (ticketId: string | undefined) => readonly string[] | undefined;
+  readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
+  readonly onOpenReport?: (ticketId: string, seq: number) => void;
+  /** Who answers here, as the conversation passes it: Main in Main's view, the Ticket's Executor in its own. */
+  readonly speaker?: { readonly name: string; readonly kind: "you" | "main" | "executor" };
 }
 
 /** Builds the rows with `buildRows` and draws them with the real `RowList`, exactly as the conversation does. */
@@ -40,9 +46,12 @@ function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: rea
       onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
       cards: options.cards ?? new Map(),
       onCard: (id, open) => options.onCard?.(id, open),
-      openQuestions: () => undefined,
+      openQuestions: options.openQuestions ?? (() => undefined),
       answerInterview: async () => undefined,
       newAnswerId: () => "test-answer",
+      ...(options.ticketNames === undefined ? {} : { ticketNames: options.ticketNames }),
+      ...(options.onOpenReport === undefined ? {} : { onOpenReport: options.onOpenReport }),
+      ...(options.speaker === undefined ? {} : { speaker: options.speaker }),
     }),
   );
   return { rows: built.rows, root };
@@ -259,31 +268,117 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
-test("a Main report arrival uses its short work title and T-number, not report prose or the canonical key", () => {
+test("a Ticket's reports are one card headed by its short id, its title, its last state and its count", () => {
   const ticketId = "0123456789abcdef";
-  const built = buildRows([entry({ id: "10", kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "ready", text: "Work directly in /private/repository" } })], { role: "main" });
-  const root = drawTree(createElement(transcript.RowList, {
-    rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
-    openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
-    onOpenReport: () => {}, ticketNames: new Map([[ticketId, { displayId: "T-11", title: "Main 알림 사이드바 표시" }]]),
-  }));
-  assert.match(root.textContent, /T-11 Executor/);
-  assert.match(root.textContent, /Report 도착 · Main 알림 사이드바 표시/);
-  assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/);
+  const entries = [
+    entry({ id: "10", at: 10, kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "progress", text: "Work directly in /private/repository" } }),
+    entry({ id: "11", at: 11, kind: "report", text: "still going", report: { ticketId, seq: 2, state: "progress", text: "still going" } }),
+  ];
+  const { root } = draw(entries, { ticketNames: new Map([[ticketId, { displayId: "T-11", title: "Main 알림 사이드바 표시" }]]), onOpenReport: () => {} });
+  const head = only(root, "report-group-head");
+  assert.match(head.textContent, /T-11/, "the Ticket's short id, not its canonical key");
+  assert.match(head.textContent, /Main 알림 사이드바 표시/, "its title, not the Report's prose");
+  assert.match(head.textContent, /Progress/, "the state of the last Report");
+  assert.match(head.textContent, /2건/);
+  assert.match(head.textContent, /열기/, "the line says what pressing it does");
+  assert.equal(head.getAttribute("aria-expanded"), "false", "a group starts shut");
+  assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/, "shut, it holds nothing of the Reports");
+  assert.equal(tagged(root, "report-item").length, 0, "a shut group builds no body at all");
 });
 
-test("ordinary interim Reports stay in Main rather than a Report arrival", () => {
-  for (const state of ["progress", "idle", "blocked"]) {
-    const built = buildRows([entry({ id: state, kind: "report", report: { ticketId: "ticket", seq: 3, state, text: "Full interim body" } })]);
-    const root = drawTree(createElement(transcript.RowList, {
-      rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
-      openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
-      onOpenReport: () => {},
-    }));
-    assert.match(root.textContent, /Full interim body/);
-    assert.doesNotMatch(root.textContent, /Report 도착|Report #3/);
-    assert.equal(tagged(root, "report-open").length, 0);
-  }
+test("a group opens to its Reports in order, each with its own state, body and link to its document", () => {
+  const ticketId = "T1";
+  const opened: string[] = [];
+  const entries = [
+    entry({ id: "r1", kind: "report", report: { ticketId, seq: 1, state: "progress", text: "first step" } }),
+    entry({ id: "r2", kind: "report", report: { ticketId, seq: 2, state: "ready", text: "Write-up: done", evidence: "ran it" } }),
+  ];
+  const { root } = draw(entries, { level: "lines", ticketNames: new Map([[ticketId, { displayId: "T1", title: "A run" }]]), onOpenReport: (ticket, seq) => opened.push(`${ticket}#${seq}`) });
+  const items = tagged(root, "report-item");
+  assert.deepEqual(items.map((item) => item.getAttribute("data-row-key")), ["r1", "r2"], "oldest first, each keyed by its entry");
+  assert.match(items[1]?.textContent ?? "", /Write-up: done/, "a finished Report is read the moment the group is open");
+  assert.equal(tagged(items[0] as Fake, "report-item-more").length, 1, "a progress body waits one more click");
+  const links = tagged(root, "report-ref");
+  assert.deepEqual(links.map((link) => link.textContent), ["T1 / Report #1 \u2197", "T1 / Report #2 \u2197"], "every Report keeps its way into its document");
+  for (const link of links) link.click();
+  assert.deepEqual(opened, ["T1#1", "T1#2"]);
+  assert.match(only(root, "report-group-head").textContent, /Ready/, "the head says where the run last stood, not what was opened");
+});
+
+test("the second group of one Ticket says it is a resumption, and a finished run's group is never rewritten", () => {
+  const entries = [
+    entry({ id: "a1", at: 1, kind: "report", report: { ticketId: "T1", seq: 1, state: "blocked", text: "approve?" } }),
+    entry({ id: "person", at: 2, kind: "trigger", text: "go on" }),
+    entry({ id: "a2", at: 3, kind: "report", report: { ticketId: "T1", seq: 2, state: "ready", text: "done" } }),
+  ];
+  const { root } = draw(entries);
+  const heads = tagged(root, "report-group-head");
+  assert.equal(heads.length, 2);
+  assert.match(heads[0]?.textContent ?? "", /Blocked/, "the earlier run keeps the state it ended at");
+  assert.doesNotMatch(heads[0]?.textContent ?? "", /계속/);
+  assert.match(heads[1]?.textContent ?? "", /계속/, "the run after the person's message is a resumption");
+  assert.match(heads[1]?.textContent ?? "", /Ready/);
+});
+
+test("a question is drawn outside the fold, in amber while it waits and as answered once it does not", () => {
+  const asked = (id: string, questionId: string) => entry({ id, kind: "report", report: { ticketId: "T1", seq: 1, state: "blocked", text: "which one?", interview: { messages: [
+    { version: "1.0", createSurface: { surfaceId: `interview:T1:1`, catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
+    { version: "1.0", updateComponents: { surfaceId: `interview:T1:1`, components: [
+      { id: "root", component: "Interview", children: ["q1"] },
+      { id: "q1", component: "Question", questionId, kind: "text", text: "Which release?", blocking: true },
+    ] } },
+    { version: "1.0", updateDataModel: { surfaceId: `interview:T1:1`, path: "/", value: {} } },
+  ] } } });
+  const waiting = draw([asked("q", "q1")], { openQuestions: () => ["q1"] });
+  const pointer = only(waiting.root, "report-pointer");
+  assert.equal(pointer.getAttribute("data-pointer"), "waiting");
+  assert.match(pointer.textContent, /답변 대기/);
+  assert.match(pointer.textContent, /Which release?/, "a shut group still says what is being asked");
+  assert.equal(tagged(waiting.root, "report-item").length, 0, "and its body is still behind the fold");
+
+  const answered = only(draw([asked("q", "q1")], { openQuestions: () => [] }).root, "report-pointer");
+  assert.equal(answered.getAttribute("data-pointer"), "closed");
+  assert.match(answered.textContent, /답함/);
+
+  const unknown = only(draw([asked("q", "q1")], { openQuestions: () => undefined }).root, "report-pointer");
+  assert.equal(unknown.getAttribute("data-pointer"), "unknown", "a Ticket the page holds no record of is not decided either way");
+  assert.match(unknown.textContent, /질문 상태 미확인/);
+});
+
+test("a note is marked as one and a failure keeps its loud chip, inside the group", () => {
+  const { root } = draw([
+    entry({ id: "n", kind: "report", report: { ticketId: "T1", seq: 1, state: "progress", text: "news", note: true } }),
+    entry({ id: "f", kind: "report", report: { ticketId: "T1", seq: 2, state: "failed", text: "it broke" } }),
+    entry({ id: "p", kind: "report", report: { ticketId: "T1", seq: 3, state: "progress", text: "carrying on" } }),
+  ], { level: "lines" });
+  const [note, failed, plain] = tagged(root, "report-item");
+  assert.equal(classes(note?.className ?? "").includes("report-note"), true);
+  assert.equal(classes(plain?.className ?? "").includes("report-note"), false, "no mark is inferred for an unmarked progress Report");
+  assert.equal(tagged(failed as Fake, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
+  assert.equal(tagged(note as Fake, "report-item-more").length, 0, "a note's body is not behind a second click");
+  const heads = tagged(root, "report-group-head");
+  assert.match(heads[0]?.textContent ?? "", /실패/, "a failed Report ended its run, so the head says so");
+  assert.match(heads[1]?.textContent ?? "", /Progress/, "the run after it carries on as a resumption");
+  assert.match(heads[1]?.textContent ?? "", /계속/);
+});
+
+test("a person's turn and Main's are told apart by their own mark and colour", () => {
+  const { root } = draw([entry({ id: "1", kind: "trigger", text: "go" }), entry({ id: "2", kind: "assistant", text: "going" })], { speaker: { name: "Main", kind: "main" } });
+  const marks = tagged(root, "speaker-mark");
+  assert.deepEqual(marks.map((mark) => mark.textContent), ["나", "M"], "each turn is headed by its speaker's own character");
+  assert.equal(classes(marks[0]?.className ?? "").includes("speaker-you"), true);
+  assert.equal(classes(marks[1]?.className ?? "").includes("speaker-main"), true);
+  assert.deepEqual(tagged(root, "turn-who").map((who) => who.textContent), ["나", "Main"], "and names them where their name was");
+});
+
+test("a Report from a core that sent no structured fields is still its own card, with no link to a document it has no place in", () => {
+  const relay = "[report ticket t1] state: progress; reply in thread discord:1\nWrite-up: done";
+  const { root } = draw([entry({ id: "13", kind: "report", text: relay })]);
+  const row = only(root, "report");
+  assert.equal(tagged(root, "report-group").length, 0, "it names no Ticket this page can group");
+  assert.equal(tagged(root, "report-ref").length, 0, "and no place in a count to open");
+  assert.equal(only(row, "chip").textContent, "Progress", "its state is the one Main's own header line named");
+  assert.equal(only(row, "report-text").textContent, "Write-up: done", "and its body is what follows that line");
 });
 
 test("a report is never folded, and a failed one carries the error tone", () => {
@@ -323,13 +418,13 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
 });
 
-test("a report with empty text shows nothing of Main's relay lines either", () => {
+test("an empty-body Report shows nothing of Main's relay lines either", () => {
   const relay = "[report ticket t1] state: progress; reply in thread discord:1\n\nstatus: working\ntitle: Fix the thing\nthreads: start discord:1";
-  const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "" } })]);
-  const row = only(root, "progress");
-  assert.equal(tagged(root, "report").length, 0, "progress never draws an arrival link into a Report tab");
-  assert.equal(only(row, "report-text").textContent.includes("status:"), false);
-  assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
+  const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "", ticketId: "T1", seq: 1 } })], { level: "lines" });
+  const item = only(root, "report-item");
+  assert.equal(item.textContent.includes("status:"), false);
+  assert.equal(item.textContent.includes("threads:"), false);
+  assert.equal(tagged(item, "report-evidence").length, 0, "no evidence, no block");
 });
 
 test("the answer being written is an assistant row with its tag and a writing line, not a committed row", () => {
@@ -456,7 +551,7 @@ test("two Tickets with overlapping entry ids share one run without sharing a key
 
 test("a Report's picture is drawn under its summary, without hiding the summary when the picture is one this page cannot draw", () => {
   const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
-  const withPicture = draw([entry({ id: "r1", kind: "report", text: "summary line", report: { state: "ready", text: "summary line", ticketId: "T1", picture } })]).root;
+  const withPicture = draw([entry({ id: "r1", kind: "report", text: "summary line", report: { state: "ready", text: "summary line", ticketId: "T1", picture } })], { level: "lines" }).root;
   assert.match(withPicture.textContent, /summary line/);
   assert.equal(tagged(withPicture, "picture-table").length, 1);
   assert.match(withPicture.textContent, /build/);

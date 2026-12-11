@@ -94,6 +94,17 @@ export interface Row {
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
+  /**
+   * A group of consecutive Reports from one Ticket, oldest first: `kind: "report-group"`. Each item is a whole Report
+   * row, so a group's body draws the same Report its document does. A Ticket's report followed by anything else, or by
+   * another Ticket's report, is a new group (`rows.ts` builds them; the transcript draws them).
+   */
+  readonly reports?: readonly Row[];
+  /** On a group: this Ticket already reported earlier in the transcript, so this run is a resumption ("계속"). */
+  readonly reportContinued?: boolean | undefined;
+  /** A progress Report's own mark, kept with the row the group draws it in. */
+  readonly reportHeartbeat?: boolean | undefined;
+  readonly reportNote?: boolean | undefined;
 }
 
 export interface Rows {
@@ -223,28 +234,72 @@ function plainRow(entry: Entry, role: string): Row {
   const base = { kind, id: entry.id, key: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role };
   // `/clear`'s reset draws as a divider, like a model change does: what a person looks for where the context started over.
   if (kind === "reset") return { ...base, kind: "divider", text: CLEARED_DIVIDER };
-  if (kind !== "report") return base;
-  // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
-  if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  // Interim bodies stay in Main; a question keeps its Interview controls.
-  if (!isResult(entry.report.state) && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
-  const surface = entry.report.surface?.messages;
+  if (kind === "report") {
+    if (entry.report !== undefined) return reportRow(entry, role);
+    // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
+    return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  }
+  return base;
+}
+
+/**
+ * One structured Report as its own row, drawn inside its Ticket's group. Every field a Report carries is kept here: a
+ * group's body reuses the same card a Report's document does, so folding a report into a group can never lose one.
+ */
+function reportRow(entry: Entry, role: string): Row {
+  const report = entry.report as NonNullable<Entry["report"]>;
+  const surface = report.surface?.messages;
   return {
-    ...base,
-    reportState: entry.report.state,
+    kind: "report",
+    id: entry.id,
+    key: entry.id,
+    at: entry.at,
+    text: report.text,
+    tag: entry.tag,
+    role,
+    reportState: report.state,
+    ...(report.heartbeat === true ? { reportHeartbeat: true } : {}),
+    ...(report.note === true ? { reportNote: true } : {}),
     // The surface binds the Report's own lead, evidence and picture: copying them onto the row as well would carry the
     // Report twice. The plain fields stay for a row the surface cannot draw (a legacy Report, or a stored one that no
     // longer reads); the whole-surface fallback reads the bound lead and evidence for the rest.
     ...(surface === undefined
-      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
+      ? { reportBody: report.text, reportEvidence: report.evidence, reportPicture: report.picture, reportPictureUnreadable: report.pictureUnreadable }
       : { reportSurface: surface }),
-    reportSurfaceUnreadable: entry.report.surfaceUnreadable,
-    reportText: entry.report.text,
-    reportInterview: entry.report.interview?.messages,
-    reportTicketId: entry.report.ticketId,
-    reportSeq: entry.report.seq,
-    reportReceivedAt: entry.report.receivedAt,
+    reportSurfaceUnreadable: report.surfaceUnreadable,
+    reportText: report.text,
+    reportInterview: report.interview?.messages,
+    reportTicketId: report.ticketId,
+    reportSeq: report.seq,
+    reportReceivedAt: report.receivedAt,
   };
+}
+
+/** A group of one Ticket's consecutive Reports. Its state is its last Report's, kept as it was: a later Report never
+ * rewrites what an earlier run ended as. */
+function groupRow(reports: readonly Row[], continued: boolean): Row {
+  const first = reports[0] as Row;
+  const last = reports.at(-1) as Row;
+  return {
+    kind: "report-group",
+    id: first.id,
+    key: first.key,
+    at: last.at,
+    role: first.role,
+    tag: first.tag,
+    reportTicketId: first.reportTicketId,
+    reportState: last.reportState,
+    reportSeq: last.reportSeq,
+    reportReceivedAt: last.reportReceivedAt,
+    reports,
+    ...(continued ? { reportContinued: true } : {}),
+  };
+}
+
+/** The row whose subtree holds the entry `id`: the group a Report was folded into, or the row itself. A Report reached
+ * from the Inbox or a link is inside a shut group, so the card it names does not exist until that group is opened. */
+export function rowHolding(rows: readonly Row[], id: string): Row | undefined {
+  return rows.find((row) => row.id === id || row.reports?.some((report) => report.id === id) === true);
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({
@@ -254,26 +309,55 @@ const assistantRow = (entry: Entry, role: string): Row => ({
 
 /** `{ rows, working, runningRowId }`: every row carries what a fold needs (`role`, and on a run its `summary`), so the
  * drawing side never recomputes a count. `working` is true only while the conversation's newest step is a tool call
- * with no result yet: a run that ended is never drawn as running. */
-export function buildRows(entries: readonly Entry[], options: { readonly role?: string } = {}): Rows {
+ * with no result yet: a run that ended is never drawn as running. `groups` says whether one Ticket's consecutive Reports
+ * are folded into a run of their own: Main asks for it, a Ticket's own session and the All view draw each Report alone. */
+export function buildRows(entries: readonly Entry[], options: { readonly role?: string; readonly groups?: boolean } = {}): Rows {
   const roleOf = (entry: Entry): string => entry.role ?? options.role ?? "main";
+  const fold = options.groups ?? true;
   const rows: Row[] = [];
   const pairing: Pairing = { open: [], byCallId: new Map() };
   let run: Entry[] = [];
-  // Only assistant rows are compared, so a model or level change is marked once at the response that changed it,
-  // not re-derived from every intervening tool step.
+  // The group being collected, and every Ticket that has already reported once in this transcript (its next group is a
+  // resumption). Only consecutive Reports of one Ticket meet here: any other entry ends the group, so transcript order
+  // alone decides, with no time window to explain a boundary.
+  let reports: Row[] = [];
+  const reported = new Set<string>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
     if (row) rows.push(row);
     run = [];
   };
+  const flushReports = (): void => {
+    const first = reports[0];
+    if (first !== undefined) {
+      const ticketId = first.reportTicketId;
+      rows.push(groupRow(reports, ticketId !== undefined && reported.has(ticketId)));
+      if (ticketId !== undefined) reported.add(ticketId);
+    }
+    reports = [];
+  };
   for (const entry of entries) {
     if (STEP_KINDS.has(entry.kind)) {
+      // Main's own tools and thoughts end a Ticket's group: they are not part of that run.
+      flushReports();
       run.push(entry);
       continue;
     }
     flush();
+    const report = entry.kind === "report" ? entry.report : undefined;
+    if (report !== undefined && report.ticketId !== undefined && fold) {
+      const item = reportRow(entry, roleOf(entry));
+      // A finished run closes its group: a Report after a ready, failed or dropped one is a new run of the same Ticket,
+      // never a continuation of the run that ended.
+      const ended = reports.at(-1)?.reportState;
+      if (reports.some((each) => each.reportTicketId !== report.ticketId) || (ended !== undefined && isResult(ended))) flushReports();
+      // A Report delivered twice (the same accepted Report, read again) is drawn once.
+      const twice = item.reportSeq !== undefined && reports.some((each) => each.reportSeq === item.reportSeq);
+      if (!twice) reports.push(item);
+      continue;
+    }
+    flushReports();
     if (entry.kind !== "assistant") {
       rows.push(plainRow(entry, roleOf(entry)));
       continue;
@@ -285,6 +369,7 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     rows.push(assistantRow(entry, roleOf(entry)));
   }
   flush();
+  flushReports();
   return finish(rows);
 }
 

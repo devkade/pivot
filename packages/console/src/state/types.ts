@@ -131,6 +131,8 @@ export interface Entry {
   /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
   readonly report?: {
     readonly heartbeat?: boolean;
+    /** The news form of a progress Report; absent on an entry written before the core served it. */
+    readonly note?: boolean;
     readonly state: string;
     readonly text: string;
     readonly evidence?: string;

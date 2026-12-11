@@ -120,8 +120,11 @@ for (const { viewport, name } of viewports) {
       const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        const group = page.locator('.conv[data-view="main"] .report-group');
+        await group.locator('.report-pointer[data-pointer="waiting"]').waitFor();
+        assert.equal(await page.locator('.conv[data-view="main"] [data-interview-question="q1"]').count(), 0, "a shut group builds no body at all");
+        await group.locator(".report-group-head").click();
         await page.waitForSelector('.conv[data-view="main"] [data-interview-question="q1"]', { state: "attached" });
-        assert.equal(await page.locator('.conv[data-view="main"] .report-open').count(), 0, "an interim question stays inline, not a Report arrival");
         if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
         await page.waitForSelector('.inbox-question-row[data-inbox-question="question:T1:q1"]');
         assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0);
