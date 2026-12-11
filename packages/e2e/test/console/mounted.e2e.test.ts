@@ -44,10 +44,49 @@ test("a 12 kB output's button expands the card it sits in, and is gone afterward
 
 test("the Models section shows the host's reason when its read is refused", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  // What this assertion cannot see by itself: whether Settings opened at all, whether the read went out, and what came
+  // back. A failure is kept with that evidence, so the next one names the stage instead of only timing out (#463).
+  const seen: string[] = [];
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (!url.pathname.startsWith("/api/models") && !url.pathname.startsWith("/api/agents")) return;
+    seen.push(`${response.status()} ${url.pathname}${url.search}`);
+  });
   try {
     await page.route(/\/api\/models$/, (route) => route.fulfill({ status: 400, contentType: "application/json", body: '{"error":"invalid_input","message":"conversation must be main or a Ticket id"}' }));
     await page.keyboard.press("Control+Comma");
-    await page.waitForSelector(".settings-page .settings-section .ext-error >> text=conversation must be main or a Ticket id");
+    try {
+      await page.waitForSelector(".settings-page .settings-section .ext-error >> text=conversation must be main or a Ticket id");
+    } catch (error) {
+      const drawn = await page.evaluate(() => ({
+        settings: document.querySelector(".settings-page") !== null,
+        models: document.querySelector("#settings-models")?.parentElement?.textContent?.slice(0, 400) ?? null,
+        focused: document.activeElement?.tagName ?? null,
+      }));
+      throw new Error(`the refusal reason did not show: ${JSON.stringify({ ...drawn, seen })}`, { cause: error });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("the page answers its shortcut keys from the first frame it draws", async () => {
+  // The moment the shell is in the document is the first moment a person can press a key on it. A listener attached after
+  // paint leaves a window in which the key is lost, which is what an intermittent failure of the shortcut tests looked
+  // like under load (#463). The key is pressed from the mutation that first draws the shell, in the same task, so only a
+  // listener that already exists can hear it.
+  const context = await browser.newContext({ viewport: DESKTOP });
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const press = (): void => {
+        if (document.querySelector("#app[data-shell] .conv-rows") === null) return;
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", code: "Comma", ctrlKey: true, bubbles: true }));
+      };
+      new MutationObserver(press).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(`${server.url}#/main`);
+    await page.waitForSelector(".settings-page");
   } finally {
     await context.close();
   }
