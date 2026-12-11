@@ -25,7 +25,7 @@ export type Request =
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
   | { readonly kind: "inbox" }
-  | { readonly kind: "inbox-write"; readonly action: InboxAction }
+  | { readonly kind: "inbox-write"; readonly action: InboxAction; readonly mark?: boolean }
   | { readonly kind: "ticket"; readonly ticketId: string }
   // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
   | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
@@ -327,15 +327,17 @@ export function parseRequest(raw: RawRequest): Parsed {
       const report = reportRefField(body);
       // The regex above allows only these six verbs.
       const verb = inbox[2]! as "seen" | "handle" | "unhandle" | "unread" | "aside" | "unaside";
-      if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) } };
+      // `?mark=1` asks for the one mark this write leaves; a page that does not ask still gets the whole Inbox.
+      const single = query.get("mark") === "1" ? { mark: true as const } : {};
+      if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) }, ...single };
       if (verb === "handle") {
         const how = body.how ?? "explicit";
         if (how !== "read" && how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "read", "explicit" or "reply"');
-        return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) } };
+        return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) }, ...single };
       }
-      if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId } };
+      if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId }, ...single };
       const questionId = textField(body, "questionId", BOUNDS.id);
-      return { kind: "inbox-write", action: { kind: verb, ticketId, questionId } };
+      return { kind: "inbox-write", action: { kind: verb, ticketId, questionId }, ...single };
     }
     const entry = /^\/api\/entries\/([^/]+)$/.exec(path);
     if (method === "POST" && entry) {

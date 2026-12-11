@@ -492,6 +492,16 @@ export interface InboxMarks {
 }
 
 /**
+/**
+ * One write's answer: the whole Inbox, exactly as every write answered before, plus the one mark this write left (null
+ * when it changed nothing). A page that only needs to know what its own write did takes `changed` and never reads the
+ * whole map, so the answer to a 확인함 does not grow with the Inbox.
+ */
+export interface InboxWriteResult extends InboxMarks {
+  readonly changed: { readonly ticketId: TicketId; readonly mark: InboxMark } | null;
+}
+
+/**
  * One write to the Inbox. `seen` opens a final Report without handling it; `handle` is the person's own
  * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
  * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
@@ -964,7 +974,7 @@ export interface Core {
    *
    * @slice S12
    */
-  inbox(action: InboxAction): Promise<InboxMarks>;
+  inbox(action: InboxAction): Promise<InboxWriteResult>;
 
   /**
    * Compacts one conversation now (Main by default), through Durable's own compaction task, so Main's summary is still the
