@@ -5,6 +5,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- Console letter and digit shortcuts now accept their physical key with Korean input selected, while still accepting the Latin letter on layouts such as Dvorak. Editing scopes, composition and modifier guards are unchanged; help keeps Latin labels (`layout-shortcuts.test.ts`, `shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
+
 ### Added
 
 - A person can start Main's session over with `/clear` in Main's composer (or a Thread, or `POST /api/clear`), instead of

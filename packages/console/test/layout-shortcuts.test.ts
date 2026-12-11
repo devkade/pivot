@@ -5,7 +5,7 @@ import { matchesShortcut, pageShortcut, type KeyEvent } from "../src/state/short
 const cases: readonly { id: string; event: KeyEvent; fallback: KeyEvent }[] = [
   { id: "handle-report", event: { key: "ㄷ", code: "KeyE" }, fallback: { key: "e", code: "KeyD" } },
   { id: "close-tab", event: { key: "ㅈ", code: "KeyW", ctrlKey: true }, fallback: { key: "w", code: "Comma", ctrlKey: true } },
-  { id: "fold-main", event: { key: "ㅡ", code: "KeyM", altKey: true }, fallback: { key: "m", code: "KeyM", altKey: true } },
+  { id: "fold-main", event: { key: "ㅡ", code: "KeyM", altKey: true }, fallback: { key: "m", code: "Semicolon", altKey: true } },
   { id: "palette", event: { key: "ㅏ", code: "KeyK", metaKey: true }, fallback: { key: "k", code: "KeyT", metaKey: true } },
   { id: "picture-fit", event: { key: "&", code: "Digit1" }, fallback: { key: "1", code: "Numpad1" } },
   { id: "picture-fit", event: { key: "à", code: "Digit0" }, fallback: { key: "0", code: "Numpad0" } },
