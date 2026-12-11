@@ -353,16 +353,18 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     const report = entry.kind === "report" ? entry.report : undefined;
     if (report !== undefined && report.ticketId !== undefined && fold) {
       const item = reportRow(entry, roleOf(entry));
+      // A Report delivered twice (the same accepted Report, read again) is drawn once. Its place in its Ticket's count is
+      // the whole of its identity, and that place outlives the group. It is settled before the group is read any further:
+      // a read that is dropped is not an entry that happened, so it can neither end the run it interrupts nor split it.
+      const identity = item.reportSeq === undefined ? undefined : `${report.ticketId}#${item.reportSeq}`;
+      if (identity !== undefined) {
+        if (drawn.has(identity)) continue;
+        drawn.add(identity);
+      }
       // A finished run closes its group: a Report after a ready, failed or dropped one is a new run of the same Ticket,
       // never a continuation of the run that ended.
       const ended = reports.at(-1)?.reportState;
       if (reports.some((each) => each.reportTicketId !== report.ticketId) || (ended !== undefined && isResult(ended))) flushReports();
-      // A Report delivered twice (the same accepted Report, read again) is drawn once. Its place in its Ticket's count is
-      // the whole of its identity, and that place outlives the group: a second read after any other entry is the same
-      // Report, not a new card with a count of its own.
-      const identity = item.reportSeq === undefined ? undefined : `${report.ticketId}#${item.reportSeq}`;
-      if (identity !== undefined && drawn.has(identity)) continue;
-      if (identity !== undefined) drawn.add(identity);
       reports.push(item);
       continue;
     }
