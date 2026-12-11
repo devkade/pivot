@@ -221,3 +221,62 @@ test("keyboard menu splits and merges, tabs navigate, splitter arrows resize, ph
     await page.waitForSelector(`${area}[data-layout="tabs"]`);
   } finally { await context.close(); }
 });
+
+test("the grab band stops at the lower rail's controls, which still click, and the line still drags", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 1440, height: 900 });
+  try {
+    await page.focus('.sidebar summary[aria-label="사이드바 배치"]');
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(`${area}[data-layout="split"]`);
+    const gutter = page.getByRole("separator", { name: "사이드바 높이", exact: true });
+    const button = page.locator(".sidebar .left-pane").last().locator('[role="tab"]').first();
+    const box = await button.boundingBox();
+    const band = await gutter.boundingBox();
+    assert.ok(box && band);
+    // The bug's shape: the band reaches down over the top of the lower rail's button. The pointer inside that strip of
+    // the button is still the button's, not the divider's.
+    assert.ok(box.y + 1 < band.y + band.height, `the band ends at ${band.y + band.height}px and the button starts at ${box.y}px, so the two do not meet`);
+    const x = box.x + box.width / 2;
+    const at = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      const tab = element?.closest('[role="tab"]');
+      return tab ? `tab:${tab.getAttribute("aria-label")}` : `${element?.tagName.toLowerCase()}:${element?.getAttribute("aria-label")}`;
+    }, { x, y: box.y + 1 });
+    assert.equal(at, `tab:${await button.getAttribute("aria-label")}`, "a click on the button's top edge lands on the divider instead");
+    // Pressing it there presses the button: the sidebar saves the view that button names, which the split left on the
+    // other one, so the press landed on the button; and the divider keeps its height.
+    const view = await button.evaluate((element) => element.classList.contains("left-inbox") ? "inbox" : "tickets");
+    const ratio = await gutter.getAttribute("aria-valuenow");
+    await page.mouse.click(x, box.y + 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem("pivot.left.view")), view, "the press on the button's top edge did not reach it");
+    assert.equal(await gutter.getAttribute("aria-valuenow"), ratio, "pressing a rail button moved the divider");
+    // The layout menu sits under the band too, and a press on its top edge opens it rather than grabbing the line.
+    const menu = page.locator('.sidebar .left-layout-menu summary[aria-label="사이드바 배치"]').last();
+    const menuBox = await menu.boundingBox();
+    assert.ok(menuBox);
+    await page.mouse.click(menuBox.x + menuBox.width / 2, menuBox.y + 1);
+    assert.equal(await menu.evaluate((element) => element.closest("details")?.hasAttribute("open")), true, "a click on the layout menu's top edge did not open it");
+    await page.mouse.click(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2);
+    assert.equal(await gutter.getAttribute("aria-valuenow"), ratio, "pressing the layout menu moved the divider");
+    // The line itself still grabs and drags from where it is drawn.
+    await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2 - 80, { steps: 8 });
+    await page.mouse.up();
+    assert.ok(Number(await gutter.getAttribute("aria-valuenow")) < Number(ratio ?? "50"), "dragging the line no longer shrinks the top pane");
+    // A phone keeps tabs in its drawer, so no band lies over a rail there and the same press still switches the view.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click(".drawer-left-toggle");
+    await page.waitForSelector("#phone-left .left-tab-row");
+    assert.equal(await page.locator("#phone-left .left-split-gutter").count(), 0);
+    const off = await page.locator('#phone-left .left-tab-row [role="tab"]').evaluateAll((tabs) => tabs.map((tab) => ({ label: tab.getAttribute("aria-label"), selected: tab.getAttribute("aria-selected") })).find((tab) => tab.selected === "false"));
+    assert.ok(off?.label);
+    const phoneTab = page.locator(`#phone-left .left-tab-row [aria-label="${off.label}"]`);
+    const phone = await phoneTab.boundingBox();
+    assert.ok(phone);
+    await page.mouse.click(phone.x + phone.width / 2, phone.y + 1);
+    assert.equal(await phoneTab.getAttribute("aria-selected"), "true", "a phone's rail button does not switch the view at its top edge");
+  } finally { await context.close(); }
+});
