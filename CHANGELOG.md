@@ -15,6 +15,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A Ticket's Reports, questions and progress notes are written in the language the person wrote the request in, read off
   their own message rather than the brief Main writes: a Korean request answered in English now comes back in Korean. Code,
   identifiers, commands, paths and quoted output stay as they are (`report-language.test.ts`).
+- Console: a Report's structure graph sits centred in its card instead of at the card's left edge with an empty band
+  beside it, so a wide screen no longer reads as a left-aligned drawing, and the loop an edge draws back to its own node
+  meets that node a pixel higher, on its vertical middle like every other arrow. A box's label and the arrows meeting it
+  already shared one point; the card and the loop were what was off. The drawing keeps its own width, so a phone card
+  draws it exactly as before (`picture.test.ts`, `report-picture.e2e.test.ts`).
 - E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
   Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
   status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),
