@@ -88,9 +88,13 @@ export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhig
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
 const choiceFields = { provider: str({ minLength: 1 }), model: str({ minLength: 1 }) };
 export const modelChoice = obj(choiceFields);
-// The Executor's choice may name a thinking level of its own, which then replaces the shared `models.thinkingLevel` for its
-// Tickets: a Ticket's own request and an Executor's own setting (`executors.builtin.thinking`) still outrank it.
-const executorChoice = obj({ ...choiceFields, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
+// The Executor's choice may name a thinking level of its own, which then replaces the shared `models.thinkingLevel` for
+// every Executor's Tickets: a Ticket's own request and an Executor's own setting (`executors.builtin.thinking`) still
+// outrank it.
+const executorChoice = obj({
+  ...choiceFields,
+  thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Thinking level for every Executor's Tickets, unless an Executor entry or a Ticket names one. Default: models.thinkingLevel." })),
+});
 // thinkingLevel is a tunable: omitted, it is "medium".
 export const modelsSchema = obj({ main: modelChoice, executor: executorChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 
@@ -98,7 +102,8 @@ export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;
 
 // The built-in Executor's settings (`.scratch/builtin-executor/issues/04`). `model` and `thinking` narrow the host's
-// `models.executor` and `models.thinkingLevel` for this Executor's Tickets; `skills` names the directories to load and
+// `models.executor.thinkingLevel` (itself `models.executor` and the shared level) for this Executor's Tickets; `skills`
+// names the directories to load and
 // the shared ones to allow; `extensions` adds Durable extensions by name; `images` turns downscaling in `read` off;
 // `codemode` is the experiment switch, off by default.
 const builtinExecutorSchema = obj({
