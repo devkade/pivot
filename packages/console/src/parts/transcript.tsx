@@ -495,11 +495,12 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, tick
       >
         <Chevron open={open} />
         <span className="group-mark flex-none" aria-hidden="true" />
+        {/* The kind leads the line, so a person scanning Main reads what a Report is before whose it is; the Ticket's alias
+            and then its title follow, as the rest of the console names a Ticket. */}
+        <KindChip kind={kind} />
         <span className="group-ticket flex-none font-semibold">{shown}</span>
         <span className="group-title min-w-0 flex-1 truncate text-ink phone:order-last phone:basis-full phone:whitespace-normal phone:[text-overflow:clip]">{title}</span>
         <span className="group-meta ml-auto flex flex-none items-baseline gap-2 text-mute">
-          <KindChip kind={kind} />
-          <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
           {row.reportContinued === true ? <><span className="group-continued">{"계속"}</span><span className="group-dot" aria-hidden="true">{"\u00b7"}</span></> : null}
           <span className="group-count text-faint">{count}</span>
           <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
