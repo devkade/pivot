@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { ConversationEntry } from "../src/api.ts";
 import type { EntryWindow } from "../src/entries.ts";
 import { CARD_TEXT_MAX } from "../src/messages.ts";
-import { formatEntryWindow } from "../src/view-text.ts";
+import { formatEntryWindow, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { ON_REQUEST, withCompaction, COMPACTING, type CompactionWorld } from "./compaction-kit.ts";
 import { withReads, type ReadWorld } from "./read-kit.ts";
 import { withTimeout } from "./kit.ts";
@@ -61,8 +61,39 @@ test("RE1: the formatter draws one entry the way the console does, and clips a n
     "the entry asked for is whole, headed by what it is rather than by its first part, and labelled only where a turn has more than one part",
   );
   const neighbour = "y".repeat(CARD_TEXT_MAX + 20);
-  const long = formatEntryWindow({ found: true, entries: [{ id: "9", lines: [{ id: "9", at, kind: "assistant", text: neighbour }] }] }, 12, "UTC");
-  assert.equal(long.split("\n")[1], `${neighbour.slice(0, CARD_TEXT_MAX - 3)}...`, "a neighbour is cut to one line");
+  const cut = formatEntryWindow(
+    {
+      found: true,
+      entries: [
+        { id: "9", lines: [{ id: "9", at, kind: "assistant", text: `first\nsecond ${neighbour}` }] },
+        { id: "12", lines: [{ id: "12", at, kind: "trigger", text: "the one I mean" }] },
+      ],
+    },
+    12,
+    "UTC",
+  );
+  const cutBlocks = cut.split("\n\n");
+  assert.equal(cutBlocks.length, 2, "a neighbour is one block");
+  assert.ok(!cut.includes("\nsecond"), "and its newline is flattened into the one line");
+  assert.ok(cutBlocks[0]!.split("\n")[1]!.endsWith("..."), "cut to one line");
+  // A turn that only called tools is still an assistant entry, not a `tool_call` one.
+  const callsOnly = formatEntryWindow(
+    { found: true, entries: [{ id: "12", lines: [{ id: "12.0", at, kind: "tool_call", text: "", tool: "reply", args: "{}", callId: "c9" }] }] },
+    12,
+    "UTC",
+  );
+  assert.match(callsOnly.split("\n")[0]!, /^entry 12 assistant /, "headers name the entry, not its first part");
+
+  // The budget is spent on the entry asked for: five long neighbours cannot cut it or hide behind its own cut.
+  const turn = (id: number): { id: string; lines: ConversationEntry[] } => ({
+    id: String(id),
+    lines: Array.from({ length: 8 }, (_, part) => ({ id: `${id}.${part}`, at, kind: "assistant" as const, text: (id === 12 ? "z" : "y").repeat(150), model: "faux/one" })),
+  });
+  const crowded = formatEntryWindow({ found: true, entries: [9, 10, 11, 12, 13, 14, 15].map(turn) }, 12, "UTC");
+  assert.equal(crowded.split("z".repeat(150)).length - 1, 8, "the entry asked for comes back whole, all eight of its parts");
+  assert.ok(crowded.includes("entry 12 assistant"), "and still opens with its own header");
+  assert.ok(!crowded.includes("entry 9 assistant"), "the farthest neighbours are the ones the room went without");
+  assert.ok(crowded.length <= TOOL_OUTPUT_MAX, `${crowded.length} characters`);
 });
 
 test("RE2: read_entry reads a person's message whole, newlines and all", LONG, async () => {
@@ -87,33 +118,49 @@ test("RE3: an id from a Ticket's Executor conversation, and an id nothing wrote,
     assert.ok(theirs.items.length > 0, "the Executor's conversation has entries of its own");
 
     const foreign = await world.call("read_entry", { entryId: Number(theirs.items[0]!.id) });
-    assert.match(foreign, /^unknown_entry: no entry \d+ in Main's own conversation/, "ids are global, so a Ticket's entry is a gap here");
-    assert.match(await world.call("read_entry", { entryId: 999_999 }), /^unknown_entry: /);
+    assert.equal(
+      foreign,
+      `unknown_entry: no entry ${Number(theirs.items[0]!.id)} in Main's own conversation (an id from a Ticket's Executor conversation, or a platform message id, is not one)`,
+      "ids are global, so a Ticket's entry is a gap here, and the refusal says what an entry id is not",
+    );
+    assert.match(await world.call("read_entry", { entryId: 999_999 }), /^unknown_entry: no entry 999999 in Main's own conversation \(/);
     world.release();
   });
 });
 
-test("RE4: around shows the entries on each side, and only the entry asked for is whole", LONG, async () => {
+test("RE4: around counts entries on each side across id gaps, and only the entry asked for is whole", LONG, async () => {
   await withReads({}, async (world) => {
-    await world.pivot.messenger.emit({ text: "before the one I mean", addressed: true });
-    await withTimeout(world.pivot.probe.mainIdle(), "Main to answer the first message");
+    const long = "the long one ".repeat(30);
+    await world.pivot.messenger.emit({ text: long, addressed: true });
+    await withTimeout(world.pivot.probe.mainIdle(), "Main to answer the long message");
+    // A Ticket's Executor writes entries of its own with ids inside Main's range, so Main's ids have gaps.
+    await world.ticket("RE4 ticket work");
     await world.pivot.messenger.emit({ text: "the one I mean", addressed: true });
     await withTimeout(world.pivot.probe.mainIdle(), "Main to answer the second message");
     const entryId = await newestEntryId(world, "trigger");
 
     const window = await world.call("read_entry", { entryId, around: 4 });
-    // Every entry of Main's conversation, oldest first, as the public page reads them; the window is a slice of that.
-    const ids = (await world.pivot.core.entries({ conversation: "main" })).items.map((entry) => Number(entry.id)).sort((a, b) => a - b);
-    const blockIds = window.split("\n\n").map((block) => Number(/^entry (\d+) /.exec(block)![1]));
+    const blocks = window.split("\n\n");
+    const blockIds = blocks.map((block) => Number(/^entry (\d+) /.exec(block)![1]));
+    const at = blockIds.indexOf(entryId);
+    // Every entry of Main's conversation, oldest first, by stored entry id: a part id such as "12.1" names entry 12.
+    const stored = (await world.pivot.core.entries({ conversation: "main" })).items.map((entry) => Number(String(entry.id).split(".")[0]));
+    const ids = [...new Set(stored)].sort((a, b) => a - b);
     const older = ids.filter((id) => id < entryId);
     const newer = ids.filter((id) => id > entryId);
-    const at = blockIds.indexOf(entryId);
     assert.equal(at, Math.min(older.length, 4), "four entries at most on the older side, oldest first");
     assert.deepEqual(blockIds.slice(0, at), older.slice(Math.max(0, older.length - 4)));
     const after = blockIds.slice(at + 1);
     assert.ok(after.length > 0 && after.length <= 4, "and at most four on the newer side");
     assert.deepEqual(after, newer.slice(0, after.length), "in order, the newest side truncated rather than the oldest");
-    assert.ok(window.includes("before the one I mean"), "the earlier message is in it, whole");
+    // The Ticket wrote entries with ids between Main's, so the window skipped ids and still kept its four entries.
+    assert.ok(older.length + newer.length + 1 > blockIds.length, "the window is shorter than the id range it covers");
+    const spanned = blockIds.at(-1)! - blockIds[0]! + 1;
+    assert.ok(spanned > blockIds.length, `ids ${blockIds[0]}..${blockIds.at(-1)} hold ${blockIds.length} entries, so a gap was crossed`);
+    // The entry the call was for comes back whole, and the neighbours do not: RE1 pins how a neighbour is cut.
+    assert.ok(window.includes("the one I mean"), "the text of the entry asked for is there");
+    assert.ok(!window.includes(long), "a long neighbour elsewhere in the window is not returned whole");
+
     const alone = await world.call("read_entry", { entryId });
     assert.equal(alone.split("\n\n").length, 1, "without around there is only the entry");
     world.release();

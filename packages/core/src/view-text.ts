@@ -198,25 +198,57 @@ const WHOLE_ENTRY_KINDS = new Set<string>(["trigger", "assistant", "report", "sy
 
 function entryBlock(entry: WindowEntry, whole: boolean, timeZone: string): string {
   const drawn = entry.lines;
-  const named = drawn.find((line) => WHOLE_ENTRY_KINDS.has(line.kind)) ?? drawn[0];
-  const at = named === undefined || named.at === 0 ? "no time" : isoOf(named.at, timeZone);
-  const head = `entry ${entry.id} ${named === undefined ? "empty" : named.kind} ${at}`;
+  const named = drawn.find((line) => WHOLE_ENTRY_KINDS.has(line.kind));
+  // A turn that only thought or only called a tool is still one `assistant` entry: its parts are what it drew, not what it
+  // is. Any other entry draws its own kind on the header.
+  const kind = named?.kind ?? (drawn.some((line) => line.kind === "thinking" || line.kind === "tool_call") ? "assistant" : (drawn[0]?.kind ?? "empty"));
+  const at = named === undefined || named.at === 0 ? (drawn[0] === undefined || drawn[0].at === 0 ? "no time" : isoOf(drawn[0].at, timeZone)) : isoOf(named.at, timeZone);
+  const head = `entry ${entry.id} ${kind} ${at}`;
   const parts = drawn.map((line) => partText(line, whole)).filter((part) => part.trim() !== "");
   // A reset draws a divider and no text: its header line alone is the whole entry.
   return parts.length === 0 ? head : [head, ...parts].join("\n");
 }
 
 /**
- * The text of `read_entry`: the entry asked for whole, as the console draws it, and any neighbours it was asked for with
- * their text cut to one line each. The answer stays inside TOOL_OUTPUT_MAX characters; when the entry alone is longer, it
- * is cut once and says how much of it a reader got.
+ * The text of `read_entry`: the entry asked for whole, as the console draws it, and any neighbours it was asked for with a
+ * short first line each. The answer stays inside TOOL_OUTPUT_MAX characters, and the entry the call was for is what the
+ * budget is spent on first: a window of long turns can never crowd it out or hide behind its own cut.
  */
 export function formatEntryWindow(window: EntryWindow, entryId: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const target = String(entryId);
-  const blocks = window.entries.map((entry) => entryBlock(entry, entry.id === target, timeZone));
-  const text = blocks.join("\n\n");
-  if (text.length <= TOOL_OUTPUT_MAX) return text;
-  return `${cutGrapheme(text, TOOL_OUTPUT_MAX - 60)}\n... (first ${TOOL_OUTPUT_MAX - 60} of ${text.length} characters)`;
+  const blocks = window.entries.map((entry) => ({ isTarget: entry.id === target, text: entryBlock(entry, entry.id === target, timeZone) }));
+  const at = blocks.findIndex((block) => block.isTarget);
+  // The tool refuses an id it did not find before it gets here; a window without it is drawn as it stands.
+  if (at < 0) return blocks.map((block) => block.text).join("\n\n");
+  const asked = blocks[at]!.text;
+  const room = TOOL_OUTPUT_MAX - TAIL_RESERVE;
+  const body = asked.length <= room ? asked : `${cutGrapheme(asked, room - 60)}\n... (first ${room - 60} of ${asked.length} characters)`;
+  // The neighbours are context, and the nearest are the ones that explain the entry: add them outward while they fit.
+  let left = room - body.length;
+  const older: string[] = [];
+  const newer: string[] = [];
+  let roomForOlder = true;
+  let roomForNewer = true;
+  for (let step = 0; step < Math.max(at, blocks.length - at - 1); step += 1) {
+    const before = blocks[at - 1 - step];
+    if (roomForOlder && before !== undefined) {
+      if (before.text.length + 2 > left) roomForOlder = false;
+      else {
+        older.unshift(before.text);
+        left -= before.text.length + 2;
+      }
+    }
+    const after = blocks[at + 1 + step];
+    if (roomForNewer && after !== undefined) {
+      if (after.text.length + 2 > left) roomForNewer = false;
+      else {
+        newer.push(after.text);
+        left -= after.text.length + 2;
+      }
+    }
+    if (!roomForOlder && !roomForNewer) break;
+  }
+  return [...older, body, ...newer].join("\n\n");
 }
 
 const HEALTH_RANK = { down: 0, degraded: 1, ok: 2 } as const;

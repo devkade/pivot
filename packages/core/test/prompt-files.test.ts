@@ -39,8 +39,9 @@ const PINNED = {
   // MAIN_PROMPT measures 10767 characters with the interim-Report routing and this language rule together.
   // read_entry: one entry of Main's own conversation by id, the id a trigger card's `in reply to:` line names when a
   // person replies to one of Main's own messages or a relayed report; those have no triggerId in any Thread. The bullet is
-  // appended after the last one, so every earlier line of main.md is left byte for byte (11236 characters).
-  main: "920c2769d57aba70d2e0bc46732ea044e040a56d96fa4335fe1c7cc200272b9c",
+  // conditional, because no source sends an entry id yet, and it allows the neighbours the tool offers. Appended after the
+  // last bullet, so every earlier line of main.md is left byte for byte (11395 characters).
+  main: "0513b852c5932a23e0d6ad2a5888b41b56a60bc5346137c87e06ad2a5d1bc7cb",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -77,8 +78,9 @@ const TOOL_PINS: Record<string, string> = {
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
-  // One entry of Main's own conversation, read by the id a reply line names, with the neighbours on request.
-  read_entry: "38040fdca85a0986fc4929fb0d1490a761e8599b2ed1a7beaaf97cb2f064e763",
+  // One entry of Main's own conversation, read by the id a reply line names, with the neighbours on request; the wording
+  // says what the neighbours are (one short line each) and the answer's own bound.
+  read_entry: "913526a796c604ba8745a846c2358a030643abb275b7bce9b47e6e7a2833cf2c",
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
   // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
   // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
@@ -142,6 +144,11 @@ test("every model-facing tool description is exactly the pinned wording and come
   const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
   // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
   const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
+  // `read_entry` reads Main's own conversation: an Executor's conversation keeps its own entries, so the tool is Main's
+  // alone and the reply line names an entry id only to Main.
+  const hands = (role: unknown): string[] => (role as { tools: Listed[] }).tools.map((tool) => tool.name);
+  assert.ok(hands(extensions.main).includes("read_entry"));
+  assert.ok(!hands(extensions.executor).includes("read_entry"));
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
@@ -201,10 +208,10 @@ const CARD_PINS: Record<string, string> = {
   // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
   replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
   replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
-  // A reply that names the entry id of Pivot's own message: Main's card says which entry to read, and the Executor's
-  // delivery names the same id without the tool hint it is not offered.
-  replyLineEntry: "74640c73a03a6c09050d0eba058c720f37da5d4557f45404a077953a4ed46c3b",
-  deliveryReplyEntry: "7afb8e1e7b2aa1216cfd01e98c2c4800633ab13ca60d593f1d8f540ff56d2d92",
+  // A reply that names the entry id of Pivot's own message: Main's card says which entry to read, naming it a conversation
+  // entry so it cannot be read as the source instance's key in `message <entry>:<messageId>`. The Executor's delivery of
+  // the same reply is `deliveryReply` above, byte for byte: it has no `read_entry` to use the id with.
+  replyLineEntry: "ed260800bb6ee958cd34d8e152278db7e03d611fec4e827dafca93357981b725",
   deliveryReply: "4e67795bbb509ed6c5b0b8592cf97b770db5e54234b1919bc6ad746eb89c85f4",
   // A delivery with Main's context and a quoted earlier message, live and resumed: the person's words, then Main's
   // reading marked as Main's, then the rule that the person's words win.
@@ -249,7 +256,6 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     replyLine: messages.replyLine(reply)!,
     replyLineEntry: messages.replyLine(replyEntry)!,
     deliveryReply: messages.deliveryText(reply),
-    deliveryReplyEntry: messages.deliveryText(replyEntry),
     deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),
     resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),
   };

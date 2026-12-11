@@ -104,14 +104,16 @@ test("RT7: a reply naming the entry of Pivot's own message carries that id to th
     const follow = await pivot.messenger.emit({ text: "FOLLOW: the config one", inThread: startThread as ThreadKey, addressed: true, replyTo: target });
     await withTimeout(executor.whenDelivered(1), "extension.deliver");
 
-    // Main reads the entry id on the reply line, with the one thing only Main can do with it: read that entry whole.
-    const line = `in reply to: message ${SOURCE.entry}:msg-earlier from Pivot (Pivot's own message) (entry 4321): "Which file should I change?" (read it with read_entry)`;
+    // Main reads the entry id on the reply line, named as a conversation entry so it is not mistaken for the source
+    // instance's key in `message <entry>:<messageId>`.
+    const line = `in reply to: message ${SOURCE.entry}:msg-earlier from Pivot (Pivot's own message) (conversation entry 4321, read it with read_entry): "Which file should I change?"`;
     const cards = main.calls.map((card) => card.text).filter((text) => text.includes("FOLLOW: the config one"));
     assert.ok(cards.some((card) => card.split("\n").includes(line)), cards.join("\n---\n"));
-    // The Executor reads the same id from the delivery and is sent to no tool it does not have.
+    // The Executor reads the same reply and is told no id it has no tool for.
     const delivered = executor.deliveries[0]!.input;
-    assert.ok(delivered.includes('(entry 4321): "Which file should I change?"'), delivered);
+    assert.ok(delivered.includes(`in reply to message ${SOURCE.entry}:msg-earlier from Pivot (Pivot's own message): "Which file should I change?"`), delivered);
     assert.ok(!delivered.includes("read_entry"), delivered);
+    assert.ok(!delivered.includes("conversation entry"), delivered);
 
     // The Trigger's record keeps it, so a reader of the record has the same id: an entry a compaction or /clear took out
     // of Main's context is still the entry the person pointed at.
@@ -122,9 +124,12 @@ test("RT7: a reply naming the entry of Pivot's own message carries that id to th
       text: "Which file should I change?",
       fromPivot: true,
     });
-    // A reply without one keeps the record it had, and an entry id that is not one is refused.
-    const plainFollow = await pivot.messenger.emit({ text: "FOLLOW: no entry named", inThread: startThread as ThreadKey, addressed: true });
-    assert.equal((await storedTrigger(pivot.storage, plainFollow.triggerId))?.replyTo, undefined, "a plain message has no reply record");
+    // A reply that names no entry keeps the record it had, and an entry id that is not one is refused.
+    const { entryId: _named, ...nameless } = target;
+    const plainFollow = await pivot.messenger.emit({ text: "FOLLOW: no entry named", inThread: startThread as ThreadKey, addressed: true, replyTo: nameless });
+    const plainRecord = (await storedTrigger(pivot.storage, plainFollow.triggerId))?.replyTo as Record<string, unknown> | undefined;
+    assert.ok(plainRecord !== undefined, "the reply itself is recorded");
+    assert.equal("entryId" in plainRecord, false, "and no entry id is invented for it");
     await assert.rejects(
       pivot.core.receive({ ...follow, triggerId: "bad-entry", replyTo: { messageId: "m", entryId: 0 } }),
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",

@@ -1,9 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
-import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import type { BlockEvent } from "@pivot/extension-api";
-import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
-import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
+import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
@@ -149,11 +148,25 @@ export interface EntryWindow {
 export async function readEntryWindow(rt: Runtime, conversationRef: ConversationRef, entryId: number, around: number): Promise<EntryWindow> {
   const conversation = await conversationOf(rt, conversationRef, "read_entry");
   if (conversation === undefined) return { found: false, entries: [] };
-  const older = await conversation.entries({ maxEntryId: entryId as EntryId }, around + 1, undefined, CTX);
-  if (older.items[0]?.id !== entryId) return { found: false, entries: [] };
-  const newer = around === 0 ? { items: [] } : await conversation.entries({ minEntryId: (entryId + 1) as EntryId, order: "ascending" }, around, undefined, CTX);
-  const window = [...[...older.items].reverse(), ...newer.items];
+  const older = await entriesAround(conversation, { maxEntryId: entryId as EntryId }, around + 1);
+  if (older[0]?.id !== entryId) return { found: false, entries: [] };
+  const newer = around === 0 ? [] : await entriesAround(conversation, { minEntryId: (entryId + 1) as EntryId, order: "ascending" }, around);
+  const window = [...older.reverse(), ...newer];
   return { found: true, entries: window.map((entry) => ({ id: String(entry.id), lines: renderEntry(entry) })) };
+}
+
+// `limit` entries of a range, following the page cursor. A scan may hand back less than it was asked for while more
+// entries remain (a range is read fork-aware, and entries ids are global), so a single page could report an existing
+// entry as unknown or cut a window short.
+async function entriesAround(conversation: Conversation, query: Omit<EntryQuery, "conversationId">, limit: number): Promise<EntryRecord[]> {
+  const items: EntryRecord[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    const page = await conversation.entries(query, limit - items.length, cursor, CTX);
+    items.push(...page.items);
+    cursor = page.next;
+  } while (cursor !== undefined && items.length < limit);
+  return items;
 }
 
 export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {

@@ -307,13 +307,15 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  // Ids are global to the Pivot session, so an id from a Ticket's Executor conversation is simply absent here: the refusal
-  // says where ids come from rather than claiming the entry was never written.
+  // Main-only, unlike the read tools both roles share: an Executor's conversation keeps its own entries and no tool of its
+  // own reads them, and only Main holds the entry id a reply line names. Ids are global to the instance, so an id from a
+  // Ticket's Executor conversation is absent here; the refusal says where ids come from rather than claiming it was never
+  // written.
   const readEntryTool = defineTool({
     name: "read_entry",
     description: readPrompt("tools/read_entry.md"),
     parameters: obj({
-      entryId: int({ minimum: 1, description: "The entry id the in reply to: line of a trigger card names" }),
+      entryId: int({ minimum: 1, description: "A conversation entry id, as a trigger card's in reply to: line names it" }),
       around: opt(int({ minimum: 0, maximum: ENTRY_WINDOW_MAX, description: `How many entries on each side of it to show too, 0 to ${ENTRY_WINDOW_MAX}; default 0` })),
     }),
     replay: "safe",
@@ -322,7 +324,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const runtime = runtimeOf();
         const window = await readEntryWindow(runtime, "main", args.entryId, args.around ?? 0);
         if (!window.found) {
-          return text(`unknown_entry: no entry ${args.entryId} in Main's own conversation; a Ticket's Executor conversation keeps its own entries, and this tool reads only the id a trigger card's in reply to: line names`, true);
+          return text(`unknown_entry: no entry ${args.entryId} in Main's own conversation (an id from a Ticket's Executor conversation, or a platform message id, is not one)`, true);
         }
         return text(formatEntryWindow(window, args.entryId, runtime.timeZone));
       } catch (error) {
