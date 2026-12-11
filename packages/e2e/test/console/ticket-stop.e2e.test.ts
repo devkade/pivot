@@ -35,7 +35,7 @@ for (const [name, viewport, id] of [["desktop", DESKTOP, "T1"], ["phone", PHONE,
       await page.waitForSelector(`${head} .ticket-stop`);
       if (id === "T1") {
         assert.equal(await page.textContent(`${head} .ticket-model`), "test-provider/requested-model");
-        assert.equal(await page.textContent(`${head} .ticket-thinking`), "thinking high");
+        assert.equal(await page.textContent(`${head} .ticket-thinking`), "사고 수준 높음");
       } else {
         assert.equal(await page.locator(`${head} .ticket-model`).count(), 0, "no model badge for a default Ticket");
         assert.equal(await page.locator(`${head} .ticket-thinking`).count(), 0, "no thinking badge either");
