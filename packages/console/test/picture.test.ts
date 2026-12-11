@@ -28,7 +28,36 @@ test("a sequence draws actors and arrows as a diagram, with the text behind a to
   assert.match(only(root, "picture-toggle").textContent, /텍스트로 보기/);
 });
 
-test("a structure draws boxes in columns and keeps the columns as text behind the toggle", () => {
+test("a structure is a graph: every node, an arrow per edge, and the edges named in the drawing", () => {
+  const root = render({
+    type: "structure",
+    nodes: [
+      { id: "person", label: "person" },
+      { id: "core", label: "core", group: "server" },
+      { id: "db", label: "db", group: "server" },
+    ],
+    edges: [
+      { from: "person", to: "core", label: "asks" },
+      { from: "core", to: "db", label: "writes" },
+    ],
+  });
+  assert.equal(tagged(root, "picture-structure").length, 1);
+  const svg = only(root, "picture-svg");
+  for (const label of ["person", "core", "db"]) assert.match(svg.textContent, new RegExp(label));
+  assert.match(svg.textContent, /asks/, "an edge keeps its label in the drawing");
+  const arrows = walk(svg).filter((node) => (node.tagName === "path" || node.tagName === "line") && String(node.getAttribute("marker-end") ?? "").includes("url(#"));
+  assert.equal(arrows.length, 2, "one arrow per edge, and no unconnected boxes");
+  assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
+});
+
+test("a graph draws a loop for an edge that returns to its own node", () => {
+  const root = render({ type: "structure", nodes: [{ id: "worker", label: "worker" }], edges: [{ from: "worker", to: "worker", label: "retries" }] });
+  const svg = only(root, "picture-svg");
+  assert.equal(walk(svg).filter((node) => node.tagName === "path").length, 1);
+  assert.match(svg.textContent, /retries/);
+});
+
+test("a stored structure still draws its columns, so an old Report keeps its picture", () => {
   const root = render({ type: "structure", columns: [["web"], ["api", "worker"], ["postgres"]] });
   assert.equal(tagged(root, "structure-box").length, 4);
   assert.match(root.textContent, /worker/);

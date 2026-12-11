@@ -229,6 +229,9 @@ export type StoredReport = {
   // The show-me parts as the Executor sent them, kept so a repeat is recognised without lowering a new surface. Absent
   // on a Report with no parts.
   parts?: JsonObject;
+  // The ordered body blocks as the Executor sent them, kept for the same repeat check as `parts`. Absent on a Report that
+  // carried no body.
+  body?: JsonObject;
   // The interview as the Executor sent it, kept for the same repeat check as `parts`.
   interview?: JsonObject;
   // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as

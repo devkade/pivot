@@ -9,13 +9,14 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 import type { Extension } from "@earendil-works/pi-durable";
 import { describeSkills, loadSkills, pivotExtension } from "../src/index.ts";
 
+// Read on demand before a final ready Report. A pin moves with the wording it pins, in the same commit as the change.
 const PINS = {
-  "SKILL.md": "b065c090dda1fd1bcf4afd60b4b86a1ef6b045951e6c72ca95fb07138bb200fb",
-  "code.md": "9c4b96b1ef4f5854db2ef1de6d922cf459a22526d3cbb3ab938f51fd3c8515fc",
-  "research.md": "978a78ae9f153900d5d17d0296d1002fba3e1ff0301a85c600e61900b702af45",
-  "prototype.md": "481f4d5f5cfbdeee9ed3c8c01e27b2c0b9f28b94830b50f1bbcdb71261145924",
-  "plan.md": "265a1b10d3c5b93201d38a1b24f7cecc75a80c6f38afddf092fcf3bfb0df973d",
-  "ops.md": "7c1b25cb7774eb41c36ec76f7f2f60aa1750cdfd338933c8d126f7101af8ad7e",
+  "SKILL.md": "507d198137aa69078f35c1bd99b77c84210b859970719861b5836dbfb510e9b7",
+  "code.md": "9d5a76d7d3a86fd5b1b9a149c1c3e2d84e8fbc68ea8dd23b868b69cb0ea3363d",
+  "research.md": "08c20241e96b82b287bde6efbd3a407f5c82c8c7aaeae65874537e232c1966f0",
+  "prototype.md": "faada0f89603d2bf2b9aaef068628bca0c2d1a81420e4d1f9f32195900b67d84",
+  "plan.md": "2a16472258359024beb1342237c61be5673871df64cca29c4d57f7a6482b32ee",
+  "ops.md": "08f0213c042416a68afc581039ac911b39e149697a21fb17fd4663b7f37a01e0",
 };
 
 test("bundled Report skill and templates are pinned, complete assets", async () => {

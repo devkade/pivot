@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
-import { closeLoader, draw, load, tagged } from "./tree.ts";
+import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 after(closeLoader);
@@ -49,6 +49,41 @@ const full = surface(
 
 const render = (messages: SurfaceMessages | undefined) =>
   draw(createElement(part.ReportSurface, { messages, text: "fallback summary", evidence: "fallback evidence" }));
+
+// A body's surface says the order itself: prose and pictures are siblings of the root in the order the Executor sent them.
+const bodySurface = surface(
+  [
+    { id: "root", component: "Report", children: ["lead", "block-0", "block-1", "block-2", "block-3", "evidence"] },
+    { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+    { id: "block-0", component: "Prose", text: { "@path": "/content/blocks/0/text" } },
+    { id: "block-1", component: "Picture", picture: { "@path": "/content/blocks/1/picture" } },
+    { id: "block-2", component: "Prose", text: { "@path": "/content/blocks/2/text" } },
+    { id: "block-3", component: "Picture", picture: { "@path": "/content/blocks/3/picture" } },
+    { id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } },
+  ],
+  {
+    lead: "The build passes.",
+    blocks: [
+      { kind: "markdown", text: "The first claim." },
+      { kind: "picture", picture: { type: "code", lines: ["$ first", "1 pass"] } },
+      { kind: "markdown", text: "What the picture shows, with **weight**." },
+      { kind: "picture", picture: { type: "tree", lines: ["+ second.ts"] } },
+    ],
+    evidence: "the whole test log",
+  },
+);
+
+test("a body surface draws its prose and every picture in the stored order", () => {
+  const root = render(bodySurface);
+  const text = root.textContent;
+  for (const part of ["The build passes.", "The first claim.", "$ first", "What the picture shows", "second.ts", "the whole test log"]) assert.match(text, new RegExp(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.ok(text.indexOf("The first claim.") < text.indexOf("$ first"), "prose before the picture it introduces");
+  assert.ok(text.indexOf("What the picture shows") < text.indexOf("second.ts"), "a second prose block follows the first picture");
+  assert.equal(tagged(root, "report-picture").length, 2, "two pictures in one Report body");
+  assert.equal(tagged(root, "picture-line").length, 3, "the code picture's two lines and the tree's one");
+  assert.ok(walk(root).some((node) => node.tagName === "strong" && node.textContent === "weight"), "a prose block is Markdown");
+  assert.equal(tagged(root, "report-section").length, 0, "prose is not forced into a numbered section");
+});
 
 test("a surface draws the lead and every part in the stored order", () => {
   const root = render(full);

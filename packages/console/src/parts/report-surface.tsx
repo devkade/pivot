@@ -1,7 +1,8 @@
-// Draws the A2UI surface the core stored with a Report. The catalog is the report macro in #165's fixed order: lead
-// first, then the parts the Executor sent, then the folded evidence. Nothing here is HTML: pictures are data, and the
-// one file read goes through the host's confined route (parts/picture.tsx). The frame and its whole-surface fallback are
-// shared with every other Pivot catalog in parts/surface.tsx.
+// Draws the A2UI surface the core stored with a Report. The catalog is the report macro: the lead first, then the
+// Executor's own order (a body's blocks, or the fixed parts of a Report written before bodies existed), then the folded
+// evidence. Nothing here is HTML: pictures are data, and the one file read goes through the host's confined route
+// (parts/picture.tsx). The frame and its whole-surface fallback are shared with every other Pivot catalog in
+// parts/surface.tsx.
 import type { ReactNode } from "react";
 import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
@@ -158,6 +159,13 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
           <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
         </Section>
       );
+    },
+  },
+  // A body block of prose: Markdown in the order the Executor wrote it, not under a section title the console chose.
+  Prose: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>;
     },
   },
   Changed: { props: ["lines", "files"], draw: Changed },

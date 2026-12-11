@@ -253,3 +253,62 @@ test("a Report with explicit parts is refused when its surface cannot fit, then 
     assert.equal(value.content?.how, "Rebuilt the wrapper.");
   });
 });
+
+test("a Report may carry an ordered body with several pictures, and never parts as well", { timeout: 30_000 }, async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "body work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "body work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const graph = { type: "structure", nodes: [{ id: "person", label: "person" }, { id: "core", label: "core" }], edges: [{ from: "person", to: "core", label: "asks" }] } as const;
+    const body = [
+      { kind: "markdown", text: "The person asks the core." },
+      { kind: "picture", picture: graph },
+      { kind: "picture", picture: { type: "code", lines: ["$ pnpm test", "1 pass"] } },
+      { kind: "markdown", text: "Both pictures are body, in this order." },
+    ] as const;
+    for (const extra of [{ parts: { how: "x" } }, { picture: graph }]) {
+      await assert.rejects(
+        core.report({ ticketId, state: "progress", text: "both", body, ...extra }),
+        (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /body or parts/.test(error.message),
+        "one Report says its body once",
+      );
+    }
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "accepted", stage: "open" });
+    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "ignored", stage: "open" }, "a repeat with the same body changes nothing");
+    for (const blocks of [
+      [],
+      [{ kind: "markdown", text: "" }],
+      [{ kind: "markdown", text: "x".repeat(4_001) }],
+      [{ kind: "changed", lines: [], files: [] }],
+      [{ kind: "summary", text: "not a block kind" }],
+      Array.from({ length: 25 }, () => ({ kind: "markdown", text: "x" })),
+      Array.from({ length: 23 }, () => ({ kind: "markdown", text: "y".repeat(4_000) })),
+      [{ kind: "next", question: "q", options: [{ key: "a", label: "A", result: "a", preview: graph }] }],
+    ]) {
+      await assert.rejects(
+        core.report({ ticketId, state: "progress", text: "bad body", body: blocks } as never),
+        (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
+        `a body of ${JSON.stringify(blocks).slice(0, 40)} is refused`,
+      );
+    }
+    await assert.rejects(
+      core.report({ ticketId, state: "progress", text: "old columns", body: [{ kind: "picture", picture: { type: "structure", columns: [["api"], ["db"]] } }] } as never),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /nodes and edges/.test(error.message),
+      "a new Report sends a graph, and is told so when it sends the old columns",
+    );
+    const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report" && item.report?.text === "with a body");
+    const messages = entry?.report?.surface?.messages;
+    assert.equal(messages?.length, 3, "the body lowered into one A2UI surface");
+    const update = messages?.find((message) => "updateComponents" in message);
+    assert.ok(update !== undefined && "updateComponents" in update);
+    assert.deepEqual(
+      update.updateComponents.components.map((component) => component.component),
+      ["Report", "Lead", "Prose", "Picture", "Picture", "Prose"],
+      "two pictures and two prose blocks in the order the Executor wrote them",
+    );
+    assert.equal(main.calls.length, 1, "the refused Reports were never relayed");
+  });
+});

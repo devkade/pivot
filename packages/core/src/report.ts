@@ -8,7 +8,7 @@ import { CoreError } from "./errors.ts";
 import { answerHow, NOTE_MARK } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
-import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
+import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { checkProgressRate } from "./progress-rate.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
@@ -53,6 +53,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const evidence = input.evidence ?? null;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
+  // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one
+  // picture, never both, because the console would have to guess which order a person reads.
+  const body = input.body === undefined ? undefined : checkReportBody(input.body);
+  if (body !== undefined && (parts !== undefined || normalized !== undefined)) {
+    throw new CoreError("invalid_input", "report: send body or parts, never both; a Report's body is the blocks in the order it is read");
+  }
   // Trimmed text and a resolved choice/text kind: the attention reducer and the surface both read this value, never the
   // model's raw input.
   const interview = input.interview === undefined ? undefined : checkInterviewInput(input.interview);
@@ -93,11 +99,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
     // Executor can shorten the content in the same call (design #4.5).
     const lowered =
-      parts === undefined && interview === undefined
+      parts === undefined && body === undefined && interview === undefined
         ? undefined
-        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, picture: normalized });
-    if (lowered === undefined && parts !== undefined) {
-      throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
+        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body, picture: normalized });
+    if (lowered === undefined && (parts !== undefined || body !== undefined)) {
+      throw new CoreError("invalid_input", "report: the body or parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
     const effect = applyReport(state, checked, seq, now);
@@ -133,6 +139,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
       ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
+      ...(body === undefined ? {} : { body: body as unknown as JsonObject }),
       // No surface here: the page draws the Durable entry's copy, and nothing reads one from the Ticket's state. The
       // parts and the interview stay because a repeat is recognised against them.
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),

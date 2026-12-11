@@ -5,7 +5,7 @@ import { CoreError } from "../src/errors.ts";
 import { checkReportParts, lowerReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
 import { checkSurface } from "../src/surface-schema.ts";
 
-const picture = { type: "structure", columns: [["build"], ["pass"]] } as const;
+const picture = { type: "structure", nodes: [{ id: "build", label: "build" }, { id: "pass", label: "pass" }], edges: [{ from: "build", to: "pass" }] } as const;
 
 const parts = {
   how: "Rebuilt the wrapper.",
@@ -106,6 +106,8 @@ test("every current or stored picture kind lowers to the same one Picture part",
     { type: "diff", lines: ["+ one"] },
     { type: "code", lines: ["const x = 1;"] },
     { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] },
+    { type: "structure", nodes: [{ id: "api", label: "api" }, { id: "core", label: "core" }], edges: [{ from: "api", to: "core" }] },
+    // Read-only history: a structure written before it was a graph still lowers to the one Picture part.
     { type: "structure", columns: [["api"], ["core", "console"]] },
     { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] },
     { type: "chart", variant: "bar", categories: ["before", "after"], series: [{ name: "pass", values: [178, 181] }] },

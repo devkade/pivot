@@ -37,12 +37,29 @@ interface ChartLabels {
 export type Picture =
   | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
   | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }
+  // The columns form a Report wrote before structure became a graph: stored Reports keep drawing it, and a new Report
+  // that sends it is refused by the core.
   | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
   | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
   | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
   | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
   | { readonly type: "mermaid"; readonly source: string }
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** One node of a structure graph: the id its edges name, and the label a person reads. */
+export interface GraphNode {
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string;
+}
+
+/** One arrow of a structure graph: what it leaves, what it reaches, and what passes between them. */
+export interface GraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly label?: string;
+}
 
 /** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
 export interface TicketFile {
