@@ -174,7 +174,7 @@ test("a provider the registry does not know, and an Executor level, are refused 
   const { path, panel } = await setup();
   await assert.rejects(panel.set("main", { model: { provider: "nowhere", model: "x" } }), (error: unknown) => error instanceof ModelChangeError && /models\.main\.provider/.test(error.message));
   await assert.rejects(
-    panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, ...{ thinkingLevel: "high" } }),
+    panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, thinkingLevel: "high" }),
     (error: unknown) => error instanceof ModelChangeError && /models\.executor\.thinkingLevel/.test(error.message),
   );
   assert.equal(await readFile(path, "utf8"), FILE);
