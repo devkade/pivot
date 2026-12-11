@@ -155,6 +155,12 @@ test("check-config: the levels each role runs at are printed, the Executor's own
   assert.ok(texts.includes("thinking: main low; executor xhigh"), texts.join("\n"));
 });
 
+test("check-config: the built-in Executor's own level is named beside the Executor's, since it outranks it", async () => {
+  const paths = await deployment({ config: validConfig({ executors: { builtin: { thinking: "medium" } } }) });
+  const texts = (await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) })).map((line) => line.text);
+  assert.ok(texts.includes("thinking: main medium; executor medium (the built-in Executor: medium)"), texts.join("\n"));
+});
+
 test("check-config: an Executor thinking level outside Pi's set is refused at its settings path", async () => {
   const paths = await deployment({ config: validConfig({ models: { main: choice, executor: { ...choice, thinkingLevel: "loud" } } }) });
   const texts = failed(await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) }));
