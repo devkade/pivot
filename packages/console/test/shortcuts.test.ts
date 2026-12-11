@@ -90,12 +90,26 @@ test("E handles only a targeted result Report, outside editing and composition",
     for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
       assert.equal(pageShortcut({ ...event, ...guard }, result), undefined);
     }
-    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker", "drawer"] as const) {
+    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker"] as const) {
       assert.equal(pageShortcut(event, { ...result, overlay }), undefined);
     }
+    // The phone's Inbox drawer is a view of the workspace, not an exclusive dialog: the row in it is the target.
+    assert.equal(pageShortcut(event, { ...result, overlay: "drawer" }), "handle-report");
+    assert.equal(pageShortcut(event, { ...result, overlay: "drawer", editable: true }), undefined, "typing in the drawer stays typing");
   }
   assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), "handle-report", "physical position works independently of the produced character");
   assert.equal(tagged(list("보고 확인", true), "shortcut-keys")[0]?.textContent, "E", "help includes the registered shortcut");
+});
+
+test("the phone's drawer admits the non-editable keys that act on what it lists, and Escape still closes it", () => {
+  const drawer = { ...outside, overlay: "drawer" as const };
+  assert.equal(pageShortcut({ key: "]" }, drawer), "fold-inbox", "the Inbox list folds from inside the drawer");
+  assert.equal(pageShortcut({ key: "e" }, { ...drawer, hasReport: true }), "handle-report", "an Inbox row is handled from inside it");
+  assert.equal(pageShortcut({ key: "e" }, drawer), undefined, "no targeted Report has no action, as outside the drawer");
+  assert.equal(pageShortcut({ key: "]" }, { ...drawer, editable: true }), undefined, "a field in the drawer keeps its text");
+  assert.equal(pageShortcut({ key: "Escape" }, drawer), "escape", "the drawer still closes on Escape");
+  assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, drawer), "palette", "globals keep their entry points");
+  assert.equal(pageShortcut({ key: "e", ctrlKey: true }, { ...drawer, hasReport: true }), undefined, "a modified E is not a handle");
 });
 
 test("IME, Safari 229 and already-consumed events precede every scope", () => {
