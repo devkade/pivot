@@ -107,10 +107,16 @@ export function pageShortcut(event: KeyEvent, context: ShortcutContext, mac = is
     if (context.overlay === "picture") return undefined;
     if (context.overlay === "sheet" && matchesShortcut("sheet", event, mac)) return "sheet";
     if (matchesShortcut("escape", event, mac)) return "escape";
-    // Pickers and the phone navigation drawer are not exclusive dialogs: keep their existing
-    // palette/settings/help entry points, but never let a background action close or change a tab.
-    if (context.overlay === "picker" || context.overlay === "drawer") {
+    // A picker is not an exclusive dialog: it keeps the palette/settings/help entry points, but never a background action.
+    if (context.overlay === "picker") {
       return SHORTCUTS.find((entry) => entry.scope === "global" && entry.enabled(context) && matchesShortcut(entry.id, event, mac))?.id;
+    }
+    // The phone's navigation drawer is a view of the workspace, not a dialog over it: what a person does to what it
+    // lists (`E` on a row, `]` on the list) works inside it, while a field or editor in the drawer keeps its own keys.
+    if (context.overlay === "drawer") {
+      return SHORTCUTS.find(
+        (entry) => (entry.scope === "global" || (entry.scope === "outside-editor" && !context.editable)) && entry.enabled(context) && matchesShortcut(entry.id, event, mac),
+      )?.id;
     }
     return undefined;
   }
