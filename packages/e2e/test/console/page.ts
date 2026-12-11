@@ -128,7 +128,10 @@ export interface ConsoleServer {
   readonly compacted: unknown[];
   /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
   readonly compaction: { hold(): void; release(): void };
-  /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
+  /**
+   * Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written.
+   * When nothing follows it yet, the next follow of it is handed them once, as the core's `after` replay would.
+   */
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
   partial(conversation: string, partial: PartialAnswer | null): void;
@@ -225,6 +228,7 @@ function fakeCore(
   sent: ConsoleServer["sent"],
   stopped: string[],
   listeners: Set<Listener>,
+  backlog: Map<string, FakeEntry[]>,
   compaction: ReturnType<typeof fakeCompaction>,
   aborted: string[],
   marks: Record<string, FakeMark>,
@@ -305,6 +309,12 @@ function fakeCore(
       const { promise: closed, resolve: end } = Promise.withResolvers<void>();
       const watch: Listener = { key: keyOf(input.conversation), listener, ...(partial === undefined ? {} : { partial }), ...(blocks === undefined ? {} : { blocks }), end };
       listeners.add(watch);
+      // The host buffers entries until the stream is open (stream.ts), so handing them here cannot outrun the page.
+      const waiting = backlog.get(watch.key);
+      if (waiting !== undefined) {
+        backlog.delete(watch.key);
+        watch.listener(waiting);
+      }
       return { stop: async () => void listeners.delete(watch), closed };
     },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
@@ -355,6 +365,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const stopped: string[] = [];
   const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
+  // Entries no follow has taken yet: the core keeps them in its transcript, so the next follow of that conversation is
+  // handed them once.
+  const backlog = new Map<string, FakeEntry[]>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
   const compaction = fakeCompaction(compacted);
   const aborted: string[] = [];
@@ -366,7 +379,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const answerFault = { next: false, lose: false, seen: new Set<string>() };
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate, answerFault);
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, backlog, compaction, aborted, marks, gate, answerFault);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -377,8 +390,15 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
     update: async () => updateState ?? updateOff(),
   });
+  // A push while nothing follows the conversation waits for the follow that opens next, and is handed over once.
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
-    for (const each of listeners) if (each.key === conversation) each.listener(entries);
+    let handed = false;
+    for (const each of listeners) {
+      if (each.key !== conversation) continue;
+      each.listener(entries);
+      handed = true;
+    }
+    if (!handed) backlog.set(conversation, [...(backlog.get(conversation) ?? []), ...entries]);
   };
   // A page that asks for blocks (`blocks=1`) gets events; this fake maps the snapshot it is handed onto them, as a core
   // would, so the old and new frames both drive the same page stop.
