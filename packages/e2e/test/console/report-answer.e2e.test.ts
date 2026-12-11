@@ -120,9 +120,11 @@ for (const { viewport, name } of viewports) {
       const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        // A Question Report is one card in Main, and its question is drawn outside the card's fold.
         const group = page.locator('.conv[data-view="main"] .report-group');
+        if (viewport.width === PHONE.width) await page.click(".drawer-right-toggle");
         await group.locator('.report-pointer[data-pointer="waiting"]').waitFor();
-        assert.equal(await page.locator('.conv[data-view="main"] [data-interview-question="q1"]').count(), 0, "a shut group builds no body at all");
+        assert.equal(await group.locator(".report-item").count(), 0, "a shut group builds no body at all");
         await group.locator(".report-group-head").click();
         await page.waitForSelector('.conv[data-view="main"] [data-interview-question="q1"]', { state: "attached" });
         if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
