@@ -5,6 +5,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+## 0.4.1 — 2026-12-11
+
 ### Fixed
 
 - Console: a structure picture whose graph has a cycle draws every node instead of failing to render, because the layout no longer reads an empty level as a row (`picture.test.ts`, #480).
@@ -835,6 +837,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `migrate --settings-only`, which `pivot update` runs, deletes the key with `prompts` (above); a checkout that is not migrated
   stops at start with exit 78 and a line naming the migration (`packages/host/test/migrate.test.ts`,
   `packages/host/test/config.test.ts`, `scripts/pivot.test.ts`).
+
+Version 0.4.0 was prepared during this release but never tagged or published, so the next number after 0.3.1 is 0.4.1.
 
 ## 0.3.1 — 2026-12-03
 
