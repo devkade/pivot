@@ -92,8 +92,10 @@ export async function checkConfig(options: CheckConfigOptions = {}): Promise<rea
     try {
       const built = await buildModels(config, models);
       pass("models: main and executor resolve to a provider Pi knows, a defined model and a credential");
-      // The level each role's requests run at: the Executor's own (`models.executor.thinkingLevel`), else the shared one.
-      pass(`thinking: main ${built.thinkingLevel}; executor ${built.executorThinkingLevel}`);
+      // The level each role's requests run at. `models.executor.thinkingLevel` is the Executor's; the built-in Executor's
+      // own `executors.builtin.thinking` narrows it for that Executor alone, so it is named when the file sets it.
+      const builtinThinking = config.builtin?.thinking;
+      pass(`thinking: main ${built.thinkingLevel}; executor ${built.executorThinkingLevel}${builtinThinking === undefined ? "" : ` (the built-in Executor: ${builtinThinking})`}`);
       // `executors.builtin.model` narrows the Executor's choice; a name that resolves to nothing is caught here, offline.
       const builtin = config.builtin?.model;
       if (builtin !== undefined && built.models.getModel(builtin.provider, builtin.model) === undefined) {
