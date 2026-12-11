@@ -59,6 +59,7 @@ interface SummaryTicket {
   readonly updated: string;
   readonly latest?: string;
   readonly model?: string;
+  readonly thinkingLevel?: string;
   readonly outcome?: string;
   readonly questions: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
 }
@@ -116,6 +117,7 @@ export function parseSummary(text: string): ParsedSummary {
       };
     } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
     else if ((match = /^ {2}model: (.*)$/.exec(line))) current = { ...current!, model: match[1]! };
+    else if ((match = /^ {2}thinking: (.*)$/.exec(line))) current = { ...current!, thinkingLevel: match[1]! };
     else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
     else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
     else if ((match = /^open-overflow: (\d+) more open tickets; call read_tickets$/.exec(line))) {

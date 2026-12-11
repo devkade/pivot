@@ -62,6 +62,7 @@ export function formatStatus(status: PivotStatus, path: string, timeZone: string
     `  ${item.displayId}  ${item.stage}/${item.status}  ${quoted(item.title)}`,
     `    start ${item.startThread}; attached ${list(item.threads.slice(1))}; assignments ${item.assignments}; updated ${at(item.updatedAt)}`,
     ...(item.model === undefined ? [] : [`    model: ${item.model.provider}/${item.model.model}`]),
+    ...(item.thinkingLevel === undefined ? [] : [`    thinking: ${item.thinkingLevel}`]),
   ];
   lines.push(`open tickets (${status.open.length}):`, ...status.open.flatMap(ticket));
   lines.push(`recent finished tickets (${status.recent.length}):`, ...status.recent.flatMap(ticket));
