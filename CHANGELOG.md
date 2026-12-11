@@ -13,6 +13,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console: in the All view an interleaved tool result stays with its own Ticket's call, and one Ticket's call can no longer be closed by another's result (`render.test.ts`, #396).
 - Console: the page answers its shortcut keys from the first frame it draws, so a key pressed the moment the shell appears is not lost (`mounted.e2e.test.ts`, #463).
 - A command's timeout keeps its cleanup alive until the whole process group is gone, so a descendant that ignored the deadline's SIGTERM is still killed before the collector exits (`shell-runner.test.ts`, #336).
+- The console's sidebar split divider is one hairline instead of a band with a rule at each end: it takes a single pixel of the sidebar's height, and its full-size grab area lies invisibly over the panes' facing edges. Drag, double-click, keyboard and aria values are unchanged, and hovering or focusing only strengthens that line (`left-layout.e2e.test.ts`).
 
 - Console letter and digit shortcuts now accept their physical key with Korean input selected, while still accepting the Latin letter on layouts such as Dvorak. Editing scopes, composition and modifier guards are unchanged; help keeps Latin labels (`layout-shortcuts.test.ts`, `shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
 

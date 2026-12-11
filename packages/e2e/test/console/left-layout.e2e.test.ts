@@ -129,7 +129,7 @@ for (const bottom of ["tickets", "inbox"] as const) {
     } finally { await context.close(); }
   });
 }
-test("the divider paints one hairline, grabs 8px and still drags", async () => {
+test("the divider is one hairline whose grab area lies over the panes and still drags", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 1440, height: 900 });
   try {
     await page.focus('.sidebar summary[aria-label="사이드바 배치"]');
@@ -138,31 +138,44 @@ test("the divider paints one hairline, grabs 8px and still drags", async () => {
     await page.keyboard.press("Enter");
     await page.waitForSelector(`${area}[data-layout="split"]`);
     const gutter = page.getByRole("separator", { name: "사이드바 높이", exact: true });
+    // The band the pointer can grab: a full target, centred on the line, lying over the panes' facing edges.
     const band = await gutter.boundingBox();
     assert.ok(band);
-    assert.ok(band.height >= 8, `the grab area is ${band.height}px tall`);
+    assert.ok(band.height >= 24, `the grab area is ${band.height}px tall`);
     assert.equal(await gutter.evaluate((element) => getComputedStyle(element).cursor), "row-resize");
-    // The empty part of the band is the separator too, not just the line down its middle.
-    assert.deepEqual(await page.evaluate(({ x, top, bottom }) => [document.elementFromPoint(x, top)?.getAttribute("aria-label"), document.elementFromPoint(x, bottom)?.getAttribute("aria-label")], { x: band.x + band.width / 2, top: band.y + 1, bottom: band.y + band.height - 1 }), ["사이드바 높이", "사이드바 높이"]);
-    // What a person sees: one line down the band's middle, not a border on either edge, and hovering it fills nothing.
-    const resting = await rowLevels(page, band);
+    // The height it takes from the column: the hairline itself, not the band.
+    const [upper, lower] = await page.locator(".sidebar .left-pane").evaluateAll((panes) => panes.map((pane) => pane.getBoundingClientRect().toJSON() as { readonly top: number; readonly bottom: number }));
+    const gap = lower!.top - upper!.bottom;
+    assert.ok(gap >= 0 && gap <= 1, `the panes are ${gap}px apart`);
+    const seam = (upper!.bottom + lower!.top) / 2;
+    const x = band.x + band.width / 2;
+    // Both panes' edges are the separator, all the way to the ends of the band, and the pointer says how to drag it.
+    assert.deepEqual(await page.evaluate(({ x, at }) => at.map((y) => { const element = document.elementFromPoint(x, y); return element === null ? "nothing" : `${element.getAttribute("aria-label")}:${getComputedStyle(element).cursor}`; }), { x, at: [-11, -6, 0, 6, 11].map((offset) => seam + offset) }), Array.from({ length: 5 }, () => "사이드바 높이:row-resize"));
+    // What a person sees at the seam: one line, not two, and pointing at it fills nothing. The clip is a narrow slice
+    // down the middle of the band and just two rows either side of the seam, where neither pane's tab strip nor its list
+    // draws anything, so only the divider's own paint is in it.
+    const clip = { x: band.x + band.width / 2 - 5, y: seam - 2, width: 10, height: 5 };
+    const resting = await rowLevels(page, clip);
     const lines = runs(paintedRows(resting));
     assert.equal(lines.length, 1, `the band paints ${lines.length} lines, not one: ${resting.join(",")}`);
     const line = lines[0]!;
     assert.ok(line.length <= 2, `the line is ${line.length}px tall: ${resting.join(",")}`);
-    assert.ok(line.every((y) => Math.abs(y - (resting.length - 1) / 2) <= resting.length / 3), `the line is in the middle of the band: ${resting.join(",")}`);
+    assert.ok(line.every((y) => Math.abs(y - 2) <= 1), `the line is at the seam, not on a pane edge: ${resting.join(",")}`);
     await shot(page, "split-hairline");
-    await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2);
-    const hovered = await rowLevels(page, band);
+    await page.mouse.move(x, seam);
+    const hovered = await rowLevels(page, clip);
     assert.equal(runs(paintedRows(hovered)).length, 1, `hovering fills the band: ${hovered.join(",")}`);
-    assert.notDeepEqual(paintedRows(hovered), [], "the hairline answers the pointer");
     assert.ok(Math.min(...paintedRows(hovered).map((y) => hovered[y]!)) < Math.min(...line.map((y) => resting[y]!)), "the hovered line is stronger");
     await shot(page, "split-hairline-hover");
-    // Dragging the line, rather than the pane, still resizes.
+    // Dragging the line, rather than a pane, still resizes, and a double-click still resets it.
     await page.mouse.down();
-    await page.mouse.move(band.x + band.width / 2, band.y - 60, { steps: 8 });
+    await page.mouse.move(x, seam - 60, { steps: 8 });
     await page.mouse.up();
     assert.ok(Number(await gutter.getAttribute("aria-valuenow")) < 50, "dragging the hairline up shrinks the top pane");
+    const moved = await gutter.boundingBox();
+    assert.ok(moved);
+    await page.mouse.dblclick(x, moved.y + moved.height / 2);
+    assert.equal(await gutter.getAttribute("aria-valuenow"), "50", "a double-click on the line still resets the split");
   } finally { await context.close(); }
 });
 test("keyboard menu splits and merges, tabs navigate, splitter arrows resize, phone ignores saved split", async () => {
