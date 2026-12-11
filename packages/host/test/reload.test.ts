@@ -36,8 +36,18 @@ test("a reload applies new models, thinking level and maxTurns", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
     await writeFile(path, file({ executors: { builtin: { maxTurns: 200 } } }, { main: { provider: "p", model: "b" }, executor: { provider: "p", model: "b" }, thinkingLevel: "high" }));
     assert.equal(await reload(), true);
-    assert.deepEqual(applied, [{ mainModel: { provider: "p", modelId: "b" }, executorModel: { provider: "p", modelId: "b" }, thinkingLevel: "high", maxTurns: 200 }]);
+    assert.deepEqual(applied, [{ mainModel: { provider: "p", modelId: "b" }, executorModel: { provider: "p", modelId: "b" }, thinkingLevel: "high", executorThinkingLevel: "high", maxTurns: 200 }]);
     assert.match(lines.join("\n"), /reload applied main=p\/b executor=p\/b thinking=high maxTurns=200/);
+  });
+});
+
+test("an Executor level of its own reaches a reload without touching Main's", async () => {
+  await setup(async ({ path, applied, lines, reload }) => {
+    await writeFile(path, file({}, { main: { provider: "p", model: "a" }, executor: { provider: "p", model: "a", thinkingLevel: "xhigh" }, thinkingLevel: "low" }));
+    assert.equal(await reload(), true);
+    assert.equal((applied.at(-1) as { executorThinkingLevel?: string } | undefined)?.executorThinkingLevel, "xhigh");
+    assert.equal(applied.at(-1)?.thinkingLevel, "low");
+    assert.match(lines.join("\n"), /thinking=low/);
   });
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type Assignment, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
+import { threadKey, type Assignment, type ExecutorAgentProfile, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
@@ -134,7 +134,9 @@ interface DeliveryCall {
 }
 
 // `extensions`: the Durable extension names its agentProfile asks for (default none), as a host's agent entries would.
-export function profileExecutor(options: { readonly submit: boolean; readonly extensions?: readonly string[] }) {
+// `thinkingLevel`: the Executor's own level in its profile (`executors.builtin.thinking` for the built-in one), which
+// outranks the level the host configures for Executors.
+export function profileExecutor(options: { readonly submit: boolean; readonly extensions?: readonly string[]; readonly thinkingLevel?: NonNullable<ExecutorAgentProfile["thinkingLevel"]> }) {
   const conversations: ExecutorConversation[] = [];
   const starts: Assignment[] = [];
   const deliveries: DeliveryCall[] = [];
@@ -158,7 +160,7 @@ export function profileExecutor(options: { readonly submit: boolean; readonly ex
     kind: "executor",
     name: "profile-executor",
     description: "A test executor.",
-    agentProfile: () => ({ extensions: [...(options.extensions ?? [])], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
+    agentProfile: () => ({ ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }), extensions: [...(options.extensions ?? [])], prompt: "Do the work, check it, report ready.", workDir: "/tmp/pivot-core-test" }),
     async start(assignment, context) {
       const conversation = context.conversation;
       assert.ok(conversation, "an executor with an agentProfile gets a conversation");
