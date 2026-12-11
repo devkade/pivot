@@ -177,10 +177,12 @@ test("a document's own script never runs, and the full-window frame carries only
   assert.match(frame, /<script>window.ran = 1<\/script>/, "and the document's own script carries none");
 });
 
-test("the policy lands inside the head, or after the doctype for a document with no head", () => {
-  assert.ok(part.confinedDocument("<html><head><title>t</title></head><body></body></html>").startsWith('<html><head><meta http-equiv="Content-Security-Policy"'));
+test("the policy follows the doctype, which keeps the document in standards mode", () => {
   assert.ok(part.confinedDocument("<!doctype html><h1>bare</h1>").startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"'));
+  assert.ok(part.confinedDocument("  <!DOCTYPE html><html><head></head></html>").startsWith('  <!DOCTYPE html><meta http-equiv="Content-Security-Policy"'));
+  // No doctype: the policy is the first thing in the document, before every element.
   assert.ok(part.confinedDocument("<h1>bare</h1>").startsWith('<meta http-equiv="Content-Security-Policy"'));
+  assert.ok(part.confinedDocument("<html><head><title>t</title></head><body></body></html>").startsWith('<meta http-equiv="Content-Security-Policy"'));
 });
 
 test("the policy leads every byte of a document, whatever it opens with", () => {
