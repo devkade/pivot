@@ -295,13 +295,15 @@ test("a group opens to its Reports in order, each with its own state, body and l
   ];
   const { root } = draw(entries, { level: "lines", ticketNames: new Map([[ticketId, { displayId: "T1", title: "A run" }]]), onOpenReport: (ticket, seq) => opened.push(`${ticket}#${seq}`) });
   const items = tagged(root, "report-item");
-  assert.deepEqual(items.map((item) => item.getAttribute("data-row-key")), ["r1", "r2"], "oldest first, each keyed by its entry");
+  assert.deepEqual(items.map((item) => item.getAttribute("data-report-key")), ["r1", "r2"], "oldest first, each keyed by its entry");
   assert.match(items[1]?.textContent ?? "", /Write-up: done/, "a finished Report is read the moment the group is open");
   assert.equal(tagged(items[0] as Fake, "report-item-more").length, 1, "a progress body waits one more click");
+  // A group and its first Report would share one row key, so an item says its own: a Report inside a group is found by it.
+  assert.deepEqual(walk(root).map((node) => node.getAttribute("data-row-key")).filter((key) => key !== undefined), ["r1"], "one row key per drawn row");
   const links = tagged(root, "report-ref");
-  assert.deepEqual(links.map((link) => link.textContent), ["T1 / Report #1 \u2197", "T1 / Report #2 \u2197"], "every Report keeps its way into its document");
+  assert.deepEqual(links.map((link) => link.textContent), ["T1 / Report #2 \u2197"], "a result keeps its way into its document; an interim body is read here");
   for (const link of links) link.click();
-  assert.deepEqual(opened, ["T1#1", "T1#2"]);
+  assert.deepEqual(opened, ["T1#2"]);
   assert.match(only(root, "report-group-head").textContent, /Ready/, "the head says where the run last stood, not what was opened");
 });
 

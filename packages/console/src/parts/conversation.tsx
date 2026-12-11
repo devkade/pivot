@@ -69,6 +69,8 @@ function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition
 }
 
 const rowSelector = (key: string): string => `[data-row-key="${CSS.escape(key)}"]`;
+/** A Report inside its Ticket's group: the group carries its first Report's row key, so the item says its own. */
+const reportSelector = (key: string): string => `[data-report-key="${CSS.escape(key)}"]`;
 
 /**
  * What a Report's body reads besides its entry, for Main's rows and for a Report's document: one stable reader for
@@ -164,11 +166,11 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       actions.openRow(view, group.key ?? group.id);
       return;
     }
-    // A group carries its first Report's key too, so the card's own line would answer first: a Report inside one is
-    // found by its item, and the one drawn for it is the one its place in the count names (a repeat is dropped).
+    // A group carries its first Report's row key too, so the card's own line would answer first: a Report inside one is
+    // found by its own attribute, and the one drawn for it is the one its place in the count names (a repeat is dropped).
     const item = group?.reports?.find((report) => report.reportSeq === focus.seq && report.reportTicketId === focus.ticketId);
     const key = item?.key ?? entry.id;
-    const card = rows.querySelector<HTMLElement>(group === undefined ? rowSelector(key) : `.report-item${rowSelector(key)}`);
+    const card = rows.querySelector<HTMLElement>(group === undefined ? rowSelector(key) : reportSelector(key));
     // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
     if (card === null || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });

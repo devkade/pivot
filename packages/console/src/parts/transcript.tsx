@@ -347,8 +347,9 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
 }
 
 /**
- * A Report from a core that sent no structured fields: its state and body come from Main's own header line, and that line
- * is the only body there is. A structured Report is drawn inside its Ticket's group (`ReportGroupRow`) instead.
+ * A Report drawn as a row of its own rather than inside a Ticket's group: a Ticket's own session, the All view, a
+ * Report's document, and a Report from a core that sent no structured fields (whose state and body come from Main's
+ * own header line). Main draws a structured Report inside its Ticket's card instead (`ReportGroupRow`).
  */
 function ReportRow({ row, now, ...content }: RowProps & ReportContentProps) {
   const tone = reportTone(row.reportState);
@@ -393,8 +394,11 @@ function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...cont
   // A note, a question and a finished Report are the Report itself, so they are read the moment the group is open. A
   // progress line is a step of the run: its body waits one click, as an interim body did before groups existed.
   const readAtOnce = isResult(item.reportState ?? "") || item.reportNote === true || askedQuestions(item.reportInterview).length > 0;
+  // A result keeps its way into the document that holds it. An interim Report's document only sends the person back to
+  // Main, and a question already has the pointer's link, so a progress Report is read here and nowhere else.
+  const linked = isResult(item.reportState ?? "");
   return (
-    <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`, item.reportNote === true && "report-note")} data-row-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
+    <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`, item.reportNote === true && "report-note")} data-report-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
       <header className="report-item-head flex min-w-0 flex-wrap items-baseline gap-2">
         {stateChip(item.reportState, tone)}
         {/* The body of a Report read at once starts with its own first line: a title above it would say it twice. */}
@@ -407,7 +411,7 @@ function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...cont
           <div className="mt-1">{body}</div>
         </details>
       )}
-      {seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
+      {!linked || seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
         <button type="button" className={cx("report-open report-ref report-ref-link min-h-6 self-start rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
           {`${shown} / Report #${seq} \u2197`}
         </button>
