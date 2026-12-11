@@ -547,3 +547,26 @@ test("a Report table follows its container width without changing the window",  
     await server.close();
   }
 });
+
+// A `push` while nothing follows the conversation used to be a silent no-op, so a page that had drawn its history and not
+// yet opened its stream lost the row it should have shown. That is the shape of the CI hang on "390 wide, dark": a
+// Report card that never appeared, then ten seconds of waiting for it.
+test("an entry pushed before the page opened its follow still arrives", async () => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Listen late", status: "working", updatedAt: AT }],
+    entries: { T1: [{ id: "before", at: AT - 1, kind: "user", text: "show the report" }] },
+  });
+  try {
+    assert.equal(server.follows.length, 0, "no page is listening yet");
+    server.push("T1", [{ id: "late", at: AT, kind: "assistant", text: "written before the page listened" }]);
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONE, { colorScheme: "dark" });
+    try {
+      await page.waitForSelector(`${TICKET} [data-row-key="late"]`);
+      assert.match((await page.textContent(`${TICKET} [data-row-key="late"]`)) ?? "", /written before the page listened/);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
