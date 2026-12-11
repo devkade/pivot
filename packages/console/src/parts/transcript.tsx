@@ -6,11 +6,11 @@ import { Fragment, type MouseEventHandler, type ReactNode, useState } from "reac
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { isResult, reportTitle } from "../state/inbox.ts";
-import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
+import { defaultLevel, formatUsage, reportStateWord, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
-import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
+import { clipBody, prettyArgs } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
 import { askedQuestions, InterviewCard } from "./interview.tsx";
@@ -378,7 +378,7 @@ const reportTone = (state: string | undefined): string => (state !== undefined &
 function stateChip(state: string | undefined, tone: string) {
   return (
     <span className={cx("chip flex-none rounded-sm border px-2", `chip-${tone}`, MONO, tone === "failed" ? "border-current bg-error-bg text-error" : tone === "blocked" || tone === "attention" ? "border-current text-warn" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
-      {state === undefined ? "Report" : stateLabel(state)}
+      {state === undefined ? "Report" : reportStateWord(state)}
     </span>
   );
 }
@@ -489,7 +489,7 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, tick
         <span className="group-ticket flex-none font-semibold">{shown}</span>
         <span className="group-title min-w-0 flex-1 truncate text-ink phone:order-last phone:basis-full phone:whitespace-normal phone:[text-overflow:clip]">{title}</span>
         <span className="group-meta ml-auto flex flex-none items-baseline gap-2 text-mute">
-          <span className={cx("group-state", tone === "ready" && "text-ok", tone === "failed" && "text-error", (tone === "blocked" || tone === "attention") && "text-warn")}>{row.reportState === undefined ? "Report" : stateLabel(row.reportState)}</span>
+          <span className={cx("group-state", tone === "ready" && "text-ok", tone === "failed" && "text-error", (tone === "blocked" || tone === "attention") && "text-warn")}>{row.reportState === undefined ? "Report" : reportStateWord(row.reportState)}</span>
           <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
           {row.reportContinued === true ? <><span className="group-continued">{"계속"}</span><span className="group-dot" aria-hidden="true">{"\u00b7"}</span></> : null}
           <span className="group-count text-faint">{count}</span>
