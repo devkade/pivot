@@ -1,7 +1,7 @@
 // A shared repository with a linked worktree, plus a probe test file of the shape that corrupted one: a fixture that
 // makes its own repository and commits into it. Run through a runner under the environment git hands a hook, the probe
-// reaches the shared repository unless the runner drops it. Two runners need this (the commit hook's selection and a
-// push's full unit run), so it lives here.
+// reaches the shared repository unless the runner drops it. Every test door that runs a runner under a hook needs this,
+// so it lives here.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

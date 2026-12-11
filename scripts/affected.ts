@@ -188,7 +188,7 @@ function union(entries: readonly { readonly packages: ReadonlySet<string> | type
   return selected;
 }
 
-// The unit run and the e2e selection are started for a commit or push hook, so both drop the variables git exports to
+// The unit run and the e2e selection are started from a hook or a check, so both drop the variables git exports to
 // name the repository being committed (git-env.ts). runUnitTests is test-unit.ts's, so every test door sanitizes at the
 // boundary where it starts the tests, and a runner invoked directly is covered too.
 export { runUnitTests };

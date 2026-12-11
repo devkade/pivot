@@ -31,7 +31,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `pnpm run check:changed --base origin/dev` passes: the whole branch's tests (the pre-push hook tests only what each push adds).
+- [ ] GitHub CI is green on this head: `unit` (the reached unit tests, two shards), `e2e` (the reached suites, four shards) and `changelog`. A head that touches only `docs/**`, `**/*.md` or `.github/ISSUE_TEMPLATE/**` runs no CI; say which local run stands behind it.
 - [ ] A change a person can see has a `CHANGELOG.md` line under Unreleased.
 - [ ] Wording a model reads (`prompts/*.md`) is edited together with its hash pin, and the PR says what was measured.
 - [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`pnpm run check:internal-config`).
