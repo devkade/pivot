@@ -90,7 +90,7 @@ const choiceFields = { provider: str({ minLength: 1 }), model: str({ minLength: 
 export const modelChoice = obj(choiceFields);
 // The Executor's choice may name a thinking level of its own, which then replaces the shared `models.thinkingLevel` for its
 // Tickets: a Ticket's own request and an Executor's own setting (`executors.builtin.thinking`) still outrank it.
-export const executorChoice = obj({ ...choiceFields, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
+const executorChoice = obj({ ...choiceFields, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 // thinkingLevel is a tunable: omitted, it is "medium".
 export const modelsSchema = obj({ main: modelChoice, executor: executorChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 
