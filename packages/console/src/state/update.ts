@@ -8,8 +8,10 @@ import type { UpdateInfo } from "./types.ts";
  * What the chip is chiefly saying. `install` and `build` come first: they cost a person a step before anything works.
  * `unknown` is the honest state when nothing could be compared with origin - a detached checkout, a branch with no
  * counterpart, git that failed, or a fetch that never reached it - so "최신" is never claimed on a guess.
+ * `release` is the same honesty for an installed release: it compares nothing at all, so the chip names the release
+ * rather than borrowing the checkout's "최신" (#409).
  */
-type UpdateChipState = "current" | "behind" | "install" | "build" | "unknown";
+type UpdateChipState = "current" | "behind" | "install" | "build" | "release" | "unknown";
 
 interface UpdateChip {
   readonly state: UpdateChipState;
@@ -66,13 +68,16 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     ? "install"
     : info.buildOwed
       ? "build"
-      : !comparing
-        ? "unknown"
-        : info.behind > 0
-          ? "behind"
-          : "current";
+      : info.kind === "release"
+        ? "release"
+        : !comparing
+          ? "unknown"
+          : info.behind > 0
+            ? "behind"
+            : "current";
   const owed = info.behind > 0 ? ` · ${info.behind}개 뒤` : "";
-  const label = state === "install" ? `설치 필요${owed}` : state === "build" ? `빌드 필요${owed}` : state === "unknown" ? "확인 못 함" : state === "behind" ? `새 커밋 ${info.behind}개` : "최신";
+  const label =
+    state === "install" ? `설치 필요${owed}` : state === "build" ? `빌드 필요${owed}` : state === "release" ? "릴리스 · 확인 안 함" : state === "unknown" ? "확인 못 함" : state === "behind" ? `새 커밋 ${info.behind}개` : "최신";
   const fetched = info.fetchedAt === undefined ? "origin에서 가져온 적이 없습니다" : `origin은 ${ago(info.fetchedAt, now)} 가져왔습니다`;
   return {
     state,
