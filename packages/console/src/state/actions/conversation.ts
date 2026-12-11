@@ -53,6 +53,11 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
     setError(ctx, view, `알 수 없는 명령입니다: /${parsed.name} (/help로 목록을 봅니다. 메시지로 보내려면 맨 앞에 공백을 넣으세요)`);
     return false;
   }
+  // A command that acts on one view only says so before the draft is emptied, as an unknown name does.
+  if (parsed.command.onlyIn !== undefined && view.kind !== parsed.command.onlyIn) {
+    setError(ctx, view, `/${parsed.command.name}는 Main 보기에서만 쓸 수 있습니다`);
+    return false;
+  }
   setError(ctx, view, undefined);
   const after = buildRows(entriesOfView(ctx.state, view)).rows.at(-1)?.key;
   if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));

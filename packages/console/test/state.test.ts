@@ -2084,3 +2084,29 @@ test("/session whose size read fails says so instead of reading forever", async 
   const [line] = echoes(store, "main");
   assert.deepEqual(line?.kind === "session" && [line.tokens, line.sizeError], [undefined, "Pivot is not open"]);
 });
+
+test("/clear asks the host to start Main's session over: nothing is sent, and the answer says whether it landed or waits", async () => {
+  let answer: { result: "cleared" | "queued" } = { result: "cleared" };
+  const { actions, store, calls, stored } = harness((call) => (call.path === "/api/clear" ? { status: 200, body: answer } : undefined));
+  actions.setDraft(MAIN, "/clear");
+  assert.equal(await actions.send(MAIN, "/clear"), true);
+  await settle();
+  assert.deepEqual(posted(calls), ["/api/clear"], "the command reaches the host, never Main as a message");
+  assert.deepEqual(calls.find((call) => call.path === "/api/clear")?.body, { requestId: "m-1" });
+  assert.equal(stored.size, 0, "the draft empties as a sent one does");
+  assert.equal(store.state.status, "세션을 초기화했습니다");
+
+  answer = { result: "queued" };
+  await actions.send(MAIN, "/clear");
+  await settle();
+  assert.equal(store.state.status, "Main이 작업 중이라 다음 단계에서 세션을 초기화합니다", "a queued clear says when it lands");
+});
+
+test("/clear is Main's only: in a Ticket's composer it says so and asks the host for nothing", async () => {
+  const { actions, store, calls } = harness();
+  await actions.send(ticket("T1"), "/clear");
+  await settle();
+  assert.deepEqual(posted(calls), [], "no request, and nothing sent to the Executor");
+  assert.match(store.state.errors.get("ticket:T1") ?? "", /\/clear는 Main 보기에서만/);
+  assert.equal(store.state.status, "", "no confirmation for something that did not happen");
+});

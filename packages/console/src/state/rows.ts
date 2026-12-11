@@ -10,6 +10,10 @@ import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
+// What `/clear`'s reset reads as in the transcript: the rows above it stay as history, and this line says the session no
+// longer carries them.
+const CLEARED_DIVIDER = "세션 초기화 \u00b7 위 기록은 이 세션의 컨텍스트에 없습니다";
+
 const ERROR_LINE_MAX = 120;
 
 interface ToolResult {
@@ -201,6 +205,8 @@ function rowOfRun(run: readonly Entry[], pairing: Pairing, role: string): Row | 
 function plainRow(entry: Entry, role: string): Row {
   const kind = entry.kind === "trigger" ? "user" : entry.kind;
   const base = { kind, id: entry.id, key: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role };
+  // `/clear`'s reset draws as a divider, like a model change does: what a person looks for where the context started over.
+  if (kind === "reset") return { ...base, kind: "divider", text: CLEARED_DIVIDER };
   if (kind !== "report") return base;
   // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
   if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };

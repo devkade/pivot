@@ -127,6 +127,8 @@ export interface ConsoleServer {
   readonly aborted: string[];
   /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
   readonly compacted: unknown[];
+  /** The input of every `/clear` the core was asked for, in order; each answers as if Main were mid-turn. */
+  readonly cleared: unknown[];
   /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
   readonly compaction: { hold(): void; release(): void };
   /**
@@ -231,6 +233,7 @@ function fakeCore(
   listeners: Set<Listener>,
   backlog: Map<string, FakeEntry[]>,
   compaction: ReturnType<typeof fakeCompaction>,
+  cleared: unknown[],
   aborted: string[],
   marks: Record<string, FakeMark>,
   gate: SayGate,
@@ -240,6 +243,10 @@ function fakeCore(
     abortMain: async () => void aborted.push("main"),
     compact: compaction.compact,
     abortCompaction: compaction.abortCompaction,
+    clearMain: async (input: { requestId: string }) => {
+      cleared.push(input);
+      return { result: "queued" as const, at: 5_000 };
+    },
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
       // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
@@ -371,6 +378,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const backlog = new Map<string, FakeEntry[]>();
   const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
   const compaction = fakeCompaction(compacted);
+  const cleared: unknown[] = [];
   const aborted: string[] = [];
   const marks: Record<string, FakeMark> = Object.fromEntries(
     Object.entries(fixture.inbox ?? {}).map(([ticketId, mark]) => [ticketId, { seen: null, handled: null, aside: [], ...mark }]),
@@ -380,7 +388,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const answerFault = { next: false, lose: false, seen: new Set<string>() };
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, backlog, compaction, aborted, marks, gate, answerFault);
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -442,6 +450,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     stopped,
     aborted,
     compacted,
+    cleared,
     compaction: { hold: compaction.hold, release: compaction.release },
     push,
     partial,
