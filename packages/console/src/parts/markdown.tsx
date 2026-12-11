@@ -400,7 +400,7 @@ export function TableWrap({ children }: { readonly children: ReactNode }) {
 function tableOf(table: Tokens.Table) {
   return (
     <TableWrap>
-      <table>
+      <table className="markdown-table">
         <thead>
           <tr>
             {table.header.map((cell, index) => (

@@ -30,7 +30,14 @@ const chart = obj({
   series: arr(chartSeries, { minItems: 1, maxItems: 8 }),
 });
 
-/** The Report picture as a model writes it: `tree`, `diff`, `code`, `sequence`, `structure`, `table`, `chart`, `mermaid` or `file`. */
+// Read-only compatibility: this shape is never included in a model's tool schema.
+export const legacyReportTableSchema = obj({
+  type: lit("table"),
+  columns: arr(str(cell), { minItems: 1, maxItems: 12 }),
+  rows: arr(arr(str({ maxLength: 200 }), { minItems: 1, maxItems: 12 }), { minItems: 1, maxItems: 200 }),
+});
+
+/** The Report picture as a model writes it: `tree`, `diff`, `code`, `sequence`, `structure`, `chart`, `mermaid` or `file`. */
 export const reportPictureSchema = union(
   [
     obj({ type: lit("tree"), lines }),
@@ -42,17 +49,12 @@ export const reportPictureSchema = union(
       messages: arr(obj({ from: str(name), to: str(name), label: str(label) }), { minItems: 1, maxItems: 64 }),
     }),
     obj({ type: lit("structure"), columns: arr(arr(str(cell), { minItems: 1, maxItems: 32 }), { minItems: 1, maxItems: 8 }) }),
-    obj({
-      type: lit("table"),
-      columns: arr(str(cell), { minItems: 1, maxItems: 12 }),
-      rows: arr(arr(str({ maxLength: 200 }), { minItems: 1, maxItems: 12 }), { minItems: 1, maxItems: 200 }),
-    }),
     chart,
     obj({ type: lit("mermaid"), source: str({ minLength: 1, maxLength: 20_000 }) }),
     obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown"]) }),
   ],
   {
     description:
-      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages}, {type:\"structure\", columns}, {type:\"table\", columns, rows}, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script.",
+      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages}, {type:\"structure\", columns}, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or parts.how, not as pictures.",
   },
 );

@@ -2,7 +2,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -24,7 +24,8 @@ import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
-import { checkReportPicture } from "./report-picture.ts";
+import { checkReportPicture, refuseTablePicture, refuseTablePreviews } from "./report-picture.ts";
+import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
 import { checkReportParts } from "./report-surface.ts";
@@ -302,21 +303,37 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const reportParameters = obj({
+    state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
+    text: str({ description: "The summary a person reads" }),
+    evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+    parts: opt(reportPartsSchema),
+    picture: opt(reportPictureSchema),
+    question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
+    interview: opt(interviewInputSchema),
+    blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
+    withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
+  });
   const reportTool = defineTool({
     name: "report",
     description: readPrompt("tools/report.md"),
-    parameters: obj({
-      state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
-      text: str({ description: "The summary a person reads" }),
-      evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
-      parts: opt(reportPartsSchema),
-      picture: opt(reportPictureSchema),
-      question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
-      interview: opt(interviewInputSchema),
-      blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
-      withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
-    }),
+    parameters: reportParameters,
     replay: "safe",
+    prepareArguments(args) {
+      // The harness validates the schema before execute; stale table calls need guidance before its generic union error.
+      if (isRecord(args)) {
+        refuseTablePicture(args.picture);
+        if (isRecord(args.parts)) {
+          refuseTablePicture(args.parts.picture);
+          if (isRecord(args.parts.next)) refuseTablePreviews(args.parts.next.options);
+        }
+        if (isRecord(args.interview) && Array.isArray(args.interview.questions)) {
+          for (const question of args.interview.questions) if (isRecord(question)) refuseTablePreviews(question.options);
+        }
+      }
+      // Preparation only refuses tables. The harness still validates and coerces this unchanged value next.
+      return args as Static<typeof reportParameters>;
+    },
     async execute(args, api) {
       const runtime = runtimeOf();
       const ticketId = await runtime.ticketOfConversation(api.conversationId);

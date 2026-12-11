@@ -74,6 +74,7 @@ export type {
   ReportOption,
   ReportParts,
   ReportPicture,
+  StoredReportPicture,
   ReportState,
 } from "./report.ts";
 export { SURFACE_CATALOGS } from "./surface.ts";

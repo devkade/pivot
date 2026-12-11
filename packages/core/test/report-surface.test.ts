@@ -5,7 +5,7 @@ import { CoreError } from "../src/errors.ts";
 import { checkReportParts, lowerReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
 import { checkSurface } from "../src/surface-schema.ts";
 
-const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
+const picture = { type: "structure", columns: [["build"], ["pass"]] } as const;
 
 const parts = {
   how: "Rebuilt the wrapper.",
@@ -100,7 +100,7 @@ test("a stored surface reads back only when it is the one Report surface", () =>
   assert.equal(checkSurface({ messages: surface.messages.map((message) => ({ ...message, version: "v0.9" })) }, "report"), undefined);
 });
 
-test("every picture kind lowers to the same one Picture part", () => {
+test("every current or stored picture kind lowers to the same one Picture part", () => {
   const pictures = [
     { type: "tree", lines: ["src/"] },
     { type: "diff", lines: ["+ one"] },

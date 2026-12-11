@@ -19,7 +19,6 @@ const refuses = (value: unknown): string => {
 test("every kind a Report may draw round-trips", () => {
   const sequence = { type: "sequence", actors: ["a", "b"], messages: [{ from: "a", to: "b", label: "ask" }, { from: "b", to: "b", label: "think" }] } as const;
   assert.deepEqual(accepts(sequence), sequence);
-  assert.deepEqual(accepts({ type: "table", columns: ["a", "b"], rows: [["1", "2"]] }), { type: "table", columns: ["a", "b"], rows: [["1", "2"]] });
   assert.deepEqual(accepts({ type: "structure", columns: [["api"], ["db", "cache"]] }), { type: "structure", columns: [["api"], ["db", "cache"]] });
   assert.deepEqual(accepts({ type: "mermaid", source: "flowchart LR\nA-->B" }), { type: "mermaid", source: "flowchart LR\nA-->B" });
   assert.deepEqual(accepts({ type: "tree", lines: ["+ a.ts"] }), { type: "tree", lines: ["+ a.ts"] });
@@ -47,8 +46,8 @@ test("a chart needs one value per category, and a scatter series carries points 
   assert.match(refuses({ type: "chart", variant: "bar", categories: ["a"], series: [{ name: "s", values: [Number.NaN] }] }), /number/);
 });
 
-test("a table row has one cell per column", () => {
-  assert.match(refuses({ type: "table", columns: ["a", "b"], rows: [["1"]] }), /row 0/);
+test("a stored table row has one cell per column", () => {
+  assert.equal(readReportPicture({ type: "table", columns: ["a", "b"], rows: [["1"]] }), undefined);
 });
 
 test("a file path stays inside the Ticket's folder", () => {

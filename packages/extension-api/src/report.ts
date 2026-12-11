@@ -50,8 +50,6 @@ export type ReportPicture =
     }
   // Boxes in columns, drawn as a structure diagram.
   | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
-  // Columns and rows of text; a wide table keeps its rows and scrolls.
-  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
   // Bar and line: one value per category. Scatter: x and y pairs. Always with a table view of the values.
   | (ReportChartLabels & {
       readonly type: "chart";
@@ -64,6 +62,9 @@ export type ReportPicture =
   | { readonly type: "mermaid"; readonly source: string }
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** Read-only history format. New Reports use ReportPicture; tables belong in Markdown text or how. */
+export type StoredReportPicture = ReportPicture | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] };
 
 // One next choice: what it is, what it is expected to do, and whether the Executor recommends it. Display only: a
 // person answers through the Report's question, never by pressing this card.

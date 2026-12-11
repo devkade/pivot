@@ -13,7 +13,11 @@ import { stepTab } from "../state/tabs.ts";
 import type { View } from "../state/types.ts";
 
 export const BODY_PANEL_ID = "body-panel";
-export const tabId = (view: View) => `tab-${viewKey(view).replace(/[^\w-]/g, "_")}`;
+export const tabId = (view: View) => {
+  const key = viewKey(view);
+  // Document paths may differ only by punctuation; replacing it would collapse their aria-labelledby identities.
+  return `tab-${view.kind === "document" ? encodeURIComponent(key) : key.replace(/[^\w-]/g, "_")}`;
+};
 
 // Each tab names its kind with a glyph before its title (v29p); a new tab has none.
 const TAB_ICON: Readonly<Record<View["kind"], IconName | undefined>> = { document: "report", report: "report", ticket: "ticket", all: "tickets", jobs: "jobs", main: "message", new: undefined };

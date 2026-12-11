@@ -38,7 +38,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       try {
         await page.waitForSelector(".report-page .markdown-table");
         assert.equal(await page.locator(".report-page .markdown-table").count(), 2);
-        assert.equal(await page.locator('.report-page [data-picture="table"]').count(), 0);
+        assert.equal(await page.locator(".report-page .picture-table").count(), 0);
         const table = page.locator(".report-page .markdown-table").first();
         assert.deepEqual(await table.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), ["https://example.org/log", "https://example.org/tests"]);
         assert.equal(await table.locator("strong").textContent(), "passed");
@@ -50,6 +50,9 @@ for (const viewport of [DESKTOP, PHONE]) {
         assert.equal(await wrap.evaluate((element) => getComputedStyle(element).overflowX), "auto");
         if (viewport.width === PHONE.width) {
           await page.waitForSelector(".report-page .table-hint");
+          const hintBox = await page.locator(".report-page .table-hint").first().boundingBox();
+          const wrapBox = await wrap.boundingBox();
+          assert.ok(hintBox !== null && wrapBox !== null && hintBox.y < wrapBox.y, "a long table announces scrolling before its rows, not after them");
           const before = await wrap.evaluate((element) => element.scrollLeft);
           await wrap.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
           assert.ok(await wrap.evaluate((element) => element.scrollLeft) > before, "the last columns can be reached without overflowing the page");

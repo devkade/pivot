@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -384,7 +384,7 @@ export interface TicketView {
   /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
   readonly model?: { readonly provider: string; readonly model: string };
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
-  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
+  readonly latestReport?: Omit<Report, "picture"> & { readonly picture?: StoredReportPicture; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -640,7 +640,7 @@ export interface ConversationEntry {
     readonly text: string;
     readonly evidence?: string;
     readonly ticketId?: string;
-    readonly picture?: ReportPicture;
+    readonly picture?: StoredReportPicture;
     /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent when the entry carried none. */
     readonly surface?: ReportSurface;
     /**
