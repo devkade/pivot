@@ -108,6 +108,12 @@ test("a Report the core delivered twice is drawn once, wherever the two reads fa
   assert.deepEqual(afterAnswer.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1"], "a read after Main's own answer is not a second card");
   const afterEnd = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "ready", 2), reportOf("r1-again", "A", "progress", 1)]);
   assert.deepEqual(afterEnd.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1", "r2"], "nor is one after the run it ended");
+  // A read that is dropped never happened, so it cannot split the run around it: another Ticket's Report between two reads
+  // of A's Report leaves A's card open, and the Report after it joins that card instead of starting a resumption.
+  const interrupted = mainRows([reportOf("b1", "B", "progress", 1), reportOf("a1", "A", "progress", 1), reportOf("b1-again", "B", "progress", 1), reportOf("a2", "A", "progress", 2)]);
+  assert.deepEqual(interrupted.map((row) => row.reportTicketId), ["B", "A"], "one card per Ticket, not a resumption for nothing");
+  assert.deepEqual(groupOf(interrupted, 1).reports.map((item) => item.id), ["a1", "a2"], "A's card holds both of its Reports");
+  assert.equal(groupOf(interrupted, 1).reportContinued, undefined, "and says nothing about continuing");
   const unnamed = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "loose", kind: "report", report: { state: "progress", text: "no ticket", seq: 1 } })]);
   assert.deepEqual(unnamed.map((row) => row.kind), ["report-group", "report"], "a Report that names no Ticket cannot join one");
 });
