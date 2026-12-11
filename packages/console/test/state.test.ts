@@ -200,6 +200,27 @@ for (const status of [200, 503]) {
   });
 }
 
+test("non-opening idle still clears a fast terminal run while delivery is unresolved", async () => {
+  let acknowledge!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { acknowledge = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const idle = () => FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  idle();
+  const sent = actions.send(MAIN, "fast failure");
+  try {
+    idle();
+    assert.equal(workingOf(store.state, MAIN), undefined, "non-opening idle retains the fast-terminal-run policy");
+    acknowledge({ status: 200, body: {} });
+    await sent;
+    assert.equal(workingOf(store.state, MAIN), undefined, "late acceptance must not revive terminal feedback");
+  } finally {
+    acknowledge({ status: 200, body: {} });
+    await sent;
+    release();
+  }
+});
+
 test("reconnect idle clears a send acknowledged while history was reopening, and expires its origin feedback", async () => {
   let holdHistory = false;
   let history!: (answer: Answer) => void;
