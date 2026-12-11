@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type ConversationEntry, type FailpointName } from "../src/index.ts";
 import { triggerKeyOf } from "../src/ids.ts";
 import { execForFollowUps, mainForFollowUps, newTicket, periodsSettled } from "./follow-kit.ts";
 import { CONSOLE_SOURCE, consoleTrigger, deferred, observedTelemetry, startPivot, withTimeout, type Started } from "./kit.ts";
-import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
+import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const TEXT = "type this straight into the executor";
 
@@ -85,6 +86,32 @@ test("deliverTo resumes an ended Ticket; a repeat is a duplicate that hands noth
     assert.equal((await notesAbout(pivot, ticketId)).length, 1, "and Main was told once");
     assert.equal((await pivot.probe.periods(ticketId)).length, 2, "no third period started");
   } finally {
+    await pivot.stop();
+  }
+});
+
+test("retrying a committed hand-over after restart delivers the original Trigger once", TEST_OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("receive.after-handover-commit");
+  const hold = deferred();
+  const executor = profileExecutor({ submit: true });
+  const config = { main: mainForFollowUps(), exec: execForFollowUps({ gates: { 0: hold.promise } }), executor: executor.extension };
+  const first = await startPivot({ ...config, storage: crash.wrap(base), testHooks: crash.hooks });
+  const { ticketId } = await newTicket(first, () => executor.whenStarted(1));
+  const trigger = consoleTrigger("handover-retry", TEXT);
+  await assert.rejects(first.core.receive(trigger, { deliverTo: ticketId }), /crash at receive.after-handover-commit/);
+  await fell(first, crash);
+
+  const pivot = await startPivot({ ...config, storage: shield(base), messenger: first.messenger.restart() });
+  try {
+    assert.deepEqual(await pivot.core.read({ kind: "disposition", source: CONSOLE_SOURCE, triggerId: trigger.triggerId }), { kind: "ticket", ticketId });
+    assert.equal(executor.deliveries.length, 0);
+    assert.equal((await pivot.core.receive(trigger, { deliverTo: ticketId })).result, "duplicate");
+    await withTimeout(executor.whenDelivered(1), "the original hand-over to reach the Executor");
+    assert.equal((await pivot.core.receive(trigger, { deliverTo: ticketId })).delivery, "delivered");
+    assert.deepEqual(executor.deliveries.map((delivery) => delivery.key), [`trigger:${triggerKeyOf(CONSOLE_SOURCE, trigger.triggerId)}`]);
+  } finally {
+    hold.resolve();
     await pivot.stop();
   }
 });

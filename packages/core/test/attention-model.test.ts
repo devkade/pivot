@@ -20,9 +20,7 @@ import { CoreError } from "../src/errors.ts";
 
 const fresh = (): TicketStateValue => ({
   latestReport: null,
-  reportSeq: 0,
   result: null,
-  assignments: 0,
   attention: null,
   idle: false,
   deliveries: [],
@@ -47,7 +45,6 @@ const ALPHABET: readonly Event[] = [
   { name: "blocked+q", kind: "report", state: "blocked", question: true },
   { name: "idle", kind: "report", state: "idle" },
   { name: "idle+q", kind: "report", state: "idle", question: true },
-  { name: "failed", kind: "report", state: "failed" },
   { name: "withdraw-all", kind: "report", state: "progress", withdrawAll: true },
   { name: "plain delivery", kind: "delivery" },
   { name: "answer-first", kind: "answer", which: "first" },
@@ -62,10 +59,12 @@ interface Oracle {
 const oracleStatus = (model: Oracle): TicketStatus =>
   model.open.some((item) => item.blocking) ? "blocked" : model.open.length > 0 ? "attention" : model.idle ? "idle" : "working";
 
+let nextSeq = 1;
+
 function step(state: TicketStateValue, model: Oracle, event: Event, index: number): void {
   const before = JSON.stringify(openQuestions(state));
   if (event.kind === "report") {
-    const seq = state.reportSeq + 1;
+    const seq = nextSeq++;
     const withdraw = event.withdrawAll ? openQuestions(state).map((item) => item.id) : undefined;
     const input = report({
       state: event.state,
@@ -75,7 +74,6 @@ function step(state: TicketStateValue, model: Oracle, event: Event, index: numbe
       ...(withdraw ? { withdraw } : {}),
     });
     applyReport(state, input, seq, index);
-    state.reportSeq = seq;
     if (withdraw) model.open = [];
     if (event.question) model.open.push({ id: `q${seq}`, blocking: event.blocking === true || event.state === "blocked" });
     if (event.state === "blocked") {
@@ -129,7 +127,7 @@ test("PM1: every sequence of up to 4 events agrees with an independent oracle", 
     for (const event of ALPHABET) walk(depth - 1, [...trail, event]);
   };
   walk(4, []);
-  assert.equal(sequences, 1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4);
+  assert.equal(sequences, 1 + 11 + 11 ** 2 + 11 ** 3 + 11 ** 4);
 });
 
 test("PM2: the stage table as data", () => {
@@ -139,6 +137,7 @@ test("PM2: the stage table as data", () => {
   });
   const ready = { state: "ready" as const, text: "done", evidence: null, at: 0 };
   const dropped = { state: "dropped" as const, text: "no", evidence: null, at: 0 };
+  const failed = { state: "failed" as const, text: "cannot", evidence: null, at: 0 };
   const old = { ...fresh() } as Partial<TicketStateValue>;
   delete old.idle;
   delete old.attention;
@@ -149,8 +148,10 @@ test("PM2: the stage table as data", () => {
     ["row 2 faulted", ["faulted", withOpen({ blocking: true })], "faulted"],
     ["row 3 completed", ["completed", withOpen({ blocking: true })], "completed"],
     ["row 4 dropped", ["dropped", fresh()], "dropped"],
+    ["row 4 failed", ["failed", fresh()], "failed"],
     ["row 5 result ready on an open task", [undefined, { ...fresh(), result: ready }], "completed"],
     ["row 6 result dropped on an open task", [undefined, { ...fresh(), result: dropped }], "dropped"],
+    ["row 6 result failed on an open task", [undefined, { ...fresh(), result: failed }], "failed"],
     ["row 5 result wins over open items", [undefined, { ...withOpen({ blocking: true }), result: ready }], "completed"],
     ["row 7 one blocking item", [undefined, withOpen({ blocking: true })], "blocked"],
     ["row 7 blocking among others", [undefined, withOpen({ blocking: false }, { blocking: true })], "blocked"],
@@ -174,8 +175,8 @@ test("PM2: the stage table as data", () => {
       attention: { open: [{ id: "q9", text: "late", blocking: false, seq: 9, askedAt: 5 }, { id: "q2", text: "early", blocking: true, seq: 2, askedAt: 1 }], closed: [] },
     }),
     [
-      { id: "q2", text: "early", blocking: true, askedAt: 1 },
-      { id: "q9", text: "late", blocking: false, askedAt: 5 },
+      { id: "q2", text: "early", blocking: true, askedAt: 1, reportSeq: 2 },
+      { id: "q9", text: "late", blocking: false, askedAt: 5, reportSeq: 9 },
     ],
     "oldest first",
   );
@@ -251,6 +252,9 @@ test("PM4: checkReportFields rejects every malformed combination and accepts the
     ["non-string question", report({ state: "progress", question: 5 as never })],
     ["blocking without question", report({ state: "progress", blocking: true })],
     ["blocking on idle without question", report({ state: "idle", blocking: true })],
+    ["question and interview", report({ state: "progress", question: "x?", interview: { questions: [{ text: "y?" }] } })],
+    ["interview on ready", report({ state: "ready", interview: { questions: [{ text: "y?" }] } })],
+    ["interview on dropped", report({ state: "dropped", interview: { questions: [{ text: "y?" }] } })],
     ["non-boolean blocking", report({ state: "progress", question: "x?", blocking: "yes" as never })],
     ["too many withdraw ids", report({ state: "progress", withdraw: Array.from({ length: MAX_IDS + 1 }, (_, index) => `q${index}`) })],
     ["empty withdraw id", report({ state: "progress", withdraw: ["q1", ""] })],
@@ -265,6 +269,7 @@ test("PM4: checkReportFields rejects every malformed combination and accepts the
     ["question with blocking", report({ state: "progress", question: "x?", blocking: true })],
     ["blocked without a question", report({ state: "blocked" })],
     ["blocked with blocking true", report({ state: "blocked", blocking: true })],
+    ["interview with progress", report({ state: "progress", interview: { questions: [{ text: "y?" }] } })],
     ["blocking false without question", report({ state: "progress", blocking: false })],
     ["most withdraw ids", report({ state: "progress", withdraw: Array.from({ length: MAX_IDS }, (_, index) => `q${index}`) })],
     ["ready with withdraw", report({ state: "ready", withdraw: ["q1"] })],
@@ -276,7 +281,6 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const state = fresh();
   for (let seq = 1; seq <= MAX_OPEN_QUESTIONS; seq++) {
     applyReport(state, report({ state: "progress", text: `p${seq}`, question: `question ${seq}` }), seq, seq);
-    state.reportSeq = seq;
   }
   const snapshot = JSON.stringify(state);
   assert.throws(() => applyReport(state, report({ state: "progress", question: "one too many" }), 9, 9), isInvalid);
@@ -284,6 +288,48 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const withdrawing = applyReport(state, report({ state: "progress", text: "swap", question: "swapped in", withdraw: ["q1"] }), 9, 9);
   assert.equal(withdrawing.opened?.id, "q9", "a withdraw in the same Report makes room");
   assert.equal(openQuestions(state).length, MAX_OPEN_QUESTIONS);
+});
+
+test("PM3d: an interview opens one item per question, keeps an open one, and re-asks a closed one as a new item", () => {
+  const state = fresh();
+  const interview: Report["interview"] = {
+    questions: [
+      {
+        text: "Which?",
+        kind: "choice",
+        blocking: true,
+        options: [
+          { key: "a", label: "A", result: "a", recommended: true },
+          { key: "b", label: "B", result: "b" },
+        ],
+      },
+      { text: "Note?", kind: "text", input: "long" },
+    ],
+  };
+  const first = applyReport(state, report({ state: "progress", interview }), 7, 7);
+  assert.deepEqual(first.openedQuestions.map((item) => item.id), ["q7", "q7.2"]);
+  assert.equal(first.opened?.id, "q7");
+  assert.deepEqual(openQuestions(state).map((item) => item.id), ["q7", "q7.2"]);
+  const choice = openQuestions(state)[0];
+  assert.equal(choice?.kind, "choice");
+  assert.deepEqual(choice?.options, [
+    { key: "a", label: "A", result: "a", recommended: true },
+    { key: "b", label: "B", result: "b" },
+  ]);
+  assert.equal(choice?.interviewId, "interview:t:7");
+  assert.equal(openQuestions(state)[1]?.kind, "text");
+  assert.equal(openQuestions(state)[1]?.input, "long");
+  assert.equal(statusOf(undefined, state), "blocked");
+  assert.equal(first.changed, true);
+
+  const again = applyReport(state, report({ state: "progress", text: "again", interview }), 8, 8);
+  assert.deepEqual(again.openedQuestions, []);
+  assert.equal(openQuestions(state).length, 2, "an open question is not opened twice");
+
+  applyAnswers(state, ["q7"], 9);
+  const reasked = applyReport(state, report({ state: "progress", text: "changed", interview }), 10, 10);
+  assert.deepEqual(reasked.openedQuestions.map((item) => item.id), ["q10"], "a changed interview may ask a closed question again");
+  assert.deepEqual(openQuestions(state).map((item) => item.id), ["q7.2", "q10"], "the open Note? keeps its id; the closed Which? is new");
 });
 
 test("PM5: sameReport compares every field", () => {

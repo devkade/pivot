@@ -7,7 +7,6 @@ import type { ChildResult } from "../recovery/events.ts";
 import { ANSWER_TEXT, ASK_QUESTION, BLOCKED_TEXT, HELLO, isAnswerMessage, questionFor, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent } from "../follow/events.ts";
 import { readAttentionEvents, type AttentionEvent, type AttentionResult } from "./events.ts";
-import { ticketIdFrom } from "@pivot/core";
 
 export type Kind = "ask" | "block";
 
@@ -38,17 +37,17 @@ export const botTexts = (ctx: Loaded, channelId: string): string[] =>
 
 const count = (texts: readonly string[], match: (text: string) => boolean): number => texts.filter(match).length;
 
-export const relaysOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "relay" ? [e] : []));
+const relaysOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "relay" ? [e] : []));
 const statusesOf = (ctx: AttentionContext) => ctx.attentionEvents.flatMap((e) => (e.t === "status" ? [e] : []));
 
 // How many user turns of the Executor model's last call carry the answer: the conversation holds it once or never.
-export function answerTurns(ctx: AttentionContext): number {
+function answerTurns(ctx: AttentionContext): number {
   const last = ctx.followEvents.filter((e) => e.t === "exec.users").at(-1);
   assert.ok(last && last.t === "exec.users", "the Executor model was called");
   return last.users.filter((text) => text.includes(ANSWER_TEXT)).length;
 }
 
-export const waitingStatus = (kind: Kind): string => (kind === "ask" ? "attention" : "blocked");
+const waitingStatus = (kind: Kind): string => (kind === "ask" ? "attention" : "blocked");
 const askedText = (kind: Kind): string => questionFor(kind === "ask" ? ASK_QUESTION : BLOCKED_TEXT);
 
 // The statuses the child read, in order, with repeats folded. Each scenario allows exactly these moves; the waiting status
@@ -77,7 +76,8 @@ function assertMain(ctx: AttentionContext, kind: Kind): void {
   }
   const seen = new Set(ctx.events.flatMap((e) => (e.t === "main.call" ? e.triggers : [])));
   assert.ok(seen.has(`${SOURCE.entry}:${ctx.askId}`), "Main saw the ask");
-  const relays = relaysOf(ctx).filter((r) => r.ticketId === ctx.ticketId);
+  const displayId = ctx.result.tickets[0]!.displayId;
+  const relays = relaysOf(ctx).filter((r) => r.ticketId === displayId);
   const opened = relays.filter((r) => r.opened.length > 0);
   assert.equal(opened.length, 1, `exactly one Report relay opened an item; saw ${JSON.stringify(relays)}`);
   assert.equal(opened[0]!.opened.length, 1, "the relay opened one item");
@@ -86,8 +86,8 @@ function assertMain(ctx: AttentionContext, kind: Kind): void {
   assert.equal(relays.filter((r) => r.status === "attention").length, kind === "ask" ? 1 : 0, `attention relays: ${JSON.stringify(relays)}`);
   for (const answer of ctx.answers) assert.ok(seen.has(`${SOURCE.entry}:${answer.id}`), "Main saw the answer");
   const delivered = results.filter((text) => {
-    const shown = /^ticket (\S+) delivered; answered (\S+)/.exec(text);
-    return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === opened[0]!.opened[0];
+    const shown = /^ticket (\S+) follow-up recorded for delivery; answered (\S+)/.exec(text);
+    return shown !== null && shown[1] === displayId && shown[2] === opened[0]!.opened[0];
   });
   assert.ok(delivered.length >= 1, `Main's deliver linked the answer to ${opened[0]!.opened[0]}; it saw ${JSON.stringify(results)}`);
   assert.ok(!results.some((text) => text.startsWith("invalid_input")), "no tool call was rejected");

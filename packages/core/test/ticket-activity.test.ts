@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import fc from "fast-check";
 import type { TicketActivity, TicketView } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACTIVITY_ARGUMENT_MAX, ACTIVITY_TEXT_MAX, activityText, ageOf, formatPage, formatTicket, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { call, deferred, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Started } from "./kit.ts";
 import { parseTicketDetail, parseTicketList } from "./read-format.ts";
@@ -14,7 +15,7 @@ import { clockAt, mainForReads, T0, type MainReads } from "./read-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 // `read_tickets` shows what an open Ticket's Executor is doing, from Durable's run and task records, so Main can tell a
-// Ticket that is still working (a long `npm test`, say) from one where nothing runs. Nothing here comes from a Report.
+// Ticket that is still working (a long `pnpm test`, say) from one where nothing runs. Nothing here comes from a Report.
 
 const MINUTE = 60_000;
 
@@ -61,7 +62,7 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
       await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "Run the long build", slug: "long-build" });
       const view = await activityWhen(pivot, ticketId, (activity) => activity?.run?.tool !== undefined, "the bash call to show as in flight");
       const displayId = view.displayId;
-      assert.equal(displayId, `long-build-${ticketId}`, "the slug-id differs from the bare id");
+      assert.equal(displayId, "T-1", "the slug-id differs from the bare id");
       assert.equal(view.activity?.run?.tool?.name, "bash");
       assert.equal(view.activity?.run?.tool?.since, T0, "the tool's start is the task's start on the core's clock");
       assert.equal(view.activity?.run?.maxTurns, 120);
@@ -84,6 +85,34 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
     } finally {
       await pivot.stop();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("59d96c69: built-in Assignments run with the configured turn cap or default to 120", TEST_OPTIONS, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pivot-turn-limit-"));
+  try {
+    const caps = fc.option(fc.oneof(fc.integer({ min: 116, max: 124 }), fc.integer({ min: 1, max: 250 })), { nil: undefined });
+    await fc.assert(fc.asyncProperty(caps, async (cap) => {
+      const finish = deferred();
+      const exec = scripted(async () => {
+        await finish.promise;
+        return call("report", { state: "ready", text: "done" });
+      });
+      const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), ...(cap === undefined ? {} : { maxTurns: cap }) };
+      const pivot = await startPivot({ main: mainForReads(), exec, builtin });
+      try {
+        const trigger = await pivot.messenger.emit({ text: "work", addressed: false });
+        const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+        await withTimeout(exec.whenCalls(1), "the Executor model to start");
+        const view = await pivot.core.read({ kind: "ticket", ticketId, activity: true });
+        assert.equal(view?.activity?.run?.maxTurns, cap ?? 120);
+      } finally {
+        finish.resolve();
+        await pivot.stop();
+      }
+    }), { seed: 599669, numRuns: 16, examples: [[undefined], [1], [119], [120], [121]] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -159,7 +188,7 @@ test("an external Executor in flight reports unavailable activity in both list a
 
 // The text before activity existed, by `find_tickets` and `read_ticket` on main for these very inputs: list and detail
 // mode keep every line of it, and add only the `activity:` line of an open Ticket.
-const BUILD_ACTIVITY: TicketActivity = { run: { turns: 87, maxTurns: 120, tool: { name: "bash", since: T0, argument: "npm run test:unit" } } };
+const BUILD_ACTIVITY: TicketActivity = { run: { turns: 87, maxTurns: 120, tool: { name: "bash", since: T0, argument: "pnpm run test:unit" } } };
 const OPEN_ITEM = {
   ticketId: "0000000000000001",
   displayId: "long-build-0000000000000001",
@@ -208,9 +237,9 @@ const BEFORE_DETAIL = [
 const withLine = (lines: readonly string[], at: number, line: string): string => [...lines.slice(0, at), line, ...lines.slice(at)].join("\n");
 
 test("TA3: list and detail mode are the old find_tickets and read_ticket text plus one activity line for an open Ticket", () => {
-  assert.equal(formatPage(PAGE), withLine(BEFORE_LIST, 5, '  activity: bash "npm run test:unit" for 18m; turn 87/120'));
+  assert.equal(formatPage(PAGE), withLine(BEFORE_LIST, 5, '  activity: bash "pnpm run test:unit" for 18m; turn 87/120'));
   const view = { ...OPEN_ITEM, brief: "Run the long build\nand report", latestReport: { ticketId: OPEN_ITEM.ticketId, state: "progress", text: "running the unit suite", receivedAt: T0 + MINUTE } } as never;
-  assert.equal(formatTicket(view, T0 + 18 * MINUTE), withLine(BEFORE_DETAIL, 5, 'activity: turn 87/120; in flight: bash "npm run test:unit" for 18m'));
+  assert.equal(formatTicket(view, T0 + 18 * MINUTE), withLine(BEFORE_DETAIL, 5, 'activity: turn 87/120; in flight: bash "pnpm run test:unit" for 18m'));
   const ended = { ...(view as object), status: "completed", stage: "completed", activity: undefined } as never;
   assert.equal(formatTicket(ended, T0).includes("activity:"), false, "an ended Ticket has no activity line");
 });

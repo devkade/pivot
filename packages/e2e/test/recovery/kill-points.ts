@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isStartLine, askMessage, callsIn, isRecoverTag, type Loaded } from "./assertions.ts";
 import { HELLO } from "./scenarios.ts";
 
-export interface PointContext {
+interface PointContext {
   readonly ctx: Loaded;
   readonly ticketId: string;
   readonly threadId: string;
@@ -12,7 +12,7 @@ export interface PointContext {
 
 // Section 4.3 of the S2 contract as data. `killAt` is the run phase's kill; `recoverKills` are further kills, one per
 // recover process, before the clean recover.
-export interface KillPoint {
+interface KillPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;
@@ -53,7 +53,6 @@ function foundInHistory(match: (text: string) => boolean): (p: PointContext) => 
 // crash inside Recovery): packages/core/test/recovery/recovery-points.test.ts and flow.test.ts crash at the same point in the
 // same story and assert the same outcome. The checks only this file makes (a second recover changes nothing, no duplicate
 // Trigger or Report in a Main call, at most one start per process) still run through K-R2 and the rows below.
-// .scratch/ci-rules/delete-check.md has the evidence.
 export const KILL_POINTS: readonly KillPoint[] = [
   { id: "K-R2", row: "CP-R2", scenario: "single", killAt: "receive.after-commit#1" },
   // Call 4: Main's opening turn makes one more model call than it used to (its own start line in the new thread, then the

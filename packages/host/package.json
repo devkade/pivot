@@ -8,10 +8,11 @@
   },
   "scripts": {
     "start": "node src/supervisor-cli.ts",
-    "start:direct": "[ -e ../../pivot-release.json ] || npm run build -w @pivot/console && node src/main.ts",
+    "start:direct": "[ -e ../../pivot-release.json ] || pnpm --filter @pivot/console run build && node src/main.ts",
     "setup": "node src/setup-cli.ts",
     "launchd": "node src/launchd-cli.ts",
     "status": "node src/status-cli.ts",
+    "usage": "node src/usage-cli.ts",
     "check-config": "node src/check-config-cli.ts",
     "prompts": "node src/prompts-cli.ts",
     "migrate": "node src/migrate-cli.ts",
@@ -24,11 +25,14 @@
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-schema": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0",
-    "@pivot/agent-skills": "0.3.1",
-    "@pivot/coding-tools": "0.3.1",
-    "@pivot/core": "0.3.1",
-    "@pivot/extension-api": "0.3.1",
-    "@pivot/extension-messenger": "0.3.1",
-    "@pivot/extension-watchdog": "0.3.1"
+    "@pivot/agent-skills": "workspace:*",
+    "@pivot/coding-tools": "workspace:*",
+    "@pivot/core": "workspace:*",
+    "@pivot/extension-api": "workspace:*",
+    "@pivot/extension-messenger": "workspace:*",
+    "@pivot/extension-watchdog": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

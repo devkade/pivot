@@ -16,7 +16,7 @@ Run both from the repository root: `.agents/skills/verify-codebase/scripts/docto
 
 ## Launch
 
-Nothing runs in the background. The checkout needs its own `npm ci`; in a git worktree run it in the worktree, or `@pivot/*` resolves to the main checkout and the unit timings measure the wrong tree. Both scripts move to the repository root that git reports, the canonical path, and `metrics.ts` hands that path to its children as `PWD`, so a symlinked `/tmp` (macOS) does not split the tree for `tsc`. `npm run typecheck` typed by hand under a symlinked path still reports false errors.
+Nothing runs in the background. The checkout needs its own install: `pnpm install --frozen-lockfile` in it, a worktree included (pnpm links a workspace package beside the package that declares it, so those links resolve inside the worktree; doctor checks it). A worktree with neither resolves `@pivot/*` to the main checkout, and the unit timings measure the wrong tree. Both scripts move to the repository root that git reports, the canonical path, and `metrics.ts` hands that path to its children as `PWD`, so a symlinked `/tmp` (macOS) does not split the tree for `tsc`. `pnpm run typecheck` typed by hand under a symlinked path still reports false errors.
 
 ## Doctor
 
@@ -31,10 +31,10 @@ Nothing runs in the background. The checkout needs its own `npm ci`; in a git wo
 | Mode | Runs | Takes |
 |---|---|---|
 | `--tests none` | static size, structure, branch inventory | seconds |
-| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths`, `check:internal-config`, `check:tests`, `check:size` and each unit area, one after another | about 30 s on an idle machine |
+| `--tests fast` (default) | plus `typecheck`, `check:deps`, `check:stale-paths`, `check:internal-config`, `check:tests` and each unit area, one after another | about 30 s on an idle machine |
 | `--tests full` | plus the e2e suite at `PIVOT_KILL_REPEATS=1` with the compile cache, as CI runs it | about 20 s more on an idle machine |
 
-Branches run one at a time, so per-branch times add up to more than `npm run check`, which runs the unit areas in one parallel `node --test`. Compare a branch with the same branch of an earlier report, never with `check`'s total.
+Branches run one at a time, so per-branch times add up to more than `pnpm run check`, which runs the unit areas in one parallel `node --test`. Compare a branch with the same branch of an earlier report, never with `check`'s total.
 
 To compare with an earlier run pass `--baseline <its dir>`: size, area lines and branch times get a delta in parentheses.
 

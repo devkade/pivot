@@ -10,8 +10,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { assetOf } from "../src/server/assets.ts";
+import { viteBin } from "../src/console-page.ts";
 
-const VITE = fileURLToPath(new URL("../../../node_modules/vite/bin/vite.js", import.meta.url));
+// The page the gate builds and the page this file builds are the same build, run by the same entry point.
+const VITE = viteBin(fileURLToPath(new URL("../../../", import.meta.url)));
 const CONSOLE = fileURLToPath(new URL("../../console/", import.meta.url));
 
 test("every file the console build writes is served, at its path below the output", async () => {

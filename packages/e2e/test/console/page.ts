@@ -4,18 +4,22 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
-import { CoreError, type ConsoleCore } from "@pivot/core";
-import { startHostServer, type HostServer } from "@pivot/host";
+import type { BlockEvent } from "@pivot/extension-api";
+import { CoreError, type ConsoleCore, type PartialAnswer } from "@pivot/core";
+import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONSOLE_DIR = resolve(HERE, "../../../console");
-const VITE = resolve(HERE, "../../../../node_modules/vite/bin/vite.js");
+// Vite is a devDependency of the console package, resolved from the console's own manifest so the build finds it
+// whether npm hoisted it to the repository's node_modules or pnpm linked it beside the package.
+const VITE = join(dirname(createRequire(join(CONSOLE_DIR, "package.json")).resolve("vite/package.json")), "bin/vite.js");
 
 let builtDir: Promise<string> | undefined;
 /** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
@@ -44,46 +48,102 @@ export interface FakeEntry {
   readonly model?: string;
   readonly thinkingLevel?: string;
   readonly usage?: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly totalTokens: number; readonly cost: number };
+  /** `report` only: the Executor's own fields, as the core serves them (widen by kind in a test fixture). */
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: unknown;
+    readonly surface?: unknown;
+    /** The Interview surface the Report asked its questions with, as the core serves it (`{ messages }`). */
+    readonly interview?: unknown;
+    readonly seq?: number;
+    readonly receivedAt?: number;
+  };
 }
 
 export interface FakeTicket {
   readonly ticketId: string;
+  readonly displayId?: string;
+  readonly model?: { readonly provider: string; readonly model: string };
   readonly title: string;
   readonly status: string;
   readonly updatedAt: number;
-  // The rest of the core's Ticket view, for an ended Ticket's summary.
+  /** The rest of the core's Ticket view, for an ended Ticket's summary. */
   readonly startedAt?: number;
   readonly assignments?: number;
+  /** The directory the Ticket's Executor works in, as `TicketView.workingDir`; a file picture reads inside it. */
+  readonly workingDir?: string;
   readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;
   /** Its open questions, oldest first, as the core lists them. */
-  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number }[];
+  readonly questions?: readonly { readonly id: string; readonly text: string; readonly blocking: boolean; readonly askedAt: number; readonly reportSeq?: number }[];
+  /** Its newest Report (the outcome for an ended Ticket), as the core's list summary carries it. */
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
 }
 
 export interface ConsoleFixture {
+  /** The instance's ticket tree exposed to Main's local media reader. */
+  readonly ticketFileRoot?: string;
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
   /** The Health board's entries; unset, it has none. */
   readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
+  /** GET /api/update: the host's update state; unset, the route answers `unavailable` and the header draws no chip. */
+  readonly update?: UpdateState;
+  /** The Inbox marks the page starts with, keyed by Ticket; unset, nothing was opened or handled. */
+  readonly inbox?: Readonly<Record<string, Partial<FakeMark>>>;
 }
 
 // The core's list cursor: `<updatedAt>:<ticketId>` of a page's last item.
 const cursorOf = (ticket: { updatedAt: number; ticketId: string }) => `${ticket.updatedAt}:${ticket.ticketId}`;
 
+// The Inbox's marks, as the fake core keeps them: the core's own rules, without the notes or the store.
+type FakeReportRef = { seq?: number; receivedAt: number };
+type FakeMark = {
+  seen: FakeReportRef | null;
+  handled: (FakeReportRef & { state: string; text: string; at: number; how: string }) | null;
+  aside: string[];
+};
+type FakeInboxAction =
+  | { kind: "seen"; ticketId: string; report?: FakeReportRef }
+  | { kind: "handle"; ticketId: string; how: "read" | "explicit" | "reply"; report?: FakeReportRef }
+  | { kind: "unhandle" | "unread"; ticketId: string }
+  | { kind: "aside" | "unaside"; ticketId: string; questionId: string };
+const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
+const sameRef = (a: FakeReportRef, b: FakeReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
+
 export interface ConsoleServer {
   readonly url: string;
-  /** The bodies of every POST /api/say and /api/deliver, in order. */
-  readonly sent: { readonly route: "say" | "deliver"; readonly body: unknown }[];
+  /** The bodies of every POST /api/say, /api/deliver and /api/answer, in order. */
+  readonly sent: { readonly route: "say" | "deliver" | "answer"; readonly body: unknown }[];
   /** The Ticket id of every stop the core was asked for, in order. */
   readonly stopped: string[];
+  /** One "main" for every abort of Main's run the core was asked for. */
+  readonly aborted: string[];
+  /** The input of every compaction the core was asked for, in order; each ends at once, compacted to a tenth. */
+  readonly compacted: unknown[];
+  /** `hold` keeps the next compaction running until `release` ends it, compacted to a tenth, or the page aborts it. */
+  readonly compaction: { hold(): void; release(): void };
   /** Hands `entries` to every open follow of `conversation` ("main" or a Ticket id), as the core does when one is written. */
   push(conversation: string, entries: readonly FakeEntry[]): void;
+  /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
+  partial(conversation: string, partial: PartialAnswer | null): void;
+  /** Every follow the page has open: its conversation and whether it asked for block events. */
+  readonly follows: readonly { readonly conversation: string; readonly blocks: boolean }[];
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
   update(ticketId: string, change: Partial<FakeTicket>): void;
+  /** Whatever the host's next GET /api/update answers; `undefined` turns the check off, as `update.check: false` does. */
+  setUpdate(state: UpdateState | undefined): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
   dropFollows(): void;
+  /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
+  readonly say: { hold(): void; release(): void };
+  /** Makes the next answer request fail, as a host or core that is down would; the card keeps the answer and retries. */
+  readonly answer: { failNext(): void; loseNext(): void };
   close(): Promise<void>;
 }
 
@@ -94,13 +154,87 @@ function keyOf(conversation: unknown): string {
   throw new Error(`not a conversation: ${JSON.stringify(conversation)}`);
 }
 
-type Listener = { readonly key: string; readonly listener: (entries: readonly FakeEntry[]) => void; readonly end: () => void };
+type Listener = {
+  readonly key: string;
+  readonly listener: (entries: readonly FakeEntry[]) => void;
+  readonly partial?: (partial: PartialAnswer | undefined) => void;
+  readonly blocks?: (events: readonly BlockEvent[]) => void;
+  /** The generation a `partial` handed this listener, for the synthesised block events. */
+  gen?: string;
+  readonly end: () => void;
+};
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
-// A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
-function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleServer["sent"], stopped: string[], listeners: Set<Listener>): ConsoleCore {
+// A gate one test holds closed across a person's send to Main: the HTTP request stays in flight while the page is used.
+type SayGate = { hold(): void; release(): void; wait(): Promise<void> };
+function sayGate(): SayGate {
+  let held: { promise: Promise<void>; resolve: () => void } | undefined;
   return {
+    hold() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = { promise, resolve };
+    },
+    release() {
+      const current = held;
+      held = undefined;
+      current?.resolve();
+    },
+    async wait() {
+      const current = held;
+      if (current !== undefined) await current.promise;
+    },
+  };
+}
+
+// A stop, a resume or a test's `update` changes a Ticket, so the core keeps its own copy of the list.
+// The core's manual compaction, as the page sees it: a conversation of 823,000 tokens, and a request that ends at once,
+// or, while held, runs until it is released or aborted.
+function fakeCompaction(compacted: unknown[]) {
+  const TOKENS = 823_000;
+  type Last = { requestId: string; state: string; startedAt: number; endedAt?: number; tokensBefore: number; tokensAfter?: number };
+  let last: Last | undefined;
+  let held = false;
+  const running = () => (last?.state === "running" ? [{ trigger: "manual", blocking: false, attempt: 1 }] : []);
+  return {
+    hold: () => void (held = true),
+    release() {
+      held = false;
+      if (last?.state === "running") last = { ...last, state: "compacted", endedAt: last.startedAt + 2_500, tokensAfter: TOKENS / 10 };
+    },
+    status: () => ({ tokens: last?.tokensAfter ?? TOKENS, running: running(), ...(last === undefined ? {} : { last }) }),
+    compact: async (input: { requestId: string }) => {
+      compacted.push(input);
+      if (last?.state === "running") return { result: "busy", running: running() };
+      last = held
+        ? { requestId: input.requestId, state: "running", startedAt: Date.now(), tokensBefore: TOKENS }
+        : { requestId: input.requestId, state: "compacted", startedAt: 1_000, endedAt: 3_500, tokensBefore: TOKENS, tokensAfter: TOKENS / 10 };
+      return { result: "started", compaction: { ...last, state: "running" } };
+    },
+    abortCompaction: async () => {
+      if (last?.state !== "running") return { aborted: 0, blocking: 0 };
+      last = { ...last, state: "aborted", endedAt: Date.now() };
+      return { aborted: 1, blocking: 0, last };
+    },
+  };
+}
+
+function fakeCore(
+  fixture: ConsoleFixture,
+  tickets: CoreTicket[],
+  sent: ConsoleServer["sent"],
+  stopped: string[],
+  listeners: Set<Listener>,
+  compaction: ReturnType<typeof fakeCompaction>,
+  aborted: string[],
+  marks: Record<string, FakeMark>,
+  gate: SayGate,
+  answerFault: { next: boolean; lose: boolean; seen: Set<string> },
+): ConsoleCore {
+  return {
+    abortMain: async () => void aborted.push("main"),
+    compact: compaction.compact,
+    abortCompaction: compaction.abortCompaction,
     read: async (query: { kind: string; ticketId?: string; conversation?: unknown; limit?: number; cursor?: string; where?: { status?: string[] } }) => {
       if (query.kind === "health") return fixture.health ?? [];
       // As the core pages: the `status` filter, newest activity first, `limit` of them after the cursor, and the counts
@@ -121,7 +255,33 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
         return ticket && { ...ticket, startThread: `${ticket.source ?? "user"}:t-${ticket.ticketId}`, start: { source: { entry: ticket.source ?? "user" } } };
       }
       if (query.kind === "agent") return undefined;
+      if (query.kind === "compaction") return compaction.status();
+      if (query.kind === "inbox") return { marks, asOf: 0 };
       return undefined;
+    },
+    // The Inbox's rules: opening a progress Report handles it; a result one waits for 처리. No note is sent.
+    inbox: async (action: FakeInboxAction) => {
+      const ticket = tickets.find((each) => each.ticketId === action.ticketId);
+      if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
+      const latest = ticket.latestReport;
+      const asks = Object.values(fixture.entries).flat().some((entry) => entry.report?.ticketId === action.ticketId && entry.report.seq === latest?.seq && entry.report.interview !== undefined);
+      const report = latest?.state === "progress" && !asks ? undefined : latest;
+      const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
+      const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
+      const current = action.kind === "seen" || action.kind === "handle" ? report !== undefined && (action.report === undefined || sameRef(action.report, ref!)) : false;
+      if (current && report !== undefined && ref !== undefined) {
+        mark.seen = ref;
+        if (action.kind === "handle") mark.handled = { ...ref, state: report.state, text: report.text, at: 1, how: action.how };
+        else if (!RESULT_STATES[report.state]) mark.handled = { ...ref, state: report.state, text: report.text, at: 1, how: "read" };
+      }
+      if (action.kind === "unhandle") mark.handled = null;
+      if (action.kind === "unread") {
+        mark.seen = null;
+        if (mark.handled?.how === "read") mark.handled = null;
+      }
+      if (action.kind === "aside" && !mark.aside.includes(action.questionId)) mark.aside.push(action.questionId);
+      if (action.kind === "unaside") mark.aside = mark.aside.filter((id) => id !== action.questionId);
+      return { marks, asOf: 0 };
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
     stop: async (input: { ticketId: string }) => {
@@ -140,23 +300,49 @@ function fakeCore(fixture: ConsoleFixture, tickets: CoreTicket[], sent: ConsoleS
       const start = Math.max(0, end - (input.limit ?? 50));
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
-    // A follow hears what `push` hands it, until it stops or `dropFollows` ends it.
-    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"]) => {
+    // A follow hears what `push` and `partial` hand it, until it stops or `dropFollows` ends it.
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"], blocks: Listener["blocks"]) => {
       const { promise: closed, resolve: end } = Promise.withResolvers<void>();
-      const watch: Listener = { key: keyOf(input.conversation), listener, end };
+      const watch: Listener = { key: keyOf(input.conversation), listener, ...(partial === undefined ? {} : { partial }), ...(blocks === undefined ? {} : { blocks }), end };
       listeners.add(watch);
       return { stop: async () => void listeners.delete(watch), closed };
     },
     // The host hands both a message to Main and a delivery to a Ticket to `receive`; a delivery names its Ticket. As the
-    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one.
-    receive: async (input: unknown, options?: { deliverTo?: string }) => {
+    // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one. An answer is deduped
+    // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
+    // the response, which is what a lost answer looks like to the page.
+    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[] }) => {
+      if (options?.deliverTo === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
-      sent.push({ route: options?.deliverTo === undefined ? "say" : "deliver", body: input });
+      const answerIds = options?.answers;
+      const triggerId = answerIds !== undefined ? ((input as { readonly triggerId?: string }).triggerId ?? "") : "";
+      const duplicate = answerIds !== undefined && answerFault.seen.has(triggerId);
+      const route = options?.deliverTo === undefined ? "say" : answerIds === undefined ? "deliver" : "answer";
+      if (answerIds !== undefined && answerFault.next) {
+        answerFault.next = false;
+        // The request reached the page's log but the core never took it; a later send is a fresh submission.
+        sent.push({ route, body: { trigger: input, answers: answerIds, failed: true } });
+        throw new CoreError("unavailable", "answer: the core is not answering");
+      }
+      sent.push({ route, body: answerIds === undefined ? input : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
+      if (answerIds !== undefined && !duplicate) {
+        if (triggerId !== "") answerFault.seen.add(triggerId);
+        ticket.questions = ticket.questions?.filter((question) => question.id === undefined || !answerIds.includes(question.id));
+        if (ticket.status === "blocked" || ticket.status === "attention") ticket.status = "working";
+      }
+      if (answerIds !== undefined && answerFault.lose) {
+        answerFault.lose = false;
+        throw new CoreError("unavailable", "answer: the response was lost");
+      }
       const resumed = ticket.status === "completed" || ticket.status === "dropped";
       if (resumed) ticket.status = "working";
-      return { result: "accepted", delivery: resumed ? "resumed" : "delivered" };
+      return {
+        result: duplicate ? "duplicate" : "accepted",
+        delivery: resumed ? "resumed" : "delivered",
+        ...(answerIds === undefined ? {} : { answered: [...answerIds] }),
+      };
     },
     jobs: async () => [],
   } as unknown as ConsoleCore;
@@ -167,18 +353,56 @@ const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
   const stopped: string[] = [];
+  const compacted: unknown[] = [];
   const listeners = new Set<Listener>();
-  const tickets: CoreTicket[] = fixture.tickets.map((ticket) => ({ ...ticket }));
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners);
+  const tickets: CoreTicket[] = fixture.tickets.map((ticket, index) => ({ ...ticket, displayId: ticket.displayId ?? `T-${index + 1}` }));
+  const compaction = fakeCompaction(compacted);
+  const aborted: string[] = [];
+  const marks: Record<string, FakeMark> = Object.fromEntries(
+    Object.entries(fixture.inbox ?? {}).map(([ticketId, mark]) => [ticketId, { seen: null, handled: null, aside: [], ...mark }]),
+  );
+  const gate = sayGate();
+  // The next answer request fails before recording, or records and loses its response; the card must retry the same id.
+  const answerFault = { next: false, lose: false, seen: new Set<string>() };
+  // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
+  let updateState = fixture.update;
+  const core = fakeCore(fixture, tickets, sent, stopped, listeners, compaction, aborted, marks, gate, answerFault);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
+    ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
+    // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
+    update: async () => updateState ?? updateOff(),
   });
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
     for (const each of listeners) if (each.key === conversation) each.listener(entries);
+  };
+  // A page that asks for blocks (`blocks=1`) gets events; this fake maps the snapshot it is handed onto them, as a core
+  // would, so the old and new frames both drive the same page stop.
+  const partial = (conversation: string, value: PartialAnswer | null) => {
+    for (const each of listeners) {
+      if (each.key !== conversation) continue;
+      if (each.partial !== undefined) {
+        each.partial(value ?? undefined);
+        continue;
+      }
+      if (each.blocks === undefined) continue;
+      const events: BlockEvent[] = [];
+      if (each.gen !== undefined && each.gen !== value?.gen) events.push({ type: "generation.end", conversation, gen: each.gen, entryIds: [] });
+      each.gen = value?.gen;
+      if (value !== null) {
+        for (const block of value.blocks) {
+          const id = `${value.gen}#${block.index}`;
+          events.push({ type: "block.open", conversation, gen: value.gen, id, index: block.index, kind: block.kind, at: value.since });
+          if (block.text !== "") events.push({ type: "block.delta", conversation, gen: value.gen, id, text: block.text });
+          if (block.closed) events.push({ type: "block.close", conversation, gen: value.gen, id });
+        }
+      }
+      each.blocks(events);
+    }
   };
   const update = (ticketId: string, change: Partial<FakeTicket>) => {
     const ticket = tickets.find((each) => each.ticketId === ticketId);
@@ -191,19 +415,43 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
       each.end();
     }
   };
-  return { url: `http://127.0.0.1:${server.port}/`, sent, stopped, push, update, dropFollows, close: () => server.close() };
+  return {
+    url: `http://127.0.0.1:${server.port}/`,
+    sent,
+    stopped,
+    aborted,
+    compacted,
+    compaction: { hold: compaction.hold, release: compaction.release },
+    push,
+    partial,
+    get follows() {
+      return [...listeners].map((each) => ({ conversation: each.key, blocks: each.blocks !== undefined }));
+    },
+    update,
+    setUpdate: (state) => {
+      updateState = state;
+    },
+    dropFollows,
+    say: { hold: gate.hold, release: gate.release },
+    answer: { failNext: () => void (answerFault.next = true), loseNext: () => void (answerFault.lose = true) },
+    close: () => server.close(),
+  };
 }
 
 /**
  * The installed Chrome first (present on a developer's machine and on the CI runners, no download), else the Chromium
  * Playwright manages. A machine with neither fails here, by name, rather than skipping the check.
  */
-export async function launchBrowser(): Promise<Browser> {
+export async function launchBrowser(options: { classicScrollbars?: boolean } = {}): Promise<Browser> {
+  // Headless Chrome hides scrollbars; a desktop with a mouse draws them and they take width. Chrome 158 also draws
+  // overlay scrollbars, which take none, so that feature is off too: the test that asks for classic scrollbars measures
+  // a column narrowed by one.
+  const launch = options.classicScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] } : {};
   try {
-    return await chromium.launch({ channel: "chrome" });
+    return await chromium.launch({ channel: "chrome", ...launch });
   } catch (chrome) {
     try {
-      return await chromium.launch();
+      return await chromium.launch(launch);
     } catch {
       throw new Error(`no browser for the console tests: install Google Chrome, or run \`npx playwright-core install chromium\` (${(chrome as Error).message.split("\n")[0]})`);
     }

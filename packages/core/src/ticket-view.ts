@@ -3,12 +3,12 @@ import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
+import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
-import { titleOf } from "./messages.ts";
+import { shortTitle } from "./ticket-names.ts";
+import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { endedOf, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 // Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
 function toldOf(entry: { readonly context?: string; readonly pointsAt?: string }, at: number): TicketView["deliveryContext"] {
@@ -23,8 +23,11 @@ function latestToldOf(deliveries: readonly { readonly context?: string; readonly
   return told ? toldOf(told, told.at) : undefined;
 }
 
-export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise<TicketView> {
+// `generations` comes from the same record read that named `record`, so a view never pairs an ended generation with a
+// count a later one moved.
+export async function ticketView(rt: ReadRuntime, record: TicketRecord, generations: number): Promise<TicketView> {
   const input = inputOf(record);
+  const recordDoc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
   const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
@@ -32,7 +35,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
   const resumeContext = input.resume ? toldOf(input.resume, resumedAt) : undefined;
   const base = {
     ticketId: input.ticketId,
-    displayId: displayIdOf(input.ticketId, slugOfTicket(input)),
+    displayId: recordDoc?.number === undefined ? "Ticket" : `T-${recordDoc.number}`,
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
@@ -42,15 +45,16 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
       : {}),
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
-    title: titleOf(input.brief),
+    ...(input.model === undefined ? {} : { model: { provider: input.model.provider, model: input.model.modelId } }),
+    title: shortTitle(input.title, input.brief),
     startedAt,
+    ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };
 
-  const state = record.state;
-  if (state.status === "terminal" || state.status === "completing") {
+  if (isEnded(record)) {
     const result = resultOf(record);
     const status = statusOf(endedOf(record), null);
-    if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: input.base };
+    if (result === undefined) return { ...base, ...(resumeContext === undefined ? {} : { deliveryContext: resumeContext }), updatedAt: Math.max(...known), stage: stageOf(record, null), status, questions: [], assignments: generations };
     const evidence = result.evidence === null ? {} : { evidence: result.evidence };
     return {
       ...base,
@@ -59,14 +63,17 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
       stage: stageOf(record, null),
       status,
       questions: [],
-      assignments: input.base + result.assignments,
-      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.endedAt },
+      assignments: generations,
+      // Everything from the one ending record: its text, times and place. `receivedAt` is when the Report was accepted,
+      // not when the period sealed, so it names the same moment the Main entry carries.
+      latestReport: { ticketId: input.ticketId, state: result.state, text: result.text, ...evidence, receivedAt: result.receivedAt ?? result.endedAt, ...(result.seq === undefined ? {} : { seq: result.seq }) },
       outcome: { state: result.state, text: result.text, ...evidence, endedAt: result.endedAt },
     };
   }
 
   const doc = await rt.harness.snapshot(TicketStateDoc, record.id as TaskId, CTX);
   const latest = doc?.latestReport;
+  const picture = readReportPicture(latest?.picture);
   const result = doc?.result;
   const activity = [
     ...known,
@@ -83,7 +90,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
     stage: stageOf(record, result ?? null),
     status: statusOf(undefined, doc),
     questions: result ? [] : questionViews(doc),
-    assignments: input.base + (doc?.assignments ?? 0),
+    assignments: generations,
     ...(latest
       ? {
           latestReport: {
@@ -91,7 +98,10 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord): Promise
             state: latest.state as TicketView["latestReport"] extends infer R ? (R extends { state: infer S } ? S : never) : never,
             text: latest.text,
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
+            ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,
+            ...(latest.heartbeat === true ? { heartbeat: true } : {}),
+            ...(latest.seq === undefined ? {} : { seq: latest.seq }),
           },
         }
       : {}),

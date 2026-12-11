@@ -16,7 +16,7 @@ sequenceDiagram
   M->>C: create_ticket tool
   Note over C: commit 2: Ticket task (input ticketId, start message, start Thread), task document, Subscription, ack receipt and outbox
   M-->>M: turn ends (does not wait)
-  K->>K: first phase commit: Executor conversation (owned by Ticket task), latch, waiting
+  K->>K: first phase commit: Executor conversation (owned by Ticket task), checkpoint settle, sleep on the settle signal
   K->>E: submit assignment (fixed requestId)
   C->>T: outbox
   T->>U: Got it, I will report back (in a new thread)

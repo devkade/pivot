@@ -1,6 +1,6 @@
 // Render every .mmd in this folder to .svg with Pele (https://pele.run), no browser needed.
 // Usage from the repo root:
-//   npm install --no-save pele@1.13.0
+//   pnpm add --save-dev pele@1.13.0   # a figure-rendering tool, not a dependency of Pivot
 //   node docs/architecture/figures/render.mjs
 import { render } from 'pele';
 import fs from 'node:fs'; import path from 'node:path';

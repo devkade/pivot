@@ -1,17 +1,17 @@
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
-export type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
-export type CardDelivery = "continue" | "resume" | "refused";
+type CardStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+type CardDelivery = "continue" | "resume" | "refused";
 
-export type CardStatus = "attention" | "blocked" | "idle";
+type CardStatus = "attention" | "blocked" | "idle";
 
-export interface CardQuestion {
+interface CardQuestion {
   readonly id: string;
   readonly blocking: boolean;
   readonly text: string;
 }
 
-export interface CandidateCard {
+interface CandidateCard {
   readonly ticketId: string;
   readonly stage: CardStage;
   readonly title: string;
@@ -23,14 +23,14 @@ export interface CandidateCard {
   readonly question?: readonly CardQuestion[];
 }
 
-export interface ParsedCandidates {
+interface ParsedCandidates {
   readonly cards: readonly CandidateCard[];
   // The `+N more candidate tickets` line: how many cards were left out and their ids.
   readonly more: number;
   readonly moreIds: readonly string[];
 }
 
-export interface ParsedReportLines {
+interface ParsedReportLines {
   readonly questions: readonly CardQuestion[];
   readonly withdrawn: readonly { readonly id: string; readonly text: string }[];
   readonly status: string | undefined;
@@ -73,7 +73,7 @@ export function parseReportLines(relayText: string): ParsedReportLines {
 
 const HEADER = "candidate tickets (";
 const CARD = /^- ticket (\S+) \((open|completed|dropped|stopped|faulted)\) "(.*)"$/;
-const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question): (.*)$/;
+const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question|model): (.*)$/;
 const QUESTION = /^(\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
 

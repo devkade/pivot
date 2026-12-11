@@ -3,21 +3,18 @@
 // wrote, so a heartbeat is passed on in the Ticket's own thread.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, LiveDoc, type Cursor, type EntryDraft, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
-import { threadKey } from "@pivot/extension-api";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { threadKey, type EntryId as SourceEntryId } from "@pivot/extension-api";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
+import fc from "fast-check";
 import type { CreateTicketResult } from "../src/api.ts";
+import type { TicketThreadsState } from "../src/docs.ts";
+import { cardThreadsOf, replyRoute } from "../src/reply-threads.ts";
 import { call, deferred, type ObservedTelemetry, observedTelemetry, parseReport, say, scripted, SOURCE, type Started, whenAssigned, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
-const until = async (what: string, check: () => boolean) =>
-  withTimeout(
-    (async () => {
-      while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
-    })(),
-    what,
-  );
+const until = (what: string, check: () => boolean): Promise<void> => waitUntil(check, what);
 
 // A Main that answers every Report in `target(report)`, and records what the tool said.
 function mainReplyingIn(target: (report: { readonly thread: string }, channel: string) => string, channel: string) {
@@ -209,4 +206,66 @@ test("RT7: queued legacy Reports accept whole opaque routes, not delimiter fragm
     assert.deepEqual(messenger.sent.map(({ threadKey, text }) => [threadKey, text]), [[attached, reports[0]], [delimited, reports[1]], [latest, reports[2]], [latest, reports[3]]]);
     assert.equal(main.calls.filter((result) => result.role === "toolResult" && result.text.startsWith("wrong_thread:")).length, 2);
   });
+});
+
+test("3ad3cd5b: a restricted run routes only to its own typed destinations, including Ticket openings", async () => {
+  await fc.assert(fc.asyncProperty(fc.nat(999), fc.integer({ min: 1, max: 4 }), fc.boolean(), async (id, pageSize, fault) => {
+    const conversationId = 1 as EntryRecord["conversationId"];
+    const prior = `fake:prior-${id}`;
+    const start = `fake:start-${id}`;
+    const trigger = `fake:trigger-${id}`;
+    const opening = `fake:opening-${id}`;
+    const drafts: EntryDraft[] = [
+      { kind: "pivot.trigger", data: { threadKey: prior, triggerRef: "old" } },
+      { kind: fault ? "pivot.fault" : "pivot.report", data: { replyThreads: [start] } },
+      { kind: "pivot.trigger", data: { threadKey: trigger, triggerRef: "current" } },
+      { kind: "user", data: { threadKey: "fake:untyped" }, model: [{ role: "user", content: `answer: in thread ${prior}\nthreads: start fake:prose`, timestamp: 0 }] },
+      { kind: "pivot.ticket-created", data: { triggerRef: "current", startThread: opening, hasChannel: true } },
+      { kind: "pivot.ticket-created", data: { triggerRef: "current", startThread: "fake:no-channel", hasChannel: false } },
+    ];
+    const entries = drafts.map((draft, index) => ({ ...draft, id: (index + 1) as EntryId, conversationId }));
+    const tx = {
+      async doc(doc: unknown) {
+        assert.equal(doc, LiveDoc);
+        return { run: { first: entries[1]!.id } };
+      },
+      async scanEntries(query: Parameters<Tx["scanEntries"]>[0], limit: number, cursor?: Cursor) {
+        const matching = entries.filter((entry) => query.conversationId === entry.conversationId && (query.minEntryId === undefined || entry.id >= query.minEntryId));
+        const offset = Number(cursor?.offset ?? 0);
+        const end = offset + Math.min(pageSize, limit);
+        return { items: matching.slice(offset, end), next: end < matching.length ? { offset: end } : undefined };
+      },
+    } as unknown as Tx;
+    assert.deepEqual(await cardThreadsOf(tx, conversationId), new Set([start, trigger, opening]));
+  }), { seed: 0x3ad3cd5b });
+});
+
+test("888d5de9: a queued legacy Report retains recorded routes when Ticket attachments grow", async () => {
+  await fc.assert(fc.asyncProperty(fc.nat(999), fc.integer({ min: 1, max: 4 }), fc.boolean(), fc.boolean(), async (id, count, matchesTicket, knownLatest) => {
+    const start = `fake:start-${id}`;
+    const attachments = Array.from({ length: count }, (_, i) => `fake:area ${i}, west; latest message from north`);
+    const latest = `fake:latest-${id}`;
+    const text = `Done.\nthreads: start ${start}; attached fake:quoted`;
+    const evidence = `Excerpt\nthreads: start ${start}; attached fake:evidence`;
+    const entry: EntryRecord = {
+      id: 1 as EntryId,
+      conversationId: 1 as EntryRecord["conversationId"],
+      kind: "pivot.report",
+      data: { ticketId: "ticket", startThread: start, text, evidence, state: "ready" },
+      model: [{ role: "user", content: `[report ticket ticket] state: ready; reply in thread ${start}\n${text}\nevidence: ${evidence}\nthreads: start ${start}; attached ${attachments.join(", ")}; latest message from ${latest}`, timestamp: 0 }],
+    };
+    const snapshot: TicketThreadsState["threads"] = [
+      { kind: "start", threadKey: matchesTicket ? start : "fake:other", at: 0 },
+      ...attachments.map((threadKey, i) => ({ kind: "attached" as const, threadKey, at: i + 1 })),
+    ];
+    const resolve = (threads: TicketThreadsState["threads"]) => replyRoute(entry, {
+      async ticketThreads(ticketId) { return ticketId === "ticket" ? { threads } : undefined; },
+      async thread(threadKey) {
+        return knownLatest && threadKey === latest ? { threadKey, entry: "source" as SourceEntryId, subscriptions: [], lastTriggerId: "latest" } : undefined;
+      },
+    });
+    const expected = { restricted: true, threads: matchesTicket && knownLatest ? [start, ...attachments, latest] : [start] };
+    assert.deepEqual(await resolve(snapshot), expected);
+    assert.deepEqual(await resolve([...snapshot, { kind: "attached", threadKey: "fake:later", at: count + 1 }]), expected);
+  }), { seed: 0x0888d5de });
 });

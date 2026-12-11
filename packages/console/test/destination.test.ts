@@ -37,10 +37,10 @@ test("Main's composer sends to Main and offers nothing else", () => {
 
 test("a working Ticket sends where the person picked, and the chip says where that is, not where it would switch to", () => {
   const executor = route(T1, "working", "ticket");
-  assert.deepEqual([executor.to, executor.switchable, executor.chip], ["ticket", true, "받는 곳: Executor"]);
+  assert.deepEqual([executor.to, executor.switchable, executor.chip], ["ticket", true, "→ Executor"]);
   namesOne(executor, "working, Executor picked");
   const main = route(T1, "working", "main");
-  assert.deepEqual([main.to, main.switchable, main.chip], ["main", true, "받는 곳: Main"]);
+  assert.deepEqual([main.to, main.switchable, main.chip], ["main", true, "→ Main"]);
   namesOne(main, "working, Main picked");
   assert.equal(executor.note ?? main.note, undefined, "nothing to explain");
 });

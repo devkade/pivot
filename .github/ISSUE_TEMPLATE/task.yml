@@ -17,10 +17,38 @@ body:
     validations:
       required: true
   - type: textarea
+    id: behaviour
+    attributes:
+      label: Behaviour
+      description: What will be true once this is done, as Given / When / Then scenarios, one per behaviour, with the failure or restart path when there is one. Each scenario is a test or run in Acceptance.
+      placeholder: |
+        ```gherkin
+        Scenario: <one behaviour>
+          Given <the state or context>
+          When <the event or call>
+          Then <what a person or the next module observes>
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Design sketch
+      description: A Mermaid diagram of the modules or packages involved and how they relate (dependency, call or data flow), marking what is new, changed or removed. Then one or two lines on cohesion and coupling - what will depend on what, and what gets decoupled. The smallest diagram that shows it; no diagram only when the change touches one module, and then say so.
+      placeholder: |
+        ```mermaid
+        flowchart LR
+          caller[caller module] --> changed[changed module]
+          changed --> added[new: added module]
+        ```
+        Coupling: <what now depends on what>
+    validations:
+      required: true
+  - type: textarea
     id: change
     attributes:
       label: Change
-      description: What to do, as steps a person or an agent can follow without asking. Name the files or modules it touches and what stays out of scope.
+      description: What to do, as steps a person or an agent can follow without asking. Name the files or modules the Design sketch shows and what stays out of scope.
     validations:
       required: true
   - type: textarea
@@ -37,6 +65,7 @@ body:
     id: related
     attributes:
       label: Related issues
-      description: One line each, at the start of the line. `Part of #N` for a spec, `Blocked by: #N` for a blocker (every `#N` on that line blocks), `Deferred: <reason>` to keep it from starting.
+      description: >-
+        One line each, at the start of the line. `Part of #N` for a spec, `Blocked by: #N` for a blocker (every `#N` on that line blocks), `Deferred: <reason>` to keep it from starting.
     validations:
       required: false

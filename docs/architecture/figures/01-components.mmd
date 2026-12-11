@@ -16,7 +16,7 @@ flowchart LR
   end
   subgraph DUR["pi-durable Harness (one storage)"]
     DOCS[("Pivot documents")]
-    TT[["Ticket tasks + latches"]]
+    TT[["Ticket tasks (one per period)"]]
     TASKS[["relay / delivery / outbox tasks"]]
     MAIN(["Main Session"])
     EXE(["Executor Sessions"])

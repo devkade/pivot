@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { observeFiles, type Observer } from "../src/observe.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-observe-"));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -21,13 +22,7 @@ function heldClock() {
   };
 }
 
-async function until(what: string, ready: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 400; tries += 1) {
-    if (ready()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const until = (what: string, ready: () => boolean): Promise<void> => waitUntil(ready, what, { pollMs: 5 });
 
 async function withObserver(observer: Observer, body: () => Promise<void>): Promise<void> {
   try {
@@ -35,6 +30,19 @@ async function withObserver(observer: Observer, body: () => Promise<void>): Prom
   } finally {
     await observer.close();
   }
+}
+
+// A watch that started a moment ago may miss the first save (macOS starts FSEvents late under load), so the save is
+// repeated; a watcher that sees none of them still fails.
+async function saveUntilLoaded(save: () => Promise<void>, text: string, applied: readonly string[]): Promise<void> {
+  for (let saves = 0; saves < 10; saves += 1) {
+    await save();
+    for (let tries = 0; tries < 80; tries += 1) {
+      if (applied.includes(text)) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  throw new Error(`timed out waiting for ${JSON.stringify(text)} to be loaded`);
 }
 
 test("a change that lands while a load runs is loaded again", async () => {
@@ -163,9 +171,16 @@ test("a file written for the first time under a directory that does not exist ye
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   await withObserver(observer, async () => {
-    await mkdir(home, { recursive: true });
-    await writeFile(path, "Main's rules.");
-    await until("the new file to be loaded", () => applied.includes("Main's rules."));
+    // The directory is made again with each save: the watch on its parent only sees the directory being created.
+    await saveUntilLoaded(
+      async () => {
+        await rm(join(dir, "late"), { recursive: true, force: true });
+        await mkdir(home, { recursive: true });
+        await writeFile(path, "Main's rules.");
+      },
+      "Main's rules.",
+      applied,
+    );
   });
 });
 
@@ -180,9 +195,7 @@ test("an edit to a watched file reaches a load, and nothing loads after close", 
     onError: (error) => assert.fail(String(error)),
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
-  await writeFile(path, "two");
-  await until("the edit to be loaded", () => applied.includes("two"));
-  await observer.close();
+  await withObserver(observer, () => saveUntilLoaded(() => writeFile(path, "two"), "two", applied));
   await writeFile(path, "three");
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(applied.includes("three"), false, "a closed observer watches nothing");

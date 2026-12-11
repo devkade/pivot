@@ -28,7 +28,7 @@ import {
   type Started,
 } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 export { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post };
 
@@ -57,7 +57,7 @@ export const rep = (args: ReportArgs): AssistantMessage => call("report", args);
 export const round = (...calls: ReportArgs[]): AssistantMessage =>
   fauxAssistantMessage(calls.map((args) => fauxToolCall("report", args)), { stopReason: "toolUse" });
 
-export interface QContext {
+interface QContext {
   // The text of the first user message of the conversation: the Assignment's brief.
   readonly brief: string;
   readonly last: Last;
@@ -71,7 +71,7 @@ export interface QContext {
   readonly users: readonly string[];
 }
 
-export type QHandler = (context: QContext) => AssistantMessage | undefined | Promise<AssistantMessage | undefined>;
+type QHandler = (context: QContext) => AssistantMessage | undefined | Promise<AssistantMessage | undefined>;
 
 export interface ExecQ extends Scripted {
   // The user messages of every request, in call order (all briefs).
@@ -279,7 +279,7 @@ export function selfCheckExecutor(base: ReturnType<typeof profileExecutor> = pro
 
 export type ExecutorKit = ReturnType<typeof profileExecutor>;
 
-export interface AttentionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "resumeWaitMs"> {
+interface AttentionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "resumeWaitMs" | "now"> {
   readonly exec?: ExecQ;
   readonly main?: MainQ;
   readonly executor?: ExecutorKit;
@@ -307,6 +307,7 @@ export async function withAttention(options: AttentionOptions, body: (world: Att
     exec,
     executor: executor.extension,
     telemetry,
+    ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
     ...(options.resumeWaitMs === undefined ? {} : { resumeWaitMs: options.resumeWaitMs }),
@@ -390,7 +391,7 @@ const answered = (variant: AttentionVariant): boolean => variant.startsWith("ans
 
 // Plays a Ticket that asks, killing the process at the named point (or closing it cleanly for the quiet variants), then
 // reopens over the same storage and fakes. The answer path (answer-*) posts the person's answer before the kill.
-export interface AttentionStory {
+interface AttentionStory {
   readonly main: MainQ;
   readonly exec: ExecQ;
   readonly executor: ExecutorKit;

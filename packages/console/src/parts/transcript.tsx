@@ -2,13 +2,19 @@
 // counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
-import { type MouseEventHandler, type ReactNode, useState } from "react";
+import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
+import type { StreamingAnswer } from "../state/types.ts";
 import { clock } from "../state/time.ts";
 import { clipBody, prettyArgs, stateLabel } from "../state/tools.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { Markdown } from "./markdown.tsx";
+import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
+import { InterviewCard } from "./interview.tsx";
+import { ReportSurface } from "./report-surface.tsx";
+import type { InterviewAnswer } from "../state/actions/answer.ts";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -33,6 +39,10 @@ type ToggleRow = (rowKey: string, role: string | undefined, kind: "steps" | "tho
 interface RowProps {
   readonly row: Row;
   readonly now?: number;
+  /** Names this row's growing Markdown store: a view and an entry, stable across chunks. */
+  readonly markdownKey?: string;
+  /** Who answers in this conversation, as a turn's head names it: Main, or a Ticket's Executor. */
+  readonly speaker?: string;
 }
 
 interface FoldProps extends RowProps {
@@ -45,10 +55,37 @@ interface RowListProps extends CardProps {
   readonly overrides: ReadonlyMap<string, string>;
   readonly runningRowId?: string;
   readonly onToggle: ToggleRow;
+  /** The view these rows belong to; with an entry's key it names a Markdown store. */
+  readonly cacheKey?: string;
+  /** What a slash command placed after the row of this key. */
+  readonly after?: (rowKey: string) => ReactNode;
+  /** Reads a file a Report's file picture names; absent, that card says it cannot open one. */
+  readonly readFile?: ReadFile;
+  /** The Ticket's open question ids; a missing one is answered, so an Interview card draws it as answered. */
+  readonly openQuestions: (ticketId: string | undefined) => readonly string[] | undefined;
+  /** Sends one Interview card's answers; the card names the retry key, and a repeat is a duplicate in the core. */
+  readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
+  readonly newAnswerId: () => string;
+  /** Opens a Report's own document; absent, a Report row draws no link to it. */
+  readonly onOpenReport?: (ticketId: string, seq: number) => void;
+  readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
+  /** Who answers in this conversation, as a turn's head names it (v29p): Main, or a Ticket's Executor. */
+  readonly speaker?: string;
 }
 
 function Stamp({ at, now, footer }: { at: number; now?: number; footer?: boolean }) {
   return <time className={cx(STAMP, "flex-none", !footer && "ml-2")} dateTime={at ? new Date(at).toISOString() : undefined}>{clock(at, now ?? at)}</time>;
+}
+
+/** A turn's head (v29p's `.msg-h`): who spoke, in muted mono, and when, at the right end. */
+function TurnHead({ who, tag, at, now }: { readonly who: string; readonly tag?: string | undefined; readonly at: number; readonly now?: number | undefined }) {
+  return (
+    <div className="turn-head flex min-w-0 items-baseline gap-2">
+      <span className={cx("turn-who flex-none font-medium text-mute", MONO)}>{who}</span>
+      <Tag label={tag} />
+      <span className="ml-auto flex-none"><Stamp at={at} now={now} footer /></span>
+    </div>
+  );
 }
 
 function Status({ status }: { status: keyof typeof ICONS }) {
@@ -56,7 +93,7 @@ function Status({ status }: { status: keyof typeof ICONS }) {
 }
 
 function Chevron({ open, inDetails }: { open?: boolean; inDetails?: boolean }) {
-  return <span className={cx("chevron inline-block flex-none text-xs leading-auto text-mute transition-transform duration-120 ease-[ease]", open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
+  return <span className={cx(CHEVRON_CLASS, open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
 }
 
 /** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
@@ -214,22 +251,113 @@ function Tag({ label }: { label: string | undefined }) {
   return label ? <span className={cx("tag text-mute", MONO)}>{label}</span> : null;
 }
 
-/** The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. */
-function ReportRow({ row, now }: RowProps) {
+type ReportContentProps = {
+  readonly row: Row;
+  readonly markdownKey?: string;
+  readonly readFile?: ReadFile;
+  readonly openQuestions: RowListProps["openQuestions"];
+  readonly answerInterview: RowListProps["answerInterview"];
+  readonly newAnswerId: RowListProps["newAnswerId"];
+  /** What a Report's document draws right under the lead, before the sections (v29p: the gate and the questions). */
+  readonly afterLead?: ReactNode;
+};
+
+/**
+ * A Report's own body: its surface (or its text, picture and evidence) and the Interview it asked with. Main's row and
+ * the Report's document draw the same body, so the two never disagree about what the Report said.
+ */
+export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, afterLead }: ReportContentProps) {
+  const ticketId = row.reportTicketId;
+  return (
+    <>
+      {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
+        <>
+          <div className={REPORT_TEXT_CLASS}>
+            <Markdown text={row.reportBody ?? row.text ?? ""} cacheKey={markdownKey} />
+          </div>
+          {afterLead}
+          {row.reportPicture === undefined
+            ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
+            : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
+          {row.reportEvidence && (
+            <details className="report-evidence">
+              <summary className={SUMMARY_CLASS}>근거</summary>
+              <pre className="code m-0 max-h-40 overflow-auto rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word] whitespace-pre-wrap">{row.reportEvidence}</pre>
+            </details>
+          )}
+        </>
+      ) : (
+        <ReportSurface
+          messages={row.reportSurface}
+          unreadable={row.reportSurfaceUnreadable}
+          traceKey={row.key ?? row.id}
+          text={row.reportBody}
+          evidence={row.reportEvidence}
+          ticketId={ticketId}
+          readFile={readFile}
+          markdownKey={markdownKey}
+          afterLead={afterLead}
+        />
+      )}
+      {row.reportInterview === undefined || ticketId === undefined ? null : (
+        <InterviewCard
+          messages={row.reportInterview}
+          open={openQuestions(ticketId)}
+          ticketId={ticketId}
+          readFile={readFile}
+          onAnswer={(answers, clientMessageId) => answerInterview(ticketId, answers, clientMessageId)}
+          newId={newAnswerId}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The Report header stays as the tooltip; what a person wrote is the row. Its state chip must not be missed. In Main a
+ * Report with its place in the count is an arrival line (v29p): its body lives in its own document, which the row
+ * opens, so the Report is read in one place.
+ */
+function ReportRow({ row, now, onOpenReport, ticketNames, ...content }: RowProps & ReportContentProps & Pick<RowListProps, "onOpenReport" | "ticketNames">) {
   const state = row.reportState;
   const tone = state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress";
   const error = tone === "failed" || tone === "blocked" || tone === "attention";
   const text = row.text ?? "";
+  const ticketId = row.reportTicketId;
+  const seq = row.reportSeq;
+  const ticket = ticketId === undefined ? undefined : ticketNames?.get(ticketId);
+  const shown = ticket?.displayId ?? "Ticket";
+  const title = ticket?.title ?? "Ticket work report";
+  const arrival = onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
+  const chip = (
+    <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
+      {state === undefined ? "Report" : stateLabel(state)}
+    </span>
+  );
+  if (arrival) {
+    // v29p's arrival turn: the Executor's name, one line saying what arrived, and the way into its document. A failure
+    // keeps its chip, so it never reads as quiet as a finished Report; a question says so in its own line.
+    return (
+      <div className={cx(ROW, "report arrival flex flex-col gap-1", `report-${tone}`)} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} data-report-arrival="1" title={title}>
+        <TurnHead who={`${shown} Executor`} tag={row.tag} at={row.at} now={now} />
+        <p className="report-arrival m-0 line-clamp-2 text-base text-ink">{`Report 도착 · ${title}`}</p>
+        <div className="report-meta flex flex-wrap items-center gap-2">
+          {tone === "failed" || tone === "attention" ? chip : null}
+          <button type="button" className={cx("report-open report-ref min-h-6 rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
+            {`${shown} / Report #${seq} \u2197`}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} title={(text.split("\n")[0] ?? "").trim()}>
+    <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, error ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} data-report-ticket={ticketId} data-report-seq={seq} data-report-at={row.reportReceivedAt} title={(text.split("\n")[0] ?? "").trim()}>
       <div className="report-meta flex items-center gap-2">
-        <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
-          {state === undefined ? "Report" : stateLabel(state)}
-        </span>
+        {chip}
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      <div className="report-text whitespace-pre-wrap [word-break:break-word] leading-[1.6]">{row.reportBody?.trim() ? row.reportBody : text}</div>
+      <ReportContent row={row} {...content} />
     </div>
   );
 }
@@ -237,9 +365,9 @@ function ReportRow({ row, now }: RowProps) {
 function UserRow({ row, now }: RowProps) {
   return (
     <div className={cx(ROW, "user", COLUMN)} data-row-key={row.key ?? row.id}>
-      <Tag label={row.tag} />
-      <div className="bubble whitespace-pre-wrap [word-break:break-word] rounded-md border border-hair bg-page px-3 py-2 text-base leading-[1.6]">
-        {row.text}<Stamp at={row.at} now={now} />
+      <TurnHead who="나" tag={row.tag} at={row.at} now={now} />
+      <div className="bubble rounded-lg border border-soft bg-page px-3 py-2 text-base leading-[1.6] whitespace-pre-wrap [word-break:break-word]">
+        {row.text}
       </div>
     </div>
   );
@@ -253,17 +381,48 @@ function assistantMeta(row: Row): string {
   return parts.join(" \u00b7 ");
 }
 
-function AssistantRow({ row, now }: RowProps) {
+function AssistantRow({ row, now, markdownKey, speaker }: RowProps) {
   const meta = assistantMeta(row);
   return (
     <div className={cx(ROW, "assistant", COLUMN)} data-row-key={row.key ?? row.id}>
-      <Tag label={row.tag} />
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown escapes the source before emitting supported tags. */}
-      <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(row.text) }} />
-      {/* The time and the model line share one footer; two siblings in the row itself would take two lines. */}
-      <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0">
-        <Stamp at={row.at} now={now} footer />
-        {meta && <span className={cx("ts meta text-faint", MONO, "min-w-0 flex-[0_1_auto] [overflow-wrap:anywhere] before:mr-2 before:content-['·']")}>{meta}</span>}
+      <TurnHead who={speaker ?? "Executor"} tag={row.tag} at={row.at} now={now} />
+      <div className="prose">
+        <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
+      </div>
+      {meta && <div className={cx("row-foot ts meta min-w-0 text-faint [overflow-wrap:anywhere]", MONO)}>{meta}</div>}
+    </div>
+  );
+}
+
+/** The answer being written now: a normal assistant row whose text grows, replaced by the entry when it commits. */
+export function StreamingRow({ partial, tag, now, speaker }: { readonly partial: StreamingAnswer; readonly tag?: string; readonly now?: number; readonly speaker?: string }) {
+  const blocks = partial.blocks.filter((block) => block.kind === "text" && block.text.length > 0);
+  if (blocks.length === 0) return null;
+  return (
+    <div className={cx(ROW, "assistant", "streaming", COLUMN)} data-row-key={`partial:${partial.gen}`}>
+      <TurnHead who={speaker ?? "Executor"} tag={tag} at={partial.since} now={now} />
+      <div className="prose">
+        {/* One Markdown block per element: a closed block is lexed once and kept, and only the open tail is lexed again.
+            The open block also draws the markers it has not closed yet as what they will become. */}
+        {blocks.map((block) => {
+          const key = block.id ?? `${partial.gen}#${block.index}`;
+          return <Markdown key={key} text={block.text} cacheKey={`partial:${partial.gen}:${key}`} streaming={!block.closed} />;
+        })}
+      </div>
+      <div className="row-foot flex flex-wrap items-baseline gap-x-2 gap-y-0 text-faint">
+        <span className={cx("ts", MONO)}>작성 중…</span>
+      </div>
+    </div>
+  );
+}
+
+function ProgressRow({ row, now, markdownKey, ticketNames }: RowProps & Pick<ReportContentProps, "markdownKey"> & Pick<RowListProps, "ticketNames">) {
+  const ticket = row.reportTicketId === undefined ? undefined : ticketNames?.get(row.reportTicketId);
+  return (
+    <div className={cx(ROW, "progress", COLUMN)} data-row-key={row.key ?? row.id}>
+      <TurnHead who={`${ticket?.displayId ?? "Ticket"} Executor · 진행`} tag={row.tag} at={row.at} now={now} />
+      <div className={REPORT_TEXT_CLASS}>
+        <Markdown text={row.text ?? ""} cacheKey={markdownKey} />
       </div>
     </div>
   );
@@ -279,19 +438,26 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-export function RowList({ rows, overrides, cards, runningRowId, onToggle, onCard, now }: RowListProps) {
-  return rows.map((row) => {
+function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames }: RowListProps): ReactNode {
+  const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
+  switch (row.kind) {
+    case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
+    case "thought":
+    case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
+    case "progress": return <ProgressRow key={key} row={row} now={now} markdownKey={markdownKey} ticketNames={ticketNames} />;
+    case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
+    case "user": return <UserRow key={key} row={row} now={now} />;
+    case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
+    default: return <QuietRow key={key} row={row} now={now} />;
+  }
+}
+
+export function RowList(props: RowListProps) {
+  return props.rows.flatMap((row) => {
     // Each row carries its key on its outermost node so folding and scroll restoration find the same line.
     const key = row.key ?? row.id;
-    const level = overrides.get(key) ?? defaultLevel(row.kind, row.role);
-    switch (row.kind) {
-      case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
-      case "thought":
-      case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
-      case "report": return <ReportRow key={key} row={row} now={now} />;
-      case "user": return <UserRow key={key} row={row} now={now} />;
-      case "assistant": return <AssistantRow key={key} row={row} now={now} />;
-      default: return <QuietRow key={key} row={row} now={now} />;
-    }
+    const drawn = rowElement(row, key, props.overrides.get(key) ?? defaultLevel(row.kind, row.role), props);
+    const extra = props.after?.(key);
+    return extra === undefined ? [drawn] : [drawn, <Fragment key={`after:${key}`}>{extra}</Fragment>];
   });
 }

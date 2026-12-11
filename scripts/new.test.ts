@@ -19,9 +19,14 @@ test("an extension is scaffolded with a unit test and the contract of every atta
       "extensions/demo/test/demo.test.ts",
       "extensions/demo/test/contract.test.ts",
     ]);
-    const pkg = JSON.parse(readFileSync(join(root, "extensions/demo/package.json"), "utf8")) as { name: string; scripts: { test: string } };
+    const pkg = JSON.parse(readFileSync(join(root, "extensions/demo/package.json"), "utf8")) as {
+      name: string;
+      scripts: { test: string };
+      dependencies: Record<string, string>;
+    };
     assert.equal(pkg.name, "@pivot/extension-demo");
     assert.equal(pkg.scripts.test, "node --test 'test/**/*.test.ts'");
+    assert.deepEqual(pkg.dependencies, { "@pivot/extension-api": "workspace:*" }, "a workspace pin no release bump has to raise");
     const contract = readFileSync(join(root, "extensions/demo/test/contract.test.ts"), "utf8");
     assert.match(contract, /runTriggerContract\(/);
     assert.match(contract, /runChannelContract\(/);

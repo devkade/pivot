@@ -103,6 +103,15 @@ function elementNode(tagName: string, props: Readonly<Record<string, unknown>>, 
   return node;
 }
 
+type Component = (props: unknown) => ReactNode;
+
+/** A memoized component is an object whose `type` is the function to call; `undefined` for anything else. */
+function memoInner(value: unknown): Component | undefined {
+  if (typeof value !== "object" || value === null || !("$$typeof" in value) || !("type" in value)) return undefined;
+  if (value.$$typeof !== Symbol.for("react.memo")) return undefined;
+  return typeof value.type === "function" ? (value.type as Component) : undefined;
+}
+
 function expand(node: ReactNode): Fake[] {
   if (node === null || node === undefined || typeof node === "boolean") return [];
   if (typeof node === "string" || typeof node === "number") return [textNode(String(node))];
@@ -111,6 +120,8 @@ function expand(node: ReactNode): Fake[] {
   const { type } = node;
   const props = node.props as Record<string, unknown> & { children?: ReactNode };
   if (type === Fragment) return expand(props.children);
+  const inner = memoInner(type);
+  if (inner !== undefined) return expand(inner(props));
   if (typeof type === "function") return expand((type as (props: unknown) => ReactNode)(props));
   if (typeof type === "string") return [elementNode(type, props, expand(props.children))];
   return expand(props.children);

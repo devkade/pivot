@@ -1,15 +1,15 @@
-// Which SIGKILL tests run before a merge. Most kill points crash at a failpoint that packages/core/test already crashes
-// in-process over the same story (its kit rejects every commit after the point, which is a crash as storage sees it), so
-// running them through a real process again before every merge buys little. The merge set keeps what only a real
+// Which SIGKILL tests `pnpm run check` runs (once on dev after a batch of merges). Most kill points crash at a
+// failpoint that packages/core/test already crashes in-process over the same story (its kit rejects every commit after the point, which is a crash as storage sees it), so
+// running them through a real process again on every merge batch buys little. The merge set keeps what only a real
 // process shows (the real messenger's in-doubt send, an external Executor killed inside its own call, a kill inside a
 // model call or a codemode script, a message posted while the host is down) and one or two points per area so the real
 // assembly is still exercised. Catch-up after downtime runs twice here (CP-D1 after a kill at a commit, KS7 after a kill
-// inside a model call); its other copies are soak only. The audits behind each choice are in .scratch/ci-rules/.
+// inside a model call); its other copies are release only.
 //
-//   PIVOT_KILL_SET=merge   only the merge set; every other kill test is skipped, with the reason "soak only"
-//   PIVOT_KILL_SET=all     every kill test (the default, and what the nightly soak runs)
+//   PIVOT_KILL_SET=merge   only the merge set; every other kill test is skipped as release only
+//   PIVOT_KILL_SET=all     every kill test (the default, and what a release candidate and `release.yml` run)
 
-export type KillSet = "merge" | "all";
+type KillSet = "merge" | "all";
 
 export const MERGE_SET: ReadonlyMap<string, string> = new Map([
   ["K-R2", "the whole assembly through one kill after the receive commit"],
@@ -37,9 +37,9 @@ export function killSetOf(value: string | undefined): KillSet {
   throw new Error(`PIVOT_KILL_SET must be "merge" or "all", not ${JSON.stringify(value)}`);
 }
 
-export const KILL_SET: KillSet = killSetOf(process.env.PIVOT_KILL_SET);
+const KILL_SET: KillSet = killSetOf(process.env.PIVOT_KILL_SET);
 
 // The `skip` option for a kill test's describe: false runs it, a string skips it with that reason.
-export function soakOnly(id: string, set: KillSet = KILL_SET): false | string {
-  return set === "all" || MERGE_SET.has(id) ? false : "soak only (PIVOT_KILL_SET=merge)";
+export function releaseOnly(id: string, set: KillSet = KILL_SET): false | string {
+  return set === "all" || MERGE_SET.has(id) ? false : "release only (PIVOT_KILL_SET=merge)";
 }

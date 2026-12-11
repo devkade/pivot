@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { focusRing, measureLook, type LookReport, type LookRules } from "./look.ts";
+import { DESKTOP_RULES, focusRing, measureLook, PHONE_RULES, type LookReport, type LookRules } from "./look.ts";
 import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 const T0 = Date.now() - 3_600_000;
@@ -16,7 +16,7 @@ const at = (minute: number) => T0 + minute * 60_000;
 const ticketEntries: FakeEntry[] = [
   { id: "t.1", at: at(0), kind: "trigger", text: "빌드를 고쳐 줘" },
   { id: "t.2", at: at(1), kind: "thinking", text: "The build fails in the linker step; read the log first." },
-  { id: "t.3", at: at(2), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm run build" }), callId: "c1" },
+  { id: "t.3", at: at(2), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "pnpm run build" }), callId: "c1" },
   { id: "t.4", at: at(3), kind: "tool_result", tool: "bash", callId: "c1", text: "error: cannot find module 'left-pad'\n".repeat(3), isError: true },
   { id: "t.5", at: at(4), kind: "tool_call", tool: "read", args: JSON.stringify({ path: "package.json" }), callId: "c2" },
   { id: "t.6", at: at(5), kind: "tool_result", tool: "read", callId: "c2", text: '{ "name": "demo" }' },
@@ -31,7 +31,7 @@ const ticketEntries: FakeEntry[] = [
   },
   { id: "t.8", at: at(7), kind: "report", text: "Ready\n\nThe build passes again; the lockfile pins 1.3.0." },
   // A tool still running: the one motion that holds while nothing changes, a spinner.
-  { id: "t.9", at: at(8), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "npm test" }), callId: "c3" },
+  { id: "t.9", at: at(8), kind: "tool_call", tool: "bash", args: JSON.stringify({ command: "pnpm test" }), callId: "c3" },
 ];
 
 const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({
@@ -40,6 +40,8 @@ const mainEntries: FakeEntry[] = Array.from({ length: 8 }, (_, i) => ({
   kind: i % 2 === 0 ? "user" : "assistant",
   text: i % 2 === 0 ? `질문 ${i + 1}: 지금 무엇이 돌고 있나요?` : `T1 is working on the build; ${i + 1} steps so far.`,
 }));
+// A code line wider than any column, which scrolls inside its block rather than widening the transcript.
+mainEntries.push({ id: "m.9", at: at(18), kind: "assistant", text: `\`\`\`sh\necho ${"long ".repeat(80)}\n\`\`\`` });
 
 let server: ConsoleServer;
 let browser: Browser;
@@ -47,10 +49,20 @@ before(async () => {
   server = await startConsole({
     tickets: [
       { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: at(7) },
-      { ticketId: "T3", title: "Write the release notes", status: "blocked", updatedAt: at(2) },
+      { ticketId: "T3", title: "Write the release notes", status: "blocked", updatedAt: at(2), questions: [{ id: "q1", text: "Which release?", blocking: true, askedAt: at(2) }] },
       { ticketId: "T2", title: "An earlier report", status: "completed", updatedAt: T0 - 86_400_000 },
     ],
-    entries: { main: mainEntries, T1: ticketEntries },
+    entries: { main: [...mainEntries,
+      { id: "r1", at: at(19), kind: "report", text: "Report: Build ready", report: { ticketId: "T1", seq: 1, receivedAt: at(19), state: "ready", text: "The build passes.\n\n- Lockfile pinned\n- Tests passed" } },
+      { id: "r2", at: at(20), kind: "report", text: "Report: Which release?", report: { ticketId: "T3", seq: 2, receivedAt: at(20), state: "blocked", text: "Choose the release for the notes.", interview: { messages: [
+        { version: "1.0", createSurface: { surfaceId: "interview:T3:2", catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
+        { version: "1.0", updateComponents: { surfaceId: "interview:T3:2", components: [
+          { id: "root", component: "Interview", children: ["q1"] },
+          { id: "q1", component: "Question", questionId: "q1", kind: "choice", text: "Which release?", options: [{ key: "stable", label: "Stable release", result: "Publish stable notes", recommended: true }, { key: "next", label: "Next release", result: "Keep as draft" }], state: "open", required: true },
+        ] } },
+        { version: "1.0", updateDataModel: { surfaceId: "interview:T3:2", path: "/", value: {} } },
+      ] } } },
+    ], T1: ticketEntries },
   });
   browser = await launchBrowser();
 });
@@ -59,8 +71,6 @@ after(async () => {
   await server?.close();
 });
 
-const DESKTOP_RULES: LookRules = { scale: [12, 13.5, 15, 18, 22], target: 24 };
-const PHONE_RULES: LookRules = { scale: [13, 15, 16, 20, 24], target: 44, fieldPx: 16 };
 const SIZES: readonly [Viewport, LookRules][] = [
   [{ width: 1440, height: 900 }, DESKTOP_RULES],
   [{ width: 1280, height: 800 }, DESKTOP_RULES],
@@ -92,28 +102,43 @@ async function measure(page: Page, rules: LookRules, state: string, least = { te
   // is cancelled (its row stopped being the last, or was replaced) is over too, not a failure.
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))));
   const report = await page.evaluate(measureLook, rules);
-  assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure`);
+  assert.ok(report.checked.text > least.text && report.checked.targets > least.targets, `${state}: the page drew something to measure: ${JSON.stringify(report.checked)}`);
   return broken(state, report);
 }
 
 for (const [viewport, rules] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width} wide, ${colorScheme}: every rule holds with a Ticket open, its list, and the panel`, async () => {
+    test(`${viewport.width} wide, ${colorScheme}: every rule holds in Ticket, Inbox, Tickets, Report, question, Main drawer and settings`, async () => {
       const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
       try {
         await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
         const phone = viewport.width <= 720;
         const found = await measure(page, rules, "a Ticket open");
-        if (phone) {
-          await page.click(".phone-list-toggle");
-          found.push(...(await measure(page, rules, "the list")));
-          await page.click('.nav-item:has-text("Fix the build")');
+        if (phone) await page.click(".drawer-left-toggle");
+        found.push(...(await measure(page, rules, "Inbox sidebar")));
+        await page.click(".left-tickets");
+        found.push(...(await measure(page, rules, "Tickets sidebar")));
+        if (phone) await page.click('.nav-item:has-text("Fix the build")');
+        for (const [ticket, seq, state] of [["T1", 1, "Report document"], ["T3", 2, "question document"]] as const) {
+          await page.goto(`${server.url}#/report/${ticket}/${seq}`);
+          await page.waitForSelector(".report-page .report-body");
+          if (ticket === "T3") {
+            await page.waitForSelector(".interview-question");
+            await page.check('[data-interview-option="stable"] input');
+          }
+          found.push(...(await measure(page, rules, state)));
         }
-        await page.keyboard.press("Control+Period");
-        await page.waitForSelector(".panel-body", { state: "visible" });
-        // On the phone the panel covers the content, which is inert under it: what is measured is the top bar (list,
-        // heading, Main, connection, panel toggle) and the panel (title, close, three tabs).
-        found.push(...(await measure(page, rules, "the panel open", phone ? { text: 5, targets: 5 } : undefined)));
+        if (phone) {
+          await page.click(".drawer-right-toggle");
+          found.push(...(await measure(page, rules, "Main drawer")));
+          await page.keyboard.press("Escape");
+        }
+        await page.keyboard.press("Control+Comma");
+        await page.waitForSelector(".settings-page");
+        await page.waitForSelector(".settings-page .ext-lead", { timeout: 5_000 });
+        // The full-page settings cover the frame, which is inert under it: what is measured is the page itself (way
+        // back, heading, both sections' controls).
+        found.push(...(await measure(page, { ...rules, root: ".settings-page" }, "settings open", { text: 3, targets: 0 })));
         assert.deepEqual(found, []);
       } finally {
         await context.close();
@@ -151,24 +176,120 @@ for (const [viewport, rules] of SIZES) {
     try {
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
-      assert.equal(await page.evaluate(() => document.activeElement?.closest("main") !== null), true);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest("main, .phone-item") !== null), true);
     } finally {
       await context.close();
     }
   });
 }
 
+/** The left and right edges of the visible transcript column and composer frame of one view, in CSS pixels. */
+async function columnEdges(page: Page, view: string) {
+  return page.evaluate((key) => {
+    const edges = (selector: string) => {
+      const node = [...document.querySelectorAll<HTMLElement>(selector)].find((item) => item.offsetParent !== null);
+      const box = node?.getBoundingClientRect();
+      return box ? { left: box.left, right: box.right } : undefined;
+    };
+    const scroller = [...document.querySelectorAll<HTMLElement>(`.conv[data-view="${key}"] .conv-scroller`)].find((item) => item.offsetParent !== null);
+    return {
+      transcript: edges(`.conv[data-view="${key}"] .conv-rows`),
+      composer: edges(`.composer[data-view="${key}"] .composer-frame`),
+      sideways: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+      gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
+    };
+  }, view);
+}
+
+for (const [viewport] of SIZES.slice(0, 3)) {
+  test(`${viewport.width} wide: the transcript and composer fit their reading column, in Main and in a Ticket, with or without scrollbars`, async () => {
+    const found: string[] = [];
+    const compare = async (page: Page, view: string, state: string) => {
+      const { transcript, composer, sideways, gutter } = await columnEdges(page, view);
+      assert.ok(transcript && composer, `${state}: both drawn`);
+      if (transcript.left > composer.left + 0.5 || transcript.right < composer.right - 0.5) {
+        found.push(`${state}: transcript ${transcript.left}..${transcript.right}, composer ${composer.left}..${composer.right}`);
+      }
+      if (sideways > 0) found.push(`${state}: the transcript scrolls ${sideways} px sideways`);
+      if (state.startsWith("scrollbars") && gutter === 0) found.push(`${state}: no scrollbar took width, so nothing was measured with one`);
+    };
+    const scrollbars = await launchBrowser({ classicScrollbars: true });
+    try {
+      for (const [shown, colorScheme] of [[browser, "light"], [browser, "dark"], [scrollbars, "light"], [scrollbars, "dark"]] as const) {
+        const state = `${shown === scrollbars ? "scrollbars " : ""}${colorScheme}`;
+        for (const [hash, view] of [["#/main", "main"], ["#/ticket/T1", "ticket:T1"]] as const) {
+          // Short enough that every transcript overflows, so the drawn scrollbar takes width.
+          const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
+          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
+          try {
+            if (view === "main" && viewport.width <= 720) await page.click(".drawer-right-toggle");
+            await page.locator(`.conv[data-view="${view}"] .conv-rows .row`).last().waitFor();
+            await compare(page, view, `${state} ${view}`);
+            // Main can widen within its sidebar.
+            if (view === "main" && viewport.width > 720) {
+              await page.click(".mainbar-wide");
+              await compare(page, view, `${state} Main enlarged`);
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    } finally {
+      await scrollbars.close();
+    }
+    assert.deepEqual(found, []);
+  });
+}
+
+test("1280 wide: the Ticket's send ends its bottom row 20 px from the pane edge, as Main's does", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows .row');
+      const placed = await page.evaluate(() => {
+        const one = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetParent !== null);
+        const of = (view: string) => {
+          const send = one(`.composer[data-view="${view}"] .composer-send`);
+          const foot = one(`.composer[data-view="${view}"] .composer-foot`);
+          const frame = one(`.composer[data-view="${view}"] .composer-frame`);
+          const pane = one(view === "main" ? "aside.mainbar" : "main.body");
+          if (!send || !foot || !frame || !pane) return undefined;
+          const box = send.getBoundingClientRect();
+          return {
+            inset: Math.round((pane.getBoundingClientRect().right - box.right) * 100) / 100,
+            size: `${box.width}x${box.height}`,
+            radius: getComputedStyle(frame).borderTopLeftRadius,
+            past: [...foot.children].filter((child) => child.getBoundingClientRect().right > box.right + 0.5).length,
+          };
+        };
+        return { main: of("main"), ticket: of("ticket:T1") };
+      });
+      assert.ok(placed.main && placed.ticket, `${colorScheme}: both composers are drawn`);
+      for (const [view, box] of Object.entries(placed)) {
+        assert.ok(box, `${colorScheme} ${view}: measured`);
+        assert.equal(box.size, "28x28", `${colorScheme} ${view}: the send is the decided 28 px`);
+        assert.equal(box.inset, 20, `${colorScheme} ${view}: the send is 20 px from the pane edge`);
+        assert.equal(box.radius, "12px", `${colorScheme} ${view}: the composer is one 12 px shell`);
+        assert.equal(box.past, 0, `${colorScheme} ${view}: nothing in the bottom row reaches past the send`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
-  test(`${viewport.width} wide: Escape closes the panel or a picker from any focus, and focus returns to what opened it`, async () => {
+  test(`${viewport.width} wide: Escape closes settings or a picker from any focus, and focus returns to what opened it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       const input = '.composer[data-view="ticket:T1"] .composer-input';
       const focusedIs = (selector: string) => page.evaluate((s) => document.activeElement === document.querySelector(s), selector);
       await page.focus(input);
-      await page.keyboard.press("Control+Period");
-      await page.focus('#panel [role="tab"] >> nth=1');
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page");
       await page.keyboard.press("Escape");
-      assert.equal(await page.isVisible("#panel"), false, "the panel closed with focus inside it");
+      assert.equal(await page.locator(".settings-page").count(), 0, "settings closed from any focus");
       assert.equal(await focusedIs(input), true, "focus is back in the composer that opened it");
 
       const toggle = '.composer[data-view="ticket:T1"] .model-toggle';
@@ -186,7 +307,7 @@ for (const [viewport] of [SIZES[1]!, SIZES[2]!]) {
   });
 }
 
-test("with reduced motion, nothing animates: drawn, a run opened, the panel opened; without it, a running tool spins", async () => {
+test("with reduced motion, nothing animates: drawn, a run opened, settings opened; without it, a running tool spins", async () => {
   for (const [viewport] of SIZES) {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { reducedMotion: "reduce" });
     try {
@@ -196,8 +317,9 @@ test("with reduced motion, nothing animates: drawn, a run opened, the panel open
       await look("drawn");
       await page.click('.conv[data-view="ticket:T1"] .steps-head >> nth=0');
       await look("a run opened");
-      await page.keyboard.press("Control+Period");
-      await look("the panel opened");
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page");
+      await look("settings opened");
       assert.deepEqual(running, []);
     } finally {
       await context.close();

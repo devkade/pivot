@@ -2,7 +2,7 @@
 # Start an isolated Pivot host on the configured verification channel. Prints the run directory last.
 #   launch.sh             # a new run with an empty state; waits up to 90 s for "pivot: open"
 #   launch.sh --restart   # start the host again on the current run's state (after crash.sh), as launchd would
-#   PIVOT_VERIFY_PROMPTS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and <dir>/project/AGENTS.md (fixtures/prompts)
+#   PIVOT_VERIFY_PROMPTS=<dir> launch.sh   # seed the run's bot/AGENTS.md, agent/AGENTS.md and a git repository from <dir>/project (fixtures/prompts)
 source "$(dirname "$0")/env.sh"
 restart=0; [[ "${1:-}" == "--restart" ]] && restart=1
 
@@ -77,7 +77,10 @@ if [[ -n "${PIVOT_VERIFY_PROMPTS:-}" ]]; then
   fi
   if [[ -d "$PIVOT_VERIFY_PROMPTS/project" ]]; then
     cp -R "$PIVOT_VERIFY_PROMPTS/project" "$RUN/pivot/project"
-    node -e 'const fs=require("fs");const [p,d]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.prompts={projects:[d]};fs.writeFileSync(p,JSON.stringify(c,null,2))' "$RUN/config.json" "$RUN/pivot/project"
+    # A repository a ticket can name as its workspace: its AGENTS.md reaches the Executor through the ticket's worktree.
+    git -C "$RUN/pivot/project" init -q -b main
+    git -C "$RUN/pivot/project" add -A
+    git -C "$RUN/pivot/project" -c user.name=verify -c user.email=verify@example.invalid commit -q -m fixture
   fi
 fi
 

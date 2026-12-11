@@ -21,6 +21,8 @@ const ENDED_STATUSES: readonly TicketStatus[] = ["completed", "dropped", "stoppe
 const QUESTION_TRIM = 80;
 const DIGEST_LINE_MAX = 240;
 const NOTE = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
+// The line a person's instructions become on a manual compaction (`Core.compact`): Main's summary has no model to give them to.
+export const KEPT_ON_REQUEST = "kept on request: ";
 
 interface SummaryInput {
   readonly asOf: number;
@@ -29,6 +31,8 @@ interface SummaryInput {
   readonly ended: readonly TicketSummary[];
   readonly endedTotal: number;
   readonly digest: readonly string[];
+  /** A person's instructions for this compaction, appended as one `kept on request:` line inside the bound. */
+  readonly requested?: string;
 }
 
 interface Detail {
@@ -50,6 +54,7 @@ function render(input: SummaryInput, detail: Detail): string {
     lines.push(
       `ticket ${item.displayId} (${item.status}) "${item.title}" start=${item.startThread}${attached.length > 0 ? ` attached=${attached.join(",")}` : ""} updated=${isoOf(item.updatedAt)}`,
     );
+    if (item.model !== undefined) lines.push(`  model: ${item.model.provider}/${item.model.model}`);
     if (detail.latest && item.latest !== undefined) lines.push(`  latest: ${item.latest}`);
     for (const question of item.questions) {
       lines.push(`  question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}): ${clip(question.text, detail.questionMax)}`);
@@ -59,6 +64,7 @@ function render(input: SummaryInput, detail: Detail): string {
   lines.push(`ended-tickets: ${endedTotal} (newest ${ended.length} shown)`);
   for (const item of ended) {
     lines.push(`ticket ${item.displayId} (${item.status}) "${item.title}" updated=${isoOf(item.updatedAt)}`);
+    if (item.model !== undefined) lines.push(`  model: ${item.model.provider}/${item.model.model}`);
     if (detail.latest && item.latest !== undefined) lines.push(`  outcome: ${item.latest}`);
   }
   if (endedTotal > ended.length) lines.push(`older-ended: ${endedTotal - ended.length}; call read_tickets`);
@@ -69,25 +75,33 @@ function render(input: SummaryInput, detail: Detail): string {
 /**
  * The summary text, at most `SUMMARY_MAX_CHARS`. When over, in this order: digest lines (oldest first), ended Tickets (oldest
  * first), `latest:` and `outcome:` lines, question text to 80 characters. The `ticket` line of each of the first
- * `SUMMARY_OPEN_MAX` open Tickets is never dropped; only a text still too long after all of that is cut.
+ * `SUMMARY_OPEN_MAX` open Tickets is never dropped; only a text still too long after all of that is cut. A person's
+ * `requested` instructions end it as one `kept on request:` line, and the snapshot above shrinks by that line's length.
  */
 export function renderSummary(input: SummaryInput): string {
+  if (input.requested === undefined) return renderBounded(input, SUMMARY_MAX_CHARS);
+  // One line, so a reader of the snapshot (and the next compaction's digest) sees where the person's words begin and end.
+  const note = `${KEPT_ON_REQUEST}${input.requested.replace(/\s+/g, " ").trim()}`;
+  return `${renderBounded(input, SUMMARY_MAX_CHARS - note.length - 1)}\n${note}`;
+}
+
+function renderBounded(input: SummaryInput, max: number): string {
   const digest = input.digest.map((line) => clip(line, DIGEST_LINE_MAX));
   const bounded: SummaryInput = { ...input, digest };
   let digestShown = Math.min(digest.length, DIGEST_MAX);
   let endedShown = Math.min(input.ended.length, SUMMARY_ENDED_MAX);
   let text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 });
-  while (text.length > SUMMARY_MAX_CHARS && digestShown > 0) {
+  while (text.length > max && digestShown > 0) {
     digestShown -= 1;
     text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 });
   }
-  while (text.length > SUMMARY_MAX_CHARS && endedShown > 0) {
+  while (text.length > max && endedShown > 0) {
     endedShown -= 1;
     text = render(bounded, { digest: 0, ended: endedShown, latest: true, questionMax: 400 });
   }
-  if (text.length > SUMMARY_MAX_CHARS) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: 400 });
-  if (text.length > SUMMARY_MAX_CHARS) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: QUESTION_TRIM });
-  return text.length > SUMMARY_MAX_CHARS ? `${text.slice(0, SUMMARY_MAX_CHARS - 3)}...` : text;
+  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: 400 });
+  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: QUESTION_TRIM });
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }
 
 function textOf(message: Message): string {
@@ -170,6 +184,7 @@ export function createCompactionHook(runtimeOf: () => Runtime): HookRegistration
           ended: ended.items,
           endedTotal: ended.total,
           digest: digestOf(compaction.messages),
+          ...(compaction.instructions === undefined ? {} : { requested: compaction.instructions }),
         });
         await rt.failpoint("compaction.after-summary");
         return { kind: "summary", summary };

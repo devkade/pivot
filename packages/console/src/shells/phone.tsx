@@ -1,16 +1,22 @@
-import { useLayoutEffect, useRef } from "react";
-import { useStore } from "../lib/hooks.ts";
-import { Composer } from "../parts/composer.tsx";
-import { Conversation } from "../parts/conversation.tsx";
-import { Connection, Identity, PanelToggle, StopMain, Tailnet, ViewTitle } from "../parts/header.tsx";
-import { Icon } from "../parts/icons.tsx";
-import { Panels } from "../parts/panels.tsx";
-import { TicketHead } from "../parts/ticket-head.tsx";
-import { TicketList } from "../parts/tickets.tsx";
-import { Usage } from "../parts/usage.tsx";
-import { MAIN } from "../state/store.ts";
+// The phone frame (v29p): the centre alone, its tab bar holding the two drawer buttons at either end, then the location
+// bar and the open document. The left drawer is the desktop's left sidebar (Inbox and Tickets), the right drawer is
+// Main; either lies over the centre under the tab bar, with a scrim that closes it.
 
-const LIST_ID = "phone-list";
+import { useLayoutEffect, useRef } from "react";
+import { cx } from "../lib/cx.ts";
+import { useStore, useStoreEvent } from "../lib/hooks.ts";
+import { Center } from "../parts/center.tsx";
+import { ViewTitle } from "../parts/header.tsx";
+import { Icon } from "../parts/icons.tsx";
+import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
+import { LocationBar } from "../parts/location-bar.tsx";
+import { RightSide } from "../parts/right-side.tsx";
+import type { Drawer } from "../state/store.ts";
+import { BODY_PANEL_ID, shownTab, TabBar, tabId } from "./desktop-tabs.tsx";
+
+const LEFT_ID = "phone-left";
+const RIGHT_ID = "phone-right";
+const DRAWER = "fixed bottom-0 z-45 flex w-[min(88vw,340px)] flex-col bg-chrome pb-[env(safe-area-inset-bottom)] top-[calc(44px+env(safe-area-inset-top))] [box-shadow:0_12px_32px_-8px_rgb(0_0_0/0.45)]";
 
 function useVisualViewport() {
   const frame = useRef<HTMLDivElement>(null);
@@ -34,102 +40,86 @@ function useVisualViewport() {
   return frame;
 }
 
+/** One end of the tab bar: the button that lays its drawer over the centre, pressed while that drawer is open. Main's
+ * carries the count of its answers nobody has looked at, in the Inbox count's shape. */
+function DrawerButton({ side, open, onClick }: { readonly side: "left" | "right"; readonly open: boolean; readonly onClick: () => void }) {
+  const left = side === "left";
+  return (
+    <button
+      type="button"
+      className={cx(RAIL_BUTTON, "relative self-center aria-expanded:bg-block aria-expanded:text-ink", left ? "drawer-left-toggle" : "drawer-right-toggle")}
+      aria-label={left ? "Inbox 열기" : "Main 열기"}
+      title={left ? "Inbox와 Ticket" : "Main"}
+      aria-controls={left ? LEFT_ID : RIGHT_ID}
+      aria-expanded={open}
+      onClick={onClick}
+    >
+      <Icon name={left ? "tray" : "message"} />
+      {left ? null : <MainUnread className="absolute top-0.5 right-0.5" />}
+    </button>
+  );
+}
+
 export function Phone() {
-  const { actions, store, state } = useStore("frame", "panel", "view", "query");
+  const { actions, store, state } = useStore("frame", "view", "tabs");
   const frame = useVisualViewport();
-  const list = useRef<HTMLElement>(null);
-  const item = useRef<HTMLElement>(null);
-  const listButton = useRef<HTMLButtonElement>(null);
-  const listScroll = useRef(0);
-  const focusListButton = useRef(false);
-  const listShown = state.phoneList;
+  const drawer = state.drawer;
+  const view = shownTab(state.tabs, state.view);
+  const toggle = (side: Exclude<Drawer, undefined>) => actions.setDrawer(store.state.drawer === side ? undefined : side);
 
-  useLayoutEffect(() => store.on("frame", () => {
-    // Hidden, the list loses its layout. Save its scrollTop before React hides it.
-    if (!store.state.phoneList && list.current && !list.current.hidden) listScroll.current = list.current.scrollTop;
-    focusListButton.current = store.state.phoneList && Boolean(item.current?.contains(document.activeElement));
-  }), [store]);
-
+  // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut — or while
+  // it shows the job list — counts on Main's buttons until it is opened on Main.
+  const mainShown = drawer === "right" && state.rightView === "main";
   useLayoutEffect(() => {
-    if (listShown && list.current) list.current.scrollTop = listScroll.current;
-    if (listShown && (focusListButton.current || item.current?.contains(document.activeElement))) listButton.current?.focus();
-    focusListButton.current = false;
-  }, [listShown]);
+    actions.setMainShown(mainShown);
+  }, [mainShown, actions]);
+
+  // An opened drawer takes focus at its first control; a closed one hands it back to its button, never to the page.
+  const opened = useRef<Drawer>(undefined);
+  useLayoutEffect(() => {
+    const before = opened.current;
+    opened.current = drawer;
+    if (drawer !== undefined && drawer !== before) frame.current?.querySelector<HTMLElement>(`#${drawer === "left" ? LEFT_ID : RIGHT_ID} button`)?.focus();
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (drawer === undefined && before !== undefined && lost) frame.current?.querySelector<HTMLElement>(before === "left" ? ".drawer-left-toggle" : ".drawer-right-toggle")?.focus();
+  }, [drawer, frame]);
+
+  // The job list, from the left drawer's foot or the palette, is the right drawer's second tab.
+  useStoreEvent("jobs", () => actions.setDrawer("right"));
+  // The palette's Inbox ends in the left drawer, on the Inbox.
+  useStoreEvent("inbox", () => actions.setDrawer("left"));
+  // `]` and the palette's row: the drawer on the Inbox closes, anything else opens it there.
+  useStoreEvent("inbox-list", () => {
+    if (store.state.drawer === "left" && store.state.leftView === "inbox") actions.setDrawer(undefined);
+    else actions.openInbox();
+  });
+  const inboxListShown = drawer === "left" && state.leftView === "inbox";
+  useLayoutEffect(() => {
+    actions.setInboxListShown(inboxListShown);
+  }, [inboxListShown, actions]);
 
   return (
-    <div ref={frame} className="frame phone fixed inset-x-0 top-0 grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] [grid-template-areas:'top'_'screens']">
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy top bar's region label. */}
-      <header
-        className="topbar flex h-[calc(48px+env(safe-area-inset-top))] flex-none items-center gap-1 overflow-x-auto border-b border-hair bg-chrome px-1 pt-[env(safe-area-inset-top)] font-mono text-xs leading-auto whitespace-nowrap text-mute [grid-area:top]"
-        aria-label="상단 표시줄"
-      >
-        <button
-          ref={listButton}
-          className="act phone-list-toggle grid size-(--target) flex-none place-items-center rounded-md text-mute hover:text-ink aria-expanded:bg-block aria-expanded:text-ink"
-          type="button"
-          title="목록"
-          aria-label="목록"
-          aria-controls={LIST_ID}
-          aria-expanded={listShown}
-          onClick={() => {
-            // The two ways out in the top bar close the panel first, so what they open can show.
-            const show = store.state.panelOpen || !store.state.phoneList;
-            actions.setPanelOpen(false);
-            actions.setPhoneList(show);
-          }}
-        >
-          <Icon name="tickets" size={22} />
-        </button>
-        <h1 className="phone-heading m-0 ml-1 flex min-w-0 flex-auto [font:inherit]"><ViewTitle /></h1>
-        <button
-          className="act grid size-(--target) flex-none place-items-center rounded-md text-mute hover:text-ink aria-[current=page]:bg-block aria-[current=page]:text-ink"
-          type="button"
-          title="Main"
-          aria-label="Main"
-          aria-current={state.view.kind === "main" ? "page" : undefined}
-          onClick={() => {
-            actions.setPanelOpen(false);
-            actions.open(MAIN);
-          }}
-        >
-          <Icon name="main" size={22} />
-        </button>
-        <StopMain />
-        <Connection />
-        <PanelToggle />
-      </header>
-      <main className="phone-screens relative flex min-h-0 min-w-0 flex-col [grid-area:screens]" inert={state.panelOpen}>
-        <section ref={item} className="phone-item flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={listShown}>
-          <div className="center-conversation flex min-h-0 flex-1 flex-col">
-            <TicketHead view={state.view} />
-            <Conversation view={state.view} />
-          </div>
-          <div className="center-composer flex-none">
-            <Composer view={state.view} />
-            <Usage view={state.view} />
-          </div>
-        </section>
-        <section ref={list} className="phone-list absolute inset-0 z-5 overflow-y-auto bg-chrome pb-[env(safe-area-inset-bottom)]" id={LIST_ID} aria-label="목록" hidden={!listShown}>
-          <input
-            className="phone-search mx-3 my-2 block w-[calc(100%-24px)] rounded-sm border border-line bg-paper px-3 py-0 text-base"
-            type="search"
-            placeholder="예: 빌드"
-            aria-label="Ticket 검색"
-            value={state.query}
-            onChange={(event) => actions.setQuery(event.currentTarget.value)}
-          />
-          <TicketList />
-          <Identity />
-          <Tailnet />
-        </section>
-      </main>
-      <aside
-        className="panel absolute inset-x-0 top-[calc(48px+env(safe-area-inset-top))] bottom-0 z-20 flex flex-col overflow-hidden bg-chrome pb-[env(safe-area-inset-bottom)]"
-        id="panel"
-        aria-label="패널"
-        hidden={!state.panelOpen}
-      >
-        <Panels />
+    <div ref={frame} className="frame phone fixed inset-x-0 top-0 flex h-full flex-col bg-paper" data-drawer={drawer}>
+      {/* The page's one heading names the open view; the tab bar shows the same title as its selected tab. */}
+      <h1 className="phone-heading sr-only"><ViewTitle /></h1>
+      <TabBar
+        start={<DrawerButton side="left" open={drawer === "left"} onClick={() => toggle("left")} />}
+        end={<DrawerButton side="right" open={drawer === "right"} onClick={() => toggle("right")} />}
+      />
+      <section className="phone-item body flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={drawer !== undefined}>
+        <LocationBar view={view} />
+        <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
+          <Center view={view} />
+        </div>
+      </section>
+      {drawer === undefined ? null : (
+        <button type="button" tabIndex={-1} className="scrim fixed inset-x-0 bottom-0 top-[calc(44px+env(safe-area-inset-top))] z-44 bg-[oklch(0_0_0/0.45)]" aria-label="서랍 닫기" onClick={() => actions.setDrawer(undefined)} />
+      )}
+      <aside id={LEFT_ID} className={cx("sidebar lside drawer-left left-0", DRAWER)} aria-label="Inbox와 Ticket" hidden={drawer !== "left"}>
+        <LeftSide heading="p" />
+      </aside>
+      <aside id={RIGHT_ID} className={cx("mainbar rside drawer-right right-0", DRAWER)} aria-label="Main" hidden={drawer !== "right"}>
+        <RightSide />
       </aside>
     </div>
   );

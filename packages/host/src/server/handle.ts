@@ -3,6 +3,9 @@ import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
+import { updateOff, type UpdateState } from "../update-check.ts";
+import type { CompactionRequest } from "./compaction-route.ts";
+import { readMainFile, readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";
 import { BOUNDS, OPEN_STATUSES, RequestError, type Request } from "./request.ts";
 
@@ -12,7 +15,7 @@ export type Reply =
   | { readonly kind: "json"; readonly status: number; readonly body: unknown }
   | { readonly kind: "asset"; readonly name: string }
   // The shell opens the stream; `handle` decides nothing about SSE framing.
-  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string };
+  | { readonly kind: "stream"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean };
 
 export interface ServerIdentity {
   readonly instance: string;
@@ -21,6 +24,7 @@ export interface ServerIdentity {
 }
 
 export interface HandleDeps {
+  readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and the server outlives one open.
   readonly core: () => ConsoleCore | undefined;
   readonly models: () => Models;
@@ -34,6 +38,9 @@ export interface HandleDeps {
   readonly entries?: EntriesPanel;
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
+  // This checkout's stand against its origin (update-check.ts). Absent: the update check is off, and `/api/update`
+  // answers `unavailable` so the console draws no chip at all.
+  readonly update?: () => Promise<UpdateState>;
 }
 
 // What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
@@ -80,10 +87,20 @@ async function handleConfigure(request: Extract<Request, { kind: "configure" }>,
   );
 }
 
+// A conversation's size and running compactions, a compaction now, or a stop of one: straight onto the core.
+async function handleCompaction(request: CompactionRequest, need: Need): Promise<Reply> {
+  const { conversation } = request;
+  if (request.kind === "compaction") return json((await need().read({ kind: "compaction", conversation })) ?? null);
+  if (request.kind === "abort-compaction") return json(await need().abortCompaction({ conversation }));
+  const { requestId, instructions } = request;
+  return json(await need().compact({ conversation, requestId, ...(instructions === undefined ? {} : { instructions }) }));
+}
+
 // A person's message to Main. With a `ticketId`, it is about that Ticket: a Ticket the console started is answered in
 // its own Thread, which Main already reads as that Ticket's. A Ticket another source started has its Thread on that
 // source, where Main must not answer for the console, so the message goes to the console's home Thread and names the
-// Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main).
+// Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main). A follow-up written in a
+// Report's own document names that Report in its first line, in either Thread: the Ticket may have sent several.
 async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need, now: () => number): Promise<Reply> {
   const core = need();
   let thread: string = SOURCE_HOME_THREAD;
@@ -91,8 +108,11 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need,
   if (request.ticketId !== undefined) {
     const view = await core.read({ kind: "ticket", ticketId: request.ticketId });
     if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-    if (view.start.source.entry === SOURCE_EXTENSION) thread = view.startThread;
-    else text = `About Ticket ${request.ticketId}:\n${text}`;
+    const own = view.start.source.entry === SOURCE_EXTENSION;
+    if (own) thread = view.startThread;
+    const { report } = request;
+    const which = report === undefined ? "" : `, Report ${report.seq === undefined ? `received ${new Date(report.receivedAt).toISOString()}` : `#${report.seq}`}`;
+    if (!own || report !== undefined) text = `About Ticket ${request.ticketId}${which}:\n${text}`;
   }
   return json(
     await core.receive({
@@ -126,6 +146,31 @@ async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, nee
       raw: {},
     },
     { deliverTo: request.ticketId },
+  );
+  const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
+}
+
+// A person's answer to an Interview card: the same hand-over as a delivery, with the answered question ids closed in
+// its commit. The card's text is what the person chose or typed; the core names the questions the Executor should read.
+async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need: Need, now: () => number): Promise<Reply> {
+  const core = need();
+  const before = await core.read({ kind: "ticket", ticketId: request.ticketId });
+  if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
+  const single = request.answers.length === 1 ? request.answers[0] : undefined;
+  const text = single === undefined ? request.answers.map((answer) => `- ${answer.text}`).join("\n") : single.text;
+  const received = await core.receive(
+    {
+      source: { entry: entryId(SOURCE_EXTENSION) },
+      triggerId: request.clientMessageId,
+      threadKeys: [threadKey(before.startThread)],
+      author: { id: SOURCE_EXTENSION },
+      text,
+      addressed: true,
+      receivedAt: now(),
+      raw: {},
+    },
+    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
@@ -190,8 +235,18 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "access":
       return json({ ...(deps.access() as object), identity: deps.identity });
 
+    // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
+    case "update":
+      return json(deps.update === undefined ? updateOff() : await deps.update());
+
     case "health":
       return json({ entries: await need().read({ kind: "health" }) });
+
+    case "inbox":
+      return json(await need().read({ kind: "inbox" }));
+
+    case "inbox-write":
+      return json(await need().inbox(request.action));
 
     case "tickets": {
       const { status, cursor, limit } = request;
@@ -210,6 +265,13 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       if (view === undefined) throw new RequestError("unknown_ticket", "no such Ticket");
       return json(view);
     }
+
+    case "main-file":
+      if (deps.ticketFileRoot === undefined) throw new RequestError("unavailable", "this host has no ticket file root");
+      return json(readMainFile(deps.ticketFileRoot, request.path));
+
+    case "file":
+      return json(await readTicketFile(need(), request.ticketId, request.path));
 
     case "tasks": {
       const { items, total, counts, asOf } = await need().read({ kind: "tickets", where: { status: [...OPEN_STATUSES] }, limit: BOUNDS.tickets });
@@ -230,6 +292,11 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       await need().abortMain();
       return json({ ok: true });
 
+    case "compaction":
+    case "compact":
+    case "abort-compaction":
+      return handleCompaction(request, need);
+
     case "stop-ticket":
       return json(await need().stop({ ticketId: request.ticketId }));
 
@@ -239,7 +306,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     }
 
     case "follow":
-      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }) };
+      return { kind: "stream", conversation: request.conversation, ...(request.after === undefined ? {} : { after: request.after }), ...(request.blocks === true ? { blocks: true } : {}) };
 
     case "agents":
       return handleAgents(request, deps, need);
@@ -271,6 +338,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     case "deliver":
       return handleDeliver(request, need, now);
+
+    case "answer":
+      return handleAnswer(request, need, now);
 
     case "webhook":
       return handleWebhook(request, deps);

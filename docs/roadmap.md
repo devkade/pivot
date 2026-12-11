@@ -25,7 +25,7 @@ Each slice ends with a story a person can try. Nothing goes into the core unless
 | Slice | What you can see when it is done | Core | Extensions | Check |
 |---|---|---|---|---|
 | S0 | (experiments) remaining assumptions confirmed | core interface shape | | see open items |
-| S1a | Hand over one piece of work in a Discord channel and get the result | receive (dedup, Thread, Disposition), createTicket (deterministic ticketId, Ticket task, latch, Start Thread, ack), report(ready) → seal → Completed, reply with receipts, core tools as a Durable extension (tool and host paths share one commit body), non-blocking Main Session turns (triggers submitted with `whenBusy: "followUp"`, replies through a `reply` tool), telemetry | messenger (Discord: receive, reply, open Ticket thread and read earlier messages through thin REST helpers inside the extension, Health entry from connection events), Executor (Durable conversation, self-check, filtered shell env), fakes; extension registry on Chord v2 (`chord/next`, `registryReader`) | core tests pass with fakes; a repeated createTicket yields one Ticket |
+| S1a | Hand over one piece of work in a Discord channel and get the result | receive (dedup, Thread, Disposition), createTicket (deterministic ticketId, Ticket task, settle signal, Start Thread, ack), report(ready) → seal → Completed, reply with receipts, core tools as a Durable extension (tool and host paths share one commit body), non-blocking Main Session turns (triggers submitted with `whenBusy: "followUp"`, replies through a `reply` tool), telemetry | messenger (Discord: receive, reply, open Ticket thread and read earlier messages through thin REST helpers inside the extension, Health entry from connection events), Executor (Durable conversation, self-check, filtered shell env), fakes; extension registry on Chord v2 (`chord/next`, `registryReader`) | core tests pass with fakes; a repeated createTicket yields one Ticket |
 | S1b | Hand over the same work in Slack | none (goal) | messenger (Slack) | attaches with no core change, via hot reload |
 | S2 | Kill Pivot on the server and the work and messages continue | resume interrupted Assignments, reconcile receipts | history catch-up (the extension keeps per-Thread cursors; agent-messenger does not replay missed messages), launchd setup | repeated kills send no duplicates; seals hold |
 | S3 | Two pieces of work at once | almost none | | one Ticket's abort never spreads |
@@ -47,7 +47,7 @@ Not done:
 
 - **S1b (Slack):** skipped at the owner's decision; no Slack token is configured. The `SourceContext` seam S2 added already serves it.
 - **Model evaluation runs:** the three harnesses (`packages/e2e/eval/{routing,questions,status}`) pass their dry self-checks; no run against a real model has been made.
-- **Live deployment:** `packages/host/launchd` is written but never installed, and `npm start` has not been run against Discord.
+- **Live deployment:** `packages/host/launchd` is written but never installed, and `pnpm start` has not been run against Discord.
 
 ## State, 2026-11-05: the core needs no extension
 

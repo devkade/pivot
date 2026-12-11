@@ -153,8 +153,9 @@ export function createFakeTransport(): FakeTransport {
       return { id: messageId };
     },
 
-    async getMessages(channelId, limit) {
-      return [...channel(channelId).messages].reverse().slice(0, limit);
+    async getMessages(channelId, limit, beforeId) {
+      const messages = channel(channelId).messages;
+      return (beforeId === undefined ? [...messages] : messages.filter((message) => BigInt(message.id) < BigInt(beforeId))).reverse().slice(0, limit);
     },
 
     async getMessagesAfter(channelId, afterId, limit) {
@@ -273,7 +274,7 @@ function channelIdOf(key: ThreadKey): string {
 }
 
 // Retries run on the next turn of the queue instead of a timer; the extension's whenIdle waits for them.
-export const immediateSchedule = (fn: () => void) => queueMicrotask(fn);
+const immediateSchedule = (fn: () => void) => queueMicrotask(fn);
 
 export function testConfig(overrides: Partial<DiscordMessengerConfig> = {}): DiscordMessengerConfig {
   return { ...TEST_CONFIG, catchUp: { schedule: immediateSchedule }, ...overrides };

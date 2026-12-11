@@ -47,9 +47,9 @@ export function Usage({ view }: { view: View }) {
       {details && (
         <>
           <span>{formatUsage(details.usage)}</span>
-          <span>{`적중률 ${details.hit}`}</span>
-          <span>{formatCost(details.usage.cost)}</span>
-          {context && <span className={tone && cx(tone, tone === "warn" ? "text-warn" : "text-error")}>{formatContext(context.percent, context.window)}</span>}
+          <span>{`· 적중률 ${details.hit}`}</span>
+          <span>{`· ${formatCost(details.usage.cost)}`}</span>
+          {context && <span className={tone && cx(tone, tone === "warn" ? "text-warn" : "text-error")}>{`· ${formatContext(context.percent, context.window)}`}</span>}
         </>
       )}
     </div>

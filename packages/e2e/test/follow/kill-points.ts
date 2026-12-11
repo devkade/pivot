@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 import { expectKilled, expectExit, inFreshDir, recoverTwice, REPEATS, runChild } from "../recovery/harness.ts";
 import { assertFollow, loadFollow, resumeStarts, type FollowContext, type Kind } from "./assertions.ts";
 import { isRecoverTag } from "../recovery/assertions.ts";
-import { soakOnly } from "../kill-set.ts";
+import { releaseOnly } from "../kill-set.ts";
 
-export interface FollowPoint {
+interface FollowPoint {
   readonly id: string;
   readonly row: string;
   readonly scenario: string;
@@ -37,7 +37,7 @@ export const FOLLOW_POINTS: readonly FollowPoint[] = [
 export function runFollowPoints(title: string, points: readonly FollowPoint[]): void {
   describe(title, { concurrency: 2 }, () => {
     for (const point of points) {
-      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
+      describe(`${point.id} ${point.scenario} ${point.killAt ?? "no kill"} (${point.row})`, { concurrency: REPEATS, skip: releaseOnly(point.id) }, () => {
         for (let repeat = 1; repeat <= REPEATS; repeat++) {
           it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
             await inFreshDir(point.id, undefined, async (dir) => {

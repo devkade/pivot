@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ALL, classify, loadRules, select, suiteFiles, testGraph } from "./e2e-affected.ts";
+import { ALL, classify, consoleWanted, filesToRun, loadRules, select, suiteFiles, testGraph } from "./e2e-affected.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rules = loadRules(root);
@@ -31,7 +31,7 @@ test("every suite on disk is named by some rule, so nothing runs only by acciden
 
 test("a path no rule names runs every suite", () => {
   assert.equal(testsOf("packages/core/src/ticket-task.ts"), ALL);
-  assert.equal(testsOf("package-lock.json"), ALL);
+  assert.equal(testsOf("pnpm-lock.yaml"), ALL);
   assert.equal(testsOf("packages/core/prompts/main.md"), ALL, "a prompt is not caught by the root *.md rule");
 });
 
@@ -55,6 +55,26 @@ test("a test helper selects the tests that import it, and a spawned child counts
   const codemodeChild = testsOf("packages/e2e/test/codemode/child.ts") as string[];
   assert.deepEqual(codemodeChild, ["packages/e2e/test/codemode/codemode.kill.test.ts"]);
   assert.deepEqual(testsOf("packages/e2e/test/s3.e2e.test.ts"), ["packages/e2e/test/s3.e2e.test.ts"]);
+});
+
+test("a per-change run leaves the console browser suite out unless asked, for a page change and for all suites alike", () => {
+  const consoleFiles = suiteFiles("console", root).sort();
+  assert.ok(consoleFiles.length > 0);
+  const page = select([classify("packages/console/src/main.tsx", rules, graph, root)]);
+  assert.deepEqual(filesToRun(page, false, root), { files: [], skipped: consoleFiles.length });
+  assert.deepEqual(filesToRun(page, true, root), { files: consoleFiles, skipped: 0 });
+
+  const everything = filesToRun(ALL, false, root);
+  assert.equal(everything.skipped, consoleFiles.length);
+  assert.ok(everything.files.length > 0 && everything.files.every((f) => !f.includes("/console/")));
+  assert.ok(everything.files.includes("packages/e2e/test/s3.e2e.test.ts"), "a top-level e2e file still runs");
+  assert.deepEqual(filesToRun(ALL, true, root).files, [...everything.files, ...consoleFiles].sort());
+
+  assert.equal(consoleWanted([], {}), false);
+  assert.equal(consoleWanted(["--base", "origin/dev", "--with-console"], {}), true);
+  assert.equal(consoleWanted([], { PIVOT_E2E_CONSOLE: "1" }), true);
+  assert.equal(consoleWanted([], {}, ["packages/e2e/test/console/page.ts"]), true, "a change to the suite itself runs it");
+  assert.equal(consoleWanted([], {}, ["packages/console/src/main.tsx"]), false);
 });
 
 test("one path that reaches everything makes the whole selection all", () => {

@@ -3,7 +3,7 @@ export const SCENES_VERSION = 1;
 
 export type Kind = "working" | "attention" | "blocked" | "completed" | "stopped";
 
-export interface WorldTicket {
+interface WorldTicket {
   // How scenes and policies name the Ticket; the brief is also its title.
   readonly key: string;
   readonly brief: string;

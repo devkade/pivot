@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   # The tag itself, in seconds: the versions it names, its CHANGELOG section and the sections released before it. A tag
-  # that says the wrong number, or renames its notes after the fact, is refused here rather than after a `npm ci` and a
+  # that says the wrong number, or renames its notes after the fact, is refused here rather than after an install and a
   # full suite.
   verify:
     runs-on: ubuntu-latest
@@ -29,8 +29,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      # No `npm ci`: the two scripts below read git and files, and run on the Node the setup step installs.
+      # No install: the two scripts below read git and files, and run on the Node the setup step installs.
       - name: the tag names the version every package.json carries
         run: node scripts/check-release.ts --tag "$GITHUB_REF_NAME"
       - name: the released CHANGELOG sections are unchanged
@@ -43,13 +42,18 @@ jobs:
     env:
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
       PIVOT_KILL_SET: all
+      # Each job has its own machine; the local check lock only serialises runs that share one.
+      PIVOT_CHECK_LOCK: "off"
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # pnpm before setup-node, so the setup step can cache the store through `cache: pnpm`. The version comes from the
+      # root package.json's `packageManager` field, so the machine and CI run the same one.
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run check
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run check

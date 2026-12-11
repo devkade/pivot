@@ -1,11 +1,92 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
-/** The views a person can open: Main, All, or one Ticket. */
-export type View = { readonly kind: "main" } | { readonly kind: "all" } | { readonly kind: "ticket"; readonly id: string };
+/**
+ * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
+ * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its
+ * place in that Ticket's count, which the core never repeats.
+ */
+export type View =
+  | { readonly kind: "main" }
+  | { readonly kind: "all" }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "new" }
+  | { readonly kind: "ticket"; readonly id: string }
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
 
-/** Whose conversation a row belongs to: Main's, or an Executor's (a Ticket's). */
-export type Role = "main" | "executor";
+/** Tab-local metadata, independent of the view's route and identity. */
+export type Tab = View & { readonly pinned?: boolean };
+
+/** What a person chose for the page's appearance: follow the system, or hold one of the two schemes. */
+export type Theme = "system" | "light" | "dark";
+
+/** The labels and units a chart's axes carry. */
+interface ChartLabels {
+  readonly title?: string;
+  readonly xLabel?: string;
+  readonly yLabel?: string;
+  readonly xUnit?: string;
+  readonly yUnit?: string;
+}
+
+/**
+ * A picture a Report carries, as data (the core's ReportPicture): the page draws it and never parses HTML from it.
+ * Unknown types and malformed values are refused by the core; the page draws only the kinds it knows.
+ */
+export type Picture =
+  | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
+  | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
+  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
+  | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
+  | { readonly type: "mermaid"; readonly source: string }
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
+export interface TicketFile {
+  readonly path: string;
+  readonly kind: "html" | "markdown" | "image" | "text";
+  readonly mime: string;
+  readonly text?: string;
+  readonly data?: string;
+}
+
+/** A binding to the surface's data model, resolved by the page. */
+export interface SurfacePath {
+  readonly "@path": string;
+}
+
+export type SurfaceValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly SurfaceValue[]
+  | { readonly [key: string]: SurfaceValue }
+  | SurfacePath;
+
+/** A stored surface the core refused: its id when still well formed, and why. The refused payload never reaches the page. */
+export interface SurfaceUnreadable {
+  readonly surfaceId?: string;
+  readonly reason: "invalid" | "limits";
+}
+
+/** One entry of the flat A2UI component list the core stored with a Report. */
+export interface SurfaceComponent {
+  readonly id: string;
+  readonly component: string;
+  readonly [prop: string]: SurfaceValue | undefined;
+}
+
+export interface SurfaceMessage {
+  readonly version: string;
+  readonly createSurface?: { readonly surfaceId: string; readonly catalogId: string };
+  readonly updateComponents?: { readonly surfaceId: string; readonly components: readonly SurfaceComponent[] };
+  readonly updateDataModel?: { readonly surfaceId: string; readonly path?: string; readonly value?: SurfaceValue };
+}
+
+export type SurfaceMessages = readonly SurfaceMessage[];
 
 export interface Usage {
   readonly input: number;
@@ -29,23 +110,69 @@ export interface Entry {
   readonly model?: string;
   readonly thinkingLevel?: string;
   readonly usage?: Usage;
+  /** `report` only: the Report's own fields, without Main's relay lines (core ConversationEntry.report). */
+  readonly report?: {
+    readonly heartbeat?: boolean;
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: Picture;
+    readonly surface?: { readonly messages: SurfaceMessages };
+    /** The core stored a surface that no longer reads; draw the whole-surface fallback, never a regenerated one. */
+    readonly surfaceUnreadable?: SurfaceUnreadable;
+    /** The kind a stored picture claimed when the core could not validate it; the page names it as unreadable. */
+    readonly pictureUnreadable?: string;
+    /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
+    readonly interview?: { readonly messages: SurfaceMessages };
+    /** The accepted Report's place in the Ticket's count, and when the core accepted it (core ConversationEntry.report). */
+    readonly seq?: number;
+    readonly receivedAt?: number;
+  };
   readonly tag?: string;
   readonly role?: string;
 }
 
 export interface Question {
   readonly id?: string;
+  readonly reportSeq?: number;
   readonly text?: string;
   readonly blocking?: boolean;
   readonly askedAt: number;
 }
 
+/** How a Report was handled: by opening it, with 처리, by a reply to Main, or by the deploy-time sweep. */
+export type InboxHow = "read" | "explicit" | "reply" | "bulk";
+
+/** One Report as an Inbox mark names it. */
+export interface InboxReportRef {
+  readonly seq?: number;
+  readonly receivedAt: number;
+}
+
+/** What the Inbox remembers about one Ticket, as `GET /api/inbox` serves it. */
+export interface InboxMark {
+  readonly seen: InboxReportRef | null;
+  readonly handled: (InboxReportRef & { readonly state: string; readonly text: string; readonly at: number; readonly how: InboxHow }) | null;
+  readonly aside: readonly string[];
+}
+
+/** Every Inbox mark, keyed by Ticket id; `asOf` is the host's clock when they were read. */
+export interface InboxMarks {
+  readonly marks: Readonly<Record<string, InboxMark>>;
+  readonly asOf: number;
+}
+
 /** One Ticket as `/api/tickets` lists it. */
 export interface Ticket {
   readonly ticketId: string;
+  readonly displayId?: string;
   readonly title?: string;
+  readonly model?: { readonly provider: string; readonly model: string };
   readonly status: string;
   readonly updatedAt: number;
+  /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
+  readonly latestReport?: { readonly state: string; readonly text: string; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   readonly questions?: readonly Question[];
 }
 
@@ -95,6 +222,24 @@ export interface Access {
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
 }
 
+/** `GET /api/update`: this checkout's stand against its origin, as the host counts it (update-check.ts there). */
+export interface UpdateInfo {
+  readonly kind: "checkout" | "release" | "none" | "off";
+  readonly branch?: string;
+  readonly behind: number;
+  readonly ahead: number;
+  readonly commits: readonly { readonly sha: string; readonly subject: string }[];
+  readonly notes: readonly string[];
+  readonly needs: readonly string[];
+  readonly installOwed: boolean;
+  readonly buildOwed: boolean;
+  readonly fetchedAt?: number;
+  readonly checkedAt: number;
+  readonly problem?: "detached" | "no-upstream" | "git-failed";
+  readonly fetchError?: string;
+  readonly detail?: string;
+}
+
 /** A caret kept while a composer is away: where it was, and whether it had focus. */
 export interface Caret {
   readonly start: number;
@@ -111,10 +256,108 @@ export interface OpenPicker {
   readonly which: "model" | "thinking";
 }
 
+/** What a part of the in-flight answer is: Markdown prose, thinking, a tool call or its result, or a Report (BlockKind). */
+type StreamingKind = "text" | "thinking" | "tool_call" | "tool_result" | "report";
+
+/** One block of the answer being written. `id` names it across its deltas; an older host's snapshot has none. */
+interface StreamingBlock {
+  readonly id?: string;
+  readonly index: number;
+  readonly kind: StreamingKind;
+  readonly text: string;
+  readonly closed: boolean;
+}
+
+/** The answer a conversation is writing now; `gen` and `since` key the provisional row. */
+export interface StreamingAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly StreamingBlock[];
+}
+
+/** One event of the core's block stream, as the follow stream carries it (the extension API's BlockEvent). */
+export type StreamingEvent =
+  | { readonly type: "block.open"; readonly conversation: string; readonly gen: string; readonly id: string; readonly index: number; readonly kind: StreamingKind; readonly at: number }
+  | { readonly type: "block.delta"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text: string }
+  | { readonly type: "block.close"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text?: string }
+  | { readonly type: "generation.end"; readonly conversation: string; readonly gen: string; readonly entryIds: readonly string[] };
+
 export interface ConversationState {
   readonly entries: Map<string, Entry>;
   oldest: string | undefined;
   exhausted: boolean;
   loaded: boolean;
   error: string | undefined;
+  /** The answer being written now, when a follow has reported one. */
+  partial?: StreamingAnswer;
 }
+
+/** One compaction a person asked for, as `GET /api/compaction` reports it (the core's `CompactionRequestView`). */
+export interface CompactionRequest {
+  readonly requestId: string;
+  readonly state: "running" | "compacted" | "nothing" | "failed" | "aborted";
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  readonly tokensBefore: number;
+  readonly tokensAfter?: number;
+  readonly error?: string;
+}
+
+/** `GET /api/compaction`: a conversation's size, its running compactions and the newest requested one. */
+export interface CompactionStatus {
+  readonly tokens: number;
+  readonly running: readonly { readonly trigger: string; readonly blocking: boolean; readonly attempt: number }[];
+  readonly last?: CompactionRequest;
+  readonly failure?: { readonly trigger: string; readonly error: string };
+}
+
+/** Where a command's lines sit in its conversation: after the row that was newest when it ran, and what was typed. */
+export interface EchoStart {
+  readonly id: string;
+  /** The key of that row; absent when the conversation had none, or once the row is gone, the lines sit at the end. */
+  readonly after: string | undefined;
+  readonly typed: string;
+}
+
+/**
+ * A compaction a person asked for with /compact: `starting` until the core answered, `running` while the page follows
+ * it, `busy` when another one already ran there, `stopping` while an abort settles, `done` once it ended; `said` is how
+ * it ended and `tone` how that reads.
+ */
+export interface CompactEcho extends EchoStart {
+  readonly kind: "compact";
+  readonly phase: "starting" | "running" | "busy" | "stopping" | "done";
+  readonly requestId?: string;
+  /** The request as last read; its `startedAt` times the running line. */
+  readonly last?: CompactionRequest;
+  readonly said?: string;
+  readonly tone?: "ok" | "quiet" | "error";
+  /** Why the last read failed, while the request is still followed. */
+  readonly error?: string;
+  /** Why a Stop left it running: refused, or failed. */
+  readonly notice?: string;
+  /** Which follow loop owns it: a Stop that leaves it running starts the next, and an older loop's read is dropped. */
+  readonly loop?: number;
+}
+
+/** /session: what the page knows of the open conversation when it ran, and its size as the host counts it. */
+export interface SessionEcho extends EchoStart {
+  readonly kind: "session";
+  /** Main, or the Ticket's title. */
+  readonly who: string;
+  readonly model: string | undefined;
+  readonly thinkingLevel: string | undefined;
+  readonly messages: { readonly user: number; readonly assistant: number; readonly tools: number };
+  /** Summed over every answer the page has read. */
+  readonly usage: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite: number; readonly cost: number };
+  /** Older entries remain unread, so the counts and sums cover only the part read. */
+  readonly partial: boolean;
+  /** The conversation's size in tokens (`GET /api/compaction`), once read; null when it has none yet. */
+  readonly tokens?: number | null;
+  /** Why the size could not be read. */
+  readonly sizeError?: string;
+  readonly contextWindow: number | undefined;
+}
+
+/** What a slash command wrote into its conversation's transcript: on this page only, never sent, gone on a reload. */
+export type Echo = CompactEcho | SessionEcho | (EchoStart & { readonly kind: "help" });

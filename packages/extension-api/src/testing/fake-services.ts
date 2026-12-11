@@ -9,9 +9,11 @@ export interface FakeHostServicesOptions {
   readonly agentDir?: string;
   readonly agentHome?: string;
   readonly skillsDir?: string;
+  readonly pnpmStoreDir?: string;
   // Entry id -> messenger. An unlisted id throws, as the host does for an entry that is not a messenger.
   readonly messengers?: Readonly<Record<string, MessengerRef>>;
   readonly clock?: HostServices["clock"];
+  readonly images?: HostServices["images"];
 }
 
 export function createFakeHostServices(options: FakeHostServicesOptions = {}): HostServices {
@@ -23,7 +25,9 @@ export function createFakeHostServices(options: FakeHostServicesOptions = {}): H
     agentDir: options.agentDir ?? "/tmp/pivot-test-agent",
     agentHome: options.agentHome ?? `${options.agentDir ?? "/tmp/pivot-test-agent"}/home`,
     skillsDir: options.skillsDir ?? `${options.agentDir ?? "/tmp/pivot-test-agent"}/home/skills`,
+    ...(options.pnpmStoreDir === undefined ? {} : { pnpmStoreDir: options.pnpmStoreDir }),
     clock: options.clock ?? systemClock,
+    ...(options.images === undefined ? {} : { images: options.images }),
     messenger(entryId) {
       const messenger = messengers[entryId];
       if (messenger === undefined) throw new Error(`extension entry "${entryId}" is not a messenger`);

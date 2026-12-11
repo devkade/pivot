@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defineExtension, section } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type FailpointName } from "../src/index.ts";
 import { execForFollowUps, mainForFollowUps, newTicket, periodsSettled } from "./follow-kit.ts";
@@ -91,6 +92,52 @@ test("a reopen keeps an Executor's configured level, since nothing re-applies it
     );
   } finally {
     resume.resolve();
+    await reopened.stop();
+  }
+});
+
+// An agent entry's scope can move between opens (the skills entry from executor to main, a coding tool the same way).
+// A resumed Ticket must re-select its Executor's extensions from the current profile, as Main's root does on every
+// open; otherwise the reopened conversation keeps showing what the old settings gave it.
+test("a resumed Ticket re-selects its Executor's extensions: a section the current profile no longer names is gone", TEST_OPTIONS, async () => {
+  const MARK = "EXECUTOR-LISTING-MARK";
+  // Installed in both opens (Main holds it, as a scope of "main" would leave it); only the first profile names it.
+  const listing = defineExtension({ name: "pivot.test.listing", sections: [section("listing", () => MARK)] });
+  const sectionsSeen: Record<string, unknown>[] = [];
+  const recording = (exec: ReturnType<typeof execForFollowUps>) => ({
+    ...exec,
+    factory: ((context, ...rest) => {
+      const sections: Record<string, unknown> = {};
+      for (const message of context.messages as readonly { role: string; sections?: Record<string, unknown> }[]) {
+        if (message.role === "system") Object.assign(sections, message.sections);
+      }
+      sectionsSeen.push(sections);
+      return exec.factory(context, ...rest);
+    }) as typeof exec.factory,
+  });
+  const storage = shield(new MemoryStorage());
+  const telemetry = observedTelemetry();
+  const before = profileExecutor({ submit: true, extensions: ["pivot.test.listing"] });
+  const first = await startPivot({ main: mainForFollowUps(), exec: recording(execForFollowUps()), executor: before.extension, mainAgent: listing, storage, telemetry });
+  let ticketId: string;
+  try {
+    ({ ticketId } = await newTicket(first, () => before.whenStarted(1)));
+    await telemetry.waitFor(periodsSettled(first, ticketId, 1), "the period to end and seal");
+  } finally {
+    await first.stop();
+  }
+  assert.ok(sectionsSeen.length > 0 && sectionsSeen.every((sections) => String(sections.listing).includes(MARK)), "the first period shows the section");
+  sectionsSeen.length = 0;
+
+  const after = profileExecutor({ submit: true });
+  const reopened = await startPivot({ main: mainForFollowUps(), exec: recording(execForFollowUps()), executor: after.extension, mainAgent: listing, storage, telemetry });
+  try {
+    const resumed = await reopened.core.receive(consoleTrigger("resume-1", "carry on"), { deliverTo: ticketId });
+    assert.equal(resumed.delivery, "resumed");
+    await telemetry.waitFor(periodsSettled(reopened, ticketId, 2), "the resumed period to end and seal");
+    assert.ok(sectionsSeen.length > 0, "the Executor was asked again");
+    for (const sections of sectionsSeen) assert.equal(sections.listing ?? null, null, "the resumed period no longer shows the section");
+  } finally {
     await reopened.stop();
   }
 });

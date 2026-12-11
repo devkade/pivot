@@ -6,7 +6,6 @@ import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts
 import type { ChildResult } from "../recovery/events.ts";
 import { followAckFor, HELLO, isFollowMessage, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent, type FollowResult } from "./events.ts";
-import { ticketIdFrom } from "@pivot/core";
 
 // resume: the follow-up reopened the ended Ticket.
 export type Kind = "resume";
@@ -43,7 +42,7 @@ const deliversOf = (ctx: FollowContext) => ctx.followEvents.flatMap((e) => (e.t 
 export const resumeStarts = (ctx: FollowContext) => startsOf(ctx).filter((e) => e.reason === "resume");
 
 // How many user turns of the Executor model's last call carry the follow-up: the conversation holds it once or never.
-export function followUpTurns(ctx: FollowContext): number {
+function followUpTurns(ctx: FollowContext): number {
   const last = ctx.followEvents.filter((e) => e.t === "exec.users").at(-1);
   assert.ok(last && last.t === "exec.users", "the Executor model was called");
   return last.users.filter((text) => text.includes(`also write ${WORLD.file}`)).length;
@@ -61,13 +60,13 @@ function assertMain(ctx: FollowContext): void {
   for (const message of ctx.followMessages) {
     assert.ok(seen.has(`${SOURCE.entry}:${message.id}`), "Main saw the follow-up");
   }
-  const delivered = results.filter((text) => /^ticket \S+ (?:delivered|resumed)/.test(text));
+  const delivered = results.filter((text) => /^ticket \S+ (?:follow-up recorded for delivery|resume recorded)/.test(text));
   assert.ok(
     delivered.some((text) => {
-      const shown = /^ticket (\S+) (\w+)/.exec(text);
-      return shown !== null && ticketIdFrom(shown[1]!) === ctx.ticketId && shown[2] === "resumed";
+      const shown = /^ticket (\S+) resume recorded\b/.exec(text);
+      return shown !== null && shown[1] === ctx.result.tickets[0]!.displayId;
     }),
-    `Main's deliver answered resumed; it saw ${JSON.stringify(delivered)}`,
+    `Main's deliver confirmed the saved Resume; it saw ${JSON.stringify(delivered)}`,
   );
 }
 
@@ -97,7 +96,7 @@ export function assertFollow(ctx: FollowContext, _kind: Kind): void {
   assert.equal(count(startTexts, (t) => t === resultFor(HELLO.file)), 1, `the first result once; thread holds ${JSON.stringify(startTexts)}`);
   const where = botTexts(ctx, followThread);
   assert.equal(count(where, (t) => t === resultFor(WORLD.file)), 1, `the second result once in the thread that asked; thread holds ${JSON.stringify(where)}`);
-  assert.equal(count(where, (t) => t === followAckFor(ticketId)), 1, `one follow-up acknowledgement; thread holds ${JSON.stringify(where)}`);
+  assert.equal(count(where, (t) => t === followAckFor(ticket.displayId)), 1, `one follow-up acknowledgement; thread holds ${JSON.stringify(where)}`);
   assert.equal(startTexts.length, 4, `no other bot message; thread holds ${JSON.stringify(startTexts)}`);
 
   assert.equal(ticket.stage, "completed");

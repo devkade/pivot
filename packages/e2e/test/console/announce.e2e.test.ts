@@ -1,6 +1,6 @@
 // What a screen reader gets (#150), in Chrome: every button that shows only a glyph (or nothing) has a name, in both
-// shells with the panel open and a Ticket open; and the page's one status line (#160) says a finished answer once,
-// when the stream brings it.
+// shells with settings open and a Ticket open; the page's one live region (#160) says a finished answer once, when the
+// stream brings it, and Main's answers are counted on Main's own rows instead of being drawn as a popup over the page.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
@@ -36,24 +36,27 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
       assert.deepEqual(await unnamed(page), [], "a Ticket open");
-      // The panel, opened from its toggle, adds its own buttons.
-      await page.click(name === "desktop" ? ".toggle-panel" : ".panel-toggle:visible");
-      await page.waitForSelector(".panel-close", { state: "visible" });
-      assert.deepEqual(await unnamed(page), [], "the panel open");
+      // The settings page adds its own buttons and selects.
+      await page.keyboard.press("Control+Comma");
+      await page.waitForSelector(".settings-page .settings-back", { state: "visible" });
+      assert.deepEqual(await unnamed(page), [], "settings open");
     } finally {
       await context.close();
     }
   });
 }
 
-test("the status line says the answers the stream brings, all of one batch at once, and not the answers already on the page", async () => {
+test("the live region says the answers the stream brings, all of one batch at once, and not the answers already on the page", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.waitForSelector(".statusbar .conn[data-state=live]");
     assert.equal(await page.textContent(".status-line"), "", "an answer read with the history is not news");
     assert.equal(await page.getAttribute(".status-line", "role"), "status", "a polite live region");
+    assert.equal(await page.locator(".lnav-count").count(), 0, "nothing waits on Main's row");
     server.push("main", [{ id: "m2", at: Date.now(), kind: "assistant", text: "The build passes now.\nDetails below." }]);
     await page.waitForFunction(() => document.querySelector(".status-line")?.textContent === "Main 답변: The build passes now.");
+    assert.equal(await page.locator(".status-line .toast-text").count(), 0, "Main's answer is read out, never drawn as a popup");
+    assert.equal(await page.locator(".lnav-count").count(), 0, "Main's column is in sight, so nothing waits to be read");
     // Two answers in one event: the region keeps both, not only the last.
     server.push("main", [
       { id: "m3", at: Date.now(), kind: "assistant", text: "First answer." },
@@ -64,3 +67,51 @@ test("the status line says the answers the stream brings, all of one batch at on
     await context.close();
   }
 });
+
+test("a local confirmation still fades as a toast: it is the page's own news, not Main's", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    await page.waitForSelector(".statusbar .conn[data-state=live]");
+    // A copy of the last answer is the page's own confirmation, with nowhere else to say it.
+    await page.waitForSelector(".mainbar .composer-input");
+    await page.fill(".mainbar .composer-input", "/copy");
+    await page.press(".mainbar .composer-input", "Enter");
+    await page.waitForFunction(() => document.querySelector(".status-line .toast-text")?.textContent === "마지막 답을 복사했습니다");
+  } finally {
+    await context.close();
+  }
+});
+
+for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  test(`${name}: an answer that arrives while Main is out of sight counts on Main's own rows, and opening Main clears it`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
+      // The desktop folds Main's column; the phone has its drawer shut. Either way Main is out of sight.
+      if (name === "desktop") {
+        await page.keyboard.press("Alt+KeyM");
+        await page.waitForSelector('aside[aria-label="Main"]', { state: "hidden" });
+      }
+      const count = name === "phone" ? ".drawer-right-toggle .lnav-count" : ".lnav-count";
+      const open = name === "phone" ? ".drawer-right-toggle" : ".lnav";
+      server.push("main", [{ id: "m5", at: Date.now(), kind: "assistant", text: "An answer nobody has looked at." }]);
+      await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === "1", count);
+      assert.equal(await page.locator(".status-line .toast-text").count(), 0, "no popup over the page either way");
+      assert.match((await page.getAttribute(count, "title")) ?? "", /읽지 않은 Main 답변 1개/, "the count says what it is");
+      server.push("main", [{ id: "m6", at: Date.now(), kind: "assistant", text: "And a second one." }]);
+      await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === "2", count);
+      // The phone reaches Main from its left drawer too: the same row counts there.
+      if (name === "phone") {
+        await page.click(".drawer-left-toggle");
+        await page.waitForFunction(() => document.querySelector("#phone-left .lnav-count")?.textContent === "2");
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("#phone-left", { state: "hidden" });
+      }
+      await page.click(open);
+      await page.waitForFunction((selector) => document.querySelector(selector) === null, count);
+      assert.ok(await page.isVisible('.conv[data-view="main"]'), "Main is in front now");
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -44,10 +44,16 @@ export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> =
   blocked: "inFlight",
   idle: "inFlight",
   faulted: "inFlight",
+  failed: "inFlight",
   completed: "finished",
   dropped: "finished",
   stopped: "finished",
 };
+
+/** Working and non-blocking Attention carry on; Blocked, Idle and ended/error states are not running work. */
+export function runningTicketCount(tickets: readonly Pick<Ticket, "status">[]): number {
+  return tickets.filter((ticket) => ticket.status === "working" || ticket.status === "attention").length;
+}
 
 const statusesOf = (section: "inFlight" | "finished"): string[] => Object.keys(TICKET_SECTION).filter((status) => TICKET_SECTION[status] === section);
 
@@ -69,6 +75,7 @@ export const TICKET_LOOK: Readonly<Record<string, TicketLook>> = {
   attention: { icon: "?", tone: "attention", word: "질문 있음" },
   blocked: { icon: "!", tone: "blocked", word: "답 필요" },
   faulted: { icon: "\u2717", tone: "failed", word: "오류" },
+  failed: { icon: "\u2717", tone: "failed", word: "실패" },
   completed: { icon: "\u2713", tone: "completed", word: "완료" },
   dropped: { icon: "\u2013", tone: "muted", word: "중단" },
   stopped: { icon: "\u25a0", tone: "muted", word: "중지됨" },

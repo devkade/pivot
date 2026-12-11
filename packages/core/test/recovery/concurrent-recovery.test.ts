@@ -21,7 +21,7 @@ import {
 } from "../concurrent-kit.ts";
 import { observedTelemetry, parseReport, quiesce, startPivot } from "../kit.ts";
 import { armedBy, crashAt, fell, fellArmed, homeChannelEmpty } from "../recovery-kit.ts";
-import { ticketIdFrom } from "../../src/slug.ts";
+import { ticketIdFrom } from "../ticket-alias-kit.ts";
 
 const recoverySpan = (world: World) => world.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
 const faultNotes = (cluster: Cluster, ask: Ask): number =>
@@ -50,7 +50,7 @@ test("CR1: two Tickets cut off before their first start are both started once by
   }
 });
 
-async function mixedCrash(point: "settle.after-seal" | "report.after-commit", latches: number): Promise<void> {
+async function mixedCrash(point: "settle.after-seal" | "report.after-commit", settles: number): Promise<void> {
   const cluster = createCluster(["a", "b"]);
   const crash = crashAt(point, 1);
   const first = await cluster.open(crash);
@@ -66,7 +66,7 @@ async function mixedCrash(point: "settle.after-seal" | "report.after-commit", la
     await settled(world.pivot, world.telemetry, [a, b]);
     const pass = recoverySpan(world);
     assert.equal(pass?.attributes?.assignments, 1, "only b is started again");
-    assert.equal(pass?.attributes?.latches, latches);
+    assert.equal(pass?.attributes?.settles, settles);
     assert.equal(cluster.executor.startsOf(a.ticketId).length, 1, "a was not started again");
     assert.equal(cluster.executor.startsOf(b.ticketId).length, 2, "b was started by Recovery");
     await assertAllCompleted(world.pivot, [a, b]);
@@ -79,7 +79,7 @@ test("CR2: a sealed Ticket stays untouched while its neighbour mid-run is resume
   await mixedCrash("settle.after-seal", 0);
 });
 
-test("CR3: a Ticket with a recorded result gets its latch aborted while its neighbour is resumed", TEST_OPTIONS, async () => {
+test("CR3: a Ticket with a recorded result gets its settle signal while its neighbour is resumed", TEST_OPTIONS, async () => {
   await mixedCrash("report.after-commit", 1);
 });
 

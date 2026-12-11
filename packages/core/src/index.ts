@@ -1,5 +1,12 @@
 export type {
+  AbortCompactionResult,
   AgentChangeInput,
+  CompactInput,
+  CompactionRequestState,
+  CompactionRequestView,
+  CompactionStatus,
+  CompactionTrigger,
+  CompactResult,
   AgentSettings,
   ConsoleCore,
   ConsoleEntryPoint,
@@ -17,11 +24,20 @@ export type {
   EntryKind,
   EntryWatch,
   HealthBoardEntry,
+  InboxAction,
+  InboxHow,
+  InboxMark,
+  InboxMarks,
+  InboxReportRef,
+  PartialAnswer,
+  PartialBlock,
+  PartialKind,
   ProgressInput,
   ProgressResult,
   QuestionView,
   ReadQuery,
   ReadResult,
+  RunningCompaction,
   ReceiveResult,
   Receipt,
   ReplyInput,
@@ -47,6 +63,7 @@ export type {
   WatchEntriesInput,
 } from "./api.ts";
 export { CoreError } from "./errors.ts";
+export { COMPACT_INSTRUCTIONS_MAX } from "./manual-compaction.ts";
 export type { PivotEvent } from "./events.ts";
 export { FAILPOINTS } from "./failpoints.ts";
 export type { FailpointName, PivotProbe, PivotTestHooks } from "./failpoints.ts";
@@ -58,6 +75,14 @@ export { displayIdOf, SLUG_MAX, SLUG_WORDS_MAX, slugOf, slugOfTicket, ticketIdFr
 export { IdentityMigrationError } from "./migrate-identity.ts";
 export type { IdentityResolution } from "./migrate-identity.ts";
 export { readStatus } from "./status.ts";
+export { readUsage } from "./usage.ts";
+export type { UsageAnswer, UsageCall, UsageFacts, UsageReport, UsageRole, UsageTicket, UsageToolCall } from "./usage.ts";
+export { requestLabelsOf } from "./request-labels.ts";
+export type { RequestLabels } from "./request-labels.ts";
+// The stored-entry read boundary: a Report's own fields, its surface or the bounded reason it was refused, and its
+// unreadable-picture kind. The page and the e2e read an entry through this rather than restating the rules.
+export { reportOf } from "./report-entry.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
+export type { TicketWorkspace, Workspaces } from "./options.ts";

@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - extensions/*
+# pnpm refuses to finish an install while a dependency has a script it was not told about. None of the four is needed:
+# each loads with the prebuild the package ships, and a blocked one names itself in the failure, so a machine that needs
+# a build gets a one-line decision rather than a silent script.
+allowBuilds:
+  '@whiskeysockets/baileys': false
+  classic-level: false
+  koffi: false
+  protobufjs: false

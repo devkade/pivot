@@ -131,4 +131,38 @@ describe("discord messenger splits a text over the platform limit", () => {
     assert.ok(DISCORD_CHUNK_LIMIT.max < DISCORD_TEXT_LIMIT.max, "a piece is cut under the platform limit");
     assert.equal(DISCORD_TEXT_LIMIT.max - DISCORD_CHUNK_LIMIT.max, 100);
   });
+
+  it("S7: a code block cut between two messages is closed at the cut and reopened after it, with its info string", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    // A real answer's shape (#278): prose, then a fenced block of about 3000 code points that crosses the limit.
+    const block = Array.from({ length: 60 }, (_, index) => `  --option-${String(index).padStart(2, "0")}  ${"d".repeat(38)}`).join("\n");
+    const text = `Here is the help text:\n\n\`\`\`text\n${block}\n\`\`\`\n\nThat is all.`;
+    await extension.send(thread, text, "r_fenced");
+    const posted = botTexts(transport);
+    assert.ok(posted.length >= 2, "the text needs more than one message");
+    const fenceLines = (piece: string) => piece.split("\n").filter((line) => line.startsWith("```"));
+    for (const piece of posted) {
+      assert.ok(textLength(piece, DISCORD_TEXT_LIMIT.unit) <= DISCORD_CHUNK_LIMIT.max, "the added fences count against the budget");
+      assert.equal(fenceLines(piece).length % 2, 0, `every message opens and closes its block: ${JSON.stringify(fenceLines(piece))}`);
+    }
+    assert.equal(fenceLines(posted[1]!)[0], "```text", "the next message reopens it with the same info string");
+    const added = posted.map((piece, index) => {
+      let lines = piece.split("\n");
+      if (index > 0) lines = lines.slice(1);
+      if (index < posted.length - 1) lines = lines.slice(0, -1);
+      return lines.join("\n");
+    });
+    assert.equal(added.join("\n"), text, "without the added fences the messages are the answer, in order");
+    await handle.stop();
+  });
+
+  it("S8: a text with no code block is cut exactly as before", async () => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    const text = longAnswer();
+    await extension.send(thread, text, "r_plain");
+    assert.deepEqual(botTexts(transport), splitText(text, DISCORD_CHUNK_LIMIT));
+    await handle.stop();
+  });
 });

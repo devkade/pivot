@@ -1,6 +1,6 @@
 // #77: Removing a turn limit from the live config restores the default for new Assignments.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,6 @@ import type { PivotProbe } from "@pivot/core";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { startPivotHost, workDirEnv } from "../src/assemble.ts";
-import { readConfigRoot } from "../src/config.ts";
 import { reloadLive } from "../src/reload.ts";
 import { call, fauxModels, parseTrigger, say, scripted } from "./kit.ts";
 
@@ -58,7 +57,7 @@ test("deleting maxTurns after setting it restores the built-in default without a
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, "config.json");
   await writeFile(path, JSON.stringify(config));
-  const startedRoot = await readConfigRoot(path);
+  const startedRoot = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
   const { host, models, turnCap } = await openHost(dir);
   try {
     const lines: string[] = [];

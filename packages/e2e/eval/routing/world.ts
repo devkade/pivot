@@ -10,6 +10,8 @@ export interface Attempt {
 export interface Observation {
   readonly attempts: readonly Attempt[];
   readonly creates: number;
+  /** How many of those creates named a plan Ticket as their deliverable. */
+  readonly plans: number;
   readonly replies: number;
   readonly modelCalls: number;
   readonly toolCalls: number;
@@ -19,6 +21,7 @@ export function runWorld(scene: Scene, actions: readonly PolicyAction[]): Observ
   const stages = new Map<string, Stage>(scene.tickets.map((t) => [t.name, t.stage]));
   const attempts: Attempt[] = [];
   let creates = 0;
+  let plans = 0;
   let replies = 0;
   let toolCalls = 0;
   for (const action of actions) {
@@ -35,9 +38,10 @@ export function runWorld(scene: Scene, actions: readonly PolicyAction[]): Observ
       });
     } else if (action.kind === "create") {
       creates += 1;
+      if (action.plan === true) plans += 1;
     } else {
       replies += 1;
     }
   }
-  return { attempts, creates, replies, modelCalls: 1, toolCalls };
+  return { attempts, creates, plans, replies, modelCalls: 1, toolCalls };
 }

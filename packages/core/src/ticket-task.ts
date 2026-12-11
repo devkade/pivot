@@ -1,53 +1,62 @@
-import { configure, defineTask } from "@earendil-works/pi-durable";
-import type { AgentChange, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
-import { CORE_EXTENSION_NAMES, profilePrompt, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
+import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
+import type { AgentChange, AgentState, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
+import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
 import { driveDeliveries } from "./deliver.ts";
-import { TicketStateDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { killJobsOfTicket } from "./jobs.ts";
-import { appendPrompt, workDirText } from "./messages.ts";
+import { instructionsOf, placementOf, type Start } from "./place.ts";
 import type { Runtime, TicketTask } from "./runtime-context.ts";
-import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
+import { createOpeningTask } from "./thread-opening.ts";
+import { endedAs, type Finished, type TicketCheckpoint, type TicketInput, type TicketResult } from "./ticket-types.ts";
 
-const LATCH_SLEEP_MS = 7 * 24 * 3600_000;
 // A Ticket whose Executor is not available waits in its start phase and looks again at this interval (and after a restart).
 const EXECUTOR_RECHECK_MS = 30_000;
 
-function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef): AgentChange {
-  // A name the person wrote in config but nothing registered (a disabled extension, a typo) is skipped with a warning:
-  // refusing here would take down every Ticket, and the missing capability is a state the Health board can show (B2).
-  const extensions = [CORE_EXTENSION_NAMES.executor, ...profile.extensions].flatMap((name) => {
+// The Durable extensions an Executor's profile names, in order. A name the person wrote in config but nothing registered (a
+// disabled extension, a typo) is skipped with a warning: refusing here would take down every Ticket, and the missing
+// capability is a state the Health board can show (B2).
+function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile) {
+  return [CORE_EXTENSION_NAMES.executor, ...profile.extensions].flatMap((name) => {
     const extension = registry.extension(name);
     if (extension) return [extension];
     console.warn(`pivot: Executor extension "${name}" is not installed; the Ticket runs without it`);
     return [];
   });
+}
+
+// What differs from Main's agent. Durable made the conversation a copy of it (it is owned by a Ticket task on Main), so the
+// model and the thinking level are written only when they are not the ones Main has; the extensions, the prompt, the
+// directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
+// reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
+// Main alone, so the copy is cleared.
+function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start, main: AgentState): AgentChange {
+  const thinkingLevel = profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
   return {
-    model,
-    // This lane is owned by a Ticket task on Main and would otherwise copy Main's policy.
+    ...(main.model?.provider === model.provider && main.model.modelId === model.modelId ? {} : { model }),
+    ...(main.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
     compaction: null,
-    thinkingLevel: profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium",
-    extensions,
+    extensions: extensionsFor(registry, profile),
     // Every Executor with an agentProfile gets its Ticket's own directory named here, then the host's suffix: the one
     // place the core applies both. `instructions` is Durable's field on the agent document, not Pivot's name for this text.
-    instructions: appendPrompt(appendPrompt(profilePrompt(profile), workDirText(profile.workDir)), runtime.options.executorPromptSuffix),
-    cwd: profile.workDir,
+    // A workspace adds its line after the directory's and the repository's context files after the host's suffix, the way
+    // a project's rules sit below the instance's.
+    instructions: instructionsOf(runtime, profile, start),
+    cwd: start.cwd,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };
 }
 
-export function createTicketTasks(runtimeOf: () => Runtime) {
-  const Latch = defineTask<null, { phase: "wait" }, null>({
-    name: "pivot.latch",
-    version: 1,
-    initial: () => ({ phase: "wait" }),
-    phases: {
-      wait: (_task, rt, context) => rt.sleepUntil(rt.now() + LATCH_SLEEP_MS, { phase: "wait" }, context),
-    },
-    abort: (_task, rt, context) => rt.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
-  });
+// Durable keeps the extensions a conversation was created with; a resumed period re-selects them from the current
+// profile, as Main's root does its bundle on every open, so an agent entry whose scope changed since reaches it. Only
+// the extensions: instructions, workDir, thinking level and maxTurns stay as the conversation was created.
+function resumeChangeFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile | undefined, model: ModelRef): AgentChange {
+  return profile ? { model, extensions: extensionsFor(registry, profile) } : { model };
+}
 
+export function createTicketTasks(runtimeOf: () => Runtime) {
   const Ticket: TicketTask = defineTask<TicketInput, TicketCheckpoint, TicketResult>({
     name: "pivot.ticket",
     version: 1,
@@ -56,6 +65,15 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
       start: async (task, rt, context) => {
         const runtime = runtimeOf();
         const input = task.input;
+        if (input.openingTask !== undefined) {
+          const opening = await rt.waitForTask(input.openingTask as TaskId, context);
+          if (opening.state.outcome?.status !== "completed") {
+            await rt.commit(() => ({ status: "terminal", outcome: { status: "failed", error: { message: "The Ticket thread could not be opened" } } }), context);
+            await runtime.spans.close(input.ticketId, "aborted");
+            runtime.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
+            return;
+          }
+        }
         const executor = runtime.executors.of(input);
         if (!executor) {
           await rt.sleepUntil(rt.now() + EXECUTOR_RECHECK_MS, { phase: "start" }, context);
@@ -63,7 +81,8 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         }
         const assignment: Assignment = assignmentOf(input);
         const profile = executor.extension.agentProfile?.(assignment);
-        const made: { lane?: ConversationId; latch?: TaskId } = {};
+        const made: { lane?: ConversationId } = {};
+        const place = profile ? await placementOf(runtime, input, input.lane as ConversationId | null, profile, rt.signal) : undefined;
 
         await runtime.failpoint("ticket.before-start-commit");
         let refused = false;
@@ -71,29 +90,33 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         // extra tick between this commit and the Executor's own `start` call breaks its conversation setup.
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
+          const record = await tx.doc(TicketRecordDoc, input.ticketId, null);
           // A stop decided before this commit wins: nothing is created, the lane is never unsealed (X-6).
           if (state.stopping === true) {
             refused = true;
             return { status: "terminal", outcome: { status: "aborted" } };
           }
+          // Where this period's Executor works, kept across periods so the page can read a file a Report names.
+          if (profile) record.workingDir = place?.start.cwd ?? profile.workDir;
           if (input.lane !== null) {
             made.lane = input.lane as ConversationId;
-            await configure(tx, made.lane, { model: executor.model });
+            const resumed = resumeChangeFor(rt.registry, profile, executor.model);
+            await configure(tx, made.lane, { ...resumed, ...place?.change });
           } else if (profile) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
-            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model));
+            const main = await tx.doc(AgentDoc, runtime.root.id);
+            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
           }
-          const latch = await tx.createTask(Latch, null, { ownership: { kind: "task", taskId: task.id } });
-          made.latch = latch;
-          state.assignments = 1;
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();
+          // The period is decided from here: it sleeps on the settle signal a Report (or Recovery) delivers. Durable owns
+          // the wait, so nothing has to abort a child to wake it, and there is no deadline: a period may wait for a
+          // person for as long as it takes, and only a person's stop ends it from the outside.
           return {
-            status: "waiting",
-            on: [latch],
-            policy: "allSettled",
-            checkpoint: { phase: "settle", lane: made.lane ?? null, latch },
+            status: "sleeping",
+            signals: [TicketSettled.key(settleKeyOf(task.id))],
+            checkpoint: { phase: "settle", lane: made.lane ?? null },
           };
         }, context);
         if (refused) {
@@ -104,19 +127,10 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         await runtime.failpoint("ticket.after-start-commit");
         await startAssignment(runtime, input, made.lane, (error) => rt.report(error, { kind: "extension" }));
         runtime.started.add(task.id);
-        // A stop holds the Ticket lock and aborts this task, and an abort joins this phase: waiting for the lock past the
-        // abort would be a deadlock. The drive it skips would find the Ticket stopping and do nothing.
-        const driving = runtime.lock(input.ticketId, () => driveDeliveries(runtime, input.ticketId));
-        const aborted = new Promise<void>((resolve) => {
-          if (rt.signal.aborted) resolve();
-          else rt.signal.addEventListener("abort", () => resolve(), { once: true });
+        // Deliver holds the Ticket lock while awaiting settlement. The start phase must return before settle can run.
+        void runtime.lock(input.ticketId, () => driveDeliveries(runtime, input.ticketId, task.id)).catch((error: unknown) => {
+          if (!(error instanceof CoreError)) runtime.reportExtension(error);
         });
-        try {
-          await Promise.race([driving, aborted]);
-        } catch (error) {
-          if (!(error instanceof CoreError)) throw error;
-        }
-        driving.catch(() => undefined);
       },
 
       settle: async (task, rt, context) => {
@@ -124,29 +138,33 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
         const lane = task.state.checkpoint.lane as ConversationId | null;
         if (lane !== null) await (await rt.conversation(lane, context))?.waitForIdle(context);
         await runtime.failpoint("settle.before-seal");
+        // A Ticket that ends owns nothing any more: its running jobs would have no one to report to (issue 02). Before the
+        // seal, because once the period is terminal a retry or a Resume can start a successor under the same ticketId, whose
+        // jobs a later Ticket-wide kill would take too. Idempotent: a settle that reruns after a crash kills nothing twice.
+        await killJobsOfTicket(runtime, task.input.ticketId);
 
-        let completed = false;
-        let dropped = false;
+        let finished: Finished | undefined;
         await rt.commit(async (tx) => {
           const state = await tx.doc(TicketStateDoc, task.id);
           const result = state.result;
           if (lane !== null) await configure(tx, lane, { model: null });
-          if (result === null) return { status: "terminal", outcome: { status: "aborted", reason: "the latch settled without a result" } };
-          completed = true;
-          dropped = result.state === "dropped";
+          // Unreachable while only report.ts and recovery.ts deliver the signal, and both do it after recording a result
+          // in the same period. Faulted rather than aborted, because a store found in this state must stay retryable.
+          if (result === null) {
+            return { status: "terminal", outcome: { status: "faulted", error: { message: "the settle signal arrived with no recorded result" } } };
+          }
+          finished = endedAs(result.state);
           return {
             status: "terminal",
             outcome: {
               status: "completed",
-              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), assignments: state.assignments },
+              result: { state: result.state ?? "ready", text: result.text, evidence: result.evidence, endedAt: runtime.now(), ...(result.seq === undefined ? {} : { seq: result.seq }), receivedAt: result.at },
             },
           };
         }, context);
         await runtime.failpoint("settle.after-seal");
-        // A Ticket that ended owns nothing any more: its running jobs would have no one to report to (issue 02).
-        await killJobsOfTicket(runtime, task.input.ticketId);
-        await runtime.spans.close(task.input.ticketId, completed ? "completed" : "aborted");
-        if (completed) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: dropped ? "dropped" : "completed" });
+        await runtime.spans.close(task.input.ticketId, finished !== undefined ? "completed" : "aborted");
+        if (finished !== undefined) runtime.emit({ kind: "ticket-finished", ticketId: task.input.ticketId, outcome: finished });
       },
     },
     abort: async (task, rt, context) => {
@@ -156,5 +174,5 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
     },
   });
 
-  return { Ticket, Latch };
+  return { Ticket, Opening: createOpeningTask(runtimeOf) };
 }

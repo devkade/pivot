@@ -6,9 +6,10 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { toolSummary } from "./tools.ts";
-import type { Entry, Usage } from "./types.ts";
+import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
+
 const ERROR_LINE_MAX = 120;
 
 interface ToolResult {
@@ -67,6 +68,24 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
+  /** The Report's own text, whatever draws its body: Main's arrival line names a Report by its first line. */
+  readonly reportText?: string | undefined;
+  readonly reportEvidence?: string | undefined;
+  /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
+  readonly reportPicture?: Picture | undefined;
+  /** The kind of a stored picture the core refused; the transcript names it instead of drawing nothing. */
+  readonly reportPictureUnreadable?: string | undefined;
+  /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
+  readonly reportSurface?: SurfaceMessages | undefined;
+  /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note and trace. */
+  readonly reportSurfaceUnreadable?: SurfaceUnreadable | undefined;
+  /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
+  readonly reportInterview?: SurfaceMessages | undefined;
+  /** The Ticket the Report belongs to, for a file the picture names. */
+  readonly reportTicketId?: string | undefined;
+  /** The accepted Report's place in the Ticket's count, and when it was accepted: the arrival's identity. */
+  readonly reportSeq?: number | undefined;
+  readonly reportReceivedAt?: number | undefined;
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
@@ -182,7 +201,28 @@ function rowOfRun(run: readonly Entry[], pairing: Pairing, role: string): Row | 
 function plainRow(entry: Entry, role: string): Row {
   const kind = entry.kind === "trigger" ? "user" : entry.kind;
   const base = { kind, id: entry.id, key: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role };
-  return kind === "report" ? { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") } : base;
+  if (kind !== "report") return base;
+  // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
+  if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  // Ordinary progress stays in Main; a question keeps its rich Report and Interview controls.
+  if (entry.report.state === "progress" && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
+  const surface = entry.report.surface?.messages;
+  return {
+    ...base,
+    reportState: entry.report.state,
+    // The surface binds the Report's own lead, evidence and picture: copying them onto the row as well would carry the
+    // Report twice. The plain fields stay for a row the surface cannot draw (a legacy Report, or a stored one that no
+    // longer reads); the whole-surface fallback reads the bound lead and evidence for the rest.
+    ...(surface === undefined
+      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
+      : { reportSurface: surface }),
+    reportSurfaceUnreadable: entry.report.surfaceUnreadable,
+    reportText: entry.report.text,
+    reportInterview: entry.report.interview?.messages,
+    reportTicketId: entry.report.ticketId,
+    reportSeq: entry.report.seq,
+    reportReceivedAt: entry.report.receivedAt,
+  };
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({

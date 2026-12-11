@@ -6,105 +6,46 @@ import {
   createRegistry,
   type Extension,
   Harness,
-  ReadOnlySession,
-  SessionFailed,
-  StorageRequestError,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
-import type { ConsoleCore, ReadQuery, S4Core } from "./api.ts";
-import { createTicket } from "./create-ticket.ts";
+import type { S4Core } from "./api.ts";
 import { mainExtensionOf } from "./main-extension.ts";
 import { CTX } from "./ctx.ts";
-import { deliver } from "./deliver.ts";
+import { commonPolicy, composeHarnessSettings, mainCompactionOf } from "./harness-settings.ts";
 import { CoreError } from "./errors.ts";
-import { abortMain } from "./abort-main.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
-import { killJob, listJobs } from "./jobs.ts";
-import { dismissReceipt } from "./outbox.ts";
+import { ticketJobRunning } from "./jobs.ts";
+import { recoverCompactions } from "./manual-compaction.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 import { createProbe } from "./probe.ts";
-import { setAgent } from "./agent-settings.ts";
-import { readEntries, watchEntries } from "./entries.ts";
-import { read } from "./read.ts";
-import { receive } from "./receive.ts";
 import { noticeFaulted, recoverAssignments, startOutboxSweeper } from "./recovery.ts";
 import { reconcileExecutors } from "./executor-sessions.ts";
-import { reply } from "./reply.ts";
-import { progress } from "./progress.ts";
-import { report } from "./report.ts";
-import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { migrateIdentity } from "./migrate-identity.ts";
+import { migrateInboxMarks } from "./migrate-inbox.ts";
+import { migrateTicketNumbers } from "./ticket-names.ts";
+import { migrateLatchWaits } from "./migrate-latch.ts";
+import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
-import { stop } from "./stop.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
+import { allTicketsIn } from "./ticket-lookup.ts";
 import { closeWatchdogs, closeWithWatchdogs, startWatchdogs } from "./watchdogs.ts";
 import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-executor.ts";
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
+import { createApi } from "./core-api.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
 type Shared = { current?: Runtime; table?: PivotExtensionTable };
-
-function translate(error: unknown, ended: boolean): unknown {
-  if (error instanceof CoreError) return error;
-  if (ended || error instanceof SessionFailed || error instanceof StorageRequestError || error instanceof ReadOnlySession) {
-    const message = error instanceof Error ? error.message : String(error);
-    return new CoreError("unavailable", `Pivot is unavailable: ${message}`, { cause: error });
-  }
-  return error;
-}
-
-function createApi(
-  runtime: Runtime,
-  flags: { closing: boolean; ended: boolean },
-  harness: Harness,
-): { api: ConsoleCore; guarded: <T>(body: () => Promise<T>) => Promise<T> } {
-  async function guarded<T>(body: () => Promise<T>): Promise<T> {
-    if (flags.closing) throw new CoreError("unavailable", "Pivot is closing");
-    try {
-      return await body();
-    } catch (error) {
-      if (error instanceof CoreError) throw error;
-      throw translate(error, flags.ended || (await sessionEnded()));
-    }
-  }
-  // A failed commit rejects its caller first; the session's end follows within the same turn of the event loop.
-  async function sessionEnded(): Promise<boolean> {
-    return Promise.race([
-      harness.closed.then(() => true),
-      new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
-    ]);
-  }
-  const api: ConsoleCore = {
-    receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
-    createTicket: (request) => guarded(() => createTicket(runtime, request)),
-    deliver: (request) => guarded(() => deliver(runtime, request)),
-    reply: (request) => guarded(() => reply(runtime, request)),
-    report: (request) => guarded(() => report(runtime, request)),
-    progress: (request) => guarded(() => progress(runtime, request)),
-    stop: (request) => guarded(() => stop(runtime, request)),
-    retry: (request) => guarded(() => retry(runtime, request)),
-    read: <Q extends ReadQuery>(query: Q) => guarded(() => read(runtime, query)),
-    entries: (query) => guarded(() => readEntries(runtime, query)),
-    watchEntries: (input, listener) => guarded(() => watchEntries(runtime, input, listener)),
-    setAgent: (input) => guarded(() => setAgent(runtime, input)),
-    abortMain: () => guarded(() => abortMain(runtime)),
-    jobs: () => guarded(() => listJobs(runtime)),
-    killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
-    dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
-  };
-  return { api, guarded };
-}
 
 export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const shared: Shared = {};
@@ -119,12 +60,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     options.builtinExecutor !== undefined
       ? {
           // `maxTurns` is read at each Assignment, so `reconfigure` reaches Tickets that start later.
-          extension: createBuiltinExecutor({
-            ...options.builtinExecutor,
-            get maxTurns() {
-              return options.builtinExecutor?.maxTurns;
+          extension: createBuiltinExecutor(
+            {
+              ...options.builtinExecutor,
+              get maxTurns() {
+                return options.builtinExecutor?.maxTurns;
+              },
             },
-          }),
+            { jobRunning: (ticketId) => ticketJobRunning(currentRuntime(), ticketId) },
+          ),
           extensions: builtinExecutorExtensions(),
         }
       : undefined;
@@ -163,9 +107,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   async function applyMainSettings(root: Runtime["root"]): Promise<void> {
     const stored = await root.agent(CTX);
     const thinkingLevel = options.thinkingLevel ?? "medium";
+    // Compare with Durable's stored shape, which omits undefined properties, even in model overrides. It is written for
+    // Main's model, so a live change of that model moves it too.
+    const compaction = mainCompactionOf(options.compaction, options.mainModel);
+    const policy = compaction === undefined ? undefined : copyJson(compaction, { omitUndefinedProperties: true });
     const change = {
       ...(sameModel(stored.model, options.mainModel) ? {} : { model: options.mainModel }),
       ...(stored.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
+      ...(isDeepStrictEqual(stored.compaction, policy) ? {} : { compaction: compaction ?? null }),
     };
     if (Object.keys(change).length > 0) await root.configure(change, CTX);
   }
@@ -191,15 +140,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
     // Durable applies `agent` only when it creates the conversation, so an agent entry added or removed after the root
     // exists reaches Main only here. Written only when the selection actually differs.
-    const { extensions: storedExtensions, compaction } = await root.agent(CTX);
+    const { extensions: storedExtensions } = await root.agent(CTX);
     const bundleNames = mainBundle.map((extension) => extension.name);
     if (Array.isArray(storedExtensions) && storedExtensions.join("\u0000") !== bundleNames.join("\u0000")) {
       await root.configure({ extensions: mainBundle }, CTX);
     }
     await applyMainSettings(root);
-    // Compare with Durable's stored shape, which omits undefined properties, even in model overrides.
-    const policy = options.compaction === undefined ? undefined : copyJson(options.compaction, { omitUndefinedProperties: true });
-    if (!isDeepStrictEqual(compaction, policy)) await root.configure({ compaction: options.compaction ?? null }, CTX);
   }
 
   async function reconfigure(live: LiveSettings): Promise<void> {
@@ -248,6 +194,9 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     await migrateIdentity(input.storage, options.migrateIdentity ?? {});
     const now = options.now ?? Date.now;
+    await migrateLatchWaits(input.storage);
+    // A Ticket read goes through its own record now, so a store written before that record existed needs one per Ticket.
+    await migrateTicketRecords(input.storage);
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     const harness = await Harness.open(
       input.storage,
@@ -258,10 +207,16 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         now,
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
-        ...(options.restartLimit === undefined ? {} : { settings: { restartLimit: options.restartLimit } }),
+        settings: composeHarnessSettings({
+          core: commonPolicy(() => (typeof options.models === "function" ? options.models() : options.models)),
+          host: options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit },
+        }),
       },
       CTX,
     );
+    // The Inbox's deploy-time sweep, before Main exists so no run sees a half-marked list.
+    await migrateTicketNumbers(harness);
+    await migrateInboxMarks(harness, now());
     const mainPrompt = mainPromptText();
     const root = await harness.root(CTX, {
       agent: {
@@ -270,7 +225,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         extensions: mainBundle,
         instructions: mainPrompt,
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
-        ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
+        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel) }),
       },
     });
     await reconcileRoot(root, mainBundle);
@@ -288,6 +243,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       telemetry,
       spans: createTicketSpans(telemetry),
       ticketTask: tasks.Ticket,
+      openingTask: tasks.Opening,
       failpoint: createFailpoint(options.testHooks),
       get api() {
         return api;
@@ -413,10 +369,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
 
     options.testHooks?.onOpen?.(createProbe(runtime));
-    harness.resume();
     try {
-      await recoverAssignments(runtime);
+      // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
+      const recoveryRecords = await harness.commit((tx) => allTicketsIn(tx), CTX);
+      harness.resume();
+      await runtime.failpoint("recovery.before-assignments");
+      await recoverAssignments(runtime, recoveryRecords.map((snapshot) => snapshot.record));
       await runtime.failpoint("recovery.after-assignments");
+      await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
       await reconcileExecutors(runtime, runtime.reportExtension);
       await startMessengers();

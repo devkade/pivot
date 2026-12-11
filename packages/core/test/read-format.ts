@@ -1,20 +1,20 @@
 // Parsers for the machine-consumed text of the read tools (S8 contract, section 1.3). Unknown lines throw, so a format change fails loudly.
 // A ticket id in that text is `<slug>-<ticketId>`; the parsers return the bare id, so a test can compare it with what the core recorded.
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
-export interface ListedQuestion {
+interface ListedQuestion {
   readonly id: string;
   readonly blocking: boolean;
   readonly text: string;
 }
 
-export interface ListedThreads {
+interface ListedThreads {
   readonly start: string;
   readonly attached: readonly string[];
   readonly more: number;
 }
 
-export interface ListedTicket {
+interface ListedTicket {
   readonly ticketId: string;
   readonly status: string;
   readonly title: string;
@@ -29,7 +29,7 @@ export interface ListedTicket {
   readonly moreQuestions: number;
 }
 
-export interface ParsedList {
+interface ParsedList {
   readonly shown: number;
   readonly matching: number;
   readonly asOf: string;
@@ -51,7 +51,7 @@ const MORE_QUESTIONS = /^ {0,2}\+(\d+) more questions$/;
 const TRUNCATED = /^truncated: showing (\d+) of (\d+)$/;
 const NEXT = /^next: (\S+)$/;
 
-export function parseThreads(value: string): ListedThreads {
+function parseThreads(value: string): ListedThreads {
   const match = /^start (\S+)(?:; attached (.*))?$/.exec(value);
   if (!match) throw new Error(`unrecognised threads value: ${value}`);
   let more = 0;
@@ -143,7 +143,7 @@ export function parseTicketList(text: string): ParsedList {
   };
 }
 
-export interface ParsedDetail {
+interface ParsedDetail {
   readonly ticketId: string;
   readonly status: string;
   readonly title: string;
@@ -194,7 +194,7 @@ export function parseTicketDetail(text: string): ParsedDetail {
   return detail as unknown as ParsedDetail;
 }
 
-export interface ParsedHealth {
+interface ParsedHealth {
   readonly count: number;
   readonly asOf: string;
   readonly entries: readonly { readonly key: string; readonly status: string; readonly updated: string; readonly detail?: string }[];

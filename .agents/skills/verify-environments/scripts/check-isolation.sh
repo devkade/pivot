@@ -43,21 +43,21 @@ has() { grep -q -- "$2" "$EV/$1.txt"; }
   cp "$RUN/pivot/bot/config.json" "$old/bot/config.json"
   : > "$old/bot/pivot.sqlite"
   out old-layout PIVOT_HOME="$old" node packages/host/src/main.ts
-  assert "an old-layout home exits 78 naming npm run migrate" bash -c "grep -q 'npm run migrate' '$EV/old-layout.txt' && grep -q '^exit=78' '$EV/old-layout.txt'"
+  assert "an old-layout home exits 78 naming the migration command" bash -c "grep -q 'pnpm --filter @pivot/host run migrate' '$EV/old-layout.txt' && grep -q '^exit=78' '$EV/old-layout.txt'"
 
   # 5. Offline check reads the sandbox's files.
-  out check-config PIVOT_HOME="$RUN/pivot" npm run check-config -w @pivot/host
+  out check-config PIVOT_HOME="$RUN/pivot" pnpm --filter @pivot/host run check-config
   assert "check-config passes and names <PIVOT_HOME>/bot/config.json" has check-config "$RUN/pivot/bot/config.json: valid"
   assert "check-config reads the sandbox Pi's registry" has check-config "pi: model registry loaded"
   assert "check-config exit 0" has check-config "exit=0"
 
   # 5. Status reads the sandbox database, not prod's.
-  out status PIVOT_HOME="$RUN/pivot" npm run status -w @pivot/host
+  out status PIVOT_HOME="$RUN/pivot" pnpm --filter @pivot/host run status
   assert "status snapshots <PIVOT_HOME>/bot/state/pivot.sqlite" has status "snapshot of $RUN/pivot/bot/state/pivot.sqlite"
 
   # 6. PIVOT_CONFIG replaces only the settings path; the models still resolve against the sandbox Pi.
   sed 's/envchk-sandbox/envchk-config-only/' "$RUN/pivot/bot/config.json" > "$RUN/other-config.json"
-  out config-override PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/other-config.json" npm run check-config -w @pivot/host
+  out config-override PIVOT_HOME="$RUN/pivot" PIVOT_CONFIG="$RUN/other-config.json" pnpm --filter @pivot/host run check-config
   assert "PIVOT_CONFIG moves the settings file" has config-override "$RUN/other-config.json: valid"
   assert "the models still resolve with PIVOT_CONFIG set" has config-override "models: main and executor resolve"
 

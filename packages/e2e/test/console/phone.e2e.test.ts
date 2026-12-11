@@ -1,7 +1,5 @@
-// The phone shell (#151, #195), at 390×844 and 320×640 in light and dark: one thing on screen at a time, the list of
-// conversations over the open one, the navigation in the top bar with no column beside the content, the content under an
-// overlay inert, the list at the same scroll position when it comes back, no element past the screen's edge, and the
-// composer above the on-screen keyboard.
+// The v29p phone frame: a new tab first, two drawers above an inert open view, accessible navigation and content that
+// fits 390×844 and 320×640 in either theme, including while the visual viewport shrinks for the keyboard.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
@@ -53,14 +51,14 @@ const PHONES: readonly Viewport[] = [
  * width), except a code block, which scrolls sideways by design. A box clipped by an ancestor that itself fits is not
  * seen past the edge (an ellipsis).
  */
-const overflowing = (page: Page) =>
-  page.evaluate(() => {
+const overflowing = (page: Page, root = "#app") =>
+  page.evaluate((root) => {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
     const fitsWidth = (box: DOMRect) => box.left >= -0.5 && box.right <= width + 0.5;
-    for (const node of document.querySelectorAll("#app *")) {
-      if (!node.checkVisibility() || node.closest("pre")) continue;
+    for (const node of document.querySelectorAll(`${root} *`)) {
+      if (!node.checkVisibility() || node.closest("pre, .sr-only")) continue;
       const box = node.getBoundingClientRect();
       if ((box.width === 0 && box.height === 0) || fitsWidth(box)) continue;
       let clipped = false;
@@ -68,8 +66,8 @@ const overflowing = (page: Page) =>
       if (!clipped) out.push(`${node.localName}.${[...node.classList].join(".")} "${(node.textContent ?? "").slice(0, 40)}": ${box.left.toFixed(0)}..${box.right.toFixed(0)}`);
     }
     return out;
-  });
-const listToggle = '.topbar [aria-label="목록"]';
+  }, root);
+const listToggle = '.tabbar .drawer-left-toggle';
 const heading = (page: Page) => page.locator("h1").textContent();
 /** Whether `selector`'s box lies wholly inside the visual viewport. */
 const inView = (page: Page, selector: string) =>
@@ -78,37 +76,43 @@ const inView = (page: Page, selector: string) =>
     const view = window.visualViewport!;
     return box.height > 0 && box.top >= view.offsetTop && box.bottom <= view.offsetTop + view.height + 0.5 && box.left >= 0 && box.right <= view.width + 0.5;
   });
-/** What a tap at the middle of the screens area lands on: the open item, the list over it, or something left over. */
+/** What a tap at the middle of the open view lands on. */
 const onTop = (page: Page) =>
   page.evaluate(() => {
-    const box = document.querySelector(".phone-screens")!.getBoundingClientRect();
+    const box = document.querySelector(".phone-item")!.getBoundingClientRect();
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    return hit?.closest(".phone-list") ? "list" : hit?.closest(".phone-item") ? "item" : "other";
+    return hit?.closest(".drawer-left") ? "left" : hit?.closest(".drawer-right") ? "right" : hit?.closest(".phone-item") ? "item" : "other";
   });
 
 for (const viewport of PHONES) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width}×${viewport.height} ${colorScheme}: at load the connection and Main's newest entry show, and no element reaches past the screen's edge`, async () => {
+    test(`${viewport.width}×${viewport.height} ${colorScheme}: the new tab, drawers, Ticket and settings fit the screen`, async () => {
       const { context, page } = await openConsole(browser, server.url, viewport, { colorScheme });
       try {
-        await page.waitForSelector('.conv[data-view="main"] >> text=main entry 30');
-        assert.equal(await heading(page), "Main", "the first screen is Main (decision D10)");
-        assert.ok(await inView(page, ".conn"), "the connection state is in view");
-        assert.ok(await inView(page, '.conv[data-view="main"] .conv-rows > [data-row-key="main.30"]'), "Main's newest entry is in view without scrolling");
-        assert.ok(await inView(page, '.conv[data-view="main"] .conv-rows > [data-row-key="main.30"] .meta'), "the line under the newest answer is drawn inside the screen");
-        assert.equal(await page.locator(".mainbar-wide").count(), 0, "the phone has no Enlarge");
-        const found = (await overflowing(page)).map((line) => `Main: ${line}`);
+        await page.waitForSelector(".new-tab");
+        assert.equal(await page.locator("h1.phone-heading.sr-only").count(), 1);
+        assert.equal(await page.locator("h1").count(), 1, "the drawer brand does not add a heading");
+        assert.equal(await page.locator(".mainbar-wide").count(), 0, "the phone has no wide mode");
+        const found = (await overflowing(page)).map((line) => `new tab: ${line}`);
+        await page.click('.drawer-right-toggle');
+        await page.waitForSelector('#phone-right .conv[data-view="main"] >> text=main entry 30');
+        await page.waitForFunction(() => {
+          const scroller = document.querySelector("#phone-right .conv-scroller")!;
+          return scroller.clientHeight > 0 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1;
+        });
+        assert.ok(await inView(page, '#phone-right .conv-rows > [data-row-key="main.30"]'));
+        found.push(...(await overflowing(page)).map((line) => `Main drawer: ${line}`));
         await page.click(listToggle);
-        found.push(...(await overflowing(page)).map((line) => `the list: ${line}`));
-        await page.click('.nav-item:has-text("Ticket number 1")');
+        assert.ok(await inView(page, "#phone-left .conn"));
+        found.push(...(await overflowing(page)).map((line) => `left drawer: ${line}`));
+        await page.click('#phone-left .left-tickets');
+        await page.click('#phone-left .nav-item:has-text("Ticket number 1")');
         await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
-        assert.ok(await page.isVisible(`text=${LONG_TOKEN.slice(0, 40)}`), "the long token is drawn");
-        found.push(...(await overflowing(page)).map((line) => `a Ticket with a long token: ${line}`));
-        await page.click(listToggle);
-        await page.click('.nav-item:has-text("전체")');
-        found.push(...(await overflowing(page)).map((line) => `All: ${line}`));
-        await page.click(".panel-toggle");
-        found.push(...(await overflowing(page)).map((line) => `the panel: ${line}`));
+        assert.ok(await page.isVisible(`text=${LONG_TOKEN.slice(0, 40)}`));
+        found.push(...(await overflowing(page)).map((line) => `Ticket: ${line}`));
+        await page.keyboard.press("Control+Comma");
+        await page.waitForSelector(".settings-page");
+        found.push(...(await overflowing(page, ".settings-page")).map((line) => `settings: ${line}`));
         assert.deepEqual(found, []);
       } finally {
         await context.close();
@@ -116,46 +120,48 @@ for (const viewport of PHONES) {
     });
   }
 
-  test(`${viewport.width} wide: the content takes the full width, and the list and Main are each one tap away from the top bar`, async () => {
+  test(`${viewport.width} wide: the full-width view has left and right drawers one tap away`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
-      assert.equal(await page.locator(".activitybar").count(), 0, "no column of icons beside the content");
-      const screens = await page.locator(".phone-screens").boundingBox();
-      assert.deepEqual([screens?.x, screens?.width], [0, viewport.width], "the screens span the phone's width");
-      await page.click('.topbar [aria-label="Main"]');
-      assert.equal(await heading(page), "Main");
-      assert.equal(await page.getAttribute('.topbar [aria-label="Main"]', "aria-current"), "page");
+      const content = await page.locator(".phone-item").boundingBox();
+      assert.deepEqual([content?.x, content?.width], [0, viewport.width]);
+      assert.equal(await page.getAttribute(listToggle, "aria-controls"), "phone-left");
+      assert.equal(await page.getAttribute('.drawer-right-toggle', "aria-controls"), "phone-right");
+      await page.click('.drawer-right-toggle');
+      assert.equal(await onTop(page), "right");
+      assert.equal(await page.getAttribute('.drawer-right-toggle', "aria-expanded"), "true");
+      assert.equal(await heading(page), "T-1 · Ticket number 1", "opening Main's drawer keeps the centre view");
       await page.click(listToggle);
-      assert.equal(await onTop(page), "list");
+      assert.equal(await onTop(page), "left");
+      assert.equal(await page.isVisible("#phone-right"), false);
       assert.equal(await page.getAttribute(listToggle, "aria-expanded"), "true");
-      await page.click('.topbar [aria-label="Main"]');
-      assert.equal(await page.isVisible(".phone-list"), false, "Main from the list takes the list away");
-      await page.click(".panel-toggle");
-      await page.click(listToggle);
-      assert.equal(await page.isVisible("#panel"), false, "the list from the panel closes the panel");
-      assert.equal(await onTop(page), "list");
+      await page.click('#phone-left .toggle-settings');
+      await page.waitForSelector(".settings-page");
+      await page.click(".settings-back");
+      assert.equal(await page.isVisible(".settings-page"), false);
     } finally {
       await context.close();
     }
   });
 
-  test(`${viewport.width} wide: every list item opens in two taps from an open item, shows that item, and leaves no overlay over it`, async () => {
+  test(`${viewport.width} wide: each Ticket row opens its view and closes the left drawer`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
       await page.click(listToggle);
-      const names = await page.locator(".phone-list .nav-item .nav-title").allInnerTexts();
-      assert.equal(names.length, 32, "Main, All and the thirty Tickets");
-      await page.click(".phone-list .nav-item >> nth=0");
+      await page.click('#phone-left .left-tickets');
+      const names = await page.locator("#phone-left .nav-item .nav-title").allInnerTexts();
+      assert.equal(names.length, 30, "thirty Tickets, with no All row above them");
+      await page.keyboard.press("Escape");
       for (const [index, name] of names.entries()) {
-        await page.click(listToggle); // tap one
-        assert.equal(await onTop(page), "list");
-        assert.equal(await page.locator(".phone-item").evaluate((node) => (node as HTMLElement).inert), true, "the item under the list is inert");
-        await page.locator(".phone-list .nav-item").nth(index).click(); // tap two
-        assert.equal(await heading(page), name);
-        assert.equal(await page.isVisible(".phone-list"), false, `${name}: the list is gone`);
-        assert.equal(await onTop(page), "item", `${name}: a tap lands on the item`);
+        await page.click(listToggle);
+        assert.equal(await onTop(page), "left");
+        assert.equal(await page.locator(".phone-item").evaluate((node) => (node as HTMLElement).inert), true);
+        await page.locator("#phone-left .nav-item").nth(index).click();
+        assert.equal(await heading(page), `T-${index + 1} · ${name}`);
+        assert.equal(await page.isVisible("#phone-left"), false, `${name}: the drawer closes`);
+        assert.equal(await onTop(page), "item", `${name}: a tap lands on the view`);
       }
     } finally {
       await context.close();
@@ -163,56 +169,82 @@ for (const viewport of PHONES) {
   });
 }
 
-test("the list comes back at the scroll position it was left at", async () => {
-  const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONES[1]!);
-  try {
-    await page.click(listToggle);
-    await page.locator(".phone-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
-    const left = await page.locator(".phone-list").evaluate((list) => list.scrollTop);
-    assert.ok(left > 200, "the list scrolled");
-    await page.click('.nav-item:has-text("Ticket number 30")');
-    await page.waitForSelector('.conv[data-view="ticket:T30"] >> text=last entry 4');
-    await page.click(listToggle);
-    assert.equal(await page.locator(".phone-list").evaluate((list) => list.scrollTop), left);
-    assert.ok(await inView(page, '.nav-item:has-text("Ticket number 30")'), "the Ticket just left is where it was");
-  } finally {
-    await context.close();
-  }
-});
+for (const viewport of PHONES) {
+  test(`${viewport.width} wide: compact composers keep 44 px controls and 16 px fields`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    try {
+      const composer = page.locator('.phone-item .composer');
+      await composer.waitFor();
+      const box = await composer.boundingBox();
+      assert.ok(box !== null && box.height <= 105, `empty Ticket composer is at most 105 px: ${box?.height}`);
+      assert.equal(await composer.locator('.composer-to').isVisible(), false, 'no ambiguous arrow chip on the phone');
+      const recipient = composer.getByRole('combobox', { name: '받는 대상' });
+      assert.equal(await recipient.inputValue(), 'ticket');
+      const pill = composer.locator('.composer-recipient');
+      assert.deepEqual(await pill.locator('span').allTextContents(), ['Executor', '⌄']);
+      await recipient.focus();
+      assert.equal(await pill.evaluate(node => getComputedStyle(node).outlineWidth), '2px', 'the visible pill shows focus for its native picker');
+      assert.deepEqual(await recipient.locator('option').allTextContents(), ['Executor', 'Main']);
+      const recipientBox = await recipient.boundingBox();
+      const footer = await composer.locator('.composer-foot').boundingBox();
+      assert.ok(recipientBox !== null && footer !== null && recipientBox.y >= footer.y, 'recipient is in the model/thinking footer');
+      await recipient.selectOption('main');
+      assert.equal(await pill.locator('span').first().textContent(), 'Main');
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Main에게'));
+      await recipient.selectOption('ticket');
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.phone-item .composer-input')!.placeholder.startsWith('Executor에게'));
+      const input = composer.locator('.composer-input');
+      assert.equal(await input.evaluate(node => getComputedStyle(node).fontSize), '16px', 'no focus zoom');
+      for (const selector of ['.recipient-select', '.composer-send', '.model-toggle', '.thinking-toggle']) {
+        const control = composer.locator(selector);
+        const size = await control.boundingBox();
+        assert.ok(size !== null && size.width >= 44 && size.height >= 44, `${selector} keeps the phone target`);
+      }
+      await input.fill(Array.from({ length: 30 }, () => 'A longer phone draft').join('\n'));
+      assert.ok((await input.boundingBox())!.height <= 160, 'long drafts stop growing at 160 px');
+      assert.deepEqual(await overflowing(page), []);
+      await page.click('.drawer-right-toggle');
+      const main = await page.locator('#phone-right .composer').boundingBox();
+      assert.ok(main !== null && main.height <= 105, `Main composer is at most 105 px: ${main?.height}`);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
-test("while the panel or the list lies over the content, the content is inert; Escape takes the list away", async () => {
+test("either drawer makes the open view inert; Escape and the scrim close it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {
-    const inert = () => page.evaluate(() => [".topbar", ".phone-screens", ".phone-item"].map((selector) => (document.querySelector(selector) as HTMLElement).inert));
-    assert.deepEqual(await inert(), [false, false, false]);
-    await page.click(".panel-toggle");
-    assert.deepEqual(await inert(), [false, true, false], "the content under the panel; the top bar stays");
-    await page.click(".panel-close");
-    assert.deepEqual(await inert(), [false, false, false]);
-    await page.click(listToggle);
-    assert.deepEqual(await inert(), [false, false, true], "the item under the list");
-    await page.keyboard.press("Escape");
-    assert.equal(await page.isVisible(".phone-list"), false);
-    assert.deepEqual(await inert(), [false, false, false]);
+    const inert = () => page.locator(".phone-item").evaluate((node) => (node as HTMLElement).inert);
+    assert.equal(await inert(), false);
+    for (const side of ["left", "right"]) {
+      await page.click(`.drawer-${side}-toggle`);
+      assert.equal(await inert(), true);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.isVisible(`#phone-${side}`), false);
+      assert.equal(await inert(), false);
+      await page.click(`.drawer-${side}-toggle`);
+      await page.locator(".scrim").click({ position: { x: side === "left" ? 385 : 5, y: 100 } });
+      assert.equal(await page.isVisible(`#phone-${side}`), false);
+      assert.equal(await inert(), false);
+    }
   } finally {
     await context.close();
   }
 });
 
-test("the skip link lands in what is in front: the screens, or the panel while it lies over them", async () => {
+test("the skip link lands in the open view", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   const skipTo = async () => {
     await page.focus(".skip-link");
     await page.keyboard.press("Enter");
     return page.evaluate(() => {
       const focused = document.activeElement as HTMLElement;
-      return { in: focused.closest(".panel") ? "panel" : focused.closest(".phone-screens") ? "screens" : focused.className, usable: focused.closest("[inert]") === null };
+      return { in: focused.closest(".phone-item") ? "item" : focused.className, usable: focused.closest("[inert]") === null };
     });
   };
   try {
-    assert.deepEqual(await skipTo(), { in: "screens", usable: true });
-    await page.click(".panel-toggle");
-    assert.deepEqual(await skipTo(), { in: "panel", usable: true }, "the screens are inert under the panel");
+    assert.deepEqual(await skipTo(), { in: "item", usable: true });
   } finally {
     await context.close();
   }
@@ -222,7 +254,7 @@ test("with the on-screen keyboard open, the composer stays above it and only the
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {
     await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 20');
-    await page.focus(".composer-input");
+    await page.focus('.composer[data-view="ticket:T1"] .composer-input');
     // What a phone's keyboard does: the visual viewport shrinks (and the browser may scroll it), the layout viewport
     // does not. The page hears it as the visual viewport's resize and scroll events.
     await page.evaluate(() => {
@@ -232,11 +264,173 @@ test("with the on-screen keyboard open, the composer stays above it and only the
       view.dispatchEvent(new Event("resize"));
       view.dispatchEvent(new Event("scroll"));
     });
-    assert.ok(await inView(page, ".composer"), "the composer is inside what the keyboard leaves");
-    assert.ok(await inView(page, ".topbar"), "the bar stays at the top of what shows");
+    assert.ok(await inView(page, '.composer[data-view="ticket:T1"]'), "the composer is inside what the keyboard leaves");
+    assert.ok(await inView(page, ".tabbar"), "the bar stays at the top of what shows");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "the input keeps focus");
     assert.deepEqual(await overflowing(page), []);
   } finally {
     await context.close();
   }
 });
+
+test("the palette opens and folds Inbox, and opens Main as a centre tab", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    assert.equal(await page.isVisible("#phone-left"), false);
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "Inbox");
+    assert.deepEqual(await page.locator(".palette-row").allTextContents(), ["Inbox 열기", "Inbox 목록 펴기]"]);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#phone-left", { state: "visible" });
+    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-selected"), "true");
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible("#phone-left"), false);
+    await page.keyboard.press("]");
+    assert.ok(await page.isVisible("#phone-left"));
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "Main");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.phone-item .conv[data-view="main"]');
+    assert.equal(await page.isVisible("#phone-left"), false);
+    assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
+  } finally {
+    await context.close();
+  }
+});
+test("the list shortcut leaves the phone drawer alone while the palette owns focus", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.waitForSelector(".command-palette", { state: "visible" });
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON", "focus sits on a palette row");
+    await page.keyboard.press("]");
+    assert.equal(await page.isVisible("#phone-left"), false, "the drawer stays closed behind the palette");
+    assert.equal(await page.isVisible(".command-palette"), true);
+  } finally {
+    await context.close();
+  }
+});
+
+test("folding Inbox from the palette gives focus back to a visible control", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 390, height: 844 });
+  try {
+    await page.click(listToggle);
+    await page.focus("#phone-left .left-inbox");
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "Inbox 목록");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.isVisible("#phone-left"), false);
+    assert.equal(await page.evaluate(() => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement && active !== document.body && active.checkVisibility() && active.closest("[inert]") === null;
+    }), true, "focus returns to a usable control");
+  } finally {
+    await context.close();
+  }
+});
+
+test("at a phone width the new-Workspace dialog is one column with the phone's target sizes", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    const cards = await page.locator(".ws-pre").evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().toJSON()));
+    assert.equal(cards[0]?.left, cards[1]?.left, "one column: both cards start at the same left");
+    assert.ok(cards[1] !== undefined && cards[0] !== undefined && cards[1].top > cards[0].top, "and the second is below the first");
+    const cancel = await page.locator('.workspace-dialog button:has-text("취소")').boundingBox();
+    assert.ok(cancel !== null && cancel.height >= 44, "Cancel is a 44 px phone target");
+    const field = await page.locator(".ws-in").boundingBox();
+    assert.ok(field !== null && field.height >= 44, "the name field is 44 px tall, so the phone does not zoom on focus");
+    assert.ok(cards[0] !== undefined && cards[0].height >= 44, "a layout card is a 44 px phone target");
+    const width = await page.locator(".workspace-dialog").evaluate((node) => node.getBoundingClientRect().width);
+    assert.ok(width <= 390, "the dialog fits the screen");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens a centre tab", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 390, height: 844 });
+  try {
+    await page.click(listToggle);
+    assert.equal(await page.getAttribute("#phone-left .left-inbox", "aria-selected"), "true");
+    assert.equal(await page.isVisible("#phone-left .lfoot .brand"), true);
+    assert.equal(await page.isVisible("#phone-left .lfoot .toggle-settings"), true);
+    await page.click("#phone-left .left-tickets");
+    assert.equal(await page.isVisible("#phone-left .title-search"), true);
+    await page.click('#phone-left .nav-item:has-text("Ticket number 2")');
+    assert.equal(await page.isVisible("#phone-left"), false);
+    await page.click(listToggle);
+    await page.click('#phone-left .lnav');
+    assert.equal(await page.isVisible("#phone-left"), false);
+    assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
+    // The right drawer splits Main and the job list, as the left one splits Inbox and Tickets.
+    await page.click(".drawer-right-toggle");
+    assert.equal(await page.getAttribute("#phone-right .right-main", "aria-pressed"), "true");
+    await page.click("#phone-right .right-jobs");
+    await page.waitForSelector("#phone-right .jobs-pane");
+    assert.equal(await page.getAttribute("#phone-right .right-jobs", "aria-pressed"), "true");
+    assert.equal(await page.locator('#phone-right .conv[data-view="main"]').count(), 0, "Main gives way");
+    await page.click("#phone-right .right-main");
+    await page.waitForSelector('#phone-right .conv[data-view="main"]');
+  } finally {
+    await context.close();
+  }
+});
+
+test("the new-Workspace dialog returns focus to the phone drawer it was opened from", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
+  try {
+    await page.click(listToggle);
+    await page.click("#phone-left .left-tickets");
+    await page.focus("#phone-left .title-search");
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "새 Workspace");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".workspace-dialog", { state: "visible" });
+    assert.equal(await page.isVisible("#phone-left"), true, "the drawer stays open under the dialog");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible(".workspace-dialog"), false);
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement && active.closest("#phone-left") !== null && active.checkVisibility() && active.closest("[inert]") === null;
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+for (const viewport of PHONES) {
+  test(`${viewport.width} wide: Report actions occupy their own row below the location path`, async () => {
+    const fixture = await startConsole({
+      tickets: [{ ticketId: "R1", title: "Phone report", status: "completed", updatedAt: NOW, latestReport: { state: "ready", text: "The work is ready.", receivedAt: NOW, seq: 1 } }],
+      entries: { main: [], R1: [] },
+    });
+    const { context, page } = await openConsole(browser, `${fixture.url}#/report/R1/1`, viewport);
+    try {
+      await page.waitForSelector(".report-page");
+      assert.deepEqual(await page.locator(".report-actions button").allTextContents(), ["Ticket 세션으로", "Main 대화로", "확인함"]);
+      const path = await page.locator(".location-path").boundingBox();
+      const actions = await page.locator(".report-actions").boundingBox();
+      assert.ok(path !== null && actions !== null && actions.y >= path.y + path.height, "actions are below the path");
+      assert.deepEqual(await overflowing(page), []);
+      await page.click('.report-actions button:has-text("Main 대화로")');
+      await page.waitForSelector('.phone-item .conv[data-view="main"]');
+      assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
+      assert.equal(await page.isVisible("#phone-right"), false, "Main opens as a centre tab");
+      assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+}

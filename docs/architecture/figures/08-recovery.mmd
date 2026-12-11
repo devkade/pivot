@@ -1,9 +1,15 @@
 flowchart TD
   K[Process exits or crashes] --> L[launchd restarts Pivot]
-  L --> O[Harness.open + resume]
+  L --> MIG{settle-signal migration, before Harness.open}
+  MIG -->|old latch record| END[record ends aborted]
+  MIG -->|period parked on it, no result| SL["period sleeps on its settle signal"]
+  MIG -->|period parked on it, result recorded| JOIN[period left waiting, so the old join seals the recorded result]
+  END --> O[Harness.open + resume]
+  SL --> O
+  JOIN --> O
   O --> T1["Running tasks continue: relay, delivery, outbox"]
   O --> T2[Executor generations continue]
-  O --> T3["Ticket tasks keep waiting on latches; watchdog wakes at sleepUntil"]
+  O --> T3["Ticket periods sleep on their settle signal; Recovery re-sends it for a recorded result"]
   O --> S["Sources restart from their cursor and catch up from history"]
   O --> LST["Open Tickets = scanTasks(kind ticket); ended Tickets from input and outcome"]
   T1 --> D1{submit retried}

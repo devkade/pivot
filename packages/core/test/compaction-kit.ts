@@ -3,8 +3,9 @@ import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
-import type { FakeMessenger } from "@pivot/extension-api/testing";
-import { ticketIdFrom } from "../src/slug.ts";
+import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
+import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { deliverInput, periodsSettled, post, userTexts } from "./follow-kit.ts";
@@ -20,13 +21,36 @@ export const COMPACTING = {
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 
+// For a compaction a person asks for: automatic compaction off, and little kept verbatim, so a few fillers are enough.
+export const ON_REQUEST = { compaction: { enabled: false, keepRecentTokens: 400 } } as const satisfies Pick<StartConfig, "compaction">;
+
+/** Polls `read` until it holds; a requested compaction's settle commit ends no span, so `telemetry.waitFor` would not see it. */
+export async function until<T>(read: () => Promise<T>, holds: (value: T) => boolean, what: string): Promise<T> {
+  const held = await waitForValue(async () => {
+    const value = await read();
+    return holds(value) ? { value } : undefined;
+  }, what);
+  return held.value;
+}
+
+/** The newest requested compaction of `conversation`, once it is no longer running. */
+export async function settledRequest(pivot: Pick<Started, "core">, conversation: ConversationRef = "main"): Promise<CompactionRequestView> {
+  const status = await until(
+    () => pivot.core.read({ kind: "compaction", conversation }),
+    (value) => value?.last !== undefined && value.last.state !== "running",
+    "the requested compaction to end",
+  );
+  assert.ok(status?.last);
+  return status.last;
+}
+
 export const NOT_COMPACTING = { ...COMPACTING, compaction: { enabled: false } } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 
 const FILLER_BODY = "lorem ipsum dolor sit amet consectetur ".repeat(21);
 
 export const fillerText = (n: number): string => `filler ${n}: ${FILLER_BODY}`;
 
-export interface SummaryTicket {
+interface SummaryTicket {
   readonly ticketId: string;
   readonly status: string;
   readonly title: string;
@@ -34,11 +58,12 @@ export interface SummaryTicket {
   readonly attached: readonly string[];
   readonly updated: string;
   readonly latest?: string;
+  readonly model?: string;
   readonly outcome?: string;
   readonly questions: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
 }
 
-export interface ParsedSummary {
+interface ParsedSummary {
   readonly asOf: string;
   readonly openTotal: number;
   readonly open: readonly SummaryTicket[];
@@ -90,6 +115,7 @@ export function parseSummary(text: string): ParsedSummary {
         questions: [],
       };
     } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
+    else if ((match = /^ {2}model: (.*)$/.exec(line))) current = { ...current!, model: match[1]! };
     else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
     else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
     else if ((match = /^open-overflow: (\d+) more open tickets; call read_tickets$/.exec(line))) {
@@ -128,7 +154,7 @@ const messageOf = (relay: string): string => relay.slice(relay.indexOf("\n\n") +
 
 export const SUMMARY_TEXT = "fixed model summary";
 
-export interface MainStatus extends MainReads {
+interface MainStatus extends MainReads {
   // Requests that carried no tool definitions (Durable's own summary request); each is answered with SUMMARY_TEXT.
   readonly summaryRequests: Last[];
   // The text of every read_tickets result an `OLD:` message made, and of the deliver result that followed.
@@ -138,7 +164,7 @@ export interface MainStatus extends MainReads {
 
 // Besides everything mainForReads does:
 //   OLD:<words>   call read_tickets with the words, then deliver to the single match, then reply in the message's thread
-export function mainForStatus(): MainStatus {
+function mainForStatus(): MainStatus {
   const inner = mainForReads();
   const calls: Last[] = [];
   const waiters: { count: number; resolve: () => void }[] = [];
@@ -233,7 +259,7 @@ export async function rawCompactionCount(storage: Storage): Promise<number> {
   return count;
 }
 
-export function holdingExec(inner: ExecQ, shouldHold: (users: readonly string[]) => boolean, release: Promise<void>): ExecQ {
+function holdingExec(inner: ExecQ, shouldHold: (users: readonly string[]) => boolean, release: Promise<void>): ExecQ {
   const factory: FauxResponseFactory = async (...args) => {
     const [context, options] = args;
     if (shouldHold(userTexts(context.messages))) {
@@ -262,7 +288,7 @@ export function compactionParts(hold?: (users: readonly string[]) => boolean): C
   return { ...base, exec, main: mainForStatus() } as CompactionParts;
 }
 
-export interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "mainContextWindow" | "compaction"> {
+interface CompactionOptions extends Pick<StartConfig, "testHooks" | "restartLimit" | "onReport" | "onEvent" | "mainContextWindow" | "execContextWindow" | "compaction"> {
   readonly parts?: CompactionParts;
   // Wraps the shared storage (a crash point arms it); the default only ignores close.
   readonly wrap?: (base: Storage) => Storage;
@@ -310,7 +336,9 @@ export async function startCompaction(options: CompactionOptions): Promise<Compa
     ...(options.testHooks ? { testHooks: options.testHooks } : {}),
     ...(options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit }),
     ...(options.onReport ? { onReport: options.onReport } : {}),
+    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.mainContextWindow === undefined ? {} : { mainContextWindow: options.mainContextWindow }),
+    ...(options.execContextWindow === undefined ? {} : { execContextWindow: options.execContextWindow }),
     ...(options.compaction === undefined ? {} : { compaction: options.compaction }),
   });
   let posted = 0;
@@ -431,7 +459,7 @@ export async function faultTicket(
 
 // The command OLD:invoice plays against mainForStatus: read_tickets "invoice" then deliver to the single match, the way
 // CR1/CR2 mirror K1/K2's post-crash story (e2e's assertCompactStory).
-export const OLD_COMMAND = "OLD:invoice";
+const OLD_COMMAND = "OLD:invoice";
 
 // Every channel the fake platform knows (the home channel plus every opened Ticket thread), the way recovery-kit's
 // OpenSnapshot does: a thread a test never named is covered too.

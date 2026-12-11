@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fc from "fast-check";
 import { CoreError } from "../src/errors.ts";
 import {
   ANSWER_TEXT,
@@ -8,6 +9,7 @@ import {
   parseStatusLine,
   QUESTION,
   rep,
+  type ReportArgs,
   resultFor,
   round,
   selfCheckExecutor,
@@ -18,15 +20,19 @@ import {
 } from "./attention-kit.ts";
 import { deferred, say, SOURCE, withTimeout } from "./kit.ts";
 import { periodsSettled } from "./follow-kit.ts";
-import { TEST_OPTIONS } from "./recovery-kit.ts";
+import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 test("MX1/MX4: a mixed round of Reports runs in call order, relays in order, and does not end the run (A1, spike R1)", TEST_OPTIONS, async () => {
+  const clock = { t: Date.now() };
   const exec = execForQuestions(({ first, toolResults }) => {
     if (first) return round({ state: "blocked", text: "cannot go on without the range", question: BLOCKING_QUESTION }, { state: "progress", text: "still working on the rest" });
-    if (toolResults === 2) return rep({ state: "progress", text: "a later progress" });
+    if (toolResults === 2) {
+      clock.t += 180_000;
+      return rep({ state: "progress", text: "a later progress" });
+    }
     return undefined;
   });
-  await withAttention({ exec }, async ({ pivot, main, telemetry, ticket }) => {
+  await withAttention({ exec, now: () => clock.t }, async ({ pivot, main, telemetry, ticket }) => {
     const { ticketId } = await ticket();
     await withTimeout(exec.whenCalls(3), "the run's two further requests");
     await withTimeout(main.whenRelays(3), "three relayed Reports");
@@ -147,6 +153,30 @@ test("MX5b: a run that ends after only a progress Report with no question is nud
   });
 });
 
+test("e723beac: only accepted Reports that answer the run count as reported", TEST_OPTIONS, async () => {
+  const states = ["progress", "idle", "blocked", "failed", "ready", "dropped"] as const;
+  const questions = ["absent", "empty", "whitespace", "substantive"] as const;
+  const padding = fc.array(fc.constantFrom(" ", "\t", "\n", "\u00a0", "\u2003"), { minLength: 1, maxLength: 6 }).map((chars) => chars.join(""));
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...states), fc.constantFrom(...questions), padding, fc.string({ maxLength: 24 }), async (state, kind, space, suffix) => {
+    const question = kind === "absent" ? undefined : kind === "empty" ? "" : kind === "whitespace" ? space : `${space}Which range? ${suffix}${space}`;
+    const acceptsReport = kind === "absent" || (kind === "substantive" && state !== "ready" && state !== "dropped" && state !== "failed");
+    const executor = profileExecutor({ submit: false });
+    const exec = execForQuestions(({ first }) => first ? rep({ state, text: "work update", ...(question === undefined ? {} : { question }) }) : undefined);
+    await withAttention({ exec, executor }, async ({ pivot, ticket }) => {
+      const { ticketId } = await ticket();
+      const run = await executor.conversations[0]!.submit("work", "assign:1");
+      const outcome = await withTimeout(run.outcome, "the Executor run to settle");
+      const view = await viewOf(pivot, ticketId);
+      assert.equal(view.latestReport?.state, acceptsReport ? state : undefined);
+      assert.equal(outcome.reported, acceptsReport && (state !== "progress" || kind === "substantive"));
+    });
+  }), {
+    seed: 723946,
+    numRuns: 32,
+    examples: states.flatMap((state) => questions.map((kind): [ReportArgs["state"], typeof kind, string, string] => [state, kind, " \t", ""])),
+  });
+});
+
 test("MX6: a run with no Report is nudged twice, then the extension reports failed: never blocked, idle or attention (D11)", TEST_OPTIONS, async () => {
   const silent = execForQuestions(() => say("no report"));
   const executor = selfCheckExecutor();
@@ -157,7 +187,7 @@ test("MX6: a run with no Report is nudged twice, then the extension reports fail
     assert.equal(silent.calls.length, 3, "the run and two nudges");
     assert.equal(executor.nudges.length, 2);
     const view = await viewOf(pivot, ticketId);
-    assert.equal(view.status, "working");
+    assert.equal(view.status, "failed");
     assert.equal(view.stage, "open");
     assert.deepEqual(view.questions, []);
     assert.equal(view.latestReport?.state, "failed");
@@ -178,7 +208,7 @@ test("MX7: a run that ends right after a blocked Report: the Ticket stays blocke
 
     await say(startThread, `ANSWER:${ticketId} ${ANSWER_TEXT}`);
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to complete and seal");
-    assert.equal(exec.calls.length, 4, "the answer run: the request and the closing request after the ready Report");
+    assert.equal(exec.calls.length, 3, "the answer run ends on its ready Report");
     assert.equal(exec.lastRequest().filter((text) => text.includes(ANSWER_TEXT)).length, 1);
     assert.equal((await viewOf(pivot, ticketId)).outcome?.text, resultFor("work"));
   });

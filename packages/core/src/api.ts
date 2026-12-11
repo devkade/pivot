@@ -1,6 +1,6 @@
 // The public interface of the Pivot core: its entry points, only glossary terms.
 //
-// Nothing here names a Durable task id, latch, request id, conversation id, or document layout. Those stay inside the
+// Nothing here names a Durable task or signal id, request id, conversation id, or document layout. Those stay inside the
 // core implementation, so a Durable API change edits the core only.
 //
 // This file is types only: no runtime code, no stubs. Each entry point carries `@slice`, the first slice that implements it.
@@ -12,9 +12,12 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { HealthEntry, Report, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
-/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `<slug>-<ticketId>` (`displayId`); the tools accept either form. */
+export type * from "./api-conversation.ts";
+
+/** The deterministic id of a Ticket: `key(source instance, start Trigger id, index)`. 16 hex characters; the key of every record, task, Receipt, Thread subscription and work directory. Text a person reads shows `T-<number>` (`displayId`); tools also accept the alias and legacy slug-id forms. */
 export type TicketId = string;
 
 export type CoreErrorCode =
@@ -70,6 +73,12 @@ export interface ReceiveOptions {
    * `duplicate`, and Main gets one passive entry naming the Ticket instead of a turn.
    */
   readonly deliverTo?: TicketId;
+  /**
+   * With `deliverTo`: the open questions this Trigger answers, closed in the same commit as its delivery. The console's
+   * answer route uses this so a person's choice reaches the Executor without a Main turn. A repeat passes them again and
+   * closes nothing twice; an id that is not open is `invalid_input`.
+   */
+  readonly answers?: readonly string[];
 }
 
 /** @slice S1a */
@@ -95,17 +104,25 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
-  /** Short name for the messenger's Ticket thread. Default: the first line of `brief`, clipped. Written in the person's own language. */
+  /** Concise work title in the person's language: 3–5 words (2 for compact noun phrases), at most 64 characters. Missing or invalid: a generic work-report title, never the brief. */
   readonly title?: string;
   /**
-   * The title in English, as short keywords: the readable half of the Ticket's id (`<slug>-<ticketId>`). Only a model can
+   * The title in English, as short keywords for a worktree branch, not the person-facing alias. Only a model can
    * translate, so Main passes this when the title is not English; it is sanitized by the slug rules (lowercase ASCII
    * kebab-case, two words, 40 characters) and ignored when nothing is left of it. Default: the title's own words, and the
-   * bare id when the title has none (a Korean title with no `slug`).
+   * no slug when the title has none (a Korean title with no `slug`).
    */
   readonly slug?: string;
   /** The Executor the Ticket runs on: a configured entry id or the built-in one. Default: the default Executor. An unknown id is `invalid_input`. Stored on the Ticket, so every later period reaches the same Executor. */
   readonly executor?: string;
+  /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. An Executor without an agent profile is refused because it manages its own model. Omitted: the Executor's configured model, unchanged. */
+  readonly model?: { readonly provider: string; readonly model: string };
+  /**
+   * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
+   * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
+   * there. A path that is not in a repository, or a Pivot without workspaces, is `invalid_input`.
+   */
+  readonly workspace?: { readonly path: string; readonly branch?: string; readonly base?: string };
 }
 
 /** @slice S1a */
@@ -113,8 +130,9 @@ export interface CreateTicketResult {
   readonly ticketId: TicketId;
   /** `false`: the Ticket already existed; no second Ticket, thread, acknowledgement, or Assignment was made. */
   readonly created: boolean;
-  /** The Thread the Ticket started in: the thread the messenger opened for it, else the Trigger's primary Thread. */
+  /** The answer destination. It is not yet usable when `opening` is pending. */
   readonly startThread: ThreadKey;
+  readonly opening?: "pending" | "failed";
 }
 
 /** @slice S4 */
@@ -188,6 +206,8 @@ export interface Receipt {
   readonly dismissedAt?: number;
   /** Who closed it, as the caller of `dismissReceipt` named them. */
   readonly dismissedBy?: string;
+  /** The Trigger this answers (`<entry>:<triggerId>`, the Thread's newest at `reply`); absent on an opening line. */
+  readonly triggerRef?: string;
 }
 
 /** @slice S1a */
@@ -198,16 +218,15 @@ export interface ReplyResult {
 /** @slice S1a */
 export type ReportResult =
   /**
-   * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a) and a
-   * `dropped` Report ends it as Dropped (S4); a later `ready` or `dropped` Report while the period has not ended
-   * replaces the recorded result. The other states are recorded and relayed to the Main Session without a stage change;
-   * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`); a `failed` Report makes the Ticket
-   * retryable (S6).
+   * Recorded as the Ticket's latest Report. A `ready` Report also ends the open period as Completed (S1a), a `dropped`
+   * Report ends it as Dropped (S4) and a `failed` Report ends it as failed: the Ticket stays retryable (S6), with
+   * `stage: "open"` and status `failed`. The other states are recorded and relayed to the Main Session without a stage change;
+   * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`).
    */
   | { readonly result: "accepted"; readonly stage: TicketStage }
   /**
-   * The period had already ended, or the Report repeats the recorded result: nothing changed, and the Executor is not told
-   * off. A Report that arrives after a stop was decided is also ignored, with `stage: "stopped"` (S6).
+   * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
+   * also ignored, with `stage: "stopped"` (S6).
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
@@ -256,7 +275,7 @@ export interface StopInput {
 export interface StopResult {
   /**
    * `stopped`: this call stopped the Ticket. `already_stopped`: repeating `stop` is a no-op. `already_ended`: the Ticket had
-   * finished (Completed, Dropped, a recorded result, or faulted) and nothing was stopped; a stop never turns a delivered
+   * finished (Completed, Dropped, failed, a recorded result, or faulted) and nothing was stopped; a stop never turns a delivered
    * result into a Stopped Ticket.
    */
   readonly result: "stopped" | "already_stopped" | "already_ended";
@@ -268,7 +287,7 @@ export interface StopResult {
 /** @slice S6 */
 export interface RetryInput {
   readonly ticketId: TicketId;
-  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id is `invalid_input`. A switch starts a new period with a fresh Executor conversation, and an open period that reported failed is ended as dropped. */
+  /** Run the retry on another Executor than the Ticket's. Absent: the Ticket's own. An unknown id, or a switch to an Executor without an agent profile when the Ticket has a model override, is `invalid_input`. A supported switch starts a new period with a fresh Executor conversation and retains the Ticket's model. */
   readonly executor?: string;
 }
 
@@ -284,13 +303,16 @@ export type TicketStage = "open" | "completed" | "dropped" | "stopped";
 
 /**
  * What a person would say the Ticket is doing now (S5). `working`, `attention`, `blocked` and `idle` are the open
- * statuses; `faulted` is an open-looking Ticket whose restart limit was hit. `stage` stays the coarser lifecycle.
+ * statuses; `failed` is a period the Executor ended with a `failed` Report and `faulted` one whose restart limit was hit,
+ * both retryable. `stage` stays the coarser lifecycle.
  */
-export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "faulted";
+export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 
 /** An open question of a Ticket (S5). */
 export interface QuestionView {
   readonly id: string;
+  /** The Report carrying its answer surface, even when Main's current page has not loaded that entry. */
+  readonly reportSeq?: number;
   readonly text: string;
   readonly blocking: boolean;
   /** Milliseconds since the Unix epoch. */
@@ -325,8 +347,8 @@ export interface TicketActivity {
 export interface TicketView {
   readonly ticketId: TicketId;
   /**
-   * What a person reads: `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug (a Korean title, say). The
-   * slug is stored when the Ticket is created and never recomputed, so this names one Ticket for good. @slice S8
+   * What a person reads: `T-<number>`, allocated per instance and stable across restarts and generations. The
+   * number is stored with the Ticket record, independently of its title, slug and task generation. @slice S8
    */
   readonly displayId: string;
   readonly stage: TicketStage;
@@ -345,7 +367,7 @@ export interface TicketView {
   /** Subscriptions: the Start Thread first, then Attached Threads in the order they were attached. */
   readonly threads: readonly ThreadKey[];
   readonly brief: string;
-  /** `titleOf(brief)`: the first line of the brief, at most 80 characters. @slice S8 */
+  /** The stored short work title, or a generic work-report name for a legacy Ticket. */
   readonly title: string;
   /** The start Trigger's `receivedAt` (milliseconds since the Unix epoch); 0 when the Trigger's record is absent. @slice S8 */
   readonly startedAt: number;
@@ -353,15 +375,23 @@ export interface TicketView {
   readonly updatedAt: number;
   /** How many Assignments have started on this Ticket. */
   readonly assignments: number;
-  /** The newest Report the Ticket took. */
-  readonly latestReport?: Report & { readonly receivedAt: number };
+  /**
+   * The directory the newest period's Executor works in: its own worktree of the Ticket's repository when it has one, else
+   * the Ticket's work folder. Absent before a period starts and on records written before it was recorded. A file a
+   * Report names is read relative to this directory, and never outside it.
+   */
+  readonly workingDir?: string;
+  /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
+  readonly model?: { readonly provider: string; readonly model: string };
+  /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
+  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
   readonly activity?: TicketActivity;
-  /** Set once the Ticket ended with a result (Completed with Ready; Dropped with Dropped). */
+  /** Set once the Ticket's period ended with a result (Completed with Ready; Dropped with Dropped; failed with Failed). */
   readonly outcome?: {
-    readonly state: Extract<ReportState, "ready" | "dropped">;
+    readonly state: Extract<ReportState, "ready" | "dropped" | "failed">;
     readonly text: string;
     readonly evidence?: string;
     readonly endedAt: number;
@@ -371,9 +401,9 @@ export interface TicketView {
 /** One Ticket in a `tickets` page: bounded text only (free text is clipped to 160 characters). @slice S8 */
 export interface TicketSummary {
   readonly ticketId: TicketId;
-  /** `<slug>-<ticketId>`, or `ticketId` alone when the title left no slug. */
+  /** Stable per-instance sequential alias, such as `T-11`. */
   readonly displayId: string;
-  /** `titleOf(brief)`, at most 80 characters. */
+  /** The stored short work title, at most 64 characters. */
   readonly title: string;
   readonly status: TicketStatus;
   readonly stage: TicketStage;
@@ -383,8 +413,22 @@ export interface TicketSummary {
   readonly startedAt: number;
   readonly updatedAt: number;
   readonly assignments: number;
+  /** The person's model override, as in TicketView. */
+  readonly model?: { readonly provider: string; readonly model: string };
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
+  /**
+   * The newest Report (the outcome for an ended Ticket) as its own fields, without evidence or picture: what a list
+   * of arrivals reads, text clipped, `receivedAt` and `seq` naming the one report a person has or has not seen.
+   */
+  readonly latestReport?: {
+    readonly state: ReportState;
+    readonly text: string;
+    readonly receivedAt: number;
+    readonly seq?: number;
+    /** A progress-tool heartbeat without a note. Every progress-state Report is Main/history only. */
+    readonly heartbeat?: boolean;
+  };
   /** The open questions, text clipped. */
   readonly questions: readonly QuestionView[];
   /** As `TicketView.activity`. */
@@ -399,6 +443,59 @@ export interface TicketsWhere {
   /** Every term (whitespace separated, at most 8) is a case-insensitive substring of the Ticket's text. */
   readonly text?: string;
 }
+
+/**
+ * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report, and the one way of
+ * handling that tells nobody), with the 처리 action (`explicit`), by answering Main about it (`reply`), or by the one
+ * deploy-time sweep that closed the backlog (`bulk`).
+ */
+export type InboxHow = "read" | "explicit" | "reply" | "bulk";
+
+/**
+ * One Report as an Inbox mark names it: its place in the Ticket's count when stored, and when the core accepted it.
+ * A type alias, not an interface: the core stores it inside a durable document, and only object literals carry the
+ * implicit index signature that a JsonObject needs.
+ */
+export type InboxReportRef = {
+  readonly seq?: number;
+  readonly receivedAt: number;
+};
+
+/** What the Inbox remembers about one Ticket; the console derives its sections from these and the Ticket list. */
+export interface InboxMark {
+  /** The newest Report the person opened. */
+  readonly seen: InboxReportRef | null;
+  /**
+   * The Report the person handled, kept with its summary so the 처리됨 view can name it after the Ticket has moved on.
+   * `at` is when it was handled; `how` how.
+   */
+  readonly handled: (InboxReportRef & { readonly state: ReportState; readonly text: string; readonly at: number; readonly how: InboxHow }) | null;
+  /** Ids of open questions the person set aside for later. */
+  readonly aside: readonly string[];
+}
+
+/** Every Inbox mark, keyed by Ticket id. `asOf` is the core's clock when they were read. */
+export interface InboxMarks {
+  readonly marks: Readonly<Record<TicketId, InboxMark>>;
+  readonly asOf: number;
+}
+
+/**
+ * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the person's own
+ * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
+ * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
+ * again (and returns an auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
+ * idempotent, and `report` names the Report the page showed: a page whose Report is no longer the newest one changes
+ * nothing, so a stale write never marks a Report the person did not see.
+ * @slice S12
+ */
+export type InboxAction =
+  | { readonly kind: "seen"; readonly ticketId: TicketId; readonly report?: InboxReportRef }
+  | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "read" | "explicit" | "reply"; readonly report?: InboxReportRef }
+  | { readonly kind: "unhandle"; readonly ticketId: TicketId }
+  | { readonly kind: "unread"; readonly ticketId: TicketId }
+  | { readonly kind: "aside"; readonly ticketId: TicketId; readonly questionId: string }
+  | { readonly kind: "unaside"; readonly ticketId: TicketId; readonly questionId: string };
 
 /** One bounded page of Tickets, newest activity first. @slice S8 */
 export interface TicketPage {
@@ -443,7 +540,11 @@ export type ReadQuery =
   /** A bounded page of Tickets of any stage, filtered and ordered by newest activity. @slice S8 */
   | { readonly kind: "tickets"; readonly where?: TicketsWhere; readonly limit?: number; readonly cursor?: string; readonly activity?: boolean }
   /** What one conversation's next request would ask for; `undefined` for a Ticket whose Executor conversation does not exist yet (as `entries`). @slice S10 */
-  | { readonly kind: "agent"; readonly conversation: ConversationRef };
+  | { readonly kind: "agent"; readonly conversation: ConversationRef }
+  /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
+  | { readonly kind: "compaction"; readonly conversation: ConversationRef }
+  /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
+  | { readonly kind: "inbox" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -462,14 +563,18 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
               ? TicketPage
               : Q extends { readonly kind: "agent" }
                 ? AgentSettings | undefined
-                : never;
+                : Q extends { readonly kind: "compaction" }
+                  ? CompactionStatus | undefined
+                  : Q extends { readonly kind: "inbox" }
+                    ? InboxMarks
+                    : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
-export interface JobSummary {
+interface JobSummary {
   /** `j1`, `j2`, ... unique within one Pivot home. */
   readonly id: string;
   readonly command: string;
-  /** Main until the job's threshold hands it to a Ticket of its own; then that Ticket, for good. */
+  /** Main, or the Ticket of the Executor whose shell started it. A job never changes owner. */
   readonly owner: { readonly kind: "main" } | { readonly kind: "ticket"; readonly ticketId: TicketId };
   /** `lost`: the process group is gone and wrote no exit code. */
   readonly state:
@@ -483,9 +588,6 @@ export interface JobSummary {
   readonly out: string;
   readonly pid: number;
 }
-
-/** The conversation of the Main Session, or the Executor conversation of a Ticket (resolved from the Ticket's task; ended Tickets included). @slice S9 */
-export type ConversationRef = "main" | { readonly ticketId: TicketId };
 
 /** What a conversation's next request would ask for. @slice S10 */
 export interface AgentSettings {
@@ -532,6 +634,39 @@ export interface ConversationEntry {
   readonly model?: string;
   /** `assistant` only: the thinking level the request asked for. */
   readonly thinkingLevel?: ModelThinkingLevel;
+  /** `report` only: what the Executor reported, without the relay lines `text` carries for Main. */
+  readonly report?: {
+    readonly state: string;
+    readonly text: string;
+    readonly evidence?: string;
+    readonly ticketId?: string;
+    readonly picture?: ReportPicture;
+    /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent when the entry carried none. */
+    readonly surface?: ReportSurface;
+    /**
+     * The entry carried a stored surface that no longer reads (tampered, or written by a broken version). The page drops
+     * the structured parts whole and keeps the summary and evidence. `surfaceId` is the stored id when it is still well
+     * formed and `reason` is the inspection's refusal, so a trace names the Report it fell back from. The refused
+     * payload itself never reaches the page. An absent surface without this field is a Report from before surfaces, or
+     * one whose optional surface was too large to store, and draws as plain text.
+     */
+    readonly surfaceUnreadable?: { readonly surfaceId?: string; readonly reason: "invalid" | "limits" };
+    /**
+     * The kind a stored top-level `picture` claimed, bounded, when the core cannot validate it (tampered, or written by
+     * a broken version). The page names it as unreadable instead of drawing nothing; absent when the picture read.
+     */
+    readonly pictureUnreadable?: string;
+    /** The Interview surface this Report carried, when it asked questions. Its own catalog and question ids. */
+    readonly interview?: ReportSurface;
+    /**
+     * The Report's place in the Ticket's report count, and when the core accepted it. Both name the same accepted Report
+     * the Ticket summary names, so a reader can show that one card and not a newer or older one.
+     */
+    readonly seq?: number;
+    readonly receivedAt?: number;
+    /** Kept in history and relayed to Main, but excluded from Inbox arrivals. */
+    readonly heartbeat?: boolean;
+  };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
     readonly input: number;
@@ -573,6 +708,29 @@ export interface EntryWatch {
   readonly closed: Promise<void>;
   /** Idempotent. */
   stop(): Promise<void>;
+}
+
+/** What a part of the in-flight answer is: prose, the model's thinking, or a tool call. */
+export type PartialKind = "text" | "thinking" | "tool_call";
+
+/** One content part of the answer being written, by its index in the model message. */
+export interface PartialBlock {
+  readonly index: number;
+  readonly kind: PartialKind;
+  /** A text or thinking part's text; a tool call's name, never its arguments. */
+  readonly text: string;
+  /** False for the last part while the model is still writing it. */
+  readonly closed: boolean;
+}
+
+/**
+ * The answer a conversation is writing now, before it is an entry. `gen` names the generation attempt and `since` its
+ * start; the console keys its provisional row on both. A value of `undefined` means no answer is being written.
+ */
+export interface PartialAnswer {
+  readonly gen: string;
+  readonly since: number;
+  readonly blocks: readonly PartialBlock[];
 }
 
 export interface Core {
@@ -640,9 +798,9 @@ export interface Core {
    * finishes), and relays the Report to the Main Session so a person gets the result. `dropped` does the same and
    * ends the period as Dropped.
    *
-   * Idempotent: a later `ready` or `dropped` Report while the open period has not ended replaces the recorded result
-   * (unless it repeats it); once the period ended, Reports return `ignored`. A Report with `question`, `withdraw`, or
-   * state `blocked` or `idle` changes `TicketView.status` and `questions` in the same commit as its relay (S5).
+   * Idempotent: once a terminal result is recorded or the period has ended, further Reports return `ignored`.
+   * A Report with `question`, `withdraw`, or state `blocked` or `idle` changes `TicketView.status` and `questions`
+   * in the same commit as its relay (S5).
    * Rejects `invalid_input` (unknown state, a malformed or over-limit question, `question` with `ready`/`dropped`),
    * `unknown_ticket`, `unavailable`.
    *
@@ -653,10 +811,13 @@ export interface Core {
   /**
    * An Executor Session tells the Main Session what it is doing now, and — when it has news — what the person should hear
    * before the work ends. `progress` rides the Report relay: each call is recorded as a `progress` Report, so the Main
-   * Session posts it in the Ticket's thread by the rule it already has for a status line, and no result is recorded and no
-   * stage changes. Without `note` it is a heartbeat: the step is relayed only when it differs from the last relayed
+   * Session relays its full content in the Ticket's thread, and no result is recorded and no stage changes. A heartbeat
+   * and every other progress-state Report are Main-only, outside the Inbox. Without `note`
+   * it is a heartbeat: the step is relayed only when it differs from the last relayed
    * heartbeat and at least the relay window has passed; otherwise nothing is written and nothing reaches the Main Session.
-   * With `note` it is a news report (S11): the words go out at once, with no window, because a note exists for the moment
+   * Both forms share a three-minute minimum interval with explicit progress Reports; early calls are refused with the
+   * remaining seconds. Questions and non-progress states bypass it. With `note` it is a news report (S11): eligible words
+   * go out at once, without the fifteen-minute heartbeat window, because a note exists for the moment
    * the window would hold; the cap in `NOTE_CAP` and the refusal of the same text twice are what bound it. Both forms move
    * the Ticket's progress signal and neither records a result, so a run that ends right after one is still asked for its
    * Report.
@@ -676,7 +837,7 @@ export interface Core {
    * belongs to its first, ended period), `abortTask` on the open period, and a bounded wait for the task to end. Stopped
    * never resumes. A crash in between is finished by Recovery from the flag.
    *
-   * A Ticket that already finished (Completed, Dropped, a recorded result, faulted) is not stopped: `already_ended` with its
+   * A Ticket that already finished (Completed, Dropped, failed, a recorded result, faulted) is not stopped: `already_ended` with its
    * `status`. Stopping a Stopped Ticket is `already_stopped`. Idempotent. Rejects `invalid_input`, `unknown_ticket`,
    * `unavailable` (also when the wait for the task times out; repeating the call finishes the stop).
    *
@@ -685,10 +846,11 @@ export interface Core {
   stop(input: StopInput): Promise<StopResult>;
 
   /**
-   * Starts a new Assignment on a Ticket whose Executor reported `failed`, or whose newest period faulted. In an open period
-   * the Assignment starts on the same Executor conversation; for a faulted period it starts a new period (like a Resume).
-   * Other statuses return `not_retryable`. A repeat returns the same Assignment number and starts nothing. Rejects
-   * `invalid_input`, `unknown_ticket`, `ticket_stopped`, or `unavailable` (including no capacity for a same-period retry).
+   * Starts a new Assignment on a Ticket whose newest period ended `failed` (the Executor reported it could not do the work)
+   * or faulted. It starts a new period on the same Executor conversation, like a Resume, or on a fresh one when `executor`
+   * names another Executor. A Ticket whose period is open, or that ended Completed or Dropped, returns `not_retryable`. A
+   * repeat returns the same Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`,
+   * `ticket_stopped`, or `unavailable`.
    *
    * @slice S6
    */
@@ -713,16 +875,26 @@ export interface Core {
 
   /**
    * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
-   * time. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a Ticket whose
-   * Executor conversation does not exist yet.
+   * time. When `partialListener` is given, it also receives the answer being written (and `undefined` once that answer
+   * commits or the run ends), from the same watch value and without a second subscription. When `blockListener` is
+   * given, it receives that answer as block events instead: each open, delta and close, then the generation's end with
+   * the committed entries that replace it. A watch that opens while an answer is in flight first receives the blocks
+   * still open, once; closed blocks are never replayed. Without those listeners the watch reads no partial answer and
+   * behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a
+   * Ticket whose Executor conversation does not exist yet.
    *
    * @slice S9
    */
-  watchEntries(input: WatchEntriesInput, listener: (entries: readonly ConversationEntry[]) => void): Promise<EntryWatch>;
+  watchEntries(
+    input: WatchEntriesInput,
+    listener: (entries: readonly ConversationEntry[]) => void,
+    partialListener?: (partial: PartialAnswer | undefined) => void,
+    blockListener?: (events: readonly BlockEvent[]) => void,
+  ): Promise<EntryWatch>;
 
   /**
    * Sets the model and thinking level of one conversation's next request. Only the fields given change, `null` clears a
-   * field, and an unknown model is the host's to refuse (the core has no registry). Durable applies an agent only when it
+   * field, and this conversation-setting path leaves an unknown model for the host to refuse. Durable applies an agent only when it
    * creates a conversation, so this writes the stored `pi.agent` explicitly; what a later open re-applies on top is the
    * host's setting (the Main Session's model and level every open, a Ticket's model at each period's start), and an
    * Executor's thinking level this call set survives both.
@@ -761,6 +933,42 @@ export interface Core {
    * same Receipt. Rejects `invalid_input` for an unknown messageId or a Receipt that is not `failed`, `unavailable`.
    */
   dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
+
+  /**
+   * One Inbox write, answered with every mark as it now stands. A `seen` Report that is not a result (`progress`, `idle`,
+   * `blocked`) is handled by that alone and sends nothing: a reading is quiet, where an explicit 처리가 would tell Main
+   * and wake an Executor for no decision. A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
+   * note to Main and, for a Report whose Ticket's period is still open, a delivery to its Executor; a `bulk` sweep at
+   * open sends none. `handle` and `seen` name the Report the page showed, so a page holding a Report newer than this
+   * Ticket's changes nothing. Every action is idempotent; a repeat returns the same marks and sends nothing again.
+   * Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
+   *
+   * @slice S12
+   */
+  inbox(action: InboxAction): Promise<InboxMarks>;
+
+  /**
+   * Compacts one conversation now (Main by default), through Durable's own compaction task, so Main's summary is still the
+   * ticket-state snapshot and an Executor conversation's is Durable's one summarizer call, with `instructions` as its
+   * focus. Resolves once the compaction is admitted; `read({ kind: "compaction" })` follows it to its end. Refuses with
+   * `busy` while any compaction runs in that conversation, and with `no_model` for a sealed Executor conversation. The
+   * request is recorded before Durable admits it, so a crash in between is finished by Recovery.
+   *
+   * Idempotent per `requestId`: a repeat returns `repeat` and the recorded request. Rejects `invalid_input`,
+   * `unknown_ticket`, `unavailable` (also for a Ticket whose Executor conversation does not exist yet).
+   *
+   * @slice S11
+   */
+  compact(input: CompactInput): Promise<CompactResult>;
+
+  /**
+   * Stops the compactions running in one conversation and resolves once each has settled. A compaction a model request
+   * waits for is left alone and counted in `blocking`: stopping that run ends it. Nothing running is `aborted: 0`; a
+   * stopped compaction leaves the context as it was. Idempotent. Rejects `invalid_input`, `unknown_ticket`, `unavailable`.
+   *
+   * @slice S11
+   */
+  abortCompaction(input: { readonly conversation?: ConversationRef }): Promise<AbortCompactionResult>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -773,7 +981,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job and Main controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

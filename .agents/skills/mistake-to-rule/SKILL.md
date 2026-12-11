@@ -19,8 +19,14 @@ Open it with `gh issue create --title "<What went wrong, in one line>" --label a
 ## Symptom
 What failed or was wrong, as observed.
 
+## Behaviour
+The scenario once, as Given / When / Then: what should have happened, then `But` what happened instead.
+
 ## Cause
 The assumption, missing step or missing check that let it happen. Name the structure, not the person.
+
+## Design sketch
+A Mermaid diagram of the modules involved and how they relate (dependency, call or data flow), marking where it goes wrong, and a line on the coupling that let it happen. One line saying so when a single module is involved.
 
 ## Impact
 What it cost: a broken main, a revert, a wrong reply posted, a review round, hours.
@@ -41,7 +47,7 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 
 | Outcome | Choose it when | Lands as |
 |---|---|---|
-| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a file that grew, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, `scripts/check-size.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
+| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
 | A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test named and commented with the record's id (`CODING_STANDARD.md`, Tests), in the package whose behaviour broke; a contract suite under `packages/extension-api/src/testing/` when every adapter must hold it. |
 | A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One line under "Rules no check enforces" in `AGENTS.md`. Keep that list short: a new line needs a reason no check can hold it. |
 | No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |
@@ -52,7 +58,7 @@ A check that starts failing on existing code uses the ratchet the other guards u
 
 ## 3. Apply
 
-In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `npm run check:changed` before committing.
+In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `pnpm run check:changed --base origin/dev` before pushing.
 
 ## 4. Drain (retrospective)
 
@@ -60,7 +66,7 @@ Run it before a merge, at the end of a long session, and whenever a person asks 
 
 1. Collect events from the session or the branch: tool calls that failed, work tried twice for the same goal, a person's correction ("not that", "you missed"), a done claim that a later check contradicted, an item of the request left out, steps run in series that could have run at once.
 2. For each event with a cause in this repo's structure, write or extend a record (step 1). Skip luck and one-offs.
-3. List what is open: `gh issue list --label area:mistakes` (and `npm run issues:frontier` for what can start).
+3. List what is open: `gh issue list --label area:mistakes` (and `pnpm run issues --frontier` for what can start).
 4. For each open record: decide (step 2) and apply (step 3), or move it to `needs-info` with the missing evidence named, or close it as `wontfix` with the reason.
 5. Read "Rules no check enforces" in `AGENTS.md` once: a line a check could now hold becomes that check, and the line goes.
 

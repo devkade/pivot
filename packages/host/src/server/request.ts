@@ -1,9 +1,13 @@
-import type { ConversationRef, CoreErrorCode, TicketStatus } from "@pivot/core";
+import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { SCOPES, type Scope } from "../entries-panel.ts";
 import { ROLES, type Role } from "../models-panel.ts";
+import { compactionRoute, type CompactionRequest } from "./compaction-route.ts";
+import { BOUNDS, conversationOfString, optionalTextField, RequestError, textField, type ApiError, type Args } from "./request-fields.ts";
+
+export { BOUNDS, RequestError, statusOf, type ApiError } from "./request-fields.ts";
 
 // The one place a raw request becomes a value the rest of the server trusts (boundary discipline). Two Records over
 // the union's kinds say what each request is allowed to do, so a new kind that forgets either does not compile.
@@ -15,12 +19,20 @@ export type Request =
   | { readonly kind: "entries" }
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
   | { readonly kind: "access" }
+  // This checkout's stand against its origin: read-only, and nothing an update would do.
+  | { readonly kind: "update" }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
+  // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
+  | { readonly kind: "inbox" }
+  | { readonly kind: "inbox-write"; readonly action: InboxAction }
   | { readonly kind: "ticket"; readonly ticketId: string }
+  // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
+  | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
+  | { readonly kind: "main-file"; readonly path: string }
   | { readonly kind: "tasks" }
   | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
-  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string }
+  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
   | { readonly kind: "agents"; readonly conversation?: ConversationRef }
   | { readonly kind: "agent"; readonly conversation: ConversationRef }
   | { readonly kind: "models" }
@@ -35,10 +47,14 @@ export type Request =
   // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
   | { readonly kind: "dismiss-receipt"; readonly messageId: string }
   | { readonly kind: "abort"; readonly target: "main" }
+  | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
-  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string }
+  // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
+  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
+  // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
+  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
   | {
       readonly kind: "configure";
       readonly conversation: ConversationRef;
@@ -65,9 +81,14 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   entries: false,
   entry: true,
   access: false,
+  update: false,
   health: false,
   tickets: false,
+  inbox: false,
+  "inbox-write": true,
   ticket: false,
+  file: false,
+  "main-file": false,
   tasks: false,
   history: false,
   follow: false,
@@ -79,9 +100,13 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "kill-job": true,
   "dismiss-receipt": true,
   abort: true,
+  compaction: false,
+  compact: true,
+  "abort-compaction": true,
   "stop-ticket": true,
   say: true,
   deliver: true,
+  answer: true,
   configure: true,
   webhook: true,
 };
@@ -93,9 +118,14 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   entries: "person",
   entry: "person",
   access: "person",
+  update: "person",
   health: "person",
   tickets: "person",
+  inbox: "person",
+  "inbox-write": "person",
   ticket: "person",
+  file: "person",
+  "main-file": "person",
   tasks: "person",
   history: "person",
   follow: "person",
@@ -107,76 +137,26 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "kill-job": "person",
   "dismiss-receipt": "person",
   abort: "person",
+  compaction: "person",
+  compact: "person",
+  "abort-compaction": "person",
   "stop-ticket": "person",
   say: "person",
   deliver: "person",
+  answer: "person",
   configure: "person",
   webhook: "push",
 };
 
-// Every bound of a person's request lives here and nowhere else; past this module the server trusts its types. A
-// webhook's own bounds are the extension API's (WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS).
-export const BOUNDS = { text: 100_000, id: 200, history: 50, tickets: 25, body: 104_096 } as const;
-
 const HISTORY_LIMIT_DEFAULT = 20;
 const TICKETS_LIMIT_DEFAULT = 20;
-// The Tickets `tasks` reports: everything that has not ended.
-export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted"];
-
-type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
-
-export interface ApiError {
-  readonly code: ApiErrorCode;
-  readonly message: string;
-}
-
-// Thrown by the field readers below and caught by the two parsers; no caller outside this module sees it thrown.
-export class RequestError extends Error {
-  readonly code: ApiErrorCode;
-  constructor(code: ApiErrorCode, message: string) {
-    super(message);
-    this.name = "RequestError";
-    this.code = code;
-  }
-}
-
-// One code maps to one status, here and nowhere else.
-export function statusOf(code: ApiErrorCode): number {
-  if (code === "invalid_input") return 400;
-  if (code === "forbidden") return 403;
-  if (code === "unknown_ticket" || code === "not_found") return 404;
-  if (code === "trigger_owned" || code === "ticket_stopped") return 409;
-  if (code === "too_many") return 429;
-  if (code === "unavailable") return 503;
-  return 500;
-}
-
-type Args = Readonly<Record<string, unknown>>;
+// The Tickets `tasks` reports: everything that can still be worked on, a failed or faulted one included (it can be retried).
+export const OPEN_STATUSES: readonly TicketStatus[] = ["working", "attention", "blocked", "idle", "faulted", "failed"];
 
 function argsOf(value: unknown): Args {
   if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) throw new RequestError("invalid_input", "args must be an object");
   return value as Args;
-}
-
-function textField(args: Args, name: string, max: number): string {
-  const value = args[name];
-  if (typeof value !== "string" || value.length === 0 || value.length > max) {
-    throw new RequestError("invalid_input", `${name} must be a non-empty string of at most ${max} characters`);
-  }
-  return value;
-}
-
-function optionalTextField(args: Args, name: string, max: number): string | undefined {
-  return args[name] === undefined ? undefined : textField(args, name, max);
-}
-
-// The query string's shape: "main" or a Ticket id.
-function conversationOfString(raw: string | null | undefined): ConversationRef {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > BOUNDS.id) {
-    throw new RequestError("invalid_input", "conversation must be main or a Ticket id");
-  }
-  return raw === "main" ? "main" : { ticketId: raw };
 }
 
 // Absent changes nothing, null clears it, an object names a model of Pi's registry.
@@ -213,6 +193,20 @@ function statusesOf(raw: unknown): readonly TicketStatus[] | undefined {
   const list = Array.isArray(raw) ? raw : [raw];
   if (list.some((value) => typeof value !== "string")) throw new RequestError("invalid_input", "status must be a Ticket status or a list of them");
   return list as TicketStatus[];
+}
+
+// One question answered on the Interview card: its id and what the person chose or typed. The route hands them to the
+// core as one delivery, so the ids close in the same commit and the Executor sees one message.
+function answersField(args: Args): readonly { readonly questionId: string; readonly text: string }[] {
+  const value = args.answers;
+  if (!Array.isArray(value) || value.length === 0 || value.length > BOUNDS.answers) {
+    throw new RequestError("invalid_input", `answers must be 1 to ${BOUNDS.answers} answers`);
+  }
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) throw new RequestError("invalid_input", "an answer must be {questionId, text}");
+    const answer = item as Args;
+    return { questionId: textField(answer, "questionId", BOUNDS.id), text: textField(answer, "text", BOUNDS.text) };
+  });
 }
 
 type Parsed = { readonly ok: true; readonly request: Request } | { readonly ok: false; readonly error: ApiError };
@@ -275,6 +269,18 @@ function boundedPathId(segment: string, what: string): string {
   return id;
 }
 
+// The Report an Inbox write names: `seq` when the core stored one, and the accept time, so a page holding a stale Report
+// changes nothing. Absent means the page named none, as the 처리됨 view's undo does.
+function reportRefField(args: Args): InboxReportRef | undefined {
+  const value = args.report;
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new RequestError("invalid_input", "report must be {seq?, receivedAt}");
+  const { seq, receivedAt } = value as { readonly seq?: unknown; readonly receivedAt?: unknown };
+  if (seq !== undefined && (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0)) throw new RequestError("invalid_input", "report.seq must be a non-negative integer");
+  if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt) || receivedAt <= 0) throw new RequestError("invalid_input", "report.receivedAt must be a positive number");
+  return { ...(seq === undefined ? {} : { seq }), receivedAt };
+}
+
 // The routes that carry a Ticket's, a job's or a Receipt's id in the path; `undefined` for any other path.
 function idRoute(method: string, path: string): Request | undefined {
   const ticket = /^\/api\/tickets\/([^/]+)$/.exec(path);
@@ -311,6 +317,22 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (value.length === 0 || value.length > BOUNDS.id) throw new RequestError("invalid_input", `${name} must be at most ${BOUNDS.id} characters`);
       return value;
     };
+    const inbox = /^\/api\/inbox\/([^/]+)\/(seen|handle|unhandle|unread|aside|unaside)$/.exec(path);
+    if (method === "POST" && inbox) {
+      const ticketId = boundedPathId(inbox[1]!, "Ticket");
+      const report = reportRefField(body);
+      // The regex above allows only these six verbs.
+      const verb = inbox[2]! as "seen" | "handle" | "unhandle" | "unread" | "aside" | "unaside";
+      if (verb === "seen") return { kind: "inbox-write", action: { kind: "seen", ticketId, ...(report === undefined ? {} : { report }) } };
+      if (verb === "handle") {
+        const how = body.how ?? "explicit";
+        if (how !== "read" && how !== "explicit" && how !== "reply") throw new RequestError("invalid_input", 'how must be "read", "explicit" or "reply"');
+        return { kind: "inbox-write", action: { kind: "handle", ticketId, how, ...(report === undefined ? {} : { report }) } };
+      }
+      if (verb === "unhandle" || verb === "unread") return { kind: "inbox-write", action: { kind: verb, ticketId } };
+      const questionId = textField(body, "questionId", BOUNDS.id);
+      return { kind: "inbox-write", action: { kind: verb, ticketId, questionId } };
+    }
     const entry = /^\/api\/entries\/([^/]+)$/.exec(path);
     if (method === "POST" && entry) {
       const id = pathId(entry[1]!, "entry");
@@ -322,14 +344,29 @@ export function parseRequest(raw: RawRequest): Parsed {
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
     }
-    const routed = idRoute(method, path);
+    if (method === "GET" && path === "/api/main/file") {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) throw new RequestError("invalid_input", "a file path is required");
+      return { kind: "main-file", path: filePath };
+    }
+    const file = /^\/api\/tickets\/([^/]+)\/file$/.exec(path);
+    if (method === "GET" && file) {
+      const filePath = query.get("path");
+      if (filePath === null || filePath.length === 0 || filePath.length > BOUNDS.path) {
+        throw new RequestError("invalid_input", `path must be a non-empty string of at most ${BOUNDS.path} characters`);
+      }
+      return { kind: "file", ticketId: pathId(file[1]!, "Ticket"), path: filePath };
+    }
+    const routed = idRoute(method, path) ?? compactionRoute(method, path, query, body);
     if (routed !== undefined) return routed;
     if (method === "GET") {
       if (path === "/api/access") return { kind: "access" };
+      if (path === "/api/update") return { kind: "update" };
       if (path === "/api/entries") return { kind: "entries" };
       if (path === "/api/health") return { kind: "health" };
       if (path === "/api/tasks") return { kind: "tasks" };
       if (path === "/api/jobs") return { kind: "jobs" };
+      if (path === "/api/inbox") return { kind: "inbox" };
       if (path === "/api/tickets") {
         const statuses = statusesOf(query.getAll("status").length === 0 ? undefined : query.getAll("status"));
         const cursor = optional("cursor");
@@ -352,7 +389,8 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/follow") {
         const after = optional("after");
-        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }) };
+        const blocks = query.get("blocks") === "1";
+        return { kind: "follow", conversation: conversationOfString(query.get("conversation")), ...(after === undefined ? {} : { after }), ...(blocks ? { blocks: true } : {}) };
       }
       if (path === "/api/agents") return { kind: "agents", conversation: conversationOfString(query.get("conversation")) };
       if (path === "/api/agent") return { kind: "agent", conversation: conversationOfString(query.get("conversation")) };
@@ -365,11 +403,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
+        const report = reportRefField(body);
+        if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
         return {
           kind: "say",
           text: textField(body, "text", BOUNDS.text),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
           ...(ticketId === undefined ? {} : { ticketId }),
+          ...(report === undefined ? {} : { report }),
         };
       }
       if (path === "/api/deliver") {
@@ -377,6 +418,14 @@ export function parseRequest(raw: RawRequest): Parsed {
           kind: "deliver",
           ticketId: textField(body, "ticketId", BOUNDS.id),
           text: textField(body, "text", BOUNDS.text),
+          clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
+        };
+      }
+      if (path === "/api/answer") {
+        return {
+          kind: "answer",
+          ticketId: textField(body, "ticketId", BOUNDS.id),
+          answers: answersField(body),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
         };
       }

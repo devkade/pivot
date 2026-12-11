@@ -7,6 +7,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./kit.ts";
 
+test("any heartbeat keeps its full text in Main, not an arrival link to a Report tab", () => {
+  const text = `Inspect then verify.\n\n${"Substantive detail stays readable. ".repeat(18)}\n\nFinal line is not truncated.`;
+  const start = entry({ id: "heartbeat", kind: "report", text: "relay metadata", report: { state: "progress", text, heartbeat: true, ticketId: "ticket", seq: 7 } });
+  const row = buildRows([start], { role: "main" }).rows[0]!;
+  assert.equal(row.kind, "progress");
+  assert.equal(row.text, text);
+  assert.equal(row.reportTicketId, "ticket");
+  assert.equal(row.reportSeq, undefined);
+  assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "progress", "notes, explicit and unmarked legacy progress remain Main-only");
+});
+
+test("progress with an Interview keeps its Report link and structured question payload", () => {
+  const interview = { messages: [] };
+  const report = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };
+  const row = buildRows([entry({ id: "question", kind: "report", report })]).rows[0]!;
+  assert.equal(row.kind, "report");
+  assert.equal(row.reportSeq, 8);
+  assert.equal(row.reportReceivedAt, 100);
+  assert.equal(row.reportInterview, interview.messages);
+});
+
 /** One turn: a thought, then three tool calls, the last of which failed. */
 const TURN = [
   entry({ id: "1.0", kind: "thinking", text: "Let me check the fold rules again\nand the preview window" }),
@@ -123,6 +144,38 @@ test("a report's state comes from its header, and what was written is the body",
   assert.equal(reportBody(text), "Write-up: done");
   assert.equal(reportState("just a note"), undefined);
   assert.equal(reportBody("just a note"), "just a note");
+});
+
+test("a Report row carries its surface once, not the plain copy it binds", () => {
+  const messages = [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "report:T1:1",
+        components: [
+          { id: "root", component: "Report", children: ["lead"] },
+          { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+        ],
+      },
+    },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content: { lead: "Write-up: done", evidence: "ran it" } } } },
+  ] as const;
+  const withSurface = buildRows(
+    [entry({ id: "9", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", picture: { type: "tree", lines: ["x"] }, surface: { messages } } })],
+    { role: "main" },
+  ).rows[0];
+  assert.equal(withSurface?.reportSurface?.length, 3, "the surface is the row's one copy");
+  assert.equal(withSurface?.reportBody, undefined, "the bound lead is not copied beside it");
+  assert.equal(withSurface?.reportEvidence, undefined);
+  assert.equal(withSurface?.reportPicture, undefined);
+
+  const unreadable = buildRows(
+    [entry({ id: "10", kind: "report", text: "[report ticket T1] state: ready", report: { state: "ready", text: "Write-up: done", evidence: "ran it", surfaceUnreadable: { surfaceId: "report:T1:1", reason: "invalid" } } })],
+    { role: "main" },
+  ).rows[0];
+  assert.equal(unreadable?.reportBody, "Write-up: done", "a row the surface cannot draw keeps its fallback copy");
+  assert.equal(unreadable?.reportEvidence, "ran it");
 });
 
 test("a row that is not a run carries no items, so nothing can be drawn from a fold that has none", () => {

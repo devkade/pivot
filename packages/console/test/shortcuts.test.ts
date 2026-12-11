@@ -1,13 +1,12 @@
 // The shortcuts sheet: which key opens it, what it lists and how it filters, drawn by the sheet's own list.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import type * as SheetModule from "../src/parts/sheet.tsx";
-import { filterShortcuts, isSendKey, isSheetKey } from "../src/parts/shortcuts.ts";
+import { filterShortcuts, isCloseTabKey, isSendKey, isSheetKey } from "../src/parts/shortcuts.ts";
 import { closeLoader, draw, load, tagged } from "./tree.ts";
+import { matchesShortcut, pageShortcut, SHORTCUTS, type ShortcutContext } from "../src/state/shortcuts.ts";
 
 const sheet = await load<typeof SheetModule>("parts/sheet.tsx");
 after(closeLoader);
@@ -28,6 +27,16 @@ test("Cmd+/ alone, Shift+/ alone, Alt and another key do not", () => {
   assert.equal(isSheetKey({ metaKey: true, shiftKey: true, code: "Period", key: ">" }), false);
 });
 
+test("Ctrl+W closes a tab only as an unmodified, non-composing Control chord, never Cmd+W", () => {
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyW" }), true);
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "", key: "w" }), true);
+  for (const extra of [{ metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyW", ...extra }), false);
+  assert.equal(isCloseTabKey({ metaKey: true, code: "KeyW" }), false);
+  assert.equal(isCloseTabKey({ key: "w" }), false);
+  assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), false);
+  assert.equal(tagged(list("현재 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
+});
+
 test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
   assert.equal(isSendKey({ key: "Enter" }), true, "plain Enter sends");
   assert.equal(isSendKey({ key: "Enter", shiftKey: true }), false, "Shift+Enter is a new line");
@@ -35,38 +44,106 @@ test("Enter sends; Shift+Enter and the Enter that ends an input method's composi
   assert.equal(isSendKey({ key: "Enter", keyCode: 229 }), false, "Safari's Enter that commits the composition");
 });
 
-test("the sheet lists only keys the page answers: each one appears in the handlers of the page's boot, its composer or the tab strip", async () => {
-  const read = (path: string) => readFile(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), "utf8");
-  const app = await read("app.tsx");
-  const composer = await read("parts/composer.tsx");
-  const tabs = await read("shells/desktop-tabs.tsx");
-  const handled: Record<string, [string, RegExp]> = {
-    "보내기": [composer, /isSendKey\(event\)/],
-    "줄바꿈": [composer, /isSendKey\(event\)/],
-    "사고 수준 순환 (전체를 제외한 대화)": [app, /event\.key !== "Tab" \|\| !event\.shiftKey/],
-    "다음 또는 이전 탭으로 이동 (탭 목록에서)": [tabs, /event\.key === "ArrowRight" \|\| event\.key === "ArrowLeft"/],
-    "포커스된 탭 닫기": [tabs, /event\.key === "Delete"/],
-    "Main 표시 또는 숨기기": [app, /event\.altKey && !event\.metaKey && !event\.ctrlKey && event\.code === "KeyM"/],
-    "패널: 작업, 모델, Extension": [app, /event\.key === "\." && \(event\.metaKey \|\| event\.ctrlKey\)/],
-    "팝오버 또는 패널 닫기": [app, /event\.key === "Escape"/],
-    "단축키": [app, /isSheetKey\(event\)/],
-  };
+test("help is a complete projection of registered bindings, including dedicated controls", () => {
   const labels = filterShortcuts("").flatMap((group) => group.items.map((item) => item.label));
-  assert.deepEqual(labels.toSorted(), Object.keys(handled).toSorted(), "a new shortcut needs its line here and a handler");
-  for (const [label, [source, handler]] of Object.entries(handled)) assert.match(source, handler, `${label} has a handler`);
+  assert.deepEqual(labels.toSorted(), SHORTCUTS.filter((entry) => entry.keys.length > 0).map((entry) => entry.description).toSorted());
+  assert.equal(new Set(SHORTCUTS.map((entry) => entry.id)).size, SHORTCUTS.length);
+  for (const scope of ["sidebar-tabs", "sidebar-divider", "pane-gutter", "picture", "slash-menu", "palette"]) {
+    assert.ok(SHORTCUTS.some((entry) => entry.scope === scope));
+  }
+});
+
+const outside: ShortcutContext = { editable: false, composer: false, hasTab: true };
+const editor: ShortcutContext = { ...outside, editable: true };
+test("exact modifiers and platform conventions protect Mac editing", () => {
+  assert.equal(matchesShortcut("palette", { code: "KeyK", metaKey: true }, true), true);
+  assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, true), false);
+  assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, false), true);
+  assert.equal(matchesShortcut("fold-main", { code: "KeyM", key: "µ", altKey: true }), true);
+  for (const extra of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    assert.equal(matchesShortcut("fold-main", { code: "KeyM", altKey: true, ...extra }), false);
+  }
+  for (const extra of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }]) {
+    assert.equal(isSendKey({ key: "Enter", ...extra }), false);
+  }
+  assert.equal(isSheetKey({ code: "Slash", metaKey: true, ctrlKey: true, shiftKey: true }), false);
+});
+test("non-editable globals and thinking are confined to their approved scopes", () => {
+  for (const event of [{ code: "KeyW", ctrlKey: true }, { code: "KeyM", altKey: true }, { key: "]" }]) {
+    assert.ok(pageShortcut(event, outside));
+    assert.equal(pageShortcut(event, editor), undefined, "all editable fields keep editing keys");
+  }
+  const tab = { key: "Tab", shiftKey: true };
+  assert.equal(pageShortcut(tab, outside), undefined);
+  assert.equal(pageShortcut(tab, editor), undefined, "other forms keep reverse Tab");
+  assert.equal(pageShortcut(tab, { ...editor, composer: true }), "thinking");
+  assert.equal(pageShortcut({ ...tab, altKey: true }, { ...editor, composer: true }), undefined);
+  assert.equal(pageShortcut({ code: "KeyW", ctrlKey: true }, { ...outside, hasTab: false }), undefined);
+  assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, editor, true), "palette");
+});
+test("E handles only a targeted result Report, outside editing and composition", () => {
+  const result = { ...outside, hasReport: true };
+  for (const event of [{ key: "e" }, { key: "E", shiftKey: true }, { key: "E" }, { key: "e", shiftKey: true }]) {
+    assert.equal(pageShortcut(event, result), "handle-report");
+    assert.equal(pageShortcut(event, { ...result, editable: true }), undefined, "input, textarea and contenteditable keep their text");
+    assert.equal(pageShortcut(event, outside), undefined, "questions, handled Reports and no target have no action");
+    for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
+      assert.equal(pageShortcut({ ...event, ...guard }, result), undefined);
+    }
+    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker", "drawer"] as const) {
+      assert.equal(pageShortcut(event, { ...result, overlay }), undefined);
+    }
+  }
+  assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), undefined, "the typed key, not a physical layout position");
+  assert.equal(tagged(list("보고 확인", true), "shortcut-keys")[0]?.textContent, "E", "help includes the registered shortcut");
+});
+
+test("IME, Safari 229 and already-consumed events precede every scope", () => {
+  for (const guard of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    for (const entry of SHORTCUTS) {
+      const binding = entry.mac[0];
+      if (!binding) continue;
+      const event = { key: binding.key, code: binding.code, metaKey: binding.meta, ctrlKey: binding.ctrl, altKey: binding.alt, shiftKey: binding.shift, ...guard };
+      assert.equal(matchesShortcut(entry.id, event, true), false, entry.id);
+      assert.equal(pageShortcut(event, outside, true), undefined);
+      assert.equal(pageShortcut({ key: "Escape", ...guard }, { ...outside, overlay: "sheet" }), undefined);
+    }
+  }
+});
+test("action auto-repeat is blocked while dedicated navigation may repeat", () => {
+  for (const entry of SHORTCUTS.filter((entry) => !entry.repeat)) {
+    for (const binding of entry.mac) {
+      assert.equal(matchesShortcut(entry.id, { key: binding.key, code: binding.code, metaKey: binding.meta, ctrlKey: binding.ctrl, altKey: binding.alt, shiftKey: binding.shift, repeat: true }, true), false, entry.id);
+    }
+  }
+  assert.equal(matchesShortcut("slash-move", { key: "ArrowDown", repeat: true }), true);
+  assert.equal(matchesShortcut("pane-resize", { key: "ArrowRight", repeat: true }), true);
+});
+test("topmost overlays and dedicated controls win over editor and global dispatch", () => {
+  for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker", "drawer"] as const) {
+    const context = { ...editor, composer: true, overlay };
+    const navigationSurface = overlay === "picker" || overlay === "drawer";
+    assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, context, true), navigationSurface ? "palette" : undefined);
+    assert.equal(pageShortcut({ key: "Tab", shiftKey: true }, context), undefined);
+    assert.equal(pageShortcut({ key: "Escape" }, context), overlay === "picture" ? undefined : "escape");
+    assert.equal(pageShortcut({ code: "Slash", metaKey: true, shiftKey: true }, context), overlay === "sheet" || navigationSurface ? "sheet" : undefined);
+    assert.equal(pageShortcut({ code: "KeyW", ctrlKey: true }, context), undefined);
+  }
+  assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, { ...outside, dedicated: true }, true), undefined);
+  assert.equal(pageShortcut({ key: "Escape", repeat: true }, { ...outside, overlay: "palette" }), undefined);
 });
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
   assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
-  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [2]);
+  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [4]);
   const empty = list("zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
   assert.match(empty.textContent, /일치하는 단축키가 없습니다/);
 });
 
 test("the modifiers are drawn as the platform labels them", () => {
-  assert.equal(tagged(list("작업", true), "shortcut-keys")[0]!.textContent, "\u2318.");
-  assert.equal(tagged(list("작업", false), "shortcut-keys")[0]!.textContent, "Ctrl.");
+  assert.equal(tagged(list("설정", true), "shortcut-keys")[0]!.textContent, "\u2318,");
+  assert.equal(tagged(list("설정", false), "shortcut-keys")[0]!.textContent, "Ctrl,");
   assert.equal(tagged(list("MAIN 표시 또는 숨기기", true), "shortcut-keys")[0]!.textContent, "\u2325M");
   assert.equal(tagged(list("MAIN 표시 또는 숨기기", false), "shortcut-keys")[0]!.textContent, "AltM");
 });

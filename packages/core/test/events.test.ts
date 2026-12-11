@@ -85,6 +85,7 @@ test("events: delivered, stopped and failed are each reported", OPTIONS, async (
     const { ticketId: failing } = await core.createTicket({ source: SOURCE, triggerId: second.triggerId, brief: "work two" });
 
     await core.deliver({ ticketId: delivering, source: SOURCE, triggerId: third.triggerId });
+    await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId: failing }))?.assignments === 1, "the second Ticket to start");
     await core.report({ ticketId: failing, state: "failed", text: "could not" });
     await core.stop({ ticketId: delivering });
 

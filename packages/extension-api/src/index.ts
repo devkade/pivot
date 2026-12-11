@@ -4,6 +4,7 @@ export { systemClock } from "./clock.ts";
 export type { Clock } from "./clock.ts";
 export { entryId, isEntryId } from "./entry.ts";
 export type { EntryId } from "./entry.ts";
+export type { BlockCloseEvent, BlockDeltaEvent, BlockEvent, BlockKind, BlockMeta, BlockOpenEvent, GenerationEndEvent } from "./block-events.ts";
 export { ATTACH_POINTS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs } from "./attach-points.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
@@ -60,7 +61,36 @@ export type {
   SurfaceExtension,
   WatchdogExtension,
 } from "./extension.ts";
-export type { Assignment, AssignmentReason, Report, ReportState } from "./report.ts";
+export type {
+  Assignment,
+  AssignmentReason,
+  InterviewInput,
+  InterviewQuestion,
+  Report,
+  ReportChartLabels,
+  ReportChartPoints,
+  ReportChartValues,
+  ReportNext,
+  ReportOption,
+  ReportParts,
+  ReportPicture,
+  ReportState,
+} from "./report.ts";
+export { SURFACE_CATALOGS } from "./surface.ts";
+export type {
+  A2uiMessage,
+  CreateSurfaceMessage,
+  ReportSurface,
+  SurfaceCatalog,
+  SurfaceCatalogId,
+  SurfaceComponent,
+  SurfaceLimits,
+  SurfaceMessage,
+  SurfacePath,
+  SurfaceValue,
+  UpdateComponentsMessage,
+  UpdateDataModelMessage,
+} from "./surface.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";

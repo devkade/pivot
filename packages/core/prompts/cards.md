@@ -13,6 +13,12 @@ Find the cause, fix it, check your work yourself and report again.
 ## retry-fault
 Your earlier session on this ticket was cut off by too many restarts. Continue the work from where it stands, check it yourself and report again.
 
+## brief-again-head
+Your context was compacted and no longer holds this ticket's first brief. It read:
+
+## brief-again-tail
+This assignment:
+
 ## retry-switch-head
 Another Executor worked on this ticket before you and could not finish it. Do the work from the start, check it yourself and report.
 
@@ -49,8 +55,14 @@ Your last run repeated the same tool calls and ended without answering anyone in
 ## instructions-updated
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 
+## workspace
+Work and commit on this branch here, and never switch branches in the repository's own checkout. The repository's AGENTS.md files, when it has any, are quoted at the end of these instructions.
+
+## workspace-failed
+Do not work in the repository's own checkout instead: report blocked with this reason so the person can fix it. The next message to this ticket after the fix makes the worktree and moves you into it.
+
 ## work-dir
-Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it.
+Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it. This holds for files the Ticket makes for itself; a file the work names elsewhere, such as one in a repository, a worktree or a config, is read and changed where it is.
 
 ## reply-nudge
 Your last message was not delivered: text you write in this conversation reaches no one. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.

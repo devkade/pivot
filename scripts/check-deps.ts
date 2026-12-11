@@ -29,7 +29,7 @@ const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 // B1 and B2 also match every package under extensions/ by its real name (extensionPackages), whatever it is called.
 const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
 
-// B2's one exception, by file and package: `npm run prompts` lists the skills an Executor would get with the skills
+// B2's one exception, by file and package: `pnpm --filter @pivot/host run prompts` lists the skills an Executor would get with the skills
 // extension's own loader, because no extension interface exposes that listing; the running host loads every extension
 // by the package name in the settings file.
 const HOST_EXTENSION_IMPORTS: readonly { readonly file: string; readonly pkg: string }[] = [
@@ -56,7 +56,7 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts"]);
+const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts", "log-rotate.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
@@ -105,11 +105,19 @@ interface CanonicalCopy {
 }
 const CANONICAL_COPIES: readonly CanonicalCopy[] = [
   { file: "packages/core/src/errors.ts", name: "CoreError", owner: "packages/core/src/api.ts", why: "the class that implements the core API's CoreError interface" },
-  { file: "extensions/coding-tools/src/main-shell.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
+  { file: "extensions/coding-tools/src/shell-runner.ts", name: "SHELL_JOB_OPEN", owner: "packages/core/src/tools.ts", why: "B3: an extension does not import the core" },
   { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", owner: "packages/host/src/config.ts", why: "B12: the supervisor imports only node:*" },
   { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", owner: "packages/host/src/config.ts", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
   { file: "packages/host/src/models-panel.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
   { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+  { file: "packages/console/src/state/types.ts", name: "SurfacePath", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "SurfaceValue", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "SurfaceComponent", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "SurfaceMessage", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxHow", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxReportRef", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxMark", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
+  { file: "packages/console/src/state/types.ts", name: "InboxMarks", owner: "packages/core/src/api.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
 ];
 const EXPORTED_DECLARATION_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const TOP_LEVEL_DECLARATION_RE = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
@@ -263,6 +271,7 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "relative path leaves its package";
     return undefined;
   }
+  if (spec === "fast-check" && relative(pkgDir, file).startsWith(`test${sep}`) && file.endsWith(".test.ts")) return undefined;
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";

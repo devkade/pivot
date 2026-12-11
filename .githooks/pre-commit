@@ -1,6 +1,7 @@
 #!/bin/sh
-# Fast checks only; the full suite (npm run check) runs in CI.
-# check:changed runs the whole-tree cheap checks, including check:internal-config, and the unit tests of the
-# packages the change reaches. A commit that breaks a test or a path still fails; a commit that touches one extension no
-# longer runs the other 1 000 tests. The full run is a CI and release-candidate check.
-npm run check:changed
+# Static checks only: typecheck, lint and the whole-tree cheap checks (check:static). They hold for a failing-test-first
+# commit, so that commit needs no --no-verify. The tests the change reaches run at push (.githooks/pre-push).
+# A commit that the last passing check:changed in this worktree already checked, byte for byte, skips it
+# (scripts/checked-tree.ts).
+node scripts/checked-tree.ts --fresh && exit 0
+pnpm run check:static

@@ -3,6 +3,7 @@
 // as `cacheWrite` and only the few after the last breakpoint as `input` (#120).
 
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { test } from "node:test";
 import { cacheHitRate, contextUsePercent, formatHitRate, type Usage } from "./kit.ts";
 
@@ -36,4 +37,15 @@ test("context use counts the tokens written to the cache, and is undefined with 
   const response = usage({ input: 2, cacheRead: 99_998, cacheWrite: 40_000 });
   assert.equal(contextUsePercent(response, 200_000), 70);
   assert.equal(contextUsePercent(response, undefined), undefined);
+});
+
+test("fa610740: prompt usage includes cache writes and excludes output", () => {
+  const tokens = fc.nat({ max: 1_000_000 });
+  fc.assert(fc.property(tokens, tokens, tokens, tokens, fc.nat({ max: 1_000_000 }), (input, cacheRead, cacheWrite, output, spare) => {
+    const response = usage({ input, cacheRead, cacheWrite, output });
+    const prompt = input + cacheRead + cacheWrite;
+    const window = Math.max(1, prompt + spare);
+    assert.equal(cacheHitRate(response), prompt === 0 ? 0 : (cacheRead / prompt) * 100);
+    assert.equal(contextUsePercent(response, window), (prompt / window) * 100);
+  }), { seed: 121, examples: [[0, 0, 0, 1, 0], [0, 1, 1, 0, 0]] });
 });

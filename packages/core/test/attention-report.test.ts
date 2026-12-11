@@ -158,21 +158,25 @@ test("QS5: idle, working, attention and idle again", OPTIONS, async () => {
   });
 });
 
-test("QS6: failed has no effect on the status or the items (D11)", OPTIONS, async () => {
+test("QS6: failed ends the period: the status is failed, the Ticket stays open for a retry, and every open item closes (D11)", OPTIONS, async () => {
   await withTicket(async (world) => {
-    await world.report({ state: "failed", text: "the first try failed" });
-    const working = await world.view();
-    assert.equal(working.status, "working");
-    assert.equal(working.latestReport?.state, "failed");
-    assert.deepEqual(working.questions, []);
+    assert.deepEqual(await world.report({ state: "failed", text: "the first try failed" }), { result: "accepted", stage: "open" });
+    const failed = await world.view();
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.latestReport?.state, "failed");
+    assert.deepEqual(failed.questions, []);
+    assert.deepEqual(await world.report({ state: "progress", text: "late" }), { result: "ignored", stage: "open" }, "the period's result is recorded");
   });
   await withTicket(async (world) => {
     await world.report({ state: "progress", text: "p", question: "any hint?" });
     await world.report({ state: "failed", text: "stuck again" });
     const view = await world.view();
-    assert.equal(view.status, "attention");
+    assert.equal(view.status, "failed");
     assert.equal(view.latestReport?.state, "failed");
-    assert.equal(view.questions.length, 1);
+    assert.deepEqual(view.questions, [], "a failed Report withdraws what it left open");
+  });
+  await withTicket(async (world) => {
+    await assert.rejects(world.report({ state: "failed", text: "no", question: "why?" }), /cannot carry a question/);
   });
 });
 
@@ -199,15 +203,22 @@ test("QS7: ready and dropped close every open item and carry no question lines",
 });
 
 test("QS8: withdraw closes named open items and nothing else", OPTIONS, async () => {
+  const clock = { t: Date.now() };
   await withTicket(async (world) => {
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s1", question: "format?" });
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s2", withdraw: ["q1"] });
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s3", withdraw: ["q99"] });
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s4", withdraw: ["q1"] });
     assert.equal((await world.view()).status, "working");
+    clock.t += 180_000;
     await world.report({ state: "blocked", text: "need the range" });
     const blocked = await world.view();
     assert.deepEqual(blocked.questions.map((item) => [item.id, item.blocking]), [["q5", true]]);
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s6", withdraw: ["q5"] });
     const view = await world.view();
     assert.equal(view.status, "working", "the last blocking item withdrawn: Blocked ends");
@@ -218,7 +229,7 @@ test("QS8: withdraw closes named open items and nothing else", OPTIONS, async ()
     assert.deepEqual(relays[2]!.withdrawn, [], "an unknown id is ignored");
     assert.deepEqual(relays[3]!.withdrawn, [], "a closed id is ignored");
     assert.deepEqual(relays[5]!.withdrawn, [{ id: "q5", text: "need the range" }]);
-  });
+  }, { now: () => clock.t });
 });
 
 test("QS9: invalid fields are rejected and write nothing", OPTIONS, async () => {
@@ -244,6 +255,7 @@ test("QS9: invalid fields are rejected and write nothing", OPTIONS, async () => 
 });
 
 test("QS10: repeats are ignored; the same question under another summary opens no second item", OPTIONS, async () => {
+  const clock = { t: Date.now() };
   await withTicket(async (world) => {
     const draft: Draft = { state: "progress", text: "s1", question: "limit?" };
     assert.deepEqual(await world.report(draft), { result: "accepted", stage: "open" });
@@ -251,7 +263,9 @@ test("QS10: repeats are ignored; the same question under another summary opens n
     assert.deepEqual(await world.report({ state: "progress", text: "s2", question: "limit?" }), { result: "accepted", stage: "open" });
     assert.deepEqual((await world.view()).questions.map((item) => item.id), ["q1"]);
 
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s3", withdraw: ["q1"] });
+    clock.t += 180_000;
     await world.report({ state: "progress", text: "s4", question: "limit?" });
     const view = await world.view();
     assert.deepEqual(view.questions, [], "a withdrawn question is not reopened by a replay");
@@ -261,11 +275,13 @@ test("QS10: repeats are ignored; the same question under another summary opens n
     assert.equal(relays[0]!.questions.length, 1);
     assert.deepEqual(relays[1]!.questions, [], "the same question again opens and escalates nothing");
     assert.deepEqual(relays[3]!.questions, []);
+    clock.t += 180_000;
     await world.sentinel(4);
-  });
+  }, { now: () => clock.t });
 });
 
 test("QS11: report.after-attention-commit fires only for Reports that changed the items", OPTIONS, async () => {
+  const clock = { t: Date.now() };
   const hits = new Map<FailpointName, number>();
   const testHooks = {
     failpoint(name: FailpointName) {
@@ -275,24 +291,32 @@ test("QS11: report.after-attention-commit fires only for Reports that changed th
   await withTicket(
     async (world) => {
       const attention = (): number => hits.get("report.after-attention-commit") ?? 0;
+      clock.t += 180_000;
       await world.report({ state: "progress", text: "plain" });
       assert.equal(attention(), 0, "plain progress");
+      clock.t += 180_000;
       await world.report({ state: "progress", text: "asks", question: "which?" });
       assert.equal(attention(), 1, "a question");
+      clock.t += 180_000;
       await world.report({ state: "progress", text: "asks", question: "which?" });
       assert.equal(attention(), 1, "an ignored repeat");
+      clock.t += 180_000;
       await world.report({ state: "progress", text: "plain again" });
       assert.equal(attention(), 1);
+      clock.t += 180_000;
       await world.report({ state: "blocked", text: "stuck" });
       assert.equal(attention(), 2, "blocked that escalated an item");
+      clock.t += 180_000;
       await world.report({ state: "progress", text: "found it", withdraw: ["q2"] });
       assert.equal(attention(), 3, "a withdraw");
+      clock.t += 180_000;
       await world.report({ state: "idle", text: "nothing to do" });
       assert.equal(attention(), 3, "idle");
+      clock.t += 180_000;
       await world.report({ state: "ready", text: "done" });
       assert.equal(attention(), 3, "an ending Report");
     },
-    { testHooks },
+    { testHooks, now: () => clock.t },
   );
 });
 

@@ -1,39 +1,37 @@
-import { createHash } from "node:crypto";
 import {
   definePivotExtension,
   definePivotExtensionDefinition,
   entryId,
+  type AgentAPI,
   type ChannelAPI,
   type ChannelPost,
-  type ChannelSendResult,
   type CheckResult,
   type HealthEntry,
   type HostServices,
-  type SendAttempt,
-  type TextLimit,
   type ThreadKey,
   type Trigger,
   type TriggerAPI,
 } from "@pivot/extension-api";
-import { splitText } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createAgentMessengerTransport } from "./agent-messenger-transport.ts";
 import { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
 import { channelOf, discordThreadKey } from "./keys.ts";
-import { findOwnChunks } from "./own-chunks.ts";
+import { historyAgent } from "./history.ts";
 import { referencesIn } from "./references.ts";
 import { isPivotMessage, replyTargetOf } from "./reply.ts";
 import { createReceiver } from "./receiver.ts";
 import { DISCORD_EPOCH_MS } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
+import { createSender, DISCORD_TEXT_LIMIT } from "./sender.ts";
 import { threadNameOf } from "./thread-name.ts";
-import { DiscordGoneError, type DiscordMessageEvent, type DiscordPostedMessage, type DiscordTransport } from "./transport.ts";
+import type { DiscordMessageEvent, DiscordTransport } from "./transport.ts";
 
 export const EXTENSION_NAME = "@pivot/extension-messenger";
 export const DISCORD_EXTENSION_NAME = "discord";
 
 export { DiscordGoneError } from "./transport.ts";
 export { discordThreadKey } from "./keys.ts";
+export { chunkNonce, DISCORD_CHUNK_LIMIT, DISCORD_TEXT_LIMIT, LOOKUP_SKEW_MS, nonceFor } from "./sender.ts";
 export { ACK_EMOJI } from "./receiver.ts";
 export { MAX_REFERENCES } from "./references.ts";
 export { agentMessengerTokenSource, type BotTokenSource } from "./bot-token.ts";
@@ -90,6 +88,7 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
   // Narrowed from TriggerAPI/ChannelAPI's optional `name?`/`health?`: this messenger always has both.
   readonly name: string;
   readonly health: () => readonly HealthEntry[];
+  readonly agent: AgentAPI;
   latestPost(key: ThreadKey): Promise<ChannelPost | null | undefined>;
   // Resolves when every live event, catch-up and scheduled retry so far has been processed. For tests.
   whenIdle(): Promise<void>;
@@ -98,29 +97,6 @@ export interface DiscordMessenger extends TriggerAPI, ChannelAPI {
 const DEFAULT_CONTEXT_LIMIT = 50;
 const DEFAULT_MAX_PER_THREAD = 500;
 const DEFAULT_RETRY_MS = 5000;
-const DEFAULT_NONCE_WINDOW_MS = 120_000;
-// Discord refuses a message whose content is over 2000 characters (HTTP 400, "Invalid Form Body"). The platform's size
-// limit is the messenger's: the core says "send this text to this thread" and hears one answer for the whole text.
-// Measured 2026-11-17 against the live API: the 2000 counts Unicode code points, not UTF-16 units or bytes — 2000 emoji
-// (4000 UTF-16 units, 8000 bytes) were accepted and 2001 code points refused, for emoji, combining marks, ZWJ sequences
-// and Hangul jamo alike. The declared unit is therefore code points.
-export const DISCORD_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-points" };
-// What a piece is actually cut to: 100 code points under the platform's limit, so a unit miscount or an off-by-one in a
-// platform release never turns a send into a rejected message.
-export const DISCORD_CHUNK_LIMIT: TextLimit = { max: DISCORD_TEXT_LIMIT.max - 100, unit: DISCORD_TEXT_LIMIT.unit };
-// Clock skew allowed between the core's attempt time and Discord's message time in the in-doubt history lookup.
-export const LOOKUP_SKEW_MS = 60_000;
-
-// Discord accepts a nonce of at most 25 characters; the same messageId always yields the same nonce.
-export function nonceFor(messageId: string): string {
-  return createHash("sha256").update(messageId).digest("hex").slice(0, 25);
-}
-
-// The nonce of one chunk of a message. Chunk 0 keeps the whole message's nonce, so a Receipt that was already in doubt
-// before a text was ever split still dedupes on exactly the value its earlier attempt posted with.
-export function chunkNonce(messageId: string, index: number): string {
-  return index === 0 ? nonceFor(messageId) : nonceFor(`${messageId}#${index}`);
-}
 
 function defaultSchedule(fn: () => void, ms: number): void {
   setTimeout(fn, ms).unref?.();
@@ -135,7 +111,6 @@ export function createDiscordMessenger(
   const maxPerThread = config.catchUp?.maxPerThread ?? DEFAULT_MAX_PER_THREAD;
   const retryMs = config.catchUp?.retryMs ?? DEFAULT_RETRY_MS;
   const schedule = config.catchUp?.schedule ?? defaultSchedule;
-  const nonceWindowMs = config.nonceWindowMs ?? DEFAULT_NONCE_WINDOW_MS;
   const topChannels = [config.channelId, ...(config.extraChannelIds ?? [])];
   const watched = new Set<string>(topChannels);
   const freeResponse = new Set<string>(config.freeResponseChannelIds ?? []);
@@ -145,7 +120,6 @@ export function createDiscordMessenger(
   // The nonce of each of Pivot's own messages this process posted or saw come in live, by message id. Memory only, like
   // botMessageIds: it tells the in-doubt lookup which Receipt a message with a common text belongs to.
   const postedNonces = new Map<string, string>();
-  const sent = new Map<string, Exclude<ChannelSendResult, "gone">>();
   // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
   // restart the first post is a plain message until the next one arrives.
   const replyTarget = new Map<string, string>();
@@ -227,53 +201,17 @@ export function createDiscordMessenger(
     },
   });
 
+  const sender = createSender({ transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
+
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
+    agent: historyAgent(source.entry, transport, inScope),
     // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
     textLimit: DISCORD_TEXT_LIMIT,
 
     start: (receive, context) => receiver.start(receive, context),
 
-    async send(key, text, messageId, attempt?: SendAttempt) {
-      const known = sent.get(messageId);
-      if (known !== undefined) return known;
-      const channelId = channelOf(key);
-      const chunks = splitText(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
-      try {
-        let newest: DiscordPostedMessage | undefined;
-        const earlier = attempt?.earlierAttemptAt;
-        // Inside the window each chunk's nonce dedupes a landed chunk; after it, look for our own messages in the thread,
-        // chunk by chunk. A failed lookup throws: never post blind.
-        const landed =
-          earlier !== undefined && now() - earlier > nonceWindowMs
-            ? await findOwnChunks({ transport, botUserId, postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS)
-            : undefined;
-        const replyTo = replyTarget.get(channelId);
-        for (const [index, chunk] of chunks.entries()) {
-          const match = landed?.get(index);
-          let posted: DiscordPostedMessage;
-          if (match === undefined) {
-            // Only the first chunk replies to the person; the rest are plain messages.
-            posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
-            postedNonces.set(posted.id, chunk.nonce);
-          } else posted = match.message;
-          botMessageIds.add(posted.id);
-          // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
-          if (match?.nonceVerified !== false && (newest === undefined || BigInt(posted.id) > BigInt(newest.id))) newest = posted;
-        }
-        if (chunks.length === 0) throw new Error("discord messenger: no message pieces to send");
-        // One reply per call: later posts for the same request (progress, notices) are plain messages.
-        replyTarget.delete(channelId);
-        const result: Exclude<ChannelSendResult, "gone"> = newest?.timestamp === undefined
-          ? "sent"
-          : { status: "sent", post: { order: newest.id, postedAt: newest.timestamp } };
-        sent.set(messageId, result);
-        return result;
-      } catch (error) {
-        if (error instanceof DiscordGoneError) return "gone";
-        throw error;
-      }
-    },
+    ...sender,
 
     async latestPost(key) {
       const channelId = channelOf(key);
@@ -283,6 +221,11 @@ export function createDiscordMessenger(
       const id = await transport.lastMessageId?.(channelId);
       if (id === undefined || id === null) return id;
       return { order: id, postedAt: Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS };
+    },
+
+    planThread(trigger) {
+      const primary = trigger.threadKeys[0];
+      return isTop(channelOf(primary)) ? { threadKey: discordThreadKey(trigger.triggerId), open: true } : { threadKey: primary, open: false };
     },
 
     async openThread(trigger, title) {
@@ -330,13 +273,13 @@ export function discordSurfaceOf(messenger: DiscordMessenger) {
   return definePivotExtension({ kind: "surface", name: messenger.name, triggerApi: messenger, channelApi: messenger, health: () => messenger.health() });
 }
 
-export function discordMessengerFacet(config: DiscordMessengerConfig) {
+function discordMessengerFacet(config: DiscordMessengerConfig) {
   return definePivotExtensionFacet(discordSurfaceOf(createDiscordMessenger(config)), { entryId: config.entry });
 }
 
 export default discordMessengerFacet;
 
-export interface MessengerDeps {
+interface MessengerDeps {
   readonly makeTransport?: (getToken: () => Promise<string>) => DiscordTransport;
   // Tests point this at a fake store; the default reads agent-messenger's own.
   readonly tokenSource?: BotTokenSource;
@@ -380,11 +323,10 @@ export async function checkMessengerSettings(settings: MessengerSettings, tokenS
 
 export const pivotExtension = definePivotExtensionDefinition({
   settingsSchema: messengerSettings,
-  // TriggerAPI and ChannelAPI are two separate interfaces (issue 04); one client serves both directions, so the
-  // same object satisfies both and is returned under both keys.
+  // One transport serves the trigger, channel and Main's read-only history tool.
   create: (settings, services) => {
     const messenger = messengerFromSettings(settings, services);
-    return { trigger: messenger, channel: messenger };
+    return { trigger: messenger, channel: messenger, agent: messenger.agent };
   },
   check: (settings) => checkMessengerSettings(settings),
 });

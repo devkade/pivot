@@ -5,7 +5,7 @@ ok() { echo "ok    $*"; }; warn() { echo "warn  $*"; }; bad() { echo "BAD   $*";
 rc=0
 
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' && ok "node $(node -v)" || bad "node >= 24 needed"
-[[ -d "$REPO/node_modules/@earendil-works" ]] && ok "node_modules installed in $REPO" || bad "no node_modules; run npm ci"
+[[ -d "$REPO/node_modules/.pnpm" ]] && ok "node_modules installed in $REPO" || bad "no node_modules; run pnpm install --frozen-lockfile"
 [[ -x "$REPO/scripts/deploy.sh" ]] && ok "scripts/deploy.sh is executable" || bad "scripts/deploy.sh missing or not executable"
 grep -q "pivotPaths" "$REPO/packages/host/src/paths.ts" && ok "paths.ts has PIVOT_HOME support" || bad "paths.ts has no PIVOT_HOME support (wrong branch?)"
 [[ -z "${PIVOT_HOME:-}" ]] && ok "PIVOT_HOME is unset in this shell" || bad "PIVOT_HOME=$PIVOT_HOME is set; scripts that must see the default instance will refuse"

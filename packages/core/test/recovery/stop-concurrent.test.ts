@@ -8,13 +8,17 @@ import { CoreError } from "../../src/errors.ts";
 import { parseCandidates } from "../follow-format.ts";
 import { countIn, deliverInput, newTicket, periodsSettled, post } from "../follow-kit.ts";
 import { deferred, observedTelemetry, say, SOURCE, startPivot, withTimeout, type ObservedTelemetry, type Started } from "../kit.ts";
-import { assertExactPosts, assertMainNoDuplicates, crashAt, fell, homeChannelEmpty, shield, TEST_OPTIONS } from "../recovery-kit.ts";
+import { assertExactPosts, assertMainNoDuplicates, crashAt, fell, shield, TEST_OPTIONS } from "../recovery-kit.ts";
 import {
   assertQuietStopReopen,
   gatedExec,
+  holdAt,
+  hooksOf,
   latestReportIs,
+  RESULT1,
   startStopPivot,
   stopExecutor,
+  type Hold,
   type StopExecutor,
   type StopRecovered,
 } from "../stop-kit.ts";
@@ -29,15 +33,21 @@ interface Concurrent {
   readonly telemetry: ObservedTelemetry;
 }
 
-async function withConcurrent(names: readonly string[], plans: Readonly<Record<string, CallPlan>>, body: (world: Concurrent) => Promise<void>): Promise<void> {
+async function withConcurrent(
+  names: readonly string[],
+  plans: Readonly<Record<string, CallPlan>>,
+  body: (world: Concurrent) => Promise<void>,
+  hold?: Hold,
+): Promise<void> {
   const main = mainForStops({ fallback: mainForAsks() });
   const exec = perCallExec(names, plans);
   const executor = stopExecutor();
   const telemetry = observedTelemetry();
-  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry });
+  const pivot = await startPivot({ main, exec, executor: executor.extension, telemetry, ...(hold ? { testHooks: hooksOf(hold) } : {}) });
   try {
     await body({ pivot, main, exec, executor, telemetry });
   } finally {
+    hold?.release();
     for (const name of names) exec.open(name);
     await pivot.stop();
   }
@@ -60,12 +70,11 @@ test("CS1: stop resumed B among A, B, C: A and C complete once each, unaffected;
     await Promise.all(["A", "B", "C"].map((name) => exec.whenCall(name, 0)));
 
     exec.release("B", 0);
-    exec.release("B", 1);
     await telemetry.waitFor(periodsSettled(pivot, b.ticketId, 1), "B's first period to seal");
     await telemetry.waitFor(async () => textsIn(pivot.messenger, b.thread).includes(resultOf("B")), "B's result posted");
     const more = await post(pivot, b.thread, "quick do B more");
     assert.equal((await pivot.core.deliver(deliverInput(b.ticketId, more))).result, "resumed");
-    await exec.whenCall("B", 2);
+    await exec.whenCall("B", 1);
     await withTimeout(pivot.probe.mainIdle(), "Main to settle");
 
     await post(pivot, b.thread, `STOP:${b.ticketId}`);
@@ -77,13 +86,13 @@ test("CS1: stop resumed B among A, B, C: A and C complete once each, unaffected;
 
     exec.open("A");
     exec.open("C");
-    await completed(world, a.ticketId);
-    await completed(world, c.ticketId);
+    await telemetry.waitFor(periodsSettled(pivot, a.ticketId, 1), "A's period to seal");
+    await telemetry.waitFor(periodsSettled(pivot, c.ticketId, 1), "C's period to seal");
     for (const ask of [a, c]) await telemetry.waitFor(async () => textsIn(pivot.messenger, ask.thread).includes(resultOf(ask.name)), `${ask.name}'s result posted`);
     await withTimeout(pivot.probe.mainIdle(), "Main to settle");
     for (const ask of [a, c]) {
       assert.equal(countIn(textsIn(pivot.messenger, ask.thread), resultOf(ask.name)), 1, `${ask.name}: one RESULT`);
-      assert.equal(exec.callsOf(ask.name), 2, `${ask.name}: its model calls are untouched`);
+      assert.equal(exec.callsOf(ask.name), 1, `${ask.name}: no model call after its ready Report`);
     }
     assert.equal(textsIn(pivot.messenger, b.thread).length, bPosts, "B's thread got nothing after the stop");
     assert.equal((await viewOf(pivot, b.ticketId)).stage, "stopped");
@@ -135,6 +144,7 @@ test("CS3: stop three Tickets at once, each twice: three stopped, three already 
 });
 
 test("CS4: stop B while C is Blocked and A is settling: A completes, C stays blocked and answerable", TEST_OPTIONS, async () => {
+  const seal = holdAt("settle.before-seal");
   const plans = {
     C: ((last) => (last.role === "toolResult" ? say("finished") : rep({ state: "blocked", text: "need input", question: "which one?" }))) as CallPlan,
   };
@@ -146,19 +156,19 @@ test("CS4: stop B while C is Blocked and A is settling: A completes, C stays blo
     exec.release("C", 1);
     exec.release("A", 0);
     await waitStatus(pivot, telemetry, c.ticketId, "blocked");
+    await withTimeout(seal.reached, "A to settle before sealing");
     await latestReportIs(world, a.ticketId, "ready");
-    await exec.whenCall("A", 1);
 
     assert.equal((await pivot.core.stop({ ticketId: b.ticketId })).result, "stopped");
-    assert.equal(await pivot.probe.sealed(a.ticketId), false, "A's run is still settling");
-    exec.release("A", 1);
+    assert.equal(await pivot.probe.sealed(a.ticketId), false, "A's Ticket period is still settling");
+    seal.release();
     await telemetry.waitFor(periodsSettled(pivot, a.ticketId, 1), "A to complete and seal");
     assert.equal((await viewOf(pivot, a.ticketId)).stage, "completed");
     const view = await viewOf(pivot, c.ticketId);
     assert.equal(view.status, "blocked");
     assert.equal(view.questions.length, 1, "C's question is still open to answer");
     assert.equal((await viewOf(pivot, b.ticketId)).stage, "stopped");
-  });
+  }, seal);
 });
 
 test("CS5: stop B and retry C at the same time: both done, numbers and states independent", TEST_OPTIONS, async () => {
@@ -184,18 +194,11 @@ test("CS5: stop B and retry C at the same time: both done, numbers and states in
   });
 });
 
-// KS9 (e2e: stop-two, stop.after-intent-commit#1, one Ticket sealed before the crash and stopped mid-run): the
-// process dies right after the intent commit of a stop while a second Ticket's Executor model call is in flight.
-// `rt.lock(ticketId, ...)` scopes `stop`'s intent commit to the targeted Ticket (`src/stop.ts`), so the crash and
-// its recovery must not touch the untouched neighbour: it stays completed, sealed, its result posted once, no
-// extra `extension.start`, no extra post in its own thread.
-test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour completes once, sealed, result posted once, no cross effect", TEST_OPTIONS, async () => {
+test("KS9: a stop crashes mid-run, and its completed neighbour stays sealed with one result and no new start", TEST_OPTIONS, async () => {
   const hold = deferred();
   const crash = crashAt("stop.after-intent-commit", 1);
   const main = mainForFollowUps();
-  // Each completed Assignment takes two model calls (brief -> report tool call; toolResult -> "finished"): the
-  // neighbour's full first period is calls 0 and 1, so the stopped Ticket's own first call is call 2, held here.
-  const exec = gatedExec({ from: { index: 2, until: hold.promise } });
+  const exec = gatedExec({ from: { index: 1, until: hold.promise } });
   const executor = stopExecutor();
   const base = new MemoryStorage();
   const platform = createFakeMessenger();
@@ -204,9 +207,10 @@ test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour com
 
   const neighbour = await newTicket(first, () => exec.whenCalls(1));
   await telemetry.waitFor(periodsSettled(first, neighbour.ticketId, 1), "the neighbour's period to seal and complete");
-  const neighbourPostsBefore = first.messenger.posts(neighbour.startThread).map((post) => post.text);
+  await telemetry.waitEnded("pivot.outbox.send", 1);
+  assertExactPosts({ pivot: first, messenger: platform }, neighbour.startThread, [RESULT1]);
 
-  const stopped = await newTicket(first, () => exec.whenCalls(3));
+  const stopped = await newTicket(first, () => exec.whenCalls(2));
   void first.core.stop({ ticketId: stopped.ticketId }).catch(() => undefined);
   await fell(first, crash);
 
@@ -246,8 +250,8 @@ test("KS9: a stop crashed while a neighbour Ticket is mid-run: the neighbour com
     // never touches it.
     assert.equal((await recovered.pivot.core.read({ kind: "ticket", ticketId: neighbour.ticketId }))?.stage, "completed", "the neighbour stays completed");
     assert.equal(executor.starts.filter((assignment) => assignment.ticketId === neighbour.ticketId).length, 1, "the neighbour was started once, never again");
-    assert.deepEqual(recovered.pivot.messenger.posts(neighbour.startThread).map((post) => post.text), neighbourPostsBefore, "the neighbour's thread got nothing across the crash");
-    homeChannelEmpty(recovered.pivot.messenger);
+    assert.equal(await recovered.pivot.probe.sealed(neighbour.ticketId), true, "the neighbour stays sealed");
+    assertExactPosts(recovered, neighbour.startThread, [RESULT1]);
     assertMainNoDuplicates(main);
 
     recovered = await assertQuietStopReopen(recovered);

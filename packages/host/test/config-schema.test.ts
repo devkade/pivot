@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compile } from "@earendil-works/pi-schema";
+import fc from "fast-check";
+import { ConfigError } from "../src/config-error.ts";
 import { configJsonSchema } from "../src/config-schema.ts";
 import { loadPivotConfig, rootSchema } from "../src/config.ts";
 
@@ -97,17 +99,14 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.operator = { enabled: false }))), false);
   });
 
-  it("accepts prompts.projects as a list of strings and rejects a malformed one", () => {
+  it("has no prompts or instructions key: a ticket names its repository as a workspace instead", () => {
     const mutate = (change: (copy: Record<string, any>) => void): unknown => {
       const copy = structuredClone(sample);
       change(copy);
       return copy;
     };
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: ["/a/repo"] }))), true);
-    assert.equal(validate.check(mutate((c) => (c.prompts = {}))), true);
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [1] }))), false);
-    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: [], extra: 1 }))), false);
-    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [] }))), false, "the old name is no longer a key");
+    assert.equal(validate.check(mutate((c) => (c.prompts = { projects: ["/a/repo"] }))), false);
+    assert.equal(validate.check(mutate((c) => (c.instructions = { projects: [] }))), false);
   });
 
   it("accepts a timeZone string and rejects a non-string or an unknown key beside it", () => {
@@ -120,6 +119,39 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(sample), true, "omitting it stays valid: the default is UTC");
     assert.equal(validate.check(zone((c) => (c.timeZone = 9))), false);
     assert.equal(validate.check(zone((c) => (c.timeZone = ""))), false);
+  });
+
+  it("edd17cd1: editor and loader agree on generated main and home settings", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pivot-schema-property-"));
+    const path = join(dir, "config.json");
+    try {
+      const main = fc.record({
+        codemode: fc.record({ enabled: fc.boolean(), inlineBudget: fc.nat({ max: 10000 }) }, { requiredKeys: [] }),
+        loopRounds: fc.nat({ max: 10000 }),
+      }, { requiredKeys: [] });
+      const home = fc.record({ channel: fc.string({ minLength: 1 }) }, { requiredKeys: [] });
+      const badMain = fc.oneof(
+        fc.integer({ max: -1 }).map((inlineBudget) => ({ codemode: { inlineBudget } })),
+        fc.string().map((enabled) => ({ codemode: { enabled } })),
+      );
+      const badHome = fc.oneof(fc.constant(""), fc.integer(), fc.boolean()).map((channel) => ({ channel }));
+      await fc.assert(
+        fc.asyncProperty(main, home, fc.option(badMain, { nil: undefined }), fc.option(badHome, { nil: undefined }), async (mainValue, homeValue, invalidMain, invalidHome) => {
+          const candidate = { ...sample, main: invalidMain ?? mainValue, home: invalidHome ?? homeValue };
+          await writeFile(path, JSON.stringify(candidate));
+          const loaderAccepts = await loadPivotConfig({ path }).then(() => true, (error: unknown) => {
+            assert.ok(error instanceof ConfigError);
+            assert.equal(error.code, "invalid");
+            return false;
+          });
+          assert.equal(loaderAccepts, invalidMain === undefined && invalidHome === undefined);
+          assert.equal(validate.check(candidate), loaderAccepts);
+        }),
+        { seed: 170831, numRuns: 80 },
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("has the loader's root keys and required keys, so a file the loader accepts is not flagged by an editor", () => {

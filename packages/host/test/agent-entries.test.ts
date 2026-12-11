@@ -8,6 +8,7 @@ import { defineExtension, defineTool as defineDurableTool, createRegistry, secti
 import { obj } from "@earendil-works/pi-schema";
 import type { AgentAPI } from "@pivot/extension-api";
 import { builtinExecutorExtension, builtinExecutorPrompt, createBuiltinExecutor } from "@pivot/core";
+import { pivotExtension as discordExtension } from "@pivot/extension-messenger";
 import { agentBundles, DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "../src/agent-entries.ts";
 import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
@@ -18,11 +19,17 @@ import { loadPivotConfig } from "../src/config.ts";
 const BEFORE = {
   profile: ["pivot.core.builtin-executor"],
   tools: ["bash", "read", "write", "edit", "codemode"],
-  sections: ["codemode", "skills", "pivot-self-check"],
+  // The core's bundle later gained pi's preamble, tool snippets and tool guidelines ahead of its self-check.
+  sections: ["codemode", "skills", "preamble", "tools", "rules", "pivot-self-check"],
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
-  promptSha256: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
+  // reports (one table, no code).
+  // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
+  promptSha256: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
 };
+
+const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -110,13 +117,13 @@ async function executorBundle(path: string): Promise<{ profile: readonly string[
   };
 }
 
-test("off state: a settings file naming no agent entry gets the tools, sections and prompt it got before entries existed", async () => {
+test("the default entries give Main and the Executor the same tools, and keep the existing prompt", async () => {
   const bundle = await executorBundle(await deployment());
-  assert.deepEqual(bundle.tools, BEFORE.tools, "the same tools, in the same order");
+  assert.deepEqual(bundle.tools, DEFAULT_EXECUTOR_TOOLS);
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
-  // Main gets the coding tools and the skills entry now (agent-entries 02): the tools behave as they do in an Executor,
-  // and the skills section stays silent there until Main is given one of the tools that can open a skill.
-  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills"]);
+  // Main gets the same coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor
+  // unless its settings name another scope, so Main's prompt does not carry one line per skill on every request.
+  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode"]);
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
     bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
@@ -126,11 +133,42 @@ test("off state: a settings file naming no agent entry gets the tools, sections 
   assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile]);
 });
 
+test("the Discord entry contributes its history tool to Main through composition", async () => {
+  const path = await deployment({ discord: { package: "@pivot/extension-messenger", settings: { botId: "test-bot", guildId: "1", channelId: "100" } } });
+  const config = await loadPivotConfig({ path, importPackage: async () => ({ pivotExtension: discordExtension }) });
+  const composed = composeFromConfig({ config, agentDir: "/agent" });
+  const bundles = agentBundles(composed.agents);
+  const registry = createRegistry();
+  for (const agent of composed.agents.values()) registry.install(agent.durable);
+  for (const [names, expected] of [[bundles.main, true], [bundles.executor, false]] as const) {
+    const tools = registry.snapshot().tools().filter((entry) => names.includes(entry.extension.name)).map((entry) => entry.tool.name);
+    assert.equal(tools.includes("discord_read_history_discord"), expected);
+  }
+  assert.ok(composed.channels.has("discord"));
+  assert.ok(composed.triggers.has("discord"));
+});
+
+test("distinct Discord entries contribute their own history tools without blocking Main startup", async () => {
+  const path = await deployment({
+    north: { package: "@pivot/extension-messenger", settings: { botId: "north-bot", guildId: "1", channelId: "100" } },
+    south: { package: "@pivot/extension-messenger", settings: { botId: "south-bot", guildId: "2", channelId: "200" } },
+  });
+  const config = await loadPivotConfig({ path, importPackage: async () => ({ pivotExtension: discordExtension }) });
+  const composed = composeFromConfig({ config, agentDir: "/agent" });
+  const bundles = agentBundles(composed.agents);
+  const registry = createRegistry();
+  for (const agent of composed.agents.values()) registry.install(agent.durable);
+  const mainHistory = registry.snapshot().tools().filter((entry) => bundles.main.includes(entry.extension.name) && entry.tool.name.startsWith("discord_read_history_"));
+  assert.deepEqual(mainHistory.map((entry) => entry.tool.name), ["discord_read_history_north", "discord_read_history_south"]);
+  assert.deepEqual(mainHistory.map((entry) => entry.extension.name), ["pivot.discord.history.north", "pivot.discord.history.south"]);
+  assert.ok(!bundles.executor.some((name) => name.startsWith("pivot.discord.history.")));
+});
+
 test("enabled: false on one tool entry drops that tool alone", async () => {
-  const bundle = await executorBundle(await deployment({ "tool-bash": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
-  assert.deepEqual(bundle.tools, BEFORE.tools.filter((name) => name !== "bash"));
+  const bundle = await executorBundle(await deployment({ "tool-edit": { package: "@pivot/coding-tools", settings: {}, enabled: false } }));
+  assert.deepEqual(bundle.tools, BEFORE.tools.filter((tool) => tool !== "edit"));
   assert.deepEqual(bundle.sections, BEFORE.sections, "no prompt section moves with it");
-  assert.deepEqual(bundle.profile, ["pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile], "only bash went");
+  assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "codemode", "pivot.skills", ...BEFORE.profile], "only edit went");
 });
 
 // Issue 04's "done when", at the boundary the panel writes to: the scope the page sets is what each role gets after the
@@ -143,6 +181,15 @@ test("scope executor on the codemode entry: Main no longer holds codemode, the E
   assert.ok(mainOnly.main.includes("pivot.tool.bash") && !mainOnly.tools.includes("bash"), "and main keeps a tool to Main alone");
 });
 
+test("scope both on the skills entry gives Main the skills list again, and the Executor keeps it", async () => {
+  const both = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { scope: "both" } } }));
+  assert.ok(both.main.includes("pivot.skills"), `Main's bundle is ${both.main.join(", ")}`);
+  assert.ok(both.sections.includes("skills"), "the Executor keeps the section");
+  const unset = await executorBundle(await deployment({ skills: { package: "@pivot/agent-skills", settings: { include: ["*"] } } }));
+  assert.ok(!unset.main.includes("pivot.skills"), "a configured entry naming no scope serves the Executor alone");
+  assert.ok(unset.sections.includes("skills"));
+});
+
 test("a coding tool's entry id names its tool, and the scope it differs in is the only setting the default carries", () => {
   // `@pivot/coding-tools` is the one package serving several tools (agent-entries 02); an entry's id names its tool,
   // and this is where that is kept.
@@ -150,7 +197,7 @@ test("a coding tool's entry id names its tool, and the scope it differs in is th
     if (entry.package !== "@pivot/coding-tools") continue;
     const tool = entryId.replace(/^tool-/, "");
     assert.ok(entryId.startsWith("tool-"), `${entryId} is a coding-tool entry and must be named tool-<tool>`);
-    assert.deepEqual(entry.settings, { scope: "both" }, `${entryId} carries only what differs from the package's default`);
+    assert.deepEqual(entry.settings, { scope: "both" });
     assert.ok(["bash", "read", "write", "edit", "codemode"].includes(tool), `${entryId} names a tool the package serves`);
   }
 });

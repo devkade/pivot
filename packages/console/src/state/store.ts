@@ -2,42 +2,81 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
-import type { Access, Agent, Caret, ConversationState, HealthRow, OpenPicker, ScrollPosition, Ticket, TicketRead, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
+import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 /** The views a person can open, and the one key each is stored under. */
 export const MAIN: View = Object.freeze({ kind: "main" });
 export const ALL: View = Object.freeze({ kind: "all" });
-export const viewKey = (view: View): string => (view.kind === "ticket" ? `ticket:${view.id}` : view.kind);
+export const JOBS: View = Object.freeze({ kind: "jobs" });
+export const NEW: View = Object.freeze({ kind: "new" });
+export const viewKey = (view: View): string =>
+  view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
 /** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
 export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "main") return MAIN;
   if (key === "all") return ALL;
-  return typeof key === "string" && key.startsWith("ticket:") && key.length > "ticket:".length ? { kind: "ticket", id: key.slice("ticket:".length) } : undefined;
+  if (key === "jobs") return JOBS;
+  if (key === "new") return NEW;
+  if (typeof key !== "string") return undefined;
+  if (key.startsWith("ticket:") && key.length > "ticket:".length) return { kind: "ticket", id: key.slice("ticket:".length) };
+  const report = /^report:(.+):(\d+)$/.exec(key);
+  return report === null ? undefined : { kind: "report", ticketId: report[1] ?? "", seq: Number(report[2]) };
 }
 export const sameView = (a: View | undefined, b: View | undefined): boolean => a !== undefined && b !== undefined && viewKey(a) === viewKey(b);
-/** The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. */
+/**
+ * The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no
+ * conversation; a Report's document reads Main's, where the core admitted it.
+ */
 export const conversationParam = (view: View): string => (view.kind === "ticket" ? view.id : "main");
 
 const FINISHED = new Set(["completed", "dropped", "stopped", "faulted", "failed"]);
 /** The Tickets the All view follows: everything not finished. */
 export const openTickets = (tickets: readonly Ticket[]): Ticket[] => tickets.filter((ticket) => !FINISHED.has(ticket.status));
 
+/** What the left sidebar lists (v29p): the Inbox's bands, or every Ticket. */
+export type LeftView = "inbox" | "tickets";
+
+/** What the right sidebar shows (v29p): Main's conversation, or the job list. */
+export type RightView = "main" | "jobs";
+
+/** The phone's drawer over the open view: the left sidebar, Main's, or none. */
+export type Drawer = "left" | "right" | undefined;
+
 /** What the person chose on an earlier visit, read from storage by the caller. */
 export interface SavedChoices {
-  readonly tabs?: readonly View[];
-  readonly panelOpen?: boolean;
-  readonly panelTab?: string;
+  readonly tabs?: readonly Tab[];
+  readonly theme?: Theme;
   readonly finishedOpen?: boolean;
+  /** Whether the Inbox's 처리됨 band shows what it holds. */
+  readonly handledOpen?: boolean;
+  readonly inboxGroupsCollapsed?: boolean;
   readonly mainHidden?: boolean;
+  readonly leftLayout?: import("./left-layout.ts").LeftLayout;
+  readonly leftView?: LeftView;
+  readonly rightView?: RightView;
   readonly sidebarHidden?: boolean;
-  readonly sidebarSide?: string;
+  readonly sidebarWidth?: number;
+  readonly mainWidth?: number;
+}
+
+/** The accepted Report an Inbox row asked Main to show: its place in the Ticket's count, and the time its mark names. */
+export interface ReportRef {
+  readonly ticketId: string;
+  readonly receivedAt: number;
+  /** The accepted Report's place in the Ticket's count, the only thing that names its card; absent on a record from before it. */
+  readonly seq?: number;
 }
 
 export interface State {
   // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
   view: View;
-  // The views open as body tabs on the desktop, in their order; Main is never one. Kept between visits.
-  tabs: readonly View[];
+  // The views open as body tabs on the desktop, in their order. Main is one only when a person opens it in the centre
+  // (v29p's linked Main tab); it lives in its own sidebar either way. Kept between visits, pinned tabs first.
+  tabs: readonly Tab[];
+  // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
+  // a fresh open has no job tab.
+  jobsReturnTo: View | undefined;
   tickets: readonly Ticket[];
   // Whether the latest read of the list failed, and when the list shown was read: a failed read keeps the list.
   ticketsRead: { failed: boolean; readAt: number | undefined };
@@ -55,6 +94,8 @@ export interface State {
   // Per conversation, keyed by viewKey: where the composer sends (`"ticket"` or `"main"`), whether a send is in flight,
   // the last error, and the { settings, catalogue } GET /api/agents returned.
   targets: Map<string, "ticket" | "main">;
+  answerTargets: Map<string, string | null>;
+  answerChoices: Map<string, { readonly key: string; readonly label: string }>;
   sending: Set<string>;
   errors: Map<string, string>;
   agents: Map<string, Agent>;
@@ -71,35 +112,103 @@ export interface State {
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
   access: Access | undefined;
-  // The panel of Jobs, Models and Extensions.
-  panelOpen: boolean;
-  panelTab: string | undefined;
+  // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
+  // check, where the header draws no chip at all).
+  update: UpdateInfo | undefined;
+  // The full-page settings (Models and Extensions), over the view that stays exactly as it was. Not kept.
+  settingsOpen: boolean;
   finishedOpen: boolean;
+  // Whether the Inbox's 처리됨 band is unfolded: what was handled is looked back through, never worked again, so it opens
+  // folded, as the Ticket list's 종료 does. Kept between visits.
+  handledOpen: boolean;
+  inboxGroupsCollapsed: boolean;
+  inboxGroupOpen: Map<string, boolean>;
+  readProgressTabs: Set<string>;
   // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
   finishedPages: number;
-  // The desktop frame: Main's sidebar hidden, Main enlarged over the body, the primary sidebar collapsed, and the side
-  // the primary sidebar sits on (Main sits on the other). The phone has no sidebars and ignores them.
+  // The page's appearance: follow the system, or hold light or dark. Kept between visits.
+  theme: Theme;
+  // The desktop frame (v29p): Main's sidebar hidden, Main's sidebar widened (넓게), the left sidebar collapsed, and what
+  // the left sidebar lists. The phone shows both sidebars as drawers and ignores the first three.
   mainHidden: boolean;
   mainWide: boolean;
-  // The phone: whether the list of conversations lies over the open one. Not kept: opening anything clears it.
-  phoneList: boolean;
+  // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
+  leftLayout: import("./left-layout.ts").LeftLayout;
+  leftView: LeftView;
+  // What the right sidebar shows: Main's conversation or the job list, the two tabs its first row switches. Kept.
+  rightView: RightView;
+  // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
+  // durable there, not here, so the phone and the desktop read one list.
+  inbox: InboxMarks;
+  // Whether the latest read of the marks failed, and when the marks shown were read: a failed read keeps them.
+  inboxRead: { failed: boolean; readAt: number | undefined };
+  // The Report a person showed in Main and has not answered yet: a message to Main from there about it counts as the
+  // reply that handles it. Cleared by the send, by another Report, and by opening another view.
+  replyTarget: { readonly ticketId: string; readonly report: InboxReportRef } | undefined;
+  // The accepted Report shown in Main: the conversation reads Main back to that card, scrolls it into view, marks it
+  // read once drawn, and clears this. Only `seq` names the card; a row from before the count opens Main and stops.
+  reportFocus: ReportRef | undefined;
+  // Where the page stands in its own run of visits (the browser history entries this page pushed): the location bar's
+  // back and forward are live only while there is a visit of this page to go to.
+  visit: { at: number; last: number };
+  // The view the Inbox last had open, so its workspace can return to it after Main. Not saved: a reload falls back to
+  // the last tab.
+  inboxView: View | undefined;
+  // The phone: the drawer laid over the open view, the left one (the Inbox and the Tickets) or the right one (Main).
+  // Not kept: opening anything closes it.
+  drawer: Drawer;
+  // What the mounted shell actually shows of the Inbox list: the left sidebar on its Inbox, or the phone's left drawer.
+  // Reported by the shell, read by the palette's list label.
+  inboxListShown: boolean;
   sidebarHidden: boolean;
-  sidebarSide: "left" | "right";
+  // How wide each adjustable desktop column is, in px: the left sidebar and Main. Kept between visits; the shell fits
+  // them to the window (widths.ts), so a saved width never squeezes the body away. Main's is `undefined` until a person
+  // drags its boundary: then it is the body's own width (widths.ts, `bodyWidthMain`).
+  sidebarWidth: number;
+  mainWidth: number | undefined;
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
+  // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
+  paletteOpen: boolean;
+  // The new-Workspace dialog. UI only: nothing it shows can be created yet.
+  workspaceOpen: boolean;
   // The shortcuts sheet (Cmd+Shift+/), over whichever shell is mounted.
   sheetOpen: boolean;
-  // What the last action did, said on the page's one status line.
+  // The picture viewer (#392, #414), over whichever shell is mounted: the page behind it is inert and hears no shortcuts.
+  pictureOpen: boolean;
+  // What the last local action did, or how the connection changed: said on the page's one status line, which fades as
+  // a toast. A finished answer never goes here: Main's answers are said in the live region without a popup and counted
+  // on Main's own entries (`mainNews`, `mainUnread`).
   status: string;
+  // Main's newest finished answer, for the page's live region, with the moment it came (a new one re-announces). Empty
+  // until Main has said something; never drawn as a toast.
+  mainNews: { readonly text: string; readonly at: number } | undefined;
+  // How many of Main's answers came while Main was out of sight (`mainInSight`): Main's entries in the left sidebar and
+  // on the phone's tab bar count them, and opening or looking at Main clears them.
+  mainUnread: number;
+  // Whether the mounted shell has Main in sight: the desktop's Main column, the phone's right drawer. Reported by the
+  // shell, because only it knows what it draws.
+  mainShown: boolean;
+  // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
+  echoes: Map<string, readonly Echo[]>;
+  // How many follow-up requests this page sent Main from a Report's document; Main's head counts them (v29p). Not kept.
+  followUps: number;
 }
+
+/**
+ * Whether Main is in sight on the page: the shell reported its own Main (the desktop's column, the phone's right drawer),
+ * or the centre shows Main's own tab. What is in sight needs no count: its answers appear in it as they come.
+ */
+export const mainInSight = (state: State): boolean => state.mainShown || (state.view.kind === "main" && state.tabs.some((tab) => tab.kind === "main"));
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
 export function initialState(saved: SavedChoices = {}): State {
   return {
     view: MAIN,
     tabs: saved.tabs ?? [],
+    jobsReturnTo: undefined,
     tickets: [],
     ticketsRead: { failed: false, readAt: undefined },
     conversations: new Map(),
@@ -110,6 +219,8 @@ export function initialState(saved: SavedChoices = {}): State {
     connDetail: undefined,
     lastEventAt: undefined,
     targets: new Map(),
+    answerTargets: new Map(),
+    answerChoices: new Map(),
     sending: new Set(),
     errors: new Map(),
     agents: new Map(),
@@ -119,30 +230,57 @@ export function initialState(saved: SavedChoices = {}): State {
     caret: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
-    panelOpen: saved.panelOpen === true,
-    panelTab: saved.panelTab,
+    update: undefined,
+    settingsOpen: false,
     finishedOpen: saved.finishedOpen === true,
+    handledOpen: saved.handledOpen === true,
+    inboxGroupsCollapsed: saved.inboxGroupsCollapsed === true,
+    inboxGroupOpen: new Map(),
+    readProgressTabs: new Set(),
     finished: { total: 0, more: false },
     finishedPages: 1,
+    theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
     mainHidden: saved.mainHidden === true,
     mainWide: false,
-    phoneList: false,
+    leftLayout: saved.leftLayout ?? { mode: "tabs", top: "inbox", ratio: 0.5 },
+    leftView: saved.leftView === "tickets" ? "tickets" : "inbox",
+    rightView: saved.rightView === "jobs" ? "jobs" : "main",
+    inbox: { marks: {}, asOf: 0 },
+    inboxRead: { failed: false, readAt: undefined },
+    replyTarget: undefined,
+    reportFocus: undefined,
+    visit: { at: 0, last: 0 },
+    inboxView: undefined,
+    drawer: undefined,
+    inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
-    sidebarSide: saved.sidebarSide === "right" ? "right" : "left",
+    sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
+    mainWidth: saved.mainWidth === undefined ? undefined : clampWidth("main", saved.mainWidth),
     query: "",
+    paletteOpen: false,
+    workspaceOpen: false,
     sheetOpen: false,
+    pictureOpen: false,
     status: "",
+    mainNews: undefined,
+    mainUnread: 0,
+    mainShown: true,
+    echoes: new Map(),
+    followUps: 0,
   };
 }
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
- * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `panel`, `sidebar`, `frame`, `query`, `sheet`, `status`.
+ * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
+ * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * `inbox`, `jobs` (the job list is asked for), `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
+ * `echo` (viewKey), `follow-ups`.
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access"
-  | "agent" | "composer" | "sent" | "picker" | "panel" | "sidebar" | "frame" | "query" | "sheet" | "status";
+  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
+  | "follow-ups";
 
 export interface Store {
   readonly state: State;

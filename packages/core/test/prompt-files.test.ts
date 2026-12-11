@@ -22,19 +22,40 @@ const PINNED = {
   // read_tickets: find_tickets and read_ticket merged into one tool; the status bullet adds that a quiet ticket's activity,
   // not the age of its last report, says whether anything is still running.
   // 14: the core no longer posts a start notice; after create_ticket Main says one short line in the new thread itself.
-  main: "87c8124eed936b080cc4e78157060e08b6439d028761e8e277e6b06a39520527",
-  executor: "67e307ba6f520a915b101d52185e4b04251d8ec9a495ad78982861fe01dbd0d2",
+  // 15: four bullets after the "several separate pieces" one say what that sentence left out: a deliverable is one
+  // mergeable change and one pull request, independence is no shared result and no shared file, a chain or a stack is
+  // one Ticket, a dependent waits for a merge rather than a ready report (and the ready report tells the person what it
+  // unblocks, so the wait can end), and a request too large becomes one plan Ticket whose report is a table. The
+  // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
+  // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
+  // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
+  // The combined MAIN_PROMPT measures 10085 characters; both branches' appended guidance is retained.
+  main: "22f10b2e7a1379784c9755128f801e583626aa7d25dbd6dc90998ce60c64f00c",
+  // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
+  // Main's text names rather than a tool.
+  // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
+  executor: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
+  // pi-coding-agent 1.7.0's preamble (in Pivot's name), tool snippets and tool guidelines, measured against the line alone
+  // on 15 live Tickets each (PR 316); then a read rule that names cat, head, tail and sed -n, measured the same way; then a
+  // preamble per role, Main's and the Executor's, once Main got the same sections; then one bash rule for both roles, that
+  // a command outliving its call comes back as a message (never poll); then a second bash rule, that a search uses rg and
+  // ast-grep. Both bash rules are measured together, since they render as one block.
+  codingTools: "2ce153b6c38b5e1209ede6c232b1efc1358f5cda5fcaeff5943ee38002adb577",
   executorDescription: "3e28a2f9f58a51ef995f324d2276444657d0c772dc7a927d38e85fec3347fb20",
 };
 
 const TOOL_PINS: Record<string, string> = {
   // The title is the person's language; the id's English words come from a translated `slug` Main passes.
   // 14: creating a ticket posts nothing in its thread; Main's own reply there is what the person sees.
-  create_ticket: "60f7f95429893ec779e73485fbf59e23179d902cdd6d7da2a69b9aa650e15326",
+  // The workspace paragraph: Main names the repository from the request's evidence, asks once when it is ambiguous, and
+  // never carries the last one over.
+  // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
+  // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
+  create_ticket: "9d0ea8852a80fe80bec67896f41d6c61a71d6e4ca98f9bf1f44c84607e3970ed",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
@@ -42,16 +63,27 @@ const TOOL_PINS: Record<string, string> = {
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
-  report: "fe676965943f7484a88a1d57b99522071cfe83a69f126ad6cd20f58a3134ae2e",
+  // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
+  // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
+  // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
+  // 19: the prose no longer restates the field shapes the JSON Schema descriptions carry (picture kinds, part order,
+  // question kinds, next/free-text rules); it keeps the rules a schema cannot state (the working-folder path, the plan's
+  // table row, one picture, the summary). The tool falls from 20,277 to 19,244 characters, measured as its description
+  // plus the parts, picture and interview schemas (#443).
+  // 20: append concrete A2UI part-selection guidance, including code changes and the preview boundary.
+  // report.md grows from 1,545 to 3,086 bytes (+240 words); the existing prompt remains an exact prefix.
+  report: "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
-  progress: "de18bc0d17568b2682d153f87da8270f0aa92a98c68424fa2b7a7bfba2027416",
+  // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
+  progress: "21e28e72d92c8af64bb5dd801d842844f3bde7b2b3eb2a6efffb7fb51d32e59f",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
   assert.equal(sha(MAIN_PROMPT), PINNED.main);
   assert.equal(sha(builtinExecutorPrompt()), PINNED.executor);
   assert.equal(sha(SELF_CHECK_TEXT), PINNED.selfCheck);
+  assert.equal(sha(readPrompt("coding-tools.md")), PINNED.codingTools);
 });
 
 // The nudge of the self-check loop and the description Main chooses an Executor by are prompt text like the rest: in a file,
@@ -69,7 +101,7 @@ test("the self-check nudge, the continue and the built-in Executor's description
 test("every prompts/*.md file ends with one newline, has no carriage return and no trailing blank line", () => {
   const dir = new URL("../prompts/", import.meta.url);
   const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(names.sort(), ["cards.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
+  assert.deepEqual(names.sort(), ["cards.md", "coding-tools.md", "executor-description.md", "executor.md", "main.md", "self-check-continue.md", "self-check-nudge.md", "self-check.md"]);
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"), `${name} ends with exactly one newline`);
@@ -106,6 +138,8 @@ const CARD_PINS: Record<string, string> = {
   retryFault: "cabe350a092363a5f69e100390713a29ac796a0f4d5ed89d9e472f10a09a2672",
   retrySwitch: "bbb718665251c1772bd78d885d455b1cb08f62fb508ac9291b5ad1a333457712",
   retrySwitchNone: "0faa2f57b91cc453fb6d57893042662ded25383648b699de275ecfedc007d52a",
+  // A compaction folded the Ticket's first brief out of an Executor's context; a later Assignment brings it back.
+  briefAgain: "ede5cd1219e62f56c0b5aa19501d7427522299a7dece17587a220c293265ef36",
   // 11: executors-choice no longer mentions retry_ticket.
   executorsLine: "a153deba4a6425015e0894a82aeb31b5b6d6cb2876dba433d05b88c3f7ac3647",
   openQuestions: "94d263ab939f8d3351d38e17d5b7b35e5dc29ffdd7ada0aa2cbf3853eeac4a3b",
@@ -121,8 +155,11 @@ const CARD_PINS: Record<string, string> = {
   noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
+  // The line a Ticket with a workspace adds below its directory's, and the one that replaces it when the worktree fails.
+  workspace: "0c76266fbc3733b55757b01efc9348a99ddb142043c1602e55fe14bc07907e2c",
+  workspaceFailed: "addb94514629223e68d1d1e9e8908631cba3a236b64461624452d0d9b9e8fc74",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory.
-  workDir: "3b751af2575dc2252c8bf2e3c24bf915b7e645bfa20dd94079a281bee1b58463",
+  workDir: "5ce4c17ccbf0f6b4933e946dbac4ae4235e98376c788f758776a95860895526e",
   // #140: the steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts), and the input
   // queued after a run the loop touched ended owing a reply. Reviews: "nothing new" was false in general (now "no new
   // input"), and the steer no longer offers ending with no text, which lost an owed answer.
@@ -152,6 +189,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     retryFault: messages.retryFaultText(),
     retrySwitch: messages.retrySwitchText("do x", "it failed"),
     retrySwitchNone: messages.retrySwitchText("do x", undefined),
+    briefAgain: messages.briefAgainText("the original request", "fix it"),
     executorsLine: messages.executorsLine([{ id: "a", description: "first" }, { id: "b", description: "second" }], "b"),
     openQuestions: messages.openQuestionsLine(questions),
     resumeCompleted: messages.resumeText(trigger, "completed"),
@@ -164,6 +202,8 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
+    workspace: messages.workspaceText("/src/repo", "pivot/x-abc", "origin/dev"),
+    workspaceFailed: messages.workspaceFailedText("/src/repo", "fetch failed"),
     loopSteer: messages.loopSteerText(["read_tickets"], 3),
     loopStopped: messages.loopStoppedText(["p:thread"]),
     replyNudge: messages.replyNudgeText(["p:thread"]),
@@ -182,7 +222,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the nineteen sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 19);
+test("cards.md loads with the twenty-three sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 23);
   assert.throws(() => readSections("no-such-file.md"));
 });

@@ -4,7 +4,7 @@ This directory is the maintained source for what `verify-codebase` measures. Rea
 
 ## Baseline preconditions
 
-- This checkout has its own `npm ci` (see the skill's Launch).
+- This checkout has its own install (`pnpm install --frozen-lockfile`; see the skill's Launch).
 - `scripts/doctor.sh` exits 0. For a timing claim it also shows no load or other-test-run warning.
 - Keep the previous report directory if the run is meant to be compared.
 

@@ -1,5 +1,5 @@
 // A committed baseline that may only fall, shared by the guards that tolerate what predates them (check-tests,
-// check-size). The baseline maps a group and a key to the count the tree had when the guard landed; the current tree
+// import cycles). The baseline maps a group and a key to the count the tree had when the guard landed; the current tree
 // fails when any count rises above it, a new key included (its baseline is 0), and also when a count fell and the
 // baseline was not lowered with it, so the slack cannot be spent again later. `--update` writes the lower numbers; it
 // never raises one or adds a key. Raising a number is a hand edit to the baseline file, reviewed with its reason.
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 export type Counts = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
 /** One key whose count differs from its baseline. */
-export interface Change {
+interface Change {
   readonly group: string;
   readonly key: string;
   readonly was: number;
@@ -60,7 +60,7 @@ export function writeBaseline(path: string, counts: Counts): void {
 }
 
 /** What a guard's command line reports: the growth and slack against its baseline, and its exit code. */
-export interface RatchetRun {
+interface RatchetRun {
   readonly grown: readonly Change[];
   // With `update`, the slack the run removed from the file.
   readonly slack: readonly Change[];

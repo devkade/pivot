@@ -18,7 +18,7 @@ export type PivotEvent =
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */
-  | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly startThread: ThreadKey }
+  | { readonly kind: "ticket-opened"; readonly ticketId: string; readonly number: number; readonly startThread: ThreadKey }
   /**
    * The Start Thread remained silent past the opening deadline. The core attempted its held fallback; the Receipt
    * event separately records whether that send reached the Channel.
@@ -53,4 +53,28 @@ export type PivotEvent =
    */
   | { readonly kind: "reply-nudged"; readonly threadKeys: readonly string[] }
   /** The run that nudge started also ended without `reply`: the person in these threads got no answer. */
-  | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] };
+  | { readonly kind: "answer-not-sent"; readonly threadKeys: readonly string[] }
+  /**
+   * Durable started compacting a conversation, whatever asked for it: `manual` (a person, through `Core.compact`),
+   * `threshold` (the context passed the compaction threshold) or `overflow` (the provider refused the context).
+   * `entries`: how many entries the summary replaces. Best-effort: a compaction a recovery reruns is reported again.
+   */
+  | {
+      readonly kind: "compaction-started";
+      readonly conversation: "main" | "executor";
+      readonly conversationId: number;
+      readonly reason: "manual" | "threshold" | "overflow";
+      readonly entries: number;
+    }
+  /**
+   * A compaction a person asked for (`Core.compact`): `requested` once it is recorded, then how it ended. `conversation`
+   * is "main" or the Ticket's id; token counts are estimates of the model context.
+   */
+  | {
+      readonly kind: "compaction";
+      readonly conversation: string;
+      readonly requestId: string;
+      readonly state: "requested" | "compacted" | "nothing" | "failed" | "aborted";
+      readonly tokensBefore: number;
+      readonly tokensAfter?: number;
+    };

@@ -1,4 +1,4 @@
-// A TypeScript tokenizer for the source guards (check-tests, check-size). The installed TypeScript 7 ships no stable
+// A TypeScript tokenizer for the source guards (check-tests). The installed TypeScript 7 ships no stable
 // JavaScript parser API, so the guards read tokens and brackets instead of a syntax tree: enough to find calls,
 // declarations and function bodies, with comments dropped and every string, template and regex kept whole.
 

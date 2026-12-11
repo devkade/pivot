@@ -1,8 +1,13 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Report } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
-import type { AttentionState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
+import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import type { Ended } from "./ticket-types.ts";
+import { checkReportPicture } from "./report-picture.ts";
+import { endedAs, type Ended } from "./ticket-types.ts";
+
+// The ending Report a state is, if it is one. Every other state leaves the period open.
+export const endingOf = (state: Report["state"]): EndingState | undefined => (state === "ready" || state === "dropped" || state === "failed" ? state : undefined);
 
 // The pure model of S5: open questions, the idle flag, and the person-visible status. Nothing here touches storage; the
 // callers (report, deliver, read, candidates) apply it inside their own commits.
@@ -26,7 +31,7 @@ function checkIds(name: string, ids: unknown): void {
 
 // The Report fields of S5 that need no state to judge (the open-question cap is checked by applyReport).
 export function checkReportFields(input: Report): void {
-  const ending = input.state === "ready" || input.state === "dropped";
+  const ending = endingOf(input.state) !== undefined;
   if (input.question !== undefined) {
     if (typeof input.question !== "string" || input.question.trim() === "") throw invalid("report: question must be a non-empty string");
     if (input.question.trim().length > QUESTION_MAX) throw invalid(`report: question is longer than ${QUESTION_MAX} characters`);
@@ -36,6 +41,9 @@ export function checkReportFields(input: Report): void {
   if (input.blocking === true && input.question === undefined && input.state !== "blocked") {
     throw invalid("report: blocking needs a question (or state blocked)");
   }
+  if (input.question !== undefined && input.interview !== undefined) throw invalid("report: send a question or an interview, never both");
+  if (input.interview !== undefined && ending) throw invalid(`report: a ${input.state} Report cannot carry an interview`);
+  if (input.picture !== undefined) checkReportPicture(input.picture);
   if (input.withdraw !== undefined) checkIds("withdraw", input.withdraw);
 }
 
@@ -51,6 +59,9 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
     (stored.note ?? false) === (input.note === true) &&
     stored.text === input.text &&
     stored.evidence === (input.evidence ?? null) &&
+    isDeepStrictEqual(stored.parts ?? null, input.parts ?? null) &&
+    isDeepStrictEqual(stored.interview ?? null, input.interview ?? null) &&
+    isDeepStrictEqual(stored.picture ?? null, input.picture ?? null) &&
     (stored.question ?? null) === questionOf(input) &&
     (stored.blocking ?? false) === (input.blocking === true) &&
     storedWithdraw.length === withdraw.length &&
@@ -58,9 +69,11 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
   );
 }
 
-interface ReportEffect {
-  // The item this Report opened (a question, or the text of a `blocked` Report that left nothing blocking).
+export interface ReportEffect {
+  // The first item this Report opened (its only one, unless it carried an interview).
   readonly opened?: QuestionState;
+  // Every item this Report opened: one for a plain question, one per interview question.
+  readonly openedQuestions: QuestionState[];
   // Ids of existing items this Report turned blocking.
   readonly escalated: string[];
   // Items the `withdraw` list closed (the ending rule's closures are not listed: the result is the news).
@@ -93,27 +106,64 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   }
 
   let changed = withdrawn.length > 0;
-  const ending = input.state === "ready" || input.state === "dropped";
+  const ending = endingOf(input.state) !== undefined;
   if (ending) {
     changed ||= work.open.length > 0;
     for (const item of [...work.open]) close(item, "withdrawn");
   }
 
-  let opened: QuestionState | undefined;
+  const opened: QuestionState[] = [];
   const escalated: string[] = [];
-  const text = questionOf(input);
-  if (text !== null && !ending) {
-    const blocking = input.blocking === true || input.state === "blocked";
+  // Opens one item, or escalates the open item with the same text. Both a plain question and each interview question go
+  // through it; only the interview may reopen a text that was already answered or withdrawn.
+  const open = (text: string, blocking: boolean, make: () => QuestionState, reopenClosed = false): void => {
     const known = work.open.find((item) => item.text === text);
     if (known) {
       if (blocking && !known.blocking) {
         known.blocking = true;
         escalated.push(known.id);
       }
-    } else if (!work.closed.some((item) => item.text === text)) {
-      opened = { id: `q${seq}`, text, blocking, seq, askedAt: now };
-      work.open.push(opened);
+      return;
     }
+    // A plain question is not re-asked after an answer; a new Interview may ask it again, as #5.6 says a changed
+    // question arrives as a new Report and a new Interview.
+    if (!reopenClosed && work.closed.some((item) => item.text === text)) return;
+    const item = make();
+    work.open.push(item);
+    opened.push(item);
+  };
+
+  const text = questionOf(input);
+  if (text !== null && !ending) {
+    const blocking = input.blocking === true || input.state === "blocked";
+    open(text, blocking, () => ({ id: `q${seq}`, text, blocking, seq, askedAt: now }));
+  }
+  if (input.interview !== undefined && !ending) {
+    input.interview.questions.forEach((question, index) => {
+      const questionText = question.text.trim();
+      const blocking = question.blocking === true || input.state === "blocked";
+      const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
+      open(questionText, blocking, () => ({
+        id: index === 0 ? `q${seq}` : `q${seq}.${index + 1}`,
+        text: questionText,
+        blocking,
+        seq,
+        askedAt: now,
+        kind,
+        ...(kind === "choice"
+          ? {
+              options: question.options?.map(({ key, label, result, recommended }) => ({
+                key,
+                label,
+                result,
+                ...(recommended === undefined ? {} : { recommended }),
+              })),
+            }
+          : {}),
+        ...(question.input === undefined ? {} : { input: question.input }),
+        interviewId: `interview:${input.ticketId}:${seq}`,
+      }), true);
+    });
   }
 
   if (input.state === "blocked") {
@@ -124,8 +174,9 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
       }
     }
     if (work.open.length === 0) {
-      opened = { id: `q${seq}`, text: input.text, blocking: true, seq, askedAt: now };
-      work.open.push(opened);
+      const item = { id: `q${seq}`, text: input.text, blocking: true, seq, askedAt: now };
+      work.open.push(item);
+      opened.push(item);
     }
   }
 
@@ -133,7 +184,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
 
   state.attention = work.open.length > 0 || work.closed.length > 0 || state.attention !== null ? work : null;
   state.idle = input.state === "idle";
-  return { ...(opened ? { opened } : {}), escalated, withdrawn, changed: changed || opened !== undefined || escalated.length > 0 };
+  return { ...(opened[0] === undefined ? {} : { opened: opened[0] }), openedQuestions: opened, escalated, withdrawn, changed: changed || opened.length > 0 || escalated.length > 0 };
 }
 
 // Moves the named open items to `closed` (by `answer`) and returns them. The caller validated the ids. Clears `idle`.
@@ -164,13 +215,13 @@ export const openQuestions = (state: TicketStateValue | null | undefined): Quest
 export const questionViews = (state: TicketStateValue | null | undefined): QuestionView[] =>
   [...openQuestions(state)]
     .sort((a, b) => a.seq - b.seq)
-    .map((item) => ({ id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt }));
+    .map((item) => ({ id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq }));
 
 // The stage table (section 1.2). `ended` is `endedOf(newest period's task)`: undefined while the task is open. `state` is
 // the open period's document; null or undefined before it exists, which counts as `working`.
 export function statusOf(ended: Ended | undefined, state: TicketStateValue | null | undefined): TicketStatus {
   if (ended !== undefined) return ended;
-  if (state?.result) return state.result.state === "dropped" ? "dropped" : "completed";
+  if (state?.result) return endedAs(state.result.state);
   const open = openQuestions(state);
   if (open.some((item) => item.blocking)) return "blocked";
   if (open.length > 0) return "attention";

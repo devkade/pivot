@@ -6,7 +6,8 @@ import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { CoreError, type ConversationEntry } from "../src/index.ts";
+import type { BlockEvent } from "@pivot/extension-api";
+import { CoreError, type ConversationEntry, type PartialAnswer } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, mainThatAnswersInText, observedTelemetry, parseTrigger, say, scripted, withPivot, withTimeout, workDirEnv } from "./kit.ts";
 
@@ -87,8 +88,17 @@ test("entries pages a conversation newest first and a Ticket's Executor conversa
       assert.ok(report.args?.includes(LONG), "args hold a 9000-character report whole");
       const mainReport = all.items.find((entry) => entry.kind === "report");
       assert.ok(mainReport?.text.includes(LONG), "Main's report entry holds the 9000-character text whole, not cut at 8000");
+      const ticketView = await core.read({ kind: "ticket", ticketId });
+      assert.deepEqual(
+        { state: mainReport?.report?.state, text: mainReport?.report?.text, evidence: mainReport?.report?.evidence, ticketId: mainReport?.report?.ticketId },
+        { state: "ready", text: LONG, evidence: "cat hello.txt printed hi", ticketId },
+        "the Report's own fields, apart from Main's relay lines",
+      );
+      assert.equal(mainReport?.report?.surface?.messages.length, 3, "the Report carries its A2UI surface");
+      assert.equal(mainReport?.report?.seq, ticketView?.latestReport?.seq, "the entry names the same accepted Report the Ticket view does");
+      assert.equal(mainReport?.report?.receivedAt, ticketView?.latestReport?.receivedAt, "both name when the core accepted the Report, not when Main placed or the period sealed it");
       assert.ok(executor.items.some((entry) => entry.kind === "trigger" && entry.text.includes("write hello.txt")), "the brief is the Executor's first input");
-      assert.ok(executor.items.some((entry) => entry.kind === "assistant" && entry.text === "finished"));
+      assert.ok(executor.items.some((entry) => entry.kind === "tool_result" && entry.tool === "report" && entry.callId === report.callId));
     });
   });
 });
@@ -175,6 +185,62 @@ test("watchEntries replays after an entry, then delivers new entries in order, a
   });
 });
 
+test("watchEntries sends the answer being written and clears it when the entry commits", OPTIONS, async () => {
+  // The faux streamer splits a text block into random 3-5 token chunks, at most 20 characters. An answer that fits
+  // in one chunk is added and committed in the same turn, so no watch value can ever carry it and this test would
+  // wait for a partial that never exists. Keep the answer longer than one chunk so a chunk has to wait for the next.
+  const answer = "a streamed answer that arrives in pieces and leaves the watch a gap";
+  const main = scripted(() => say(answer));
+  await withPivot({ main, messengerless: true, mainTokensPerSecond: 4, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    const partials: (PartialAnswer | undefined)[] = [];
+    const firstText = deferred();
+    const cleared = deferred();
+    let seen = false;
+    const watch = await core.watchEntries({ conversation: "main" }, () => {}, (partial) => {
+      partials.push(partial);
+      if (partial?.blocks.some((block) => block.kind === "text" && block.text.length > 0)) {
+        seen = true;
+        firstText.resolve();
+      } else if (seen && partial === undefined) cleared.resolve();
+    });
+    await core.receive(consoleTrigger("stream-1", "go"));
+    await withTimeout(firstText.promise, "the first partial text");
+    await probe.mainIdle();
+    await withTimeout(cleared.promise, "the partial answer to clear");
+    const shown = partials.filter((partial): partial is PartialAnswer => partial !== undefined);
+    const text = shown.at(-1)?.blocks.find((block) => block.kind === "text")?.text ?? "";
+    assert.ok(text.length > 0 && answer.startsWith(text), `a prefix of the answer arrived first: ${JSON.stringify(text)}`);
+    assert.equal(partials.at(-1), undefined, "the committed entry replaced the provisional answer");
+    await watch.stop();
+  });
+});
+
+test("watchEntries sends the answer being written as block events and ends the generation with its entry", OPTIONS, async () => {
+  const answer = "a streamed answer that arrives in pieces and leaves the watch a gap";
+  const main = scripted(() => say(answer));
+  await withPivot({ main, messengerless: true, mainTokensPerSecond: 4, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    const events: BlockEvent[] = [];
+    const firstText = deferred();
+    const ended = deferred();
+    const watch = await core.watchEntries({ conversation: "main" }, () => {}, undefined, (batch) => {
+      events.push(...batch);
+      if (batch.some((event) => event.type === "block.delta" && event.text.length > 0)) firstText.resolve();
+      if (batch.some((event) => event.type === "generation.end")) ended.resolve();
+    });
+    await core.receive(consoleTrigger("stream-blocks-1", "go"));
+    await withTimeout(firstText.promise, "the first block delta");
+    await probe.mainIdle();
+    await withTimeout(ended.promise, "the generation's end");
+    assert.ok(events.some((event) => event.type === "block.open" && event.kind === "text"), "a text block opens");
+    const text = events.flatMap((event) => (event.type === "block.delta" ? [event.text] : [])).join("");
+    assert.ok(answer.startsWith(text) && text.length > 0, `the deltas are a prefix of the answer: ${JSON.stringify(text)}`);
+    const ends = events.filter((event) => event.type === "generation.end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0]?.entryIds.length, 1, "the committed assistant entry replaces the provisional block");
+    await watch.stop();
+  });
+});
+
 test("an assistant turn renders its thinking, and a tool call pairs with its result by call id", OPTIONS, async () => {
   const huge = "b".repeat(6000);
   const main = scripted((_last, index) => {
@@ -224,7 +290,8 @@ test("an assistant entry names the model, the thinking level and the tokens it u
   await inTempDir(async (dir) => {
     const telemetry = observedTelemetry();
     const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
-    await withPivot({ main, exec: builtinExec(), builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
+    const exec = scripted(() => fauxAssistantMessage([fauxText("reporting now"), fauxToolCall("report", { state: "ready", text: RESULT })], { stopReason: "toolUse" }));
+    await withPivot({ main, exec, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, env: workDirEnv, telemetry, messengerless: true }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await telemetry.waitEnded("pivot.ticket");
       await probe.mainIdle();
@@ -243,7 +310,7 @@ test("an assistant entry names the model, the thinking level and the tokens it u
       assert.equal(items.find((entry) => entry.kind === "tool_call" && entry.tool === "create_ticket")!.usage, undefined, "a tool call carries no usage either");
 
       const executor = await core.entries({ conversation: { ticketId }, limit: 200 });
-      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "finished")!;
+      const said = executor.items.find((entry) => entry.kind === "assistant" && entry.text === "reporting now")!;
       assert.equal(said.model, "faux-exec/exec-1", "the Executor's own conversation names its model");
       assert.equal(said.thinkingLevel, "medium");
       assert.equal(typeof said.usage?.totalTokens, "number", "and reports its own tokens");

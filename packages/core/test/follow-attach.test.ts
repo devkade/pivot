@@ -30,10 +30,11 @@ test("AT1: a message that links a ticket is delivered and its thread attached; l
     await withTimeout(main.whenCalls(3), "Main to deliver the linked message");
     await telemetry.waitEnded("pivot.deliver");
 
-    assert.match(main.calls[1]!.text, /delivered; this thread now follows the ticket$/);
+    assert.match(main.calls[1]!.text, /follow-up recorded for delivery; this thread now follows the ticket$/);
     assert.deepEqual(await subscribers(pivot, OTHER), [ticketId]);
     assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.threads, [startThread, OTHER]);
     assert.deepEqual(await deliveredOf(pivot, link.triggerId), [ticketId]);
+    await withTimeout(executor.whenDelivered(1), "the linked message handoff");
     assert.equal(executor.deliveries.length, 1);
 
     const before = main.calls.length;

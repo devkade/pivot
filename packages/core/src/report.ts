@@ -1,29 +1,37 @@
-import type { TaskId } from "@earendil-works/pi-durable";
+import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
 import type { Report, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
-import { applyReport, checkReportFields, sameReport, statusOf } from "./attention.ts";
+import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, TicketThreadsDoc } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { answerHow, NOTE_MARK, titleOf } from "./messages.ts";
+import { answerHow, NOTE_MARK } from "./messages.ts";
+import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
+import { checkReportPicture } from "./report-picture.ts";
+import { checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
+import { checkProgressRate } from "./progress-rate.ts";
+import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
+import { shortTitle, shownIn } from "./ticket-names.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
+import { reportSeqOf, setReportSeq } from "./period.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
 
 type Committed = {
   readonly kind: "accepted" | "ignored";
   readonly stage: TicketStage;
-  readonly latch?: number;
+  // The period task an ending Report decides: its settle phase is woken with `TicketSettled` under this task's key.
+  readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-const endedStage = (state: "ready" | "dropped"): TicketStage => (state === "dropped" ? "dropped" : "completed");
+// An ended period reads `open` when it failed: the Ticket stays retryable.
+const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
 // A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
 // report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
@@ -43,7 +51,15 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
   checkReportFields(input);
   const evidence = input.evidence ?? null;
-  const ending = input.state === "ready" || input.state === "dropped" ? input.state : undefined;
+  const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
+  const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
+  // Trimmed text and a resolved choice/text kind: the attention reducer and the surface both read this value, never the
+  // model's raw input.
+  const interview = input.interview === undefined ? undefined : checkInterviewInput(input.interview);
+  const checked = interview === undefined ? input : { ...input, interview };
+  // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
+  const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
+  const ending = endingOf(input.state);
 
   await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
@@ -55,37 +71,76 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
     // A stop was decided: nothing new reaches the Main Session, and no RESULT is ever posted for this period.
     if (state.stopping === true) return { kind: "ignored", stage: "stopped" };
-    // The start phase has not committed, so the period has no latch yet and no Assignment of its own: this Report is a late
-    // one from an earlier Assignment. Recording a result now would leave the latch the start phase creates next without an abort.
+    // The start phase has not committed, so the period has no settle sleep yet and no Assignment of its own: this Report is
+    // a late one from an earlier Assignment. Recording a result now would leave the settle phase it sleeps into next
+    // waiting for a signal nobody sends.
     if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };
-    const latch = checkpoint.latch;
+    const settle = record.id as number;
     const recorded = state.result;
-    if (recorded !== null) {
-      const recordedState = recorded.state ?? "ready";
-      const repeats = recordedState === input.state && recorded.text === input.text && recorded.evidence === evidence;
-      if (ending === undefined || repeats) return { kind: "ignored", stage: endedStage(recordedState), latch };
-    }
+    if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
     const latest = state.latestReport;
-    if (recorded === null && sameReport(latest, input)) return { kind: "ignored", stage: "open" };
-
     const now = rt.now();
-    const seq = state.reportSeq + 1;
-    const effect = applyReport(state, input, seq, now);
-    state.reportSeq = seq;
+    const limited = input.state === "progress" && !input.question?.trim() && interview === undefined;
+    if (limited) await checkProgressRate(tx, input.ticketId, now);
+    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
+    // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
+    const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
+    // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
+    // the Executor wrote the parts, the core owns the layout and the Ticket facts. Only a Report with parts or an
+    // interview needs one: a plain Report draws from its own text, evidence and picture, so storing its surface would
+    // pay for a drawing nothing reads. Text and evidence are not capped by the Report contract, so a legacy Report
+    // whose surface cannot fit them is stored without one and draws as text. Explicit parts are the new write
+    // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
+    // Executor can shorten the content in the same call (design #4.5).
+    const lowered =
+      parts === undefined && interview === undefined
+        ? undefined
+        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, picture: normalized });
+    if (lowered === undefined && parts !== undefined) {
+      throw new CoreError("invalid_input", "report: parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
+    }
+    const surface = lowered === undefined ? undefined : surfaceJson(lowered);
+    const effect = applyReport(state, checked, seq, now);
+    await setReportSeq(tx, input.ticketId, seq);
+    // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
+    // keeps its id, so the Interview the page draws and the Inbox row name the same item.
+    const interviewSurface =
+      interview === undefined
+        ? undefined
+        : surfaceJson(
+            lowerInterviewSurface({
+              ticketId: input.ticketId,
+              seq,
+              interview,
+              questions: interview.questions.map((question) => {
+                const item = state.attention?.open.find((open) => open.text === question.text);
+                if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+                item.surfaceSeq = seq;
+                return { id: item.id, blocking: item.blocking };
+              }),
+            }),
+          );
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
+    if (limited) (await tx.doc(TicketRecordDoc, input.ticketId, null)).lastProgressReportAt = now;
     state.latestReport = {
       state: input.state,
       text: input.text,
       evidence,
       receivedAt: now,
+      seq,
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
+      ...(parts === undefined ? {} : { parts: parts as unknown as JsonObject }),
+      // No surface here: the page draws the Durable entry's copy, and nothing reads one from the Ticket's state. The
+      // parts and the interview stay because a repeat is recognised against them.
+      ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
+      ...(picture === undefined ? {} : { picture }),
       ...(input.heartbeat === true ? { heartbeat: true } : {}),
       ...(input.note === true ? { note: true } : {}),
     };
-    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now };
+    if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
     const startThread = inputOf(record).startThread;
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
@@ -100,8 +155,15 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const questionLines =
       ending === undefined
         ? [
-            ...[...(effect.opened ? [effect.opened] : []), ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
-              (item) => `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+            ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
+              (item) => [
+                `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
+                ...(item.options === undefined ? [] : [
+                  ...item.options.map((option) => `  ${option.key}: ${oneLine(option.label)} — ${oneLine(option.result)}`),
+                  "  선택 안함 (none of these)",
+                  "  Reply with 선택: <option or 선택 안함> / 추가 의견: <optional comment>. Free text is also accepted.",
+                ]),
+              ].join("\n"),
             ),
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
@@ -109,35 +171,79 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${displayIdOf(input.ticketId, slugOfTicket(inputOf(record)))}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
-        `title: ${titleOf(inputOf(record).brief)}`,
+        `title: ${shortTitle(inputOf(record).title, inputOf(record).brief)}`,
         threadsLine,
       ].join("\n"),
       requestId: `report:${input.ticketId}:${seq}`,
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: { ticketId: input.ticketId, state: input.state, text: input.text, evidence, seq, startThread, replyThreads },
+        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now }, effect, state),
       },
     });
-    const firstEnding = ending !== undefined && recorded === null;
     return {
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
-      latch: firstEnding ? latch : undefined,
+      settle: ending === undefined ? undefined : settle,
       attention: ending === undefined && effect.changed,
     };
   }, CTX);
 
-  if (committed.kind === "accepted" && input.state === "failed") rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
-  if (committed.kind === "accepted" && committed.latch !== undefined) await rt.failpoint("report.after-commit");
+  if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
-  if (committed.latch !== undefined) await rt.harness.abortTask(committed.latch as TaskId, CTX);
+  // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit, so a Report
+  // that recorded nothing sends nothing. A Report the commit ignored because the result was already recorded still sends
+  // it: the key holds one value, so a second delivery is a duplicate the period wakes on once.
+  if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
   return { result: committed.kind, stage: committed.stage };
+}
+
+// The Ticket's live state document is task-scoped and goes when the period ends; this entry is kept for ever, so it
+// carries what a later reader needs to tell how long a Ticket waited on a person: when the Report was accepted (the
+// entry's own timestamp is when Main's queue placed it, later while Main is busy), the question asked, whether it
+// blocks, which questions it opened, escalated or withdrew, and which stay open after it.
+function reportEntryData(
+  input: ReportInput,
+  fields: {
+    readonly evidence: string | null;
+    readonly picture: JsonObject | undefined;
+    readonly surface: JsonObject | undefined;
+    readonly interviewSurface: JsonObject | undefined;
+    readonly seq: number;
+    readonly startThread: string;
+    readonly replyThreads: string[];
+    readonly at: number;
+  },
+  effect: ReportEffect,
+  state: { readonly attention: TicketStateValue["attention"] },
+) {
+  return {
+    ticketId: input.ticketId,
+    state: input.state,
+    text: input.text,
+    evidence: fields.evidence,
+    seq: fields.seq,
+    startThread: fields.startThread,
+    replyThreads: fields.replyThreads,
+    at: fields.at,
+    ...(fields.surface === undefined ? {} : { surface: fields.surface }),
+    ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
+    ...(fields.picture === undefined ? {} : { picture: fields.picture }),
+    question: input.question?.trim() ?? null,
+    blocking: input.blocking === true,
+    ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),
+    ...(effect.openedQuestions.length < 2 ? {} : { openedQuestions: effect.openedQuestions.map((item) => item.id) }),
+    ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
+    ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
+    open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
+    ...(input.heartbeat === true ? { heartbeat: true } : {}),
+    ...(input.note === true ? { note: true } : {}),
+  };
 }
 
 // A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent

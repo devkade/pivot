@@ -46,7 +46,7 @@ function untilAborted(signal: AbortSignal | undefined, release: Promise<void>): 
   return Promise.race([aborted, release]);
 }
 
-export const VERBOSE_QUESTIONS = 8;
+const VERBOSE_QUESTIONS = 8;
 export const NEWS_NOTE = "the brief's premise changed: the config file is gone";
 
 // `working` and `stopped` Tickets hold their model call until the conversation is aborted or `release` settles;
@@ -241,7 +241,7 @@ export function sharedParts(): SharedParts {
   };
 }
 
-export interface ReadOptions {
+interface ReadOptions {
   readonly restartLimit?: number;
   readonly parts?: SharedParts;
   // The instance's display zone; absent: UTC, what every read-tool test parsed before.

@@ -1,10 +1,10 @@
 # Coding standard
 
-TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi, `AGENTS.md` and its `npm run check`), with every pi-specific rule removed. **[check]** marks a rule this repository's `npm run check` fails on today; the rest hold through review.
+TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi, `AGENTS.md` and its `npm run check`), with every pi-specific rule removed. **[check]** marks a rule this repository's `pnpm run check` fails on today; the rest hold through review.
 
 ## Format and lint
 
-- One linter for the whole repository: Biome, pinned, configured in `biome.jsonc`. `npm run lint` fails on errors and warnings (infos are shown and do not fail), and the pre-commit hook and CI run it. **[check]**
+- One linter for the whole repository: Biome, pinned, configured in `biome.jsonc`. `pnpm run lint` fails on errors and warnings (infos are shown and do not fail), and the pre-commit hook and CI run it. **[check]**
 - No formatter: the code is hand-formatted, and a whole-tree reformat would rewrite most files and collide with every open branch. Match the surrounding style.
 - A rule is turned off only in `biome.jsonc`, with its reason. The baseline lists there (files whose sites predate the gate) only shrink.
 - A lint suppression comment states its reason.
@@ -31,14 +31,14 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Top-level imports only: no `await import()` and no `import("pkg").Type`. Lazy loading of a heavy or optional module goes through one dedicated loader file (`x.lazy.ts`), not inline.
 - Every package a module imports is declared in its own package's dependencies.
 - Export only what another layer or app needs.
-- A name a canonical module exports (the extension API, the core API, the host's config and layout) is imported from it, never declared again elsewhere. **[check]** B17 in `npm run check:deps`; a copy another boundary rule forces is listed in `CANONICAL_COPIES` with its reason.
+- A name a canonical module exports (the extension API, the core API, the host's config and layout) is imported from it, never declared again elsewhere. **[check]** B17 in `pnpm run check:deps`; a copy another boundary rule forces is listed in `CANONICAL_COPIES` with its reason.
 
 ## Files and functions
 
 - One concept per file, named after it in kebab-case. No one-helper files and no grab-bag files. Split by concept, never by size.
 - The first line of a file is a comment saying what it is for. Order: imports, exported types, the public entry point, then its helpers in the order they are used. A constant sits right above its first user.
 - Every export has a one-line doc comment saying what it does or guarantees.
-- A function has one job. Going past about 40 lines needs a reason; one `switch` over a tagged union is fine. **[check]** `npm run check:size` fails a new function past 40 lines or a new file past 400, and a listed one that grows past its number in `scripts/check-size.baseline.json`. The reason to exceed is a hand edit to that number, stated in the commit; `--update` only lowers numbers. A listed function's key is its name path, and an inline callback's is the call it is passed to (`deliver.startSpan()`), so renaming one moves its number to the new key by hand in the same commit.
+- A function has one job; one `switch` over a tagged union is fine.
 - No boolean flag parameter that switches behaviour: write two functions or pass a tagged value.
 - Argument order: required arguments, then `context`, then optional arguments.
 - Inline a one-line helper with a single call site. Never write the same lines twice.
@@ -64,15 +64,15 @@ TypeScript conventions taken from the pi monorepo (github.com/earendil-works/pi,
 - Tests live in `test/` beside `src/`, one test file per source file and one `describe` per mechanism.
 - Default runs are hermetic: an empty environment, a temporary `HOME`, `TZ=UTC`, `LANG=C`, no credentials. A test that needs a real external service is skipped unless its credential is present (`describe.skipIf(!process.env.X_KEY)`).
 - Test behaviour through a scripted fake of the external edge (a fake provider, a local server on port 0) and the real code behind it. Mock only callback and UI seams.
-- A test asserts on something the code under test produced, and hands every fake it builds to that code. **[check]** `npm run check:tests` fails an assertion that compares only constants (`constant-assert`) and a fake no code under test receives (`unwired-fake`); the hits that predate it are counted in `scripts/check-tests.baseline.json`, and those counts only fall.
+- A test asserts on something the code under test produced, and hands every fake it builds to that code. **[check]** `pnpm run check:tests` fails an assertion that compares only constants (`constant-assert`) and a fake no code under test receives (`unwired-fake`); the hits that predate it are counted in `scripts/check-tests.baseline.json`, and those counts only fall.
 - A regression test carries its issue number in a comment and in its file name (`1234-short-topic.test.ts`).
 - When you add or change a test, run it until it passes.
 - Prefer conformance suites that must also fail where expected: a check listed as an expected failure that starts passing fails the run, as `verification/ticket-periods/run.sh` does for its `fail:<Invariant>` checks (it prints `WRONG` and exits 1).
 
 ## Dependencies
 
-- Exact pinned versions only, internal workspace packages included.
-- Install with lifecycle scripts off: `npm ci --ignore-scripts`, as CI and `scripts/deploy.sh` do. A new dependency that needs its install script is reviewed, and the exception is written where the install runs. None needs one today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship.
+- Exact pinned versions only for a package that comes from the registry. An internal `@pivot/*` dependency is `"workspace:*"`: pnpm links this tree's package at whatever version it carries, so a release cannot leave a pin behind.
+- Install with lifecycle scripts off: `pnpm install --frozen-lockfile --ignore-scripts`, as CI does. pnpm refuses an install outright when a dependency has an install script the package manager was not told about, so a new one is an explicit `allowBuilds` line in `pnpm-workspace.yaml`, reviewed with the dependency it names. All four are `false` today: the native packages under `agent-messenger` (`classic-level`, `koffi`) load the prebuilt binaries they ship, and so do `protobufjs` and `@whiskeysockets/baileys`.
 - Dependency and lockfile changes are reviewed as code. Read the changelog before upgrading a dependency that sits on a critical path.
 
 ## Git

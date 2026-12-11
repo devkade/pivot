@@ -39,7 +39,7 @@ test("TS1: create_ticket's result tells Main the ticket, its title and its empty
     assert.ok(result, "the tool result reached Main in the same turn");
     const parsed = parseCreateResult(result.text)!;
     assert.equal(parsed.thread, opened.threadKey, "it names the thread the messenger opened");
-    assert.match(result.text, /title "Write the example"/, "and the title");
+    assert.match(result.text, /title "Ticket work report"/, "and the title");
     assert.ok(result.text.includes(`\nnext: Reply in thread ${opened.threadKey} now`), "and asks Main to answer there");
     // Nothing about a start notice anywhere Main reads it: the core posts none.
     for (const entry of main.conversations.flat()) assert.doesNotMatch(entry.text, /start notice/i);
@@ -74,7 +74,7 @@ test("TS3: a thread nobody wrote in gets one fact-only line after the delay, onc
     const posts = messenger.posts(thread);
     assert.equal(posts.length, 1, "exactly one line, and a second sweep sends nothing more");
     assert.equal(posts[0]!.messageId, openingMessageId(ticketId));
-    assert.ok(posts[0]!.text.includes(ticketId), "it carries the Ticket's id: the one fact the person is missing");
+    assert.ok(posts[0]!.text.includes("T-1"), "it carries the Ticket's id: the one fact the person is missing");
     assert.deepEqual(
       events.filter((event) => event.kind === "ticket-unanswered"),
       [{ kind: "ticket-unanswered", ticketId, threadKey: thread }],
@@ -267,6 +267,8 @@ test("TS9: Recovery confirms a landed Main reply before considering the opening"
   const trigger = await messenger.emit({ text: "Write the example" });
   await fell(first, crash);
   const threadKey = messenger.openedThreads[0]!.threadKey;
+  const reply = await messenger.latestPost?.(threadKey);
+  assert.ok(reply);
   assert.deepEqual(messenger.posts(threadKey).map((post) => post.text), [START]);
 
   clock += 600_000;
@@ -275,11 +277,60 @@ test("TS9: Recovery confirms a landed Main reply before considering the opening"
   await withPivot({ ...config, messenger: platform, telemetry, storage: shield(base) }, async ({ core, probe }) => {
     await telemetry.waitEnded("pivot.recovery.outbox");
     await probe.mainIdle();
+    const thread = await core.read({ kind: "thread", threadKey });
+    assert.equal(thread?.lastMessageOrder, reply.order);
+    assert.equal(thread?.lastMessageAt, reply.postedAt);
     const messageId = openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0));
     const opening = await core.read({ kind: "receipt", messageId });
     assert.equal(opening?.status, "gone");
     assert.equal(opening?.attempts, 0);
     assert.deepEqual(platform.posts(threadKey).map((post) => post.text), [START]);
+  });
+});
+
+test("Recovery confirms the last attempt's post before releasing the held opening", OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = crashAt("outbox.after-send", 8);
+  let clock = 1_000;
+  const messenger = createFakeMessenger({ now: () => clock });
+  const config = { main: mainThat(true), executor: createFakeExecutor(), outboxSweepMs: 0, now: () => clock };
+  const first = await startPivot({ ...config, messenger, storage: crash.wrap(base), testHooks: crash.hooks });
+  messenger.failNextSends(7);
+  const trigger = await messenger.emit({ text: "Write the example" });
+  await first.probe.mainIdle();
+  const threadKey = messenger.openedThreads[0]!.threadKey;
+  const [messageId] = await first.probe.pendingReceipts();
+  assert.ok(messageId);
+  for (let attempt = 2; attempt <= 7; attempt++) {
+    clock += 600_000;
+    await first.probe.sweepOutbox();
+  }
+  assert.equal((await first.core.read({ kind: "receipt", messageId }))?.attempts, 7);
+  assert.deepEqual(messenger.posts(threadKey), [], "the first seven attempts posted nothing");
+
+  clock += 600_000;
+  void first.probe.sweepOutbox().catch(() => undefined);
+  await fell(first, crash);
+  const post = await messenger.latestPost?.(threadKey);
+  assert.ok(post);
+  assert.deepEqual(messenger.posts(threadKey).map((entry) => entry.text), [START]);
+
+  const platform = messenger.restart();
+  const telemetry = observedTelemetry();
+  await withPivot({ ...config, messenger: platform, telemetry, storage: shield(base) }, async ({ core, probe }) => {
+    await telemetry.waitEnded("pivot.recovery.outbox");
+    const receipt = await core.read({ kind: "receipt", messageId });
+    assert.equal(receipt?.status, "sent", "the eighth attempt landed even though its confirmation was lost");
+    assert.equal(receipt?.attempts, 8);
+    assert.equal(receipt?.lastError, undefined);
+    const thread = await core.read({ kind: "thread", threadKey });
+    assert.equal(thread?.lastMessageOrder, post.order);
+    assert.equal(thread?.lastMessageAt, post.postedAt);
+    const opening = await core.read({ kind: "receipt", messageId: openingMessageId(ticketIdOf(SOURCE, trigger.triggerId, 0)) });
+    assert.equal(opening?.status, "gone");
+    assert.equal(opening?.attempts, 0);
+    await probe.sweepOutbox();
+    assert.deepEqual(platform.posts(threadKey).map((entry) => entry.text), [START]);
   });
 });
 

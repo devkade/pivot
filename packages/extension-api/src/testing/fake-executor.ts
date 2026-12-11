@@ -372,5 +372,8 @@ export function createFakeExecutorConversation(
       runs.set(submissionKey, created);
       return created;
     },
+    async reads(text) {
+      return submissions.some((submission) => submission.input.includes(text));
+    },
   };
 }

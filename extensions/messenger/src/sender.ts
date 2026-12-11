@@ -1,0 +1,109 @@
+import { createHash } from "node:crypto";
+import type { ChannelAPI, ChannelSendResult, TextLimit } from "@pivot/extension-api";
+import { splitMarkdown } from "./fences.ts";
+import { channelOf } from "./keys.ts";
+import { type Chunk, findOwnChunks } from "./own-chunks.ts";
+import { DiscordGoneError, type DiscordPostedMessage, type DiscordTransport } from "./transport.ts";
+
+// Discord rejects content above 2000 code points. The live API accepted 2000 emoji and rejected 2001 on 2026-11-17.
+// The chunk budget leaves room below the platform limit.
+export const DISCORD_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-points" };
+export const DISCORD_CHUNK_LIMIT: TextLimit = { max: DISCORD_TEXT_LIMIT.max - 100, unit: DISCORD_TEXT_LIMIT.unit };
+export const LOOKUP_SKEW_MS = 60_000;
+const DEFAULT_NONCE_WINDOW_MS = 120_000;
+
+export function nonceFor(messageId: string): string {
+  return createHash("sha256").update(messageId).digest("hex").slice(0, 25);
+}
+
+// Chunk 0 keeps the original nonce for sends that were already in doubt before splitting was added.
+export function chunkNonce(messageId: string, index: number): string {
+  return index === 0 ? nonceFor(messageId) : nonceFor(`${messageId}#${index}`);
+}
+
+interface SenderOptions {
+  readonly transport: DiscordTransport;
+  readonly now: () => number;
+  readonly nonceWindowMs: number | undefined;
+  readonly botUserId: () => string | undefined;
+  readonly botMessageIds: Set<string>;
+  readonly postedNonces: Map<string, string>;
+  readonly replyTarget: Map<string, string>;
+}
+
+type Sender = Pick<ChannelAPI, "send"> & Required<Pick<ChannelAPI, "confirmSend">>;
+
+export function createSender(options: SenderOptions): Sender {
+  const { transport, now, nonceWindowMs = DEFAULT_NONCE_WINDOW_MS, botUserId, botMessageIds, postedNonces, replyTarget } = options;
+  const sent = new Map<string, Exclude<ChannelSendResult, "gone">>();
+  const chunksOf = (text: string, messageId: string): Chunk[] =>
+    splitMarkdown(text, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
+  const findLanded = (channelId: string, chunks: readonly Chunk[], earlier: number) =>
+    findOwnChunks({ transport, botUserId: botUserId(), postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS);
+  return {
+    async send(key, text, messageId, attempt) {
+      const known = sent.get(messageId);
+      if (known !== undefined) return known;
+      const channelId = channelOf(key);
+      const chunks = chunksOf(text, messageId);
+      try {
+        const earlier = attempt?.earlierAttemptAt;
+        // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
+        const landed = earlier !== undefined && now() - earlier > nonceWindowMs ? await findLanded(channelId, chunks, earlier) : undefined;
+        const newest = await postMissing(options, channelId, chunks, landed);
+        return rememberSent(replyTarget, sent, channelId, messageId, newest);
+      } catch (error) {
+        if (error instanceof DiscordGoneError) return "gone";
+        throw error;
+      }
+    },
+    async confirmSend(key, text, messageId, earlierAttemptAt) {
+      const known = sent.get(messageId);
+      if (known !== undefined) return known;
+      const channelId = channelOf(key);
+      const chunks = chunksOf(text, messageId);
+      if (chunks.length === 0) return undefined;
+      const landed = await findLanded(channelId, chunks, earlierAttemptAt);
+      if (landed.size !== chunks.length) return undefined;
+      for (const post of landed.values()) botMessageIds.add(post.id);
+      return rememberSent(replyTarget, sent, channelId, messageId, landed.get(chunks.length - 1));
+    },
+  };
+}
+
+async function postMissing(
+  { transport, botMessageIds, postedNonces, replyTarget }: SenderOptions,
+  channelId: string,
+  chunks: readonly Chunk[],
+  landed: ReadonlyMap<number, DiscordPostedMessage> | undefined,
+): Promise<DiscordPostedMessage> {
+  let newest: DiscordPostedMessage | undefined;
+  const replyTo = replyTarget.get(channelId);
+  for (const [index, chunk] of chunks.entries()) {
+    let posted = landed?.get(index);
+    if (posted === undefined) {
+      posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
+      postedNonces.set(posted.id, chunk.nonce);
+    }
+    botMessageIds.add(posted.id);
+    // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
+    if (newest === undefined || BigInt(posted.id) > BigInt(newest.id)) newest = posted;
+  }
+  if (newest === undefined) throw new Error("discord messenger: no message pieces to send");
+  return newest;
+}
+
+function rememberSent(
+  replyTarget: Map<string, string>,
+  sent: Map<string, Exclude<ChannelSendResult, "gone">>,
+  channelId: string,
+  messageId: string,
+  newest: DiscordPostedMessage | undefined,
+): Exclude<ChannelSendResult, "gone"> {
+  replyTarget.delete(channelId);
+  const result: Exclude<ChannelSendResult, "gone"> = newest?.timestamp === undefined
+    ? "sent"
+    : { status: "sent", post: { order: newest.id, postedAt: newest.timestamp } };
+  sent.set(messageId, result);
+  return result;
+}

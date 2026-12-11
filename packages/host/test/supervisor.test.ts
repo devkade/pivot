@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type ChildProcess, STOP_GRACE_MS } from "../src/supervisor-child.ts";
 import { classifyChange, createSupervisor, RELOAD_WAIT_MS, SETTLE_MS, type ProxyControl, type Supervisor, type SupervisorDeps } from "../src/supervisor.ts";
 import type { Stall } from "../src/proxy.ts";
-import type { ChildMessage, SupervisorMessage } from "../src/supervisor-protocol.ts";
+import { type ChildMessage, processStartOf, type ProcessStart, type SupervisorMessage } from "../src/supervisor-protocol.ts";
 
 interface FakeChild extends ChildProcess {
   readonly id: number;
@@ -28,6 +28,7 @@ function harness(
   } = {},
 ) {
   const children: FakeChild[] = [];
+  const starts: ProcessStart[] = [];
   const lines: string[] = [];
   const timers: { ms: number; resolve: () => void }[] = [];
   const routed: string[] = [];
@@ -47,7 +48,8 @@ function harness(
   const deps: SupervisorDeps = {
     proxy,
     ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
-    spawn() {
+    spawn(start) {
+      starts.push(start);
       let listener: ((message: ChildMessage) => void) | undefined;
       let resolveExit!: (exit: { code: number | null; signal: NodeJS.Signals | null }) => void;
       const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => (resolveExit = resolve));
@@ -107,7 +109,7 @@ function harness(
   const flush = async (): Promise<void> => {
     for (let turn = 0; turn < 4; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { supervisor, children, lines, routed, state, fire, flush, gates: () => gates };
+  return { supervisor, children, starts, lines, routed, state, fire, flush, gates: () => gates };
 }
 
 test("classifyChange: extension code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
@@ -124,8 +126,9 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
     "packages/core/test/kit.ts": undefined,
     // The reload area moved with the directory: a leftover plugins/ path in a stale checkout is nothing the host runs.
     "plugins/messenger/src/rest.ts": undefined,
-    "package-lock.json": "core",
     "package.json": "core",
+    "pnpm-lock.yaml": "core",
+    "pnpm-workspace.yaml": "core",
     "README.md": undefined,
     "docs/environments.md": undefined,
     ".scratch/x/spec.md": undefined,
@@ -152,7 +155,7 @@ test("a change to the supervisor's own code logs that a supervisor restart appli
   const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
   assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
   assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
-  assert.ok(ownCodeLines[0]!.includes("npm run start:dev"));
+  assert.ok(ownCodeLines[0]!.includes("pnpm run start:dev"));
 
   const core = harness();
   core.supervisor.start();
@@ -625,4 +628,33 @@ test("the supervisor's own swap request (the tailnet came up late) swaps after t
   stopped.supervisor.requestSwap("the tailnet is up");
   await stopped.supervisor.idle();
   assert.equal(stopped.children.length, 1);
+});
+
+// Each generation is told why it was started, so it can record its own open with the cause (process-telemetry.ts).
+test("every generation is started with its number and why: first, a swap with its reason, a restart after a crash", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.flush();
+  h.children[1]!.prepare(5002);
+  await h.flush();
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  h.children[1]!.exit(1);
+  await h.flush();
+  h.fire(1_000);
+  await h.supervisor.idle();
+  assert.deepEqual(
+    h.starts.map(({ generation, cause }) => [generation, cause]),
+    [
+      [1, "first"],
+      [2, "swap"],
+      [3, "restart"],
+    ],
+  );
+  assert.equal(h.starts[1]!.reason, "the core changed", "the swap carries the supervisor's own reason");
+  assert.deepEqual(processStartOf(JSON.stringify(h.starts[1])), h.starts[1], "what the environment carries reads back");
+  assert.equal(processStartOf("not json"), undefined);
+  assert.equal(processStartOf(JSON.stringify({ generation: 1, cause: "other" })), undefined);
 });

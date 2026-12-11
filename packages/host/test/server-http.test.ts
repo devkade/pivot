@@ -12,6 +12,7 @@ import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/entries-panel.ts";
 import { ModelChangeError } from "../src/models-panel.ts";
+import { updateOff, type UpdateState } from "../src/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";
@@ -19,6 +20,8 @@ const ENTRY = entryId("forge");
 
 // What the job routes did, for the test to read back.
 const jobCalls: string[] = [];
+// The Inbox writes the routes handed the core.
+const inboxCalls: unknown[] = [];
 
 // Only what the routes under test call; anything else fails loudly rather than silently answering.
 function fakeCore(): ConsoleCore {
@@ -27,6 +30,8 @@ function fakeCore(): ConsoleCore {
     read: async (query: { kind: string }) => {
       if (query.kind === "health") return [];
       if (query.kind === "tickets") return { items: [], total: 0, counts: {}, asOf: 0 };
+      if (query.kind === "compaction") return { conversation: "main", tokens: 823_000, running: [] };
+      if (query.kind === "inbox") return { marks: {}, asOf: 1_000 };
       return undefined;
     },
     entries: async () => ({ items: [], next: undefined }),
@@ -38,6 +43,18 @@ function fakeCore(): ConsoleCore {
     dismissReceipt: async (input: { messageId: string; by: string }) => {
       jobCalls.push(`dismiss ${input.messageId} by ${input.by}`);
       return { messageId: input.messageId, status: "failed", dismissedBy: input.by };
+    },
+    compact: async (input: { conversation: unknown; requestId: string; instructions?: string }) => {
+      jobCalls.push(`compact ${JSON.stringify(input)}`);
+      return { result: "busy", running: [{ trigger: "threshold", blocking: false, attempt: 1 }] };
+    },
+    abortCompaction: async (input: { conversation: unknown }) => {
+      jobCalls.push(`abortCompaction ${JSON.stringify(input)}`);
+      return { aborted: 1, blocking: 0 };
+    },
+    inbox: async (action: unknown) => {
+      inboxCalls.push(action);
+      return { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
     },
     // The core's own answer for a Ticket it does not know; any other id stops.
     stop: async (input: { ticketId: string }) => {
@@ -92,6 +109,39 @@ test("the server answers a person's reads on loopback and refuses a write with n
     assert.equal((await send(server.port, "/api/nope", { headers: loopback(server) })).status, 404);
     assert.equal((await send(server.port, "/api/health", { headers: { host: "rebind.example" } })).status, 403, "a Host that is not the loopback authority");
     assert.equal((await send(server.port, "/api/health", { headers: loopback(server, { "x-forwarded-for": "100.64.0.2" }) })).status, 403, "a forwarded request on a local-only door");
+  });
+});
+
+test("the Inbox routes read the marks and take one action at a time, as a person's write", async () => {
+  inboxCalls.length = 0;
+  await withServer({}, async (server) => {
+    const marks = await send(server.port, "/api/inbox", { headers: loopback(server) });
+    assert.equal(marks.status, 200);
+    assert.deepEqual(marks.json(), { marks: {}, asOf: 1_000 });
+
+    const write = (path: string, body: unknown) =>
+      send(server.port, path, { method: "POST", headers: loopback(server, { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` }), body: JSON.stringify(body) });
+    assert.equal((await send(server.port, "/api/inbox/T1/seen", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body: "{}" })).status, 403, "a write with no Origin");
+
+    assert.equal((await write("/api/inbox/T1/seen", { report: { seq: 2, receivedAt: 10 } })).status, 200);
+    assert.equal((await write("/api/inbox/T1/handle", { how: "reply", report: { seq: 2, receivedAt: 10 } })).status, 200);
+    assert.equal((await write("/api/inbox/T1/unhandle", {})).status, 200);
+    assert.equal((await write("/api/inbox/T1/unread", {})).status, 200);
+    assert.equal((await write("/api/inbox/T1/aside", { questionId: "q1" })).status, 200);
+    assert.equal((await write("/api/inbox/T1/unaside", { questionId: "q1" })).status, 200);
+    assert.deepEqual(inboxCalls, [
+      { kind: "seen", ticketId: "T1", report: { seq: 2, receivedAt: 10 } },
+      { kind: "handle", ticketId: "T1", how: "reply", report: { seq: 2, receivedAt: 10 } },
+      { kind: "unhandle", ticketId: "T1" },
+      { kind: "unread", ticketId: "T1" },
+      { kind: "aside", ticketId: "T1", questionId: "q1" },
+      { kind: "unaside", ticketId: "T1", questionId: "q1" },
+    ]);
+
+    assert.equal((await write("/api/inbox/T1/handle", { how: "later" })).status, 400, "an unknown how");
+    assert.equal((await write("/api/inbox/T1/aside", {})).status, 400, "an aside with no question");
+    assert.equal((await write("/api/inbox/T1/seen", { report: { receivedAt: 0 } })).status, 400, "a Report with no accept time");
+    assert.equal((await send(server.port, "/api/inbox/T1/seen", { headers: loopback(server) })).status, 404, "a GET is no Inbox write");
   });
 });
 
@@ -154,6 +204,25 @@ test("the page is the allowlist and nothing else", async () => {
       assert.match(page.text, /pivot/);
       assert.equal((await send(server.port, "/secret.txt", { headers: loopback(server) })).status, 404);
       assert.equal((await send(server.port, "/app.css", { headers: loopback(server) })).status, 404, "allowed by name, absent on disk");
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the page names the bundle it came with, so a console knows its own build without asking", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-assets-"));
+  await writeFile(join(dir, "index.html"), '<!doctype html><script type="module" crossorigin src="/app.js"></script>');
+  await writeFile(join(dir, "app.js"), "console.log(1)");
+  try {
+    await withServer({ staticDir: dir }, async (server) => {
+      const served = await send(server.port, "/", { headers: loopback(server) });
+      const etag = String((await send(server.port, "/app.js", { headers: loopback(server) })).headers.etag);
+      assert.ok(served.text.includes(`src="/app.js?v=${etag.replace(/^"|"$/g, "")}"`), `the script URL carries the app.js digest: ${served.text}`);
+      await writeFile(join(dir, "app.js"), "console.log(2)");
+      const changed = await send(server.port, "/", { headers: loopback(server) });
+      assert.notEqual(changed.text, served.text, "a rebuilt bundle changes the page's script URL");
+      assert.equal((await send(server.port, "/", { headers: { ...loopback(server), "if-none-match": String(changed.headers.etag) } })).status, 304);
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -341,9 +410,16 @@ test("say refuses a missing Ticket; about another source's Ticket it reaches Mai
     assert.equal(sayOther.status, 200);
     const sayMine = await post("/api/say", { text: "and this one?", clientMessageId: "m5", ticketId: "mine1" });
     assert.equal(sayMine.status, 200);
+    // A follow-up from one Report's document names that Report, not only its Ticket: the Ticket may have sent several.
+    assert.equal((await post("/api/say", { text: "add the old flags too", clientMessageId: "m6", ticketId: "mine1", report: { seq: 2, receivedAt: 1_700_000_000_000 } })).status, 200);
+    assert.equal((await post("/api/say", { text: "and the docs", clientMessageId: "m7", ticketId: "forge1", report: { seq: 4, receivedAt: 1_700_000_000_000 } })).status, 200);
+    const orphan = await post("/api/say", { text: "x", clientMessageId: "m8", report: { seq: 1, receivedAt: 1_700_000_000_000 } });
+    assert.equal(orphan.status, 400, "a Report names the Ticket it belongs to");
     assert.deepEqual(received, [
       { threadKeys: ["user:home"], text: "About Ticket forge1:\nwhy did it stop?" },
       { threadKeys: ["user:t-mine1"], text: "and this one?" },
+      { threadKeys: ["user:t-mine1"], text: "About Ticket mine1, Report #2:\nadd the old flags too" },
+      { threadKeys: ["user:home"], text: "About Ticket forge1, Report #4:\nand the docs" },
     ], "Main never answers in a Thread another source owns; the console's own Ticket keeps its Thread");
 
     const deliverMissing = await post("/api/deliver", { text: "hi", clientMessageId: "m3", ticketId: "nope" });
@@ -352,6 +428,46 @@ test("say refuses a missing Ticket; about another source's Ticket it reaches Mai
 
     const deliverOther = await post("/api/deliver", { text: "hi", clientMessageId: "m4", ticketId: "forge1" });
     assert.equal(deliverOther.status, 200, "deliver reaches a Ticket the user did not start");
+  });
+});
+
+test("answer hands one message to the Ticket and closes every question id the card named", async () => {
+  const calls: { readonly input: { readonly threadKeys: readonly string[]; readonly text: string }; readonly options: { readonly deliverTo?: string; readonly answers?: readonly string[] } }[] = [];
+  const core = {
+    ...fakeCore(),
+    read: async (query: { kind: string; ticketId?: string }) => {
+      if (query.kind === "ticket" && query.ticketId === "T1") return { startThread: "user:t-T1", start: { source: { entry: "user" } } };
+      if (query.kind === "health") return [];
+      return undefined;
+    },
+    receive: async (input: { threadKeys: readonly string[]; text: string }, options?: { deliverTo?: string; answers?: readonly string[] }) => {
+      calls.push({ input, options: options ?? {} });
+      return { result: "accepted", delivery: "delivered" };
+    },
+  } as unknown as ConsoleCore;
+  await withServer({ core: () => core }, async (server) => {
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const post = (path: string, body: unknown) => send(server.port, path, { method: "POST", headers: loopback(server, origin), body: JSON.stringify(body) });
+
+    const answered = await post("/api/answer", {
+      ticketId: "T1",
+      answers: [
+        { questionId: "q1", text: "release/0.4" },
+        { questionId: "q2", text: "a note" },
+      ],
+      clientMessageId: "a1",
+    });
+    assert.equal(answered.status, 200);
+    assert.equal(calls.length, 1, "one request, one hand-over");
+    assert.equal(calls[0]!.options.deliverTo, "T1");
+    assert.deepEqual(calls[0]!.options.answers, ["q1", "q2"], "both questions close in the delivery's commit");
+    assert.equal(calls[0]!.input.text, "- release/0.4\n- a note", "a multi-question answer keeps one line per answer");
+    assert.deepEqual(calls[0]!.input.threadKeys, ["user:t-T1"]);
+
+    const missing = await post("/api/answer", { ticketId: "nope", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "a2" });
+    assert.equal(missing.status, 404);
+    assert.equal((missing.json() as { error: string }).error, "unknown_ticket");
+    assert.equal(calls.length, 1, "an unknown Ticket writes nothing");
   });
 });
 
@@ -448,5 +564,54 @@ test("the Models routes reach the panel, a change needs an Origin, and a refused
   });
   await withServer({}, async (server) => {
     assert.equal((await send(server.port, "/api/models", { headers: loopback(server) })).status, 503, "a server with no settings file has no Models view");
+  });
+});
+
+test("the compaction routes: a read of the size, a request and an abort reach the core, and the writes need an Origin", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const status = await send(server.port, "/api/compaction?conversation=main", { headers: loopback(server) });
+    assert.equal(status.status, 200);
+    assert.deepEqual(status.json(), { conversation: "main", tokens: 823_000, running: [] });
+
+    const body = JSON.stringify({ requestId: "c1", instructions: "keep the ids" });
+    const plain = { "content-type": "application/json" };
+    assert.equal((await send(server.port, "/api/compaction", { method: "POST", headers: loopback(server, plain), body })).status, 403, "a write with no Origin");
+    const origin = { ...plain, origin: `http://127.0.0.1:${server.port}` };
+    const busy = await send(server.port, "/api/compaction", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(busy.status, 200, "busy is the core's answer, not an HTTP error");
+    assert.deepEqual(busy.json(), { result: "busy", running: [{ trigger: "threshold", blocking: false, attempt: 1 }] });
+    const aborted = await send(server.port, "/api/compaction/abort", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ conversation: "T1" }) });
+    assert.deepEqual(aborted.json(), { aborted: 1, blocking: 0 });
+    assert.deepEqual(jobCalls, ['compact {"conversation":"main","requestId":"c1","instructions":"keep the ids"}', 'abortCompaction {"conversation":{"ticketId":"T1"}}']);
+  });
+});
+
+// The console's update chip reads one route. With the check off the route still answers - a page asking it logs no
+// failed request - and says `off`, which draws no chip, so the header is the one it drew before this existed.
+test("GET /api/update carries the host's own update state, and says off where the check is switched off", async () => {
+  const state: UpdateState = {
+    kind: "checkout",
+    branch: "dev",
+    behind: 2,
+    ahead: 1,
+    commits: [{ sha: "abc1234", subject: "fix(core): tell an Executor the handled report needs no reply" }],
+    notes: ["새 항목"],
+    needs: ["deps", "restart"],
+    installOwed: true,
+    buildOwed: false,
+    fetchedAt: 1_000,
+    checkedAt: 2_000,
+  };
+  await withServer({ update: async () => state }, async (server) => {
+    const read = await send(server.port, "/api/update", { headers: loopback(server) });
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.json(), state, "the page draws exactly what the host counted");
+  });
+  await withServer({}, async (server) => {
+    const off = await send(server.port, "/api/update", { headers: loopback(server) });
+    assert.equal(off.status, 200, "switched off is an answer, so a page asking for it logs no failed request");
+    assert.deepEqual(off.json(), updateOff());
+    assert.equal((off.json() as UpdateState).kind, "off");
   });
 });

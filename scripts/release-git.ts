@@ -8,10 +8,6 @@
 import { execFileSync } from "node:child_process";
 import { compareVersions } from "./changelog.ts";
 
-export interface Git {
-  readonly root: string;
-}
-
 // A git hook exports the repository it runs for (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE`), and git prefers them to
 // `-C <root>`. A gate asked about `root` reads `root`, so those three are dropped from every read.
 const REPOSITORY_VARIABLES = new Set(["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"]);
@@ -73,7 +69,7 @@ export function versionAt(root: string, tag: string): string | undefined {
   }
 }
 
-export interface Manifest {
+interface Manifest {
   readonly path: string;
   readonly name?: string;
   readonly version?: string;

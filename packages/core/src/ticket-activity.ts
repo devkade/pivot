@@ -58,7 +58,7 @@ async function ranBefore(rt: ReadRuntime, lane: ConversationId): Promise<boolean
  * activity is unavailable. A conversation that ran before and is not busy reports how its newest run ended: Durable
  * keeps `runFailure` until the next run starts, so no failure means the newest run answered.
  */
-export async function activityOf(rt: ReadRuntime, record: TicketRecord): Promise<TicketActivity | undefined> {
+async function activityOf(rt: ReadRuntime, record: TicketRecord): Promise<TicketActivity | undefined> {
   if (isEnded(record)) return undefined;
   const lane = (await rt.harness.commit((tx) => laneIn(tx, record), CTX)) as ConversationId | null;
   if (lane === null) return checkpointOf(record)?.phase === "settle" ? { unavailable: true } : undefined;

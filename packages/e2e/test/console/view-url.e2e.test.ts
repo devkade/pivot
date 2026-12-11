@@ -35,19 +35,20 @@ test("an opened Ticket survives a reload, Back returns to Main and Forward to th
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.waitForFunction(() => document.title === "Main \u00b7 console-test");
+    await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.waitForSelector(T1);
     assert.equal(hashOf(page), "#/ticket/T1");
-    await page.waitForFunction(() => document.title === "Fix the build \u00b7 console-test");
+    await page.waitForFunction(() => document.title === "T-1 · Fix the build \u00b7 console-test");
     await page.reload();
     await page.waitForSelector(T1);
     assert.equal(hashOf(page), "#/ticket/T1", "the reload opens the same Ticket");
-    assert.equal(await page.title(), "Fix the build \u00b7 console-test");
+    assert.equal(await page.title(), "T-1 · Fix the build \u00b7 console-test");
     await page.goBack();
     await page.waitForFunction(() => document.title === "Main \u00b7 console-test");
     assert.equal(hashOf(page), "#/main", "Back returns to the view before");
     await page.goForward();
-    await page.waitForFunction(() => document.title === "Fix the build \u00b7 console-test");
+    await page.waitForFunction(() => document.title === "T-1 · Fix the build \u00b7 console-test");
     assert.equal(hashOf(page), "#/ticket/T1");
   } finally {
     await context.close();
@@ -61,11 +62,12 @@ test("a pasted Ticket fragment opens that Ticket; an unknown one opens Main once
   try {
     await page.evaluate(() => (location.hash = "#/ticket/T2"));
     await page.waitForSelector(T2);
-    await page.waitForFunction(() => document.title === "Write the notes \u00b7 console-test");
+    await page.waitForFunction(() => document.title === "T-2 · Write the notes \u00b7 console-test");
     await page.evaluate(() => (location.hash = "#/ticket/nope"));
     await page.waitForFunction(() => location.hash === "#/main");
     assert.equal(await page.title(), "Main \u00b7 console-test");
     // Another view opened and drawn after the fallback: had the page kept asking for the unknown Ticket, it would have.
+    await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
     await page.waitForSelector(T1);
     assert.deepEqual(asked.filter((path) => path === "/api/tickets/nope"), ["/api/tickets/nope"], "asked once");
@@ -91,7 +93,7 @@ test("a reload while the host fails keeps the Ticket's address, and the next rel
     await page.unroute(/\/api\/tickets(\/|\?|$)/);
     await page.reload();
     await page.waitForSelector(T1);
-    await page.waitForFunction(() => document.title === "Fix the build \u00b7 console-test");
+    await page.waitForFunction(() => document.title === "T-1 · Fix the build \u00b7 console-test");
     assert.equal(hashOf(page), "#/ticket/T1");
   } finally {
     await context.close();

@@ -91,7 +91,7 @@ test("a Ticket flows from a Trigger to a relayed result and a sealed Executor co
     assert.equal((await core.read({ kind: "receipt", messageId: result!.messageId! }))?.status, "sent");
 
     const calls = execFaux.state.callCount;
-    assert.equal(calls, 2, "one model call for the report, one for the closing answer");
+    assert.equal(calls, 1, "one model call for the terminal Report");
     const late = await (await conversations[0]!.submit("one more thing", "late:1")).outcome;
     assert.deepEqual(late, { status: "unanswered", reported: false, reason: "no_model" }, "a sealed conversation runs nothing: the run ended because it has no model");
     assert.equal(execFaux.state.callCount, calls, "a sealed conversation makes no model call");
@@ -136,7 +136,7 @@ test("S2: an Assignment interrupted before its first submit is resumed by Recove
   try {
     await assertRecovered(recovered);
     assert.equal(recovered.conversations.length, 1, "extension.start was called once, by the recovery pass");
-    assert.equal(recovered.pivot.execFaux.state.callCount, 2, "the Assignment ran once: one report call, one closing answer");
+    assert.equal(recovered.pivot.execFaux.state.callCount, 1, "the recovered Assignment ran once and ended on its Report");
     const pass = recovered.telemetry.inner.getSpans().find((span) => span.name === "pivot.recovery");
     assert.equal(pass?.attributes?.assignments, 1);
   } finally {

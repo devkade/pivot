@@ -41,11 +41,20 @@ test("status: open and recent Tickets, pending Receipts and the last Trigger per
   assert.equal(thread?.trigger?.disposition, "filtered");
 
   const text = formatStatus(status, dbPath).join("\n");
-  assert.match(text, new RegExp(`${fixture.open}  open/working  "`));
-  assert.match(text, new RegExp(`${fixture.completed}  completed/completed  "`));
+  assert.match(text, /T-2 {2}open\/working {2}"/);
+  assert.match(text, /T-1 {2}completed\/completed {2}"/);
   assert.match(text, new RegExp(`${fixture.startPending}  thread \\S+; attempts 1;`));
   assert.match(text, /undelivered answers \(0\):/);
   assert.match(text, new RegExp(`trigger ${fixture.chatter} from \\S+; \\S+; addressed no; filtered`));
+});
+
+test("status: show a requested model for open and ended Tickets, leaving default text unchanged", OPTIONS, async () => {
+  const status = await readStatusOf(dbPath);
+  const before = formatStatus(status, dbPath).join("\n");
+  const model = { provider: "test-provider", model: "requested-model" };
+  const chosen = formatStatus({ ...status, open: status.open.map((ticket) => ({ ...ticket, model })), recent: status.recent.map((ticket) => ({ ...ticket, model })) }, dbPath).join("\n");
+  assert.equal(chosen.split("    model: test-provider/requested-model").length - 1, 2);
+  assert.equal(chosen.replaceAll("\n    model: test-provider/requested-model", ""), before);
 });
 
 test("status: a configured zone prints every time on that wall clock, the same instants", OPTIONS, async () => {
@@ -113,8 +122,8 @@ test("status: the command prints the report for $HOME/.pivot/bot/state/pivot.sql
   await copyFile(dbPath, join(home, ".pivot", "bot", "state", "pivot.sqlite"));
   const shown = await runScript(cliScript, { HOME: home });
   assert.equal(shown.code, 0, shown.stderr);
-  assert.match(shown.stdout, new RegExp(`${fixture.open}  open/working`));
-  assert.match(shown.stdout, new RegExp(`${fixture.completed}  completed/completed`));
+  assert.match(shown.stdout, /T-2 {2}open\/working/);
+  assert.match(shown.stdout, /T-1 {2}completed\/completed/);
   assert.match(shown.stdout, /pending receipts \(1\):/);
 });
 

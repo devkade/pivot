@@ -10,7 +10,7 @@ import type { Author, Receive, ReplyTarget, Trigger } from "../trigger.ts";
 import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
 // The limit the fake platform carries: what a real Channel would declare. Tests that need a small one pass their own.
-export const FAKE_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-units" };
+const FAKE_TEXT_LIMIT: TextLimit = { max: 2000, unit: "code-units" };
 
 export interface FakeMessengerOptions {
   readonly name?: string;
@@ -157,6 +157,23 @@ export function createFakeMessenger(options: FakeMessengerOptions = {}): FakeMes
     unacknowledged: new Map(),
     active: undefined,
   });
+}
+
+function confirmSend(platform: Platform, sentIds: Map<string, ChannelPost>, thread: ThreadKey, messageId: string, earlierAttemptAt: number): ChannelPost | undefined {
+  const known = sentIds.get(messageId);
+  if (known !== undefined) return known;
+  if (platform.lookupFailures > 0) {
+    platform.lookupFailures--;
+    throw new Error("fake messenger: history lookup failed");
+  }
+  const since = earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
+  const complete = platform.history.get(thread)?.findLast((entry) =>
+    entry.bot && entry.postedAt >= since && entry.trigger.raw.messageId === messageId && entry.trigger.raw.finalChunk === true,
+  );
+  if (complete === undefined) return undefined;
+  const post = postEvidence(complete);
+  sentIds.set(messageId, post);
+  return post;
 }
 
 function build(platform: Platform): FakeMessenger {
@@ -322,20 +339,8 @@ function build(platform: Platform): FakeMessenger {
       // What the platform carries: a longer text goes out as several messages, in order, each within the declared limit.
       const pieces = splitText(text, platform.textLimit);
       if (attempt?.earlierAttemptAt !== undefined) {
-        if (platform.lookupFailures > 0) {
-          platform.lookupFailures--;
-          throw new Error("fake messenger: history lookup failed");
-        }
-        const since = attempt.earlierAttemptAt - FAKE_LOOKUP_SKEW_MS;
-        // Each attempt posts in order; only the final piece proves that an entire attempt landed.
-        const complete = platform.history.get(thread)?.findLast((entry) =>
-          entry.bot && entry.postedAt >= since && entry.trigger.raw.messageId === messageId && entry.trigger.raw.finalChunk === true,
-        );
-        if (complete !== undefined) {
-          const post = postEvidence(complete);
-          sentIds.set(messageId, post);
-          return { status: "sent", post };
-        }
+        const post = confirmSend(platform, sentIds, thread, messageId, attempt.earlierAttemptAt);
+        if (post !== undefined) return { status: "sent", post };
       }
       let last: Entry | undefined;
       for (const [index, piece] of pieces.entries()) {
@@ -357,6 +362,11 @@ function build(platform: Platform): FakeMessenger {
       const post = postEvidence(last);
       sentIds.set(messageId, post);
       return { status: "sent", post };
+    },
+
+    async confirmSend(thread, _text, messageId, earlierAttemptAt) {
+      const post = confirmSend(platform, sentIds, thread, messageId, earlierAttemptAt);
+      return post === undefined ? undefined : { status: "sent", post };
     },
 
     async latestPost(thread) {

@@ -5,6 +5,7 @@ import { TicketStateDoc, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { noteText, progressText } from "./messages.ts";
 import { report } from "./report.ts";
+import { checkProgressRate } from "./progress-rate.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 import { clip } from "./view-text.ts";
@@ -16,8 +17,8 @@ const PROGRESS_RELAY_INTERVAL_MS = 15 * 60_000;
 const PROGRESS_STEP_MAX = 120;
 const PROGRESS_DETAIL_MAX = 160;
 
-// A call that carries news is not throttled the way a heartbeat is: it exists for the moment the Executor learns something
-// the person should hear, and a fifteen-minute window would hold exactly the news that matters. What bounds it instead is a
+// News bypasses the fifteen-minute heartbeat cadence, but shares the three-minute minimum interval with all progress.
+// It exists for findings the person should hear before the result. Further bounds are a
 // cap per period, high enough for a handful of real turns in a long Ticket and low enough that a session cannot turn a
 // thread into a log, and the length of the text: the tool's schema declares it, `progress` checks the same constant again,
 // and nothing anywhere trims a note to fit.
@@ -52,7 +53,8 @@ async function liveIn(tx: Tx, ticketId: string, call: string): Promise<Live | un
 // the state that never ends a Ticket and never records a result, and Main already passes Reports on in one thread. Without
 // `note` it is a heartbeat (S10): a step, a command, a blocker, a stored memory of the last relayed one, and a throttle, so
 // a chatty session cannot turn a thread into a log. With `note` it is a news report (S11): the same state, but the words go
-// out at once and marked as something the person should hear. Both move `lastProgressAt` through the Report commit, so a
+// out as soon as the shared three-minute minimum permits, marked as something the person should hear. Both move
+// `lastProgressAt` through the accepted Report commit, so a
 // working Ticket never looks stalled, and neither counts as the run having reported, so the self-check still asks for a
 // result.
 export async function progress(rt: Runtime, input: ProgressInput): Promise<ProgressResult> {
@@ -85,6 +87,7 @@ async function heartbeat(rt: Runtime, input: ProgressInput): Promise<ProgressRes
   const decision = await rt.harness.commit(async (tx): Promise<HeartbeatDecision> => {
     const live = await liveIn(tx, input.ticketId, "progress");
     if (live === undefined) return { kind: "ignored" };
+    await checkProgressRate(tx, input.ticketId, now);
     const last = live.state.latestProgress;
     if (last !== undefined) {
       if (last.content === content) return { kind: "skipped", reason: "unchanged", waitMs: Math.max(0, last.at + PROGRESS_RELAY_INTERVAL_MS - now) };
@@ -124,6 +127,7 @@ async function news(rt: Runtime, ticketId: string, note: string): Promise<Progre
   const decision = await rt.harness.commit(async (tx): Promise<NewsDecision> => {
     const live = await liveIn(tx, ticketId, "progress");
     if (live === undefined) return { kind: "ignored" };
+    await checkProgressRate(tx, ticketId, rt.now());
     const latest = live.state.latestReport;
     if (latest?.note === true && latest.text === text) return { kind: "repeat" };
     const sent = live.state.notes ?? 0;

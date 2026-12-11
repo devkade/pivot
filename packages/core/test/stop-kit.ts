@@ -66,7 +66,7 @@ export function holdAt(name: FailpointName, hit = 1): Hold {
   };
 }
 
-export type StopHooks = Omit<PivotTestHooks, "onOpen">;
+type StopHooks = Omit<PivotTestHooks, "onOpen">;
 
 export const hooksOf = (...holds: readonly Hold[]): StopHooks => ({
   async failpoint(name, count) {
@@ -76,7 +76,7 @@ export const hooksOf = (...holds: readonly Hold[]): StopHooks => ({
 
 export type Plan = (last: Last, index: number) => AssistantMessage;
 
-export const readyPlan: Plan = (last) =>
+const readyPlan: Plan = (last) =>
   last.role === "toolResult"
     ? say("finished")
     : last.text.includes(FOLLOW_MARKER)
@@ -109,7 +109,7 @@ export interface GatedExec extends Scripted {
   whenReturned(count: number): Promise<void>;
 }
 
-export interface GatedOptions {
+interface GatedOptions {
   readonly gates?: Readonly<Record<number, Promise<void>>>;
   readonly from?: { readonly index: number; readonly until: Promise<void> };
   readonly plan?: Plan;
@@ -194,6 +194,7 @@ export function stopExecutor(): StopExecutor {
           runs.push(run);
           return run;
         },
+        reads: (text) => conversation.reads(text),
       },
     };
   };
@@ -231,7 +232,7 @@ export function stopExecutor(): StopExecutor {
   };
 }
 
-export interface StopStart {
+interface StopStart {
   readonly main: Scripted;
   readonly exec: Scripted;
   readonly executor: ExecutorExtension;
@@ -244,6 +245,8 @@ export interface StopStart {
   readonly stopWaitMs?: number;
   readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
 }
+
+import { observeTicket } from "./ticket-alias-kit.ts";
 
 const repeat = <T>(item: T, count = 200): T[] => Array.from({ length: count }, () => item);
 
@@ -265,6 +268,9 @@ export async function startStopPivot(config: StopStart): Promise<Started> {
     executorModel: { provider: "faux-exec", modelId: "exec-1" },
     executors: { test: { extension: config.executor.name } },
     defaultExecutor: "test",
+    onEvent(event) {
+      if (event.kind === "ticket-opened") observeTicket(event.ticketId, event.number);
+    },
     messengers: [messenger.name],
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
@@ -348,7 +354,7 @@ export async function withStop(options: WorldOptions, body: (world: StopWorld) =
 
 export const lastPeriod = async (pivot: Started, ticketId: string) => (await pivot.probe.periods(ticketId)).at(-1);
 
-export function periodIs(world: Pick<StopWorld, "pivot" | "telemetry">, ticketId: string, status: "open" | "completed" | "stopped" | "faulted" | "dropped") {
+export function periodIs(world: Pick<StopWorld, "pivot" | "telemetry">, ticketId: string, status: "open" | "completed" | "stopped" | "faulted" | "dropped" | "failed") {
   return world.telemetry.waitFor(async () => (await lastPeriod(world.pivot, ticketId))?.status === status, `the newest period of ${ticketId} to be ${status}`);
 }
 
@@ -382,18 +388,17 @@ export async function resume(pivot: Started, ticketId: string, startThread: stri
   return trigger;
 }
 
-// The Ticket completes (period 1 sealed, its result posted), then a follow-up resumes it; returns once the Resume
-// Assignment's first model call (index `at`) is waiting at the world's gate.
-export async function resumedTicket(world: StopWorld, at = 2) {
+// Complete the first period and wait for the resumed run's first model call at index 1.
+export async function resumedTicket(world: StopWorld) {
   const { ticketId, startThread } = await openTicket(world);
   await world.telemetry.waitFor(periodsSettled(world.pivot, ticketId, 1), "the first period to end and seal");
   await world.telemetry.waitEnded("pivot.outbox.send", 1);
   const trigger = await resume(world.pivot, ticketId, startThread);
-  await world.exec.whenCalls(at + 1);
+  await world.exec.whenCalls(2);
   return { ticketId, startThread, trigger };
 }
 
-export type CrashVariant = "open" | "resume" | "failed" | "faulted";
+type CrashVariant = "open" | "resume" | "failed" | "faulted";
 
 export interface Crashed {
   readonly storage: Storage;
@@ -416,16 +421,16 @@ export interface StopRecovered extends Crashed {
   readonly telemetry: ObservedTelemetry;
 }
 
-export interface CrashPlay {
+interface CrashPlay {
   readonly point: FailpointName;
   readonly hit: number;
   readonly variant: CrashVariant;
   readonly verb: "stop" | "retry";
 }
 
-export const FAULT_LIMIT = 2;
+const FAULT_LIMIT = 2;
 
-export interface FaultedTicket {
+interface FaultedTicket {
   readonly main: Scripted;
   readonly exec: GatedExec;
   readonly executor: StopExecutor;
@@ -435,12 +440,14 @@ export interface FaultedTicket {
   open(crash?: Crash): Promise<{ readonly pivot: Started; readonly telemetry: ObservedTelemetry; readonly messenger: FakeMessenger }>;
 }
 
-// A Ticket whose only period faulted: the process was killed at settle.before-seal until the restart limit. With
-// `retried`, its Executor first reported failed and the Ticket was retried once inside the period, so the counter holds 2.
+// A Ticket whose latest period faulted: the process was killed at settle.before-seal until the restart limit. With
+// `retried`, its Executor first reported failed, which ended the first period, and the Ticket was retried into a second
+// period, so the counter holds 2; the second period is the one that faulted.
 // `hold` holds the model call of the next retried run.
 export async function faultedTicket(options: { readonly retried?: boolean; readonly hold?: Promise<void> } = {}): Promise<FaultedTicket> {
   const main = mainForFollowUps();
-  const nextRun = options.retried ? 4 : 2;
+  // The ready run takes one call; an earlier failed run ends its period with its Report and takes one too.
+  const nextRun = options.retried ? 2 : 1;
   const exec = gatedExec({
     plan: options.retried ? failThenReady() : readyPlan,
     ...(options.hold ? { from: { index: nextRun, until: options.hold } } : {}),
@@ -448,7 +455,7 @@ export async function faultedTicket(options: { readonly retried?: boolean; reado
   const executor = stopExecutor();
   const base = new MemoryStorage();
   let messenger = createFakeMessenger();
-  const crash = crashAt("settle.before-seal");
+  const crash = crashAt("settle.before-seal", options.retried ? 2 : 1);
   const telemetry = observedTelemetry();
   const first = await startStopPivot({
     main,
@@ -524,7 +531,7 @@ export async function playCrash(play: CrashPlay): Promise<Crashed> {
       play.variant === "open"
         ? { from: { index: 0, until: hold.promise } }
         : play.variant === "resume"
-          ? { from: { index: 2, until: hold.promise } }
+          ? { from: { index: 1, until: hold.promise } }
           : { plan: failThenReady(), from: { index: 2, until: hold.promise } },
     );
     executor = stopExecutor();
@@ -590,7 +597,7 @@ export async function assertPeriods(world: { readonly pivot: Started }, ticketId
 
 // Cumulative, caller-named counts a quiet reopen must move by zero (review finding 2: per-open faux call counts
 // restart at 0, so only cumulative sources, including extension starts and stops, are comparable across opens).
-export function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
+function stopCounters(recovered: Pick<StopRecovered, "main" | "exec" | "executor">): Record<string, number> {
   return {
     mainCalls: recovered.main.calls.length,
     execCalls: recovered.exec.calls.length,

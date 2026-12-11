@@ -75,6 +75,7 @@ import {
   START_LINE,
   type Scenario,
 } from "./scenarios.ts";
+import { changeSignal, waitUntil } from "@pivot/extension-api/testing";
 
 const { values } = parseArgs({
   options: {
@@ -127,27 +128,12 @@ function killSelf(at: string): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-let version = 0;
-let wake: (() => void) | undefined;
-const poke = (): void => {
-  version += 1;
-  wake?.();
-};
+// Each place the world changes pokes; a wait re-checks only then, or fails at its deadline.
+const changes = changeSignal();
+const poke = changes.poke;
 
-async function until(check: () => Promise<boolean>, what: string, ms = 90_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const seen = version;
-    if (await check()) return;
-    if (version !== seen) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve, reject) => {
-      wake = resolve;
-      timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), Math.max(1, deadline - Date.now()));
-    }).finally(() => clearTimeout(timer));
-    wake = undefined;
-  }
-}
+const until = (check: () => Promise<boolean>, what: string): Promise<void> =>
+  waitUntil(check, what, { ms: 90_000, pollMs: Number.POSITIVE_INFINITY, wake: changes.wake });
 
 // Set once the host is open: a failpoint during startup (Recovery) runs before `core` and the probe exist.
 let attentionReady = false;
@@ -303,6 +289,7 @@ function tracked(context: ExecutorContext): ExecutorContext {
         void run.outcome.then(ended, ended);
         return run;
       },
+      reads: (text) => conversation.reads(text),
     },
   };
 }
@@ -438,7 +425,7 @@ async function followedDone(): Promise<boolean> {
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: follow.id });
     if (disposition?.kind !== "main-session" || !disposition.delivered.includes(ticketId)) return false;
     const texts = threadBotTexts(follow.channelId) ?? [];
-    if (!texts.includes(followAckFor(ticketId)) || !texts.includes(resultFor(WORLD.file))) return false;
+    if (!texts.includes(followAckFor((await core().read({ kind: "ticket", ticketId }))!.displayId)) || !texts.includes(resultFor(WORLD.file))) return false;
   }
   if ((await theProbe().periods(ticketId)).some((period) => period.status === "open")) return false;
   return (await theProbe().sealed(ticketId)) && (await theProbe().pendingReceipts()).length === 0;
@@ -523,7 +510,7 @@ async function stoppedDone(): Promise<boolean> {
     if (ticketId === undefined) return false;
     const disposition = await core().read({ kind: "disposition", source: SOURCE, triggerId: stop.id });
     if (disposition?.kind !== "main-session") return false;
-    if (!threadBotTexts(stop.channelId)?.includes(stopConfirmFor(ticketId))) return false;
+    if (!threadBotTexts(stop.channelId)?.includes(stopConfirmFor((await core().read({ kind: "ticket", ticketId }))!.displayId))) return false;
   }
   return sealedTickets() >= completed && (await theProbe().pendingReceipts()).length === 0;
 }
@@ -652,7 +639,7 @@ async function play(): Promise<void> {
       if (!ask || ticketId === undefined) throw new Error("no Ticket to resume");
       await discord.post(ask.id, FOLLOW_TEXT);
       await until(
-        async () => heldCalled && (threadBotTexts(ask.id) ?? []).includes(followAckFor(ticketId)),
+        async () => heldCalled && (threadBotTexts(ask.id) ?? []).includes(followAckFor((await core().read({ kind: "ticket", ticketId }))!.displayId)),
         "the resumed Executor's model call to be held and the follow-up to be acknowledged",
       );
       await discord.post(ask.id, STOP_TEXT);
@@ -784,6 +771,7 @@ async function collect(): Promise<
     }
     tickets.push({
       ticketId,
+      displayId: view.displayId,
       startThread: view.startThread,
       stage: view.stage,
       assignments: view.assignments,

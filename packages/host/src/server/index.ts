@@ -6,13 +6,14 @@ import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
-import { assetOf, assetReply } from "./assets.ts";
+import { assetOf, assetReply, buildIdOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../entries-panel.ts";
 import type { ModelsPanel } from "../models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
+import type { UpdateState } from "../update-check.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
 // slot. No node:http type crosses out of this file.
@@ -22,6 +23,8 @@ const HEARTBEAT_MS = 15_000;
 const MAX_STREAMS_DEFAULT = 32;
 
 export interface HostServerOptions {
+  // Main's absolute file references are confined to this instance's ticket tree. Absent: unavailable.
+  readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
   readonly core: () => ConsoleCore | undefined;
   readonly models: () => Models;
@@ -45,6 +48,9 @@ export interface HostServerOptions {
   readonly entries?: EntriesPanel;
   // The Models view over the same settings file (models-panel.ts). Absent: GET/POST /api/models answer `unavailable`.
   readonly roles?: ModelsPanel;
+  // What GET /api/update reports: this checkout's stand against its origin. Absent: the check is off, and the route
+  // answers `unavailable`.
+  readonly update?: () => Promise<UpdateState>;
   readonly log?: (line: string) => void;
 }
 
@@ -121,6 +127,8 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
   heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
   stream.start({
     entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
+    partial: (partial) => void res.write(`data: ${JSON.stringify({ type: "partial", partial: partial ?? null })}\n\n`),
+    block: (event) => void res.write(`data: ${JSON.stringify({ type: "block", block: event })}\n\n`),
     end: () => {
       cleanup();
       res.end();
@@ -134,6 +142,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   const maxStreams = options.maxStreams ?? MAX_STREAMS_DEFAULT;
   const log = options.log ?? ((): void => undefined);
   const deps: HandleDeps = {
+    ...(options.ticketFileRoot === undefined ? {} : { ticketFileRoot: options.ticketFileRoot }),
     core: options.core,
     models: options.models,
     identity: options.identity,
@@ -141,27 +150,41 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.emit === undefined ? {} : { emit: options.emit }),
     ...(options.entries === undefined ? {} : { entries: options.entries }),
     ...(options.roles === undefined ? {} : { roles: options.roles }),
+    ...(options.update === undefined ? {} : { update: options.update }),
   };
   let streams = 0;
+
+  // The page names the bundle that came with it, as `/app.js?v=<digest>`: a console then knows which build it is
+  // running from its own module URL, with no request and whatever its HTTP cache answers (`build.ts` in the console).
+  const namedPage = async (dir: string, body: Buffer): Promise<Buffer> => {
+    try {
+      const id = buildIdOf(await readFile(join(dir, "app.js")));
+      return Buffer.from(body.toString("utf8").replace(/(<script[^>]*\ssrc="\/app\.js)"/, `$1?v=${id}"`));
+    } catch {
+      return body;
+    }
+  };
 
   const serveAsset = async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const asset = options.staticDir === undefined ? undefined : assetOf(name);
     if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
     try {
-      const reply = assetReply(asset, await readFile(join(options.staticDir!, asset.name)), req.headers["if-none-match"]);
+      const body = await readFile(join(options.staticDir!, asset.name));
+      const page = asset.name === "index.html" ? await namedPage(options.staticDir!, body) : body;
+      const reply = assetReply(asset, page, req.headers["if-none-match"]);
       res.writeHead(reply.status, reply.headers).end(reply.body);
     } catch {
       sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
     }
   };
 
-  const serveStream = async (res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string }): Promise<void> => {
+  const serveStream = async (res: ServerResponse, follow: { readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }): Promise<void> => {
     const core = options.core();
     if (core === undefined) return sendError(res, { code: "unavailable", message: "Pivot is not open" });
     if (streams >= maxStreams) return sendError(res, { code: "too_many", message: "too many open streams" });
     // The slot is taken before the watch opens, so a follow that arrives during the await already counts it.
     streams += 1;
-    await serveFollow(res, openStream(core, follow.conversation, follow.after), () => { streams -= 1; });
+    await serveFollow(res, openStream(core, follow.conversation, follow.after, follow.blocks === true ? "blocks" : "partial"), () => { streams -= 1; });
   };
 
   const requestOf = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<Request | undefined> => {
@@ -276,8 +299,3 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     },
   };
 }
-
-export { admit, allowed, type Admission, type Door } from "./admit.ts";
-export { mountWebhooks, webhookUrlOf, type MountedWebhooks } from "./webhooks.ts";
-export { AUTH, BOUNDS, WRITES, statusOf, type Request } from "./request.ts";
-export type { ServerIdentity } from "./handle.ts";

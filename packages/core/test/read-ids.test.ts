@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { titleOf } from "../src/messages.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { shortTitle } from "../src/ticket-names.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
 import { parseReportLines } from "./follow-format.ts";
 import { periodsSettled, post } from "./follow-kit.ts";
@@ -11,6 +11,7 @@ import { sharedParts, ticketsOf, withReads } from "./read-kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { faultedTicket } from "./stop-kit.ts";
 
+const titleOf = (brief: string) => shortTitle(undefined, brief);
 const matches = (texts: readonly string[], pattern: RegExp): Set<string> => new Set(texts.flatMap((text) => [...text.matchAll(pattern)].map((match) => match[1]!)));
 
 test("RI1: the Report relay carries a title: line between status: and threads: (still the last line); the fault relay ends with it", TEST_OPTIONS, async () => {
@@ -39,7 +40,7 @@ test("RI1: the Report relay carries a title: line between status: and threads: (
     assert.ok(view);
     const lines = fault.split("\n");
     assert.equal(lines[0], `[fault ticket ${view.displayId}] reply in thread ${view.startThread}`, "the header names the Ticket as a person reads it, and ends in its id");
-    assert.ok(view.displayId.endsWith(faulted.ticketId));
+    assert.match(view.displayId, /^T-\d+$/u);
     assert.equal(lines.length, 3);
     assert.equal(lines[2], `title: ${view.title}`);
   } finally {
@@ -57,7 +58,7 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     assert.ok(created);
     const [, shown, thread] = created as unknown as [string, string, string];
     // The result names the Ticket `<slug>-<ticketId>`: the title, kebab-cased, then the id the core keys on.
-    assert.equal(shown, `new-draft-${ticketIdFrom(shown)}`, "the first two words of the title, then the id");
+    assert.equal(shown, "T-1", "the first sequential alias");
     const ticketId = ticketIdFrom(shown);
 
     await waitStatus(pivot, telemetry, ticketId, "attention");
@@ -77,7 +78,7 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
     await main.whenResult((text) => text.includes(`answered ${question.id}`));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the answered Ticket to end");
     await post(pivot, thread, `PLAIN:${ticketId} one more thing`);
-    await main.whenResult((text) => text.includes("resumed; it is open again"));
+    await main.whenResult((text) => text.includes("resume recorded"));
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 2), "the resumed Ticket to end");
 
     const stopTarget = await world.ticket("Stop target", "working");
@@ -86,12 +87,12 @@ test("RI2: every id a relay or a read tool shows is accepted by a tool that take
 
     const seen = [...main.calls.map((call) => call.text), ...main.results];
     // Every id a relay or a result showed: `<slug>-<ticketId>`, or the bare id for a Ticket whose title left no slug.
-    const ids = matches(seen, /\bticket ([0-9a-z-]*?[0-9a-f]{16})\b/g);
+    const ids = matches(seen, /\bticket (T-\d+)\b/g);
     assert.ok(ids.has(shown), "the create_ticket result's slug-id is in there");
     for (const id of ids) {
       const detail = parseTicketDetail(await world.call("read_tickets", { ticketId: id }));
       assert.equal(detail.ticketId, ticketIdFrom(id), "read_tickets accepts every ticket id shown, slug-id or bare");
-      assert.ok(id.endsWith(detail.ticketId), `the id shown ends in the bare id: ${id}`);
+      assert.match(id, /^T-\d+$/u);
       // The bare id is what documents, filenames and work directories carry: a tool still takes it.
       const bare = parseTicketDetail(await world.call("read_tickets", { ticketId: ticketIdFrom(id) }));
       assert.deepEqual(bare, detail, "the bare id and the slug-id name the same Ticket");
@@ -129,7 +130,7 @@ test("RI3: after a reopen on the same storage the ids, titles, question ids and 
       questionIds,
     );
     const view = await world.pivot.core.read({ kind: "ticket", ticketId: after.items.find((item) => item.status === "attention")!.ticketId });
-    assert.equal(view?.title, "Persist the question");
+    assert.equal(view?.title, "Ticket work report");
   });
 });
 
@@ -144,7 +145,7 @@ test("RI4: the create_ticket result keeps its old prefix, then title \"<title>\"
     assert.ok(old, "the earlier prefix parses as before");
     const full = /^ticket (\S+) created; its thread is (\S+); title (".*")\nnext: Reply in thread \2 now/.exec(result);
     assert.ok(full, result);
-    assert.equal(full[1], `new-name-${ticketIdFrom(full[1]!)}`, "the result's id is the title's slug plus the id");
+    assert.equal(full[1], "T-1", "the result names the sequential alias");
     const view = await pivot.core.read({ kind: "ticket", ticketId: ticketIdFrom(full[1]!) });
     assert.equal(view?.title, JSON.parse(full[3]!) as string);
     assert.equal(view?.title, titleOf(brief));

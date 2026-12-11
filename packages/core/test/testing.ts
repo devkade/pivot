@@ -11,3 +11,4 @@ export { renderSummary, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
 export { ticketIdOf } from "../src/ids.ts";
 export { answerLine, MAIN_PROMPT } from "../src/messages.ts";
 export { createCoreExtensions } from "../src/tools.ts";
+export { labelRequest } from "../src/request-labels.ts";

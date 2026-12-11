@@ -5,11 +5,11 @@ import { describe, it } from "node:test";
 import { assertInvariants, loadContext } from "./assertions.ts";
 import { expectKilled, inFreshDir, recoverTwice, REPEATS, runChild } from "./harness.ts";
 import { KILL_POINTS, pointContext } from "./kill-points.ts";
-import { soakOnly } from "../kill-set.ts";
+import { releaseOnly } from "../kill-set.ts";
 
 describe("SIGKILL recovery at every kill point", { concurrency: 8 }, () => {
   for (const point of KILL_POINTS) {
-    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS, skip: soakOnly(point.id) }, () => {
+    describe(`${point.id} ${point.killAt} (${point.row})`, { concurrency: REPEATS, skip: releaseOnly(point.id) }, () => {
       for (let repeat = 1; repeat <= REPEATS; repeat++) {
         it(`repeat ${repeat}`, { timeout: 600_000 }, async () => {
           const options = point.nonceWindowMs !== undefined ? { nonceWindowMs: point.nonceWindowMs } : undefined;

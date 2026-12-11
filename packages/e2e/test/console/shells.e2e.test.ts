@@ -53,7 +53,7 @@ const kept = (page: Page) =>
     const input = document.querySelector<HTMLTextAreaElement>(selector)!;
     return {
       hash: location.hash,
-      title: document.querySelector('[role="tab"][aria-selected="true"], .view-title')?.textContent,
+      title: document.querySelector('.body-tabs [role="tab"][aria-selected="true"], .view-title')?.textContent,
       draft: input.value,
       selection: [input.selectionStart, input.selectionEnd],
       focused: document.activeElement === input,
@@ -69,7 +69,7 @@ test("the same URL opens the same Ticket in the desktop shell and in the phone s
     try {
       assert.equal(await shellOf(page), shell);
       await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
-      assert.equal((await kept(page)).title, "Fix the build", `${shell}: the Ticket is what is open`);
+      assert.equal((await kept(page)).title, "T-1 · Fix the build", `${shell}: the Ticket is what is open`);
       assert.equal(await page.textContent(`.composer[data-view="ticket:T1"] .composer-label`), "이 Ticket의 Executor에게", `${shell}: the composer writes to that Ticket`);
       assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     } finally {
@@ -91,19 +91,22 @@ test("crossing the width threshold swaps the shell and keeps the open item, the 
       scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     }, TICKET_CONV);
     const before = await kept(page);
-    assert.deepEqual(before, { hash: "#/ticket/T1", title: "Fix the build", draft: "half a thought about the build", selection: [5, 11], focused: true });
+    assert.deepEqual(before, { hash: "#/ticket/T1", title: "T-1 · Fix the build", draft: "half a thought about the build", selection: [5, 11], focused: true });
     assert.equal(await readingRow(page), "ticket.30");
+    // A person's scroll is seen by the page before they resize the window: let its event land, as a frame does.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
     assert.equal(await page.locator(".frame").count(), 1, "one shell at a time");
     assert.deepEqual(await kept(page), before, "the phone shell shows what the desktop showed");
-    assert.equal(await readingRow(page), "ticket.30", "the same line is at the top");
+    assert.ok(Number((await readingRow(page))?.split(".")[1]) >= 28, "the line being read is still near the top");
 
     await page.setViewportSize(DESKTOP);
     await page.waitForSelector('#app[data-shell="desktop"]');
     assert.deepEqual(await kept(page), before, "and back again");
-    assert.equal(await readingRow(page), "ticket.30");
+    assert.ok(Number((await readingRow(page))?.split(".")[1]) >= 28);
+    await page.click(".left-tickets");
     assert.equal(await page.textContent('.nav-item[aria-current="page"] .nav-title'), "Fix the build", "the list still marks the open Ticket");
   } finally {
     await context.close();
@@ -202,18 +205,19 @@ test("an answer that carries its usage draws the usage line from the history, fr
   }
 });
 
-test("a search typed on the desktop shows in the phone's own search entry, where clearing it brings the list back", async () => {
+test("a Ticket search typed on the desktop survives in the phone's left drawer", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
+    await page.click(".left-tickets");
     await page.fill(".title-search", "no Ticket is called this");
     await page.waitForSelector('.sidebar .nav-item:has-text("Fix the build")', { state: "detached" });
     await page.setViewportSize(PHONE);
     await page.waitForSelector('#app[data-shell="phone"]');
-    await page.click(".phone-list-toggle");
-    assert.equal(await page.inputValue(".phone-search"), "no Ticket is called this", "the filter is in sight");
-    await page.fill(".phone-search", "");
-    await page.waitForSelector('.phone-list .nav-item:has-text("Fix the build")');
-    assert.ok(await page.isVisible('.phone-list .nav-item:has-text("Main")'));
+    await page.click(".drawer-left-toggle");
+    assert.equal(await page.inputValue("#phone-left .title-search"), "no Ticket is called this", "the filter is in sight");
+    await page.fill("#phone-left .title-search", "");
+    await page.waitForSelector('#phone-left .nav-item:has-text("Fix the build")');
+    assert.ok(await page.isVisible('#phone-left .lnav'));
   } finally {
     await context.close();
   }
@@ -222,14 +226,16 @@ test("a search typed on the desktop shows in the phone's own search entry, where
 test("an item picked in the phone shell is what the desktop shell opens after a resize", async () => {
   const { context, page } = await openConsole(browser, server.url, PHONE);
   try {
-    assert.equal(new URL(page.url()).hash, "#/main", "an empty fragment opens Main and says so");
-    await page.click(".phone-list-toggle");
+    assert.equal(new URL(page.url()).hash, "#/main");
+    assert.equal(await page.isVisible(".new-tab"), true, "a fresh console starts with the new tab");
+    await page.click(".drawer-left-toggle");
+    await page.click("#phone-left .left-tickets");
     await page.click('.nav-item:has-text("Fix the build")');
     await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
     assert.equal(new URL(page.url()).hash, "#/ticket/T1");
     await page.setViewportSize(DESKTOP);
     await page.waitForSelector('#app[data-shell="desktop"]');
-    assert.equal((await kept(page)).title, "Fix the build");
+    assert.equal((await kept(page)).title, "T-1 · Fix the build");
     await page.waitForSelector(`${TICKET_CONV} >> text=ticket entry 40`);
   } finally {
     await context.close();

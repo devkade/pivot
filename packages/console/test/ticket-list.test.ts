@@ -4,10 +4,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TicketStatus } from "@pivot/core";
-import { collectPages, joinReads, lookOf, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/state/model.ts";
+import { collectPages, joinReads, lookOf, runningTicketCount, SECTION_STATUSES, sortInFlight, TICKET_LOOK, TICKET_SECTION } from "../src/state/model.ts";
 
 // Every status the core has, as a record, so a status added to the core and not here fails to compile.
-const EVERY: Record<TicketStatus, true> = { working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true };
+const EVERY: Record<TicketStatus, true> = { working: true, attention: true, blocked: true, idle: true, completed: true, dropped: true, stopped: true, faulted: true, failed: true };
+
+test("the Ticket tab counts only Working and non-blocking Attention, not every unfinished Ticket", () => {
+  assert.equal(runningTicketCount([]), 0);
+  for (const status of [...Object.keys(EVERY), "unknown"]) {
+    assert.equal(runningTicketCount([{ status }]), status === "working" || status === "attention" ? 1 : 0, status);
+  }
+  assert.equal(runningTicketCount([{ status: "working" }, { status: "working" }, { status: "attention" }, { status: "blocked" }, { status: "completed" }]), 3);
+});
 
 test("every Ticket status has exactly one section, one glyph, one tone and one word, and no two share a word", () => {
   const statuses = Object.keys(EVERY).sort();

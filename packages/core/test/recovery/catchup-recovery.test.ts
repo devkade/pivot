@@ -9,17 +9,15 @@
 // reads that cursor through `context.cursors.list` and replays the backlog before the test ever calls `quiesce()`.
 // Measured directly (a throwaway probe on `catchUp`/`upsertCursor`, reverted after use): the follow-up lands inside
 // the reopen's own `catchUp()` call, and mutating `runtime.ts`'s `cursors.list` to return `[]` hangs all four CU
-// tests, since nothing is left to replay. Verified feasible by the design review
-// (.scratch/ci-rules/core-kit-design.md, "What held"); each mirrors a named e2e kill test so the kill test can be
-// dropped once this check exists in core.
+// tests, since nothing is left to replay. The design review verified that each test can mirror a named e2e kill
+// test, letting the e2e test be dropped once this check exists in core.
 //
-// CU1 and CU3 are strengthened (phase4-check.md's KF12/KA10 findings) to also read exact per-thread posts, the home
-// channel, one Ticket, periods and seal, and Main's own dedupe, the same invariants `assertRecovered` and
-// `assertFollowPosts` read for the follow area. CU3's e2e twin (KA10) kills at "quiescent": an arbitrary SIGKILL
-// once the story is at rest, which core cannot name directly (its only crash primitive is a named failpoint). The
-// closest honest equivalent is the one commit that puts an asked Ticket at rest, Main's reply relaying the question
-// (`reply.after-receipt-commit#1`), the last write before nothing else runs until an answer arrives; `fell` still
-// proves the kill is real (the session ends `kind: "failed"`).
+// CU1 and CU3 also read exact per-thread posts, the home channel, one Ticket, periods and seal, and Main's own
+// dedupe, the same invariants `assertRecovered` and `assertFollowPosts` read for the follow area. CU3's e2e twin
+// (KA10) kills at "quiescent": an arbitrary SIGKILL once the story is at rest, which core cannot name directly
+// (its only crash primitive is a named failpoint). The closest equivalent is the commit that puts an asked Ticket
+// at rest, Main's reply relaying the question (`reply.after-receipt-commit#1`), the last write before nothing else
+// runs until an answer arrives. `fell` still proves the kill is real (the session ends `kind: "failed"`).
 // CU1's resume carries the follow-up in the resumed period's brief, not as a delivery (`assertFollowDeliveries`'
 // own rule for every non-"live" follow variant), so its delivery count after Recovery must be 0.
 import assert from "node:assert/strict";

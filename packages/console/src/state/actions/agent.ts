@@ -2,10 +2,9 @@
 
 import { nextLevel, thinkingLabel } from "../model.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
-import type { Agent, ModelRef, View } from "../types.ts";
+import type { Agent, CatalogueItem, ModelRef, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
-import { message, type Context } from "./context.ts";
-import { setError } from "./conversation.ts";
+import { message, setError, type Context } from "./context.ts";
 import { currentCatalogueModel } from "./selectors.ts";
 
 export interface AgentChange {
@@ -20,7 +19,9 @@ function setPicker({ state, store }: Context, view: View, which: "model" | "thin
 
 async function loadAgent(ctx: Context, view: View): Promise<void> {
   const key = viewKey(view);
-  if (view.kind === "all") ctx.state.agents.delete(key);
+  // All is several Tickets, a Report's follow-up goes to Main, whose model is Main's own pane's to pick, and the job
+  // list and a new tab hold no conversation.
+  if (view.kind === "all" || view.kind === "report" || view.kind === "jobs" || view.kind === "new") ctx.state.agents.delete(key);
   else {
     try {
       ctx.state.agents.set(key, await ctx.client.request<Agent>(`/api/agents?conversation=${encodeURIComponent(conversationParam(view))}`));
@@ -58,8 +59,39 @@ async function applyAgentChange(ctx: Context, view: View, change: AgentChange): 
   setPicker(ctx, view, undefined);
   if (view.kind === "main") await loadAgent(ctx, view);
   else ctx.store.emit("agent", key);
-  // The Models view names the same choice; a change made from the toolbar is not left looking absent there.
-  ctx.store.emit("panel");
+  // The settings page names the same choice; a change made from the toolbar is not left looking absent there.
+  ctx.store.emit("settings");
+}
+
+/** The model `name` names among `items`: `provider/model` exactly, else the one whose model or `provider/model` holds it. */
+export function findModel(items: readonly CatalogueItem[], name: string): { readonly found?: CatalogueItem; readonly matches: readonly CatalogueItem[] } {
+  const q = name.trim().toLowerCase();
+  const full = (item: CatalogueItem) => `${item.provider}/${item.model}`.toLowerCase();
+  const exact = items.filter((item) => full(item) === q || item.model.toLowerCase() === q);
+  const matches = exact.length > 0 ? exact : items.filter((item) => full(item).includes(q));
+  return matches.length === 1 ? { found: matches[0], matches } : { matches };
+}
+
+/** /model: with no name it opens the picker; with one it changes to the one model the name finds. */
+export function pickModel(ctx: Context, view: View, name: string): void {
+  const agent = ctx.state.agents.get(viewKey(view));
+  if (agent === undefined) return setError(ctx, view, "이 대화의 모델 목록을 아직 읽지 못했습니다");
+  if (name.trim() === "") return setPicker(ctx, view, "model");
+  const { found, matches } = findModel(agent.catalogue.items, name);
+  if (found !== undefined) return void applyAgentChange(ctx, view, { model: { provider: found.provider, model: found.model } });
+  setError(ctx, view, matches.length === 0 ? `모델을 찾지 못했습니다: ${name.trim()}` : `여러 모델이 맞습니다: ${matches.map((item) => `${item.provider}/${item.model}`).join(", ")}`);
+}
+
+/** /thinking: with no level it opens the picker; with one (its name or its label) it changes to it, if the model has it. */
+export function pickThinking(ctx: Context, view: View, level: string): void {
+  const agent = ctx.state.agents.get(viewKey(view));
+  if (agent === undefined) return setError(ctx, view, "이 대화의 모델 정보를 아직 읽지 못했습니다");
+  if (level.trim() === "") return setPicker(ctx, view, "thinking");
+  const levels = currentCatalogueModel(agent)?.thinkingLevels ?? [];
+  const q = level.trim().toLowerCase();
+  const chosen = levels.find((each) => each === q || thinkingLabel(each) === level.trim());
+  if (chosen !== undefined) return void applyAgentChange(ctx, view, { thinkingLevel: chosen });
+  setError(ctx, view, levels.length === 0 ? "이 모델은 사고 수준을 고를 수 없습니다" : `이 모델의 사고 수준: ${levels.join(", ")}`);
 }
 
 export function agentActions(ctx: Context) {

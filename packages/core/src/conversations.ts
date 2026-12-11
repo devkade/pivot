@@ -5,7 +5,7 @@ import type { ConversationRef } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn, laneIn } from "./ticket-lookup.ts";
+import { findTicketRead, laneIn } from "./ticket-lookup.ts";
 
 // Only what resolving a reference needs: the offline status reader has a Harness but no Main conversation.
 type ConversationRuntime = Pick<Runtime, "harness" | "root">;
@@ -22,12 +22,10 @@ export function validConversationRef(ref: unknown, where: string): ConversationR
 // undefined: the Ticket's Executor conversation does not exist (yet).
 export async function conversationOf(rt: ConversationRuntime, ref: ConversationRef, where: string): Promise<Conversation | undefined> {
   if (ref === "main") return rt.root;
-  const lane = await rt.harness.commit(async (tx) => {
-    const record = await findTicketIn(tx, ref.ticketId);
-    if (!record) return "unknown" as const;
-    return laneIn(tx, record);
-  }, CTX);
-  if (lane === "unknown") throw new CoreError("unknown_ticket", `${where}: no Ticket ${ref.ticketId}`);
+  // The record is read before the commit: a Harness read inside a commit callback queues on the line the callback holds.
+  const record = await findTicketRead(rt.harness, ref.ticketId);
+  if (!record) throw new CoreError("unknown_ticket", `${where}: no Ticket ${ref.ticketId}`);
+  const lane = await rt.harness.commit((tx) => laneIn(tx, record), CTX);
   if (lane === null) return undefined;
   return rt.harness.conversation(lane as ConversationId, CTX);
 }

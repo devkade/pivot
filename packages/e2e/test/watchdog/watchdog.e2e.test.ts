@@ -10,11 +10,11 @@ import { test } from "node:test";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { ticketIdFrom, watchdogReaderOf } from "@pivot/core";
+import { watchdogReaderOf } from "@pivot/core";
 import { startPivotHost, type PivotProbe } from "@pivot/host";
 import { entryId, threadKey, type Clock, type ExecutorContext, type ExecutorExtension, type SourceContext } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type Watchdog, type WatchdogEvent } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
 import { withTimeout } from "../kit.ts";
@@ -198,12 +198,7 @@ async function startStack(options: Options = {}) {
     assert.ok(view, "the Ticket is readable");
     // Main's start line lands before any stall clock moves, so a story that is not about silence never raises it.
     if (options.silentStart !== true) {
-      await withTimeout(
-        (async () => {
-          while (((await core().read({ kind: "thread", threadKey: threadKey(view.startThread) }))?.lastMessageAt ?? 0) === 0) await new Promise((r) => setTimeout(r, 10));
-        })(),
-        "Main's start line to land",
-      );
+      await waitUntil(async () => ((await core().read({ kind: "thread", threadKey: threadKey(view.startThread) }))?.lastMessageAt ?? 0) !== 0, "Main's start line to land");
     }
     return { ticketId, thread: view.startThread };
   };
@@ -279,7 +274,7 @@ test("E-STALL: a Ticket with no Report is noticed once and the notice reaches Ma
 
     assert.equal(s.notices.length, 1, "Main saw one notice");
     assert.ok(s.notices[0]!.ref.startsWith(`${WATCH_SOURCE.entry}:`), "the relay names the watchdog source");
-    assert.equal(ticketIdFrom(s.notices[0]!.fields.ticket!), ticketId, "the notice names the stalled Ticket");
+    assert.equal(s.notices[0]!.fields.ticket, (await s.core().read({ kind: "ticket", ticketId }))!.displayId, "the notice names the stalled Ticket by its display alias");
     assert.equal(s.notices[0]!.fields.kind, "stalled-ticket");
     assert.deepEqual(s.markers(thread).map((p) => p.text), [markerFor(s.notices[0]!.fields)], "Main replied once, in the Ticket thread");
     const disposition = await s.core().read({ kind: "disposition", source: WATCH_SOURCE, triggerId: id });
@@ -363,7 +358,7 @@ test("E-SILENT: a Ticket whose thread nobody ever wrote in is noticed once, in t
     assert.ok(id, `the silent-thread detector fired; raised ${summary.raised}`);
     await s.noticeReplies.reached(1, "Main to answer the silent-thread notice");
     assert.equal(s.notices[0]!.fields.kind, "ticket-silent");
-    assert.equal(ticketIdFrom(s.notices[0]!.fields.ticket!), ticketId);
+    assert.equal(s.notices[0]!.fields.ticket, (await s.core().read({ kind: "ticket", ticketId }))!.displayId);
     assert.equal(s.markers(thread).length, 1, "the notice was answered in the Ticket's thread");
     for (let i = 0; i < 2; i++) assert.ok(!(await s.current().tick()).raised.includes(id), "the same silence is not raised again");
   } finally {
@@ -375,12 +370,7 @@ test("E-SILENT-OK: a Ticket Main announced in its own thread raises no silent-th
   const s = await startStack();
   try {
     const { thread } = await s.ask();
-    await withTimeout(
-      (async () => {
-        while (((await s.core().read({ kind: "thread", threadKey: threadKey(thread) }))?.lastMessageAt ?? 0) === 0) await new Promise((r) => setTimeout(r, 10));
-      })(),
-      "Main's start line to land",
-    );
+    await waitUntil(async () => ((await s.core().read({ kind: "thread", threadKey: threadKey(thread) }))?.lastMessageAt ?? 0) !== 0, "Main's start line to land");
     assert.deepEqual(s.messenger.posts(threadKey(thread)).map((p) => p.text), [START_LINE], "the thread's first post is Main's own line");
     assert.equal((await s.current().tick()).raised.length, 0);
     s.manual.advance(DEFAULT_WATCHDOG_CONFIG.silentThreadMs + SLACK_MS);

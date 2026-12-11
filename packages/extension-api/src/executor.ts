@@ -17,9 +17,12 @@ export interface RunOutcome {
   readonly text?: string;
   // Why an `unanswered` run ended without an answer, in the Harness's own words: `turn_limit` (a tool round reached the
   // conversation's `maxTurns`), `model_error`, `no_model`, `restart_limit`, and the rest. Absent when the core cannot say:
-  // an `aborted` run, or a submission that never reached a run. `turn_limit` and `model_error` are not the session's
-  // decision to stop, so the self-check continues such a run instead of nudging it.
+  // an `aborted` run, or a submission that never reached a run. `turn_limit` is not the session's decision to stop, so
+  // the self-check continues such a run instead of nudging it; a `model_error` is resumed only when `detail` says it may pass.
   readonly reason?: string;
+  // The provider's own words for a `model_error`, as the Harness recorded them. The self-check reads them to tell a
+  // failure that may pass (rate limit, server error, connection) from one a resume cannot cure (context overflow).
+  readonly detail?: string;
 }
 
 export interface ExecutorRun {
@@ -32,6 +35,9 @@ export interface ExecutorConversation {
   // submitting the same key again after Recovery runs nothing twice and returns the original run.
   // `whenBusy`: when a run is going, "steer" joins it at its next request, "followUp" (default) runs after it.
   submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
+  // Whether the messages the model reads at its next request still hold `text`: false once a compaction has folded the
+  // message that carried it into a summary, and for a text never there.
+  reads(text: string): Promise<boolean>;
 }
 
 // pi-ai's ModelThinkingLevel, spelled here because the extension API has no dependency on pi-ai (models belong

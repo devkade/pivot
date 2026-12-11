@@ -2,22 +2,20 @@ import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { DeliverInput, DeliverResult } from "./api.ts";
 import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
-import { triggerFromState } from "./create-ticket.ts";
+import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
-import { AssignmentCountDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
-import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { type DeliveryContext, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
+import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
+import { deliverReceipt } from "./outbox.ts";
+import { createNextPeriod } from "./period.ts";
+import { placeDelivered } from "./place.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn, periodsIn, resultOf } from "./ticket-lookup.ts";
-import type { TicketInput } from "./ticket-types.ts";
+import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn } from "./ticket-lookup.ts";
 
 const RESUME_WAIT_MS = 30_000;
-
-// A Report is relayed under `report:<ticketId>:<reportSeq>` and every period counts from its own document, so a resumed
-// period starts its count in a range of its own: its first Report must not dedupe onto an earlier period's relay.
-export const REPORT_SEQ_STRIDE = 1_000_000;
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -71,59 +69,118 @@ async function pointedIn(tx: Tx, input: DeliverInput): Promise<TriggerState | un
   return pointed;
 }
 
-// `deliver` commits the Trigger's ledger entry (TriggerDoc.delivered, TicketStateDoc.deliveries) before it ever hands
-// the text to the Executor (driveDeliveries below), so a CoreError out of `deliver` can land on either side of that
-// commit: a genuine refusal before it (the Ticket never took the hand-over), or an Executor hand-off failure after it
-// (the ledger already names the Ticket; only the extension call failed). A caller that reads every CoreError as a refusal
-// double-routes an already-committed hand-over back to Main on top of the ledger entry that already owns it (F4c/F4d).
-// Re-reading `delivered` tells the two apart: a recorded entry means the commit landed (and says `delivered` or
-// `resumed`), so the caller must leave it where it is for the open period's own ledger replay instead of also
-// releasing it.
+// A receive retry can use the Trigger's ledger to distinguish an owned delivery from an unrecorded one.
 export async function deliverLanded(rt: Runtime, triggerKey: string, ticketId: string): Promise<DeliverResult["result"] | undefined> {
   const after = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
   return (after?.delivered ?? []).find((entry) => entry.ticketId === ticketId)?.result;
 }
 
+const HANDOFF_FAILURE = "The Executor could not confirm receipt of this follow-up. It was recorded and can be retried.";
+
+async function noticeHandoffFailure(rt: Runtime, ticketId: string, entry: { readonly key: string; readonly threadKey: string }): Promise<void> {
+  const key = `delivery-fault:${ticketId}:${entry.key}`;
+  const messageId = replyMessageId(key);
+  const pending = await rt.harness.commit(async (tx) => {
+    const thread = await tx.doc(ThreadDoc, threadDocKeyOf(entry.threadKey), null);
+    if (!rt.channel(threadChannelOf(thread))) {
+      if (!(await tx.submissionByRequest(rt.root.id, key))) {
+        await rt.root.admit(tx, {
+          type: "input", content: `[ticket ${ticketId}] ${HANDOFF_FAILURE} Answer this in plain text.`, requestId: key,
+          whenBusy: "followUp", onAbort: "keep", entry: { kind: "pivot.fault", data: { ticketId, startThread: entry.threadKey } },
+        });
+      }
+      return false;
+    }
+    const receipt = await tx.doc(ReceiptDoc, messageId, null);
+    if (receipt.threadKey !== "") return receipt.status === "pending";
+    const now = rt.now();
+    Object.assign(receipt, { threadKey: entry.threadKey, text: HANDOFF_FAILURE, key, createdAt: now, updatedAt: now });
+    (await tx.doc(OutboxDoc)).pending.push(messageId);
+    return true;
+  }, CTX);
+  if (pending) void deliverReceipt(rt, messageId).catch(rt.reportExtension);
+}
+
 // Hands every ledger entry of the Ticket's open period to the Executor extension, in order, once per open. The caller holds
 // `rt.lock(ticketId)`. A period whose Assignment has not reached `extension.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.
-export async function driveDeliveries(rt: Runtime, ticketId: string): Promise<void> {
+export async function driveDeliveries(rt: Runtime, ticketId: string, period?: TaskId): Promise<void> {
   const open = await rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
     if (!record || isEnded(record)) return undefined;
     const checkpoint = checkpointOf(record);
     return { taskId: record.id as number, input: inputOf(record), lane: checkpoint?.phase === "settle" ? checkpoint.lane : null };
   }, CTX);
-  if (!open || !rt.started.has(open.taskId)) return;
+  if (!open || (period !== undefined && open.taskId !== period) || !rt.started.has(open.taskId)) return;
 
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
-  if (state?.stopping === true) return;
-  for (const entry of state?.deliveries ?? []) {
+  if (state?.stopping === true || state?.holdsSession === false) return;
+  const ledger = state?.deliveries ?? [];
+  const pending = ledger.filter((entry) => !rt.driven.has(`${open.taskId}:${entry.key}`));
+  // A pending entry reaches the Executor from wherever it is, and two paths deliver one: the caller that just recorded it,
+  // and Recovery replaying a delivery a crash left. Both come through here, so the place is tried once before any of them,
+  // never per caller. The failure line sends the Executor to a `blocked` Report, which keeps the period open and so keeps
+  // the retry inside it (place.ts `placeDelivered`); a place already reached moves nothing, and a Ticket with no workspace
+  // asks the host for nothing at all.
+  if (pending.length > 0 && open.lane !== null) await placeDelivered(rt, open.input, open.lane as ConversationId);
+  for (const entry of pending) {
     const marker = `${open.taskId}:${entry.key}`;
-    if (rt.driven.has(marker)) continue;
     const executor = rt.executors.of(open.input);
-    if (!executor) {
-      throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
-    }
-    try {
-      const lane = (open.lane ?? undefined) as ConversationId | undefined;
-      await executor.extension.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
-    } catch (error) {
-      rt.reportExtension(error);
-      if (error instanceof CoreError) throw error;
-      throw new CoreError("unavailable", `deliver: the Executor extension failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-    }
+    await rt.telemetry.startSpan({ name: "pivot.deliver.handoff", attributes: { ticketId, taskId: open.taskId } }, async () => {
+      try {
+        if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
+        const lane = (open.lane ?? undefined) as ConversationId | undefined;
+        await executor.extension.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
+      } catch (error) {
+        rt.reportExtension(error);
+        await noticeHandoffFailure(rt, ticketId, entry);
+        if (error instanceof CoreError) throw error;
+        throw new CoreError("unavailable", "deliver: the Executor extension failed", { cause: error });
+      }
+    });
     rt.driven.add(marker);
   }
 }
 
-async function settled(rt: Runtime, taskId: number): Promise<void> {
+/**
+ * Hands a job's end to the Executor of the Ticket that owns the job, the way a person's follow-up is handed over: it is
+ * recorded in the open period's delivery ledger under the job's key, then driven like any entry, so a restart that cuts the
+ * Executor's run short re-drives it with the same key (the built-in Executor's self-check, and its waits, are in memory).
+ * The Executor extension's `deliver` joins a run that is still going, else starts the next one. `nobody`: the Ticket
+ * ended or is stopping. `later`: its open period has not reached the Executor's `start` since this open (a restart
+ * re-drives it), so the caller asks again.
+ */
+export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string, key: string): Promise<"delivered" | "nobody" | "later"> {
+  return rt.lock(ticketId, async () => {
+    const recorded = await rt.harness.commit(async (tx) => {
+      const record = await findTicketIn(tx, ticketId);
+      if (!record || isEnded(record)) return "nobody" as const;
+      const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+      if (state.stopping === true) return "nobody" as const;
+      const input = inputOf(record);
+      // An Executor entry that is not available right now (disabled, or still loading) is "later", not a fault: the caller
+      // asks again within its own limit, and a Ticket nobody can wake keeps the result in its job record.
+      if (checkpointOf(record)?.phase !== "settle" || !rt.started.has(record.id) || !rt.executors.of(input)) return "later" as const;
+      state.deliveries ??= [];
+      // The thread of the newest delivery, so a Report the job's end brings goes where the Ticket was last spoken to.
+      if (!state.deliveries.some((entry) => entry.key === key)) {
+        state.deliveries.push({ key, threadKey: state.deliveries.at(-1)?.threadKey ?? input.resume?.threadKey ?? input.startThread, text, at: rt.now() });
+      }
+      return record.id as number;
+    }, CTX);
+    if (typeof recorded === "string") return recorded;
+    await driveDeliveries(rt, ticketId, recorded as TaskId);
+    return rt.driven.has(`${recorded}:${key}`) ? "delivered" : "nobody";
+  });
+}
+
+export async function settled(rt: Runtime, taskId: number, verb: "deliver" | "retry"): Promise<void> {
   const waiting = rt.harness.waitForTask(taskId as TaskId, CTX);
   waiting.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new CoreError("unavailable", "deliver: the previous period is still settling; repeat the call")),
+      () => reject(new CoreError("unavailable", `${verb}: the previous period is still settling; repeat the call`)),
       rt.options.resumeWaitMs ?? RESUME_WAIT_MS,
     );
   });
@@ -166,15 +223,16 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
       attachable = attachableOf(rt.channel(primaryThread ? threadChannelOf(primaryThread) : stored.source.entry), primary);
     }
 
-    const result = await rt.lock(ticketId, async () => {
+    const acknowledged = Promise.withResolvers<DeliverResult>();
+    let recorded = false;
+    const work = rt.lock(ticketId, async () => {
       await rt.failpoint("deliver.before-commit");
 
       let step: Step;
       for (;;) {
-        step = await rt.harness.commit(async (tx): Promise<Step> => {
+        step = await rt.telemetry.startSpan({ name: "pivot.deliver.commit", attributes: { ticketId } }, () => rt.harness.commit(async (tx): Promise<Step> => {
           // Read phase: every table read comes before the first write.
-          const periods = await periodsIn(tx, ticketId);
-          const latest = periods.at(-1);
+          const latest = await findTicketIn(tx, ticketId);
           if (!latest) throw new CoreError("unknown_ticket", `deliver: no Ticket ${ticketId}`);
           const ended = endedOf(latest);
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
@@ -242,14 +300,11 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             kind = "live";
           } else {
             const previous = inputOf(latest);
-            const after = ended as "completed" | "dropped" | "faulted";
-            const earlier = resultOf(latest)?.assignments ?? 1;
-            const next: TicketInput = {
-              ...previous,
-              prev: latest.id as number,
-              lane: lane as number | null,
-              base: Math.max(previous.base + earlier, (await tx.doc(AssignmentCountDoc, ticketId, null)).latest),
-              retry: null,
+            const after = ended as ResumedAfter;
+            await createNextPeriod(rt, tx, {
+              latestTaskId: latest.id,
+              previous,
+              lane,
               resume: {
                 source: { entry: trigger.source.entry },
                 triggerId: trigger.triggerId,
@@ -258,20 +313,14 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
                 after,
                 ...record,
               },
-            };
-            const taskId = await tx.createTask(rt.ticketTask, next, {
-              ownership: { kind: "conversation" },
-              conversationId: rt.root.id,
-              background: true,
             });
-            (await tx.doc(TicketStateDoc, taskId)).reportSeq = periods.length * REPORT_SEQ_STRIDE;
             kind = "resumed";
           }
 
           trigger.delivered.push({
             ticketId,
             result: kind === "live" ? "delivered" : "resumed",
-            attached: attach,
+            attached: attach, at: now,
             ...(answered === undefined ? {} : { answers: [...answered] }),
             ...record,
           });
@@ -290,13 +339,21 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             kind,
             result: { result: kind === "live" ? "delivered" : "resumed", ticketId, attached: attach, ...(answered === undefined ? {} : { answered }) },
           };
-        }, CTX);
+        }, CTX));
 
         if (step.kind !== "wait") break;
-        await settled(rt, step.taskId);
-        await rt.failpoint("deliver.after-wait");
+        // Resume must claim a terminal predecessor and its sealed lane in the same commit as the Trigger. Keep the
+        // Ticket lock through settlement so a queued stop targets the new period, not the already-decided predecessor.
+        const { taskId } = step;
+        await rt.telemetry.startSpan({ name: "pivot.deliver.wait", attributes: { ticketId, taskId } }, async () => {
+          await settled(rt, taskId, "deliver");
+          await rt.failpoint("deliver.after-wait");
+        });
       }
 
+      // Handoff keeps its place ahead of stop in the Ticket lock, but cannot change the committed response.
+      recorded = true;
+      acknowledged.resolve(step.result);
       if (step.kind !== "recorded") {
         rt.emit({
           kind: "disposition",
@@ -311,8 +368,12 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
         await driveDeliveries(rt, ticketId);
         await rt.failpoint("deliver.after-handoff");
       }
-      return step.result;
     });
+    void work.catch((error: unknown) => {
+      if (!recorded) acknowledged.reject(error);
+      else if (!(error instanceof CoreError)) rt.reportExtension(error);
+    });
+    const result = await acknowledged.promise;
     span.setAttributes({ result: result.result, attached: result.attached });
     return result;
   });

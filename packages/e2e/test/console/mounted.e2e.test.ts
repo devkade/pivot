@@ -1,5 +1,5 @@
 // What the page's own state does once mounted, which a pure view test cannot show: the output button of a real tool card,
-// and the Models section's refusal of a read.
+// and the settings page's Models section refusing a read.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright-core";
@@ -46,9 +46,8 @@ test("the Models section shows the host's reason when its read is refused", asyn
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.route(/\/api\/models$/, (route) => route.fulfill({ status: 400, contentType: "application/json", body: '{"error":"invalid_input","message":"conversation must be main or a Ticket id"}' }));
-    await page.click(".toggle-panel");
-    await page.click('.bottom-panel [role="tab"]:has-text("모델")');
-    await page.waitForSelector("#panel-models .ext-error >> text=conversation must be main or a Ticket id");
+    await page.keyboard.press("Control+Comma");
+    await page.waitForSelector(".settings-page .settings-section .ext-error >> text=conversation must be main or a Ticket id");
   } finally {
     await context.close();
   }

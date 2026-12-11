@@ -1,6 +1,6 @@
 // The console is built into `dist/`, which the host serves as its static allowlist (packages/host/src/server/assets.ts):
 // three files with fixed names, so the allowlist stays three exact names and no hashed name has to be matched.
-// `npm run dev -w @pivot/console` serves the source with hot reload and proxies the API to a running Pivot (PIVOT_URL).
+// `pnpm --filter @pivot/console run dev` serves the source with hot reload and proxies the API to a running Pivot (PIVOT_URL).
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -20,6 +20,9 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       output: {
+        // Mermaid splits itself into chunks; the page is one script, so every dynamic import is inlined into it. The
+        // host's allowlist stays three fixed names and the page loads nothing else over the network (#226).
+        inlineDynamicImports: true,
         entryFileNames: "app.js",
         assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "app.css" : "[name][extname]"),
       },

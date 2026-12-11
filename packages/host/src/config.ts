@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
 import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
@@ -41,6 +40,8 @@ export interface LoadedEntry {
 
 export interface LoadedConfig {
   readonly path: string;
+  // The settings file as this load parsed and validated it: what a reload compares with, and what a fingerprint names.
+  readonly root: Readonly<Record<string, unknown>>;
   readonly instance: string;
   readonly entries: readonly LoadedEntry[];
   // The Executor entry new Tickets run on unless Main names another. Absent: the built-in Executor.
@@ -52,13 +53,13 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
+  // `update.check`: the console's update chip and the checkout-versus-origin check behind it (update-check.ts).
+  readonly update: { readonly check: boolean };
   // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
   readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
   readonly runtime: Static<typeof runtimeSchema>;
-  // Prompt layers: each directory's AGENTS.md becomes an Executor prompt layer. Default: none. In the settings file this is
-  // `prompts`.
-  readonly prompts: { readonly projects: readonly string[] };
+  readonly telemetry: Static<typeof telemetrySchema>; // `retentionDays` absent: TELEMETRY_RETENTION_DAYS
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
@@ -66,7 +67,7 @@ export interface LoadedConfig {
 
 // Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
 // for: a reload reads this off the settings file alone.
-export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "prompts" | "timeZone">;
+export type PromptSource = Pick<LoadedConfig, "instance" | "models" | "timeZone">;
 
 export interface LoadConfigOptions {
   readonly path?: string;
@@ -185,26 +186,42 @@ interface ServerConfig {
   readonly maxPending?: number;
 }
 
-// Runtime tuning. Every key is optional and omitted means the Durable default (restartLimit 5; compaction enabled, reserveTokens
-// 16384, keepRecentTokens 20000, backgroundTokens 32768). Only a restart applies a change. Counts and token sizes only: no durations.
+// `update.check`: whether this checkout compares itself with its origin and shows the console's header chip. The check
+// is read-only (a fetch, a count and a comparison); nothing an update would apply lives there. Off: no git runs and the
+// header is what it was.
+const updateSchema = obj({
+  check: opt(
+    bool({
+      description:
+        "Compare this checkout with its origin and show the console's update chip: how many commits it is behind, what an update would need, and whether an install or a console build is owed. Read-only; nothing is applied. Default true.",
+    }),
+  ),
+});
+
+// Runtime tuning. Every key is optional and omitted means the common policy (restartLimit 5; compaction enabled, with its
+// thresholds by the window of the model that reads the conversation: reserveTokens 16384, keepRecentTokens 20000,
+// backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
+// Counts and token sizes only: no durations.
 const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
   compaction: opt(
     obj({
       enabled: opt(bool({ description: "Compact the Main Session's context when it nears the model's window. Default true." })),
-      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default 16384." })),
-      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default 20000." })),
-      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default 32768." })),
-    }, { description: "Compaction policy for the Main Session only. Executor conversations use Durable's defaults." }),
+      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default by the window of Main's model: 16384 below 500k tokens, 32768 from 500k." })),
+      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default by the window: 20000 below 500k tokens, 40000 from 500k, 60000 from 1M." })),
+      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default by the window: 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
+    }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
   ),
 });
 
-// Prompt layers. Each entry must be an absolute path, checked after the schema (pi-schema has no path
-// format), so the file-not-found case from a relative path never masquerades as a missing project.
-const promptsSchema = obj({ projects: opt(arr(str({ minLength: 1 }))) });
+// Log rotation of the supervisor's log files (log-rotate.ts); the supervisor reads these as plain JSON.
+const logsSchema = obj({ maxBytes: opt(int({ minimum: 1, description: "Size in bytes past which pivot.out.log and pivot.err.log are copied aside and emptied. Default 10485760 (10 MiB)." })), keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is the newest). Default 5." })) });
+
+// Telemetry storage: days, a wall-clock threshold a person thinks of in days. Only a new process applies it.
+const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry (spans and 10 s metric rows in telemetry.sqlite) is kept before it is pruned, at least 2 so a whole ended day is still there to summarise. Default 90." })) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
-// checks it with Intl after the schema (like prompts.projects' absolute-path check).
+// checks it with Intl after the schema.
 const timeZoneSchema = str({
   minLength: 1,
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
@@ -229,9 +246,11 @@ export const rootSchema = obj({
   executors: opt(executorsSchema),
   main: opt(mainSchema),
   server: opt(serverSchema),
+  update: opt(updateSchema),
   home: opt(homeSchema),
   runtime: opt(runtimeSchema),
-  prompts: opt(promptsSchema),
+  logs: opt(logsSchema),
+  telemetry: opt(telemetrySchema),
   timeZone: opt(timeZoneSchema),
   extensions: map(extensionEntrySchema),
 });
@@ -244,8 +263,7 @@ export function systemTimeZone(): string {
   return zone !== undefined && isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE;
 }
 
-// pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema, as it does for
-// prompts.projects' absolute paths.
+// pi-schema cannot enumerate IANA names, so the loader checks the setting with Intl after the schema.
 function timeZoneOf(root: Static<typeof rootSchema>, path: string): string {
   const timeZone = root.timeZone ?? systemTimeZone();
   if (!isTimeZone(timeZone)) throw new ConfigError("invalid", `Settings file ${path} is invalid:\ntimeZone: not an IANA time zone name`);
@@ -301,7 +319,7 @@ async function readRoot(path: string): Promise<unknown> {
     text = await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new ConfigError("missing", `Settings file ${path} does not exist; run setup: npm run setup -w @pivot/host -- <entryId>`);
+      throw new ConfigError("missing", `Settings file ${path} does not exist; run setup: pnpm --filter @pivot/host run setup <entryId>`);
     }
     throw new ConfigError("unreadable", `Settings file ${path} cannot be read`);
   }
@@ -318,11 +336,15 @@ async function readRoot(path: string): Promise<unknown> {
   }
   // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
   if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+    throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`pnpm --filter @pivot/host run migrate\` to rewrite it`);
   }
-  // The name `prompts` replaced; the same shape under a new key, so the migration rewrites it.
-  if (typeof root === "object" && root !== null && !Array.isArray(root) && "instructions" in root) {
-    throw new ConfigError("invalid", `Settings file ${path} is invalid:\ninstructions: renamed to "prompts"; run \`npm run migrate -w @pivot/host\` to rewrite it`);
+  // `prompts.projects` (once `instructions.projects`) quoted the same checkouts' AGENTS.md into every Executor; a Ticket
+  // names its repository as a workspace now and gets that repository's files, so the migration deletes the key.
+  if (typeof root === "object" && root !== null && !Array.isArray(root) && ("prompts" in root || "instructions" in root)) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:\n${"prompts" in root ? "prompts" : "instructions"}: removed; a ticket names its repository as a workspace and gets that repository's AGENTS.md; run \`${MIGRATE_COMMAND} --settings-only\` to delete the key`,
+    );
   }
   return root;
 }
@@ -375,13 +397,13 @@ export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<
     throw new ConfigError(
       "invalid",
       `Settings file ${path} is invalid:
-main.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} -- --settings-only\` to delete the key`,
+main.replyGuard: removed; a Main run's final text is now delivered to the message it answers; run \`${MIGRATE_COMMAND} --settings-only\` to delete the key`,
     );
   }
   if (root.executors?.maxTurns !== undefined) {
     throw new ConfigError(
       "invalid",
-      `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`npm run migrate -w @pivot/host\` to rewrite it`,
+      `Settings file ${path} is invalid:\nexecutors.maxTurns: moved under executors.builtin in the role-split layout; run \`pnpm --filter @pivot/host run migrate\` to rewrite it`,
     );
   }
   // `defaultExecutor` naming no executor entry is caught at compose time now (compose.ts knows the attach points
@@ -393,6 +415,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
   const builtin = builtinConfigOf(root.executors?.builtin);
   return {
     path,
+    root: root as Record<string, unknown>,
     instance: root.instance,
     entries,
     ...(defaultExecutor === undefined ? {} : { defaultExecutor }),
@@ -400,24 +423,17 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     main: mainConfigOf(root.main),
     models: promptSource.models,
     server: serverConfigOf(root.server),
+    update: { check: root.update?.check ?? true },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
-    runtime: root.runtime ?? {},
-    prompts: promptSource.prompts,
+    runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,
   };
 }
 
-// The prompt layers' own inputs, validated here at the boundary: the project directories must be absolute, the zone
-// must be one Intl knows. Both loadPivotConfig and a reload read them the same way, so an edited file composes the
-// same text a restart would.
+// The prompt layers' own inputs, validated here at the boundary: the zone must be one Intl knows. Both loadPivotConfig and
+// a reload read them the same way, so an edited file composes the same text a restart would.
 function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSource {
-  const projects = root.prompts?.projects ?? [];
-  for (const [index, project] of projects.entries()) {
-    if (!isAbsolute(project)) {
-      throw new ConfigError("invalid", `Settings file ${path} is invalid:\nprompts.projects.${index}: must be an absolute path`);
-    }
-  }
-  return { instance: root.instance, models: root.models, prompts: { projects }, timeZone: timeZoneOf(root, path) };
+  return { instance: root.instance, models: root.models, timeZone: timeZoneOf(root, path) };
 }
 
 // What a reload reads: the whole file checked against the root schema, without importing an extension or building anything.
@@ -426,8 +442,8 @@ interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
   readonly restartKeys: readonly string[];
-  // What the prompt layers are composed from now: the models the environment layer names and the project directories
-  // whose AGENTS.md the Executor quotes. A reload recomposes the prompts from this, and follows the new files.
+  // What the prompt layers are composed from now: the instance and the models the environment layer names. A reload
+  // recomposes the prompts from this.
   readonly promptSource: PromptSource;
 }
 
@@ -455,11 +471,6 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
     restartKeys,
     promptSource: promptSourceOf(root, path),
   };
-}
-
-// The parsed settings file as it is now, to compare a later reload with.
-export async function readConfigRoot(path: string): Promise<Record<string, unknown>> {
-  return (await readRoot(path)) as Record<string, unknown>;
 }
 
 // Imports each entry's package and validates its settings slice against the schema the package supplies.

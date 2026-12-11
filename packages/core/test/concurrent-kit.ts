@@ -27,13 +27,13 @@ import {
   type Started,
 } from "./kit.ts";
 import { fell, shield, type Crash } from "./recovery-kit.ts";
-import { ticketIdFrom } from "../src/slug.ts";
+import { ticketIdFrom } from "./ticket-alias-kit.ts";
 
 export const TEST_OPTIONS = { timeout: 90_000 };
 
 export const askOf = (relayText: string): string => relayText.slice(relayText.indexOf("\n\n") + 2);
 
-export interface MainOptions {
+interface MainOptions {
   // A Trigger whose person's text contains "hold" waits for this before Main answers it.
   readonly hold?: { readonly promise: Promise<void> };
 }
@@ -76,7 +76,7 @@ const textOf = (message: Message): string => {
 
 export const resultOf = (name: string): string => `RESULT:${name}`;
 
-export interface ExecByBrief extends Scripted {
+interface ExecByBrief extends Scripted {
   release(name: string): void;
   releaseAll(): void;
   whenAllFirstCalls(names: readonly string[]): Promise<void>;
@@ -85,7 +85,7 @@ export interface ExecByBrief extends Scripted {
 
 // One shared faux provider serves every Executor conversation, so the reply is routed on the conversation's brief
 // ("do <name>"). Per name, the first model call waits for release(name), then reports ready with RESULT:<name>.
-export function execByBrief(names: readonly string[]): ExecByBrief {
+function execByBrief(names: readonly string[]): ExecByBrief {
   const entries = new Map(names.map((name) => [name, { calls: 0, gate: deferred(), waiters: [] as (() => void)[] }]));
   const calls: Last[] = [];
   const conversations: Last[][] = [];
@@ -143,7 +143,7 @@ export function execByBrief(names: readonly string[]): ExecByBrief {
   };
 }
 
-export interface StartRecord {
+interface StartRecord {
   readonly ticketId: string;
   readonly brief: string;
   readonly conversation: ExecutorConversation;
@@ -200,8 +200,6 @@ export function profileExecutorPerTicket(options: ProfileExecutorOptions = {}) {
   };
 }
 
-export type PerTicketExecutor = ReturnType<typeof profileExecutorPerTicket>;
-
 function guard(base: Storage, failing: () => boolean): Storage {
   return new Proxy(base, {
     get(target, property) {
@@ -248,24 +246,17 @@ export function barrierCrash(name: FailpointName, count: number): Crash {
 export interface TicketStatus {
   readonly status: string;
   readonly outcome: string | undefined;
-  readonly latch: { readonly status: string; readonly outcome: string | undefined } | undefined;
 }
 
 const outcomeOf = (state: { readonly status: string }): string | undefined =>
   "outcome" in state ? (state as unknown as { outcome: { status: string } }).outcome.status : undefined;
 
-// Ticket tasks and their latches straight from the storage, so the effect of an abort is visible without a probe.
+// Ticket tasks straight from the storage, so the effect of an abort is visible without a probe.
 export async function statuses(storage: Storage): Promise<Map<string, TicketStatus>> {
   const tickets = await storage.scanTasks({ kind: "pivot.ticket" }, 100, undefined, ctx);
-  const latches = await storage.scanTasks({ kind: "pivot.latch" }, 100, undefined, ctx);
   const result = new Map<string, TicketStatus>();
   for (const task of tickets.items) {
-    const latch = latches.items.find((item) => item.owner === task.id);
-    result.set((task.input as unknown as { ticketId: string }).ticketId, {
-      status: task.state.status,
-      outcome: outcomeOf(task.state),
-      latch: latch ? { status: latch.state.status, outcome: outcomeOf(latch.state) } : undefined,
-    });
+    result.set((task.input as unknown as { ticketId: string }).ticketId, { status: task.state.status, outcome: outcomeOf(task.state) });
   }
   return result;
 }
@@ -291,7 +282,7 @@ export function until(telemetry: ObservedTelemetry, what: string, predicate: () 
   return telemetry.waitFor(async () => predicate(), what);
 }
 
-export async function awaitCreated(pivot: Started, telemetry: ObservedTelemetry, ask: Ask): Promise<ThreadKey> {
+async function awaitCreated(pivot: Started, telemetry: ObservedTelemetry, ask: Ask): Promise<ThreadKey> {
   await until(telemetry, `Ticket ${ask.name} to exist`, async () => (await pivot.core.read({ kind: "ticket", ticketId: ask.ticketId })) !== undefined);
   return threadOf(pivot.core, ask.ticketId);
 }
@@ -348,7 +339,7 @@ export async function assertAllCompleted(pivot: Started, asks: readonly Ask[]): 
   assert.equal(pivot.execFaux.state.callCount, calls, "the sealed conversations made no model call");
 }
 
-export interface ClusterOptions {
+interface ClusterOptions {
   readonly restartLimit?: number;
   readonly main?: Scripted;
   readonly messenger?: FakeMessenger;
@@ -426,7 +417,7 @@ export async function openAndKill(cluster: Cluster, crash: Crash): Promise<void>
   await fell(opened.world.pivot, crash);
 }
 
-export async function faultedAmong(storage: Storage, ticketIds: readonly string[]): Promise<number> {
+async function faultedAmong(storage: Storage, ticketIds: readonly string[]): Promise<number> {
   const states = await statuses(storage);
   return ticketIds.filter((id) => states.get(id)?.outcome === "faulted").length;
 }

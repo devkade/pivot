@@ -8,7 +8,7 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@pivot/extension-api": "0.3.1"
+    "@pivot/extension-api": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/chord": "1.7.0",
@@ -16,6 +16,9 @@
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-schema": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'"

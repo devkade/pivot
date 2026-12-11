@@ -3,12 +3,12 @@ import type { ChannelAPI, Trigger, TriggerAPI } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
 import { TicketStateDoc } from "./docs.ts";
-import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS, titleOf } from "./messages.ts";
-import { displayIdOf, slugOfTicket } from "./slug.ts";
-import { endedOf, inputOf, resultOf, scanTickets, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+import { CARD_TEXT_MAX, MAX_CANDIDATE_CARDS } from "./messages.ts";
+import { shortTitle, shownIn } from "./ticket-names.ts";
+import { endedOf, findTicketIn, inputOf, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
 
 type Via = "start-thread" | "attached-thread" | "reference";
-type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted";
+type CandidateStage = "open" | "completed" | "dropped" | "stopped" | "faulted" | "failed";
 type DeliveryHint = "continue" | "resume" | "refused";
 
 export interface Candidate {
@@ -18,6 +18,7 @@ export interface Candidate {
   readonly vias: readonly Via[];
   readonly stage: CandidateStage;
   readonly title: string;
+  readonly model?: { readonly provider: string; readonly modelId: string };
   readonly latest?: string;
   readonly delivery: DeliveryHint;
   readonly status: TicketStatus;
@@ -60,7 +61,7 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
 
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
-  const card = { ticketId: input.ticketId, displayId: displayIdOf(input.ticketId, slugOfTicket(input)), vias: linked.vias, title: titleOf(input.brief), at: linked.at };
+  const card = { ...(input.model === undefined ? {} : { model: input.model }), ticketId: input.ticketId, displayId: await shownIn(tx, input.ticketId), vias: linked.vias, title: shortTitle(input.title, input.brief), at: linked.at };
   const ended = endedOf(record);
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
@@ -98,12 +99,11 @@ export async function candidatesIn(tx: Tx, found: readonly Found[]): Promise<Can
   }
   if (linked.size === 0) return [];
 
-  const newest = new Map<string, TicketRecord>();
-  for (const record of await scanTickets(tx)) newest.set(inputOf(record).ticketId, record);
-
   const candidates: Candidate[] = [];
+  // Only the Tickets a Trigger named: each is resolved through its own record, so a Candidate card costs one document
+  // read and one task read rather than a scan of every task the store holds.
   for (const [ticketId, entry] of linked) {
-    const record = newest.get(ticketId);
+    const record: TicketRecord | undefined = await findTicketIn(tx, ticketId);
     if (record) candidates.push(await cardOf(tx, record, entry));
   }
   return candidates;
@@ -116,6 +116,7 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
   const lines = ["candidate tickets (found by the router; nothing is connected automatically):"];
   for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
     lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
+    if (card.model !== undefined) lines.push(`  model: ${card.model.provider}/${card.model.modelId}`);
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
     lines.push(`  delivery: ${card.delivery}`);
     if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);

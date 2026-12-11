@@ -31,7 +31,7 @@ const botMessages = (ctx: Loaded) =>
   );
 const channelBotTexts = (ctx: Loaded): string[] => botMessages(ctx).flatMap((m) => (m.channelId === CHANNEL_ID ? [m.content] : []));
 
-export function statusReplies(ctx: Loaded): string[] {
+function statusReplies(ctx: Loaded): string[] {
   return channelBotTexts(ctx).filter((text) => text.startsWith("status:"));
 }
 

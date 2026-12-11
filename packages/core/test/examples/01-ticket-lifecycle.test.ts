@@ -3,7 +3,7 @@
 // a scripted model, an in-memory messenger and storage, and an external Executor that reports through `core.report`.
 // Run it alone from the repository root:
 //   node --test packages/core/test/examples/01-ticket-lifecycle.test.ts
-// The unit suite (`npm run test:unit`, and CI) runs it with every other core test.
+// The unit suite (`pnpm run test:unit`, and CI) runs it with every other core test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";

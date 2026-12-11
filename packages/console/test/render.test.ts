@@ -3,14 +3,19 @@
 // pixels, no driver, the real renderer.
 
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { after, test } from "node:test";
 import { createElement } from "react";
+import { cardsFor, createActions } from "../src/state/actions/index.ts";
 import type { Row } from "../src/state/rows.ts";
+import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
+import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
-import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged } from "./tree.ts";
+import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
+const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
 after(closeLoader);
 
 interface DrawOptions {
@@ -35,6 +40,9 @@ function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: rea
       onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
       cards: options.cards ?? new Map(),
       onCard: (id, open) => options.onCard?.(id, open),
+      openQuestions: () => undefined,
+      answerInterview: async () => undefined,
+      newAnswerId: () => "test-answer",
     }),
   );
   return { rows: built.rows, root };
@@ -251,6 +259,19 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
+test("a Main report arrival uses its short work title and T-number, not report prose or the canonical key", () => {
+  const ticketId = "0123456789abcdef";
+  const built = buildRows([entry({ id: "10", kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "ready", text: "Work directly in /private/repository" } })], { role: "main" });
+  const root = drawTree(createElement(transcript.RowList, {
+    rows: built.rows, overrides: new Map(), cards: new Map(), onToggle: () => {}, onCard: () => {},
+    openQuestions: () => undefined, answerInterview: async () => undefined, newAnswerId: () => "answer",
+    onOpenReport: () => {}, ticketNames: new Map([[ticketId, { displayId: "T-11", title: "Main 알림 사이드바 표시" }]]),
+  }));
+  assert.match(root.textContent, /T-11 Executor/);
+  assert.match(root.textContent, /Report 도착 · Main 알림 사이드바 표시/);
+  assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/);
+});
+
 test("a report is never folded, and a failed one carries the error tone", () => {
   const ready = entry({ id: "10", kind: "report", text: "[report ticket t1] state: ready; reply in thread discord:1\nWrite-up: done" });
   const failed = entry({ id: "11", kind: "report", text: "[report ticket t1] state: failed; reply in thread discord:1\nit broke" });
@@ -263,10 +284,88 @@ test("a report is never folded, and a failed one carries the error tone", () => 
   assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
 });
 
-test("an answer's time and model line are one footer line, not two", () => {
+test("a report draws the Executor's text as Markdown and its evidence apart, with none of Main's relay lines", () => {
+  const relay = [
+    "[report ticket t1] state: ready; reply in thread discord:1",
+    "**Done**\n- one\n- two",
+    "evidence: pnpm test: 3 pass",
+    "question q1 (blocking): which one?",
+    "status: working",
+    "title: Fix the thing",
+    "threads: start discord:1; attached discord:2",
+  ].join("\n");
+  const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "pnpm test: 3 pass" } });
+  const { root } = draw([report]);
+  const row = only(root, "report");
+  assert.equal(only(row, "chip").textContent, "Ready");
+  const body = only(row, "report-text");
+  assert.deepEqual(
+    body.children.map((child) => child.tagName.toLowerCase()),
+    ["p", "ul"],
+    "the Report's Markdown draws as elements, not as an HTML string",
+  );
+  assert.equal(body.textContent, "Doneonetwo");
+  assert.equal(only(row, "report-evidence").textContent, "근거pnpm test: 3 pass");
+  for (const line of ["evidence:", "question q1", "status:", "title:", "threads:"]) assert.equal(row.textContent.includes(line), false, `no "${line}" line`);
+});
+
+test("a report with empty text shows nothing of Main's relay lines either", () => {
+  const relay = "[report ticket t1] state: progress; reply in thread discord:1\n\nstatus: working\ntitle: Fix the thing\nthreads: start discord:1";
+  const { root } = draw([entry({ id: "13", kind: "report", text: relay, report: { state: "progress", text: "" } })]);
+  const row = only(root, "progress");
+  assert.equal(tagged(root, "report").length, 0, "progress never draws an arrival link into a Report tab");
+  assert.equal(only(row, "report-text").textContent.includes("status:"), false);
+  assert.equal(tagged(row, "report-evidence").length, 0, "no evidence, no block");
+});
+
+test("the answer being written is an assistant row with its tag and a writing line, not a committed row", () => {
+  const partial = { gen: "task-1:0:1", since: 1_000, blocks: [{ index: 0, kind: "text" as const, text: "half a **word", closed: false }] };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial, tag: "T-9" }));
+  const row = only(root, "streaming");
+  assert.equal(row.getAttribute("data-row-key"), "partial:task-1:0:1");
+  assert.equal(only(root, "tag").textContent, "T-9");
+  const prose = only(root, "prose");
+  assert.equal(prose.textContent, "half a word", "an open bold draws as bold, not as its markers, until it closes");
+  assert.deepEqual(walk(prose).filter((node) => node.tagName === "strong").map((node) => node.textContent), ["word"]);
+  assert.match(root.textContent, /작성 중…/);
+});
+
+test("the answer being written draws each text block once, in order, and no thinking or tool block", () => {
+  const partial = {
+    gen: "task-1:0:1",
+    since: 1_000,
+    blocks: [
+      { id: "task-1:0:1#0.0", index: 0, kind: "text" as const, text: "first paragraph", closed: true },
+      { id: "task-1:0:1#0.1", index: 0, kind: "text" as const, text: "| name | value |\n| --- | --- |\n| alpha | 1 |", closed: true },
+      { id: "task-1:0:1#0.2", index: 0, kind: "text" as const, text: "```mermaid\ngraph TD; A-->B\n```", closed: false },
+      { id: "task-1:0:1#0.3", index: 0, kind: "text" as const, text: "a closed **marker", closed: true },
+      { id: "task-1:0:1#1", index: 1, kind: "thinking" as const, text: "not drawn", closed: true },
+    ],
+  };
+  const root = drawTree(createElement(transcript.StreamingRow, { partial }));
+  const prose = only(root, "prose");
+  assert.equal(prose.children.length, 4, "one element per text block");
+  assert.equal(prose.children[0]?.textContent, "first paragraph");
+  assert.match(prose.children[1]?.textContent ?? "", /alpha/);
+  assert.equal(tagged(prose.children[2] as Fake, "code-block").length, 1, "the fence is drawn as one code block of its own");
+  assert.equal(prose.children[3]?.textContent, "a closed **marker", "a closed block keeps a marker the answer never closed as text");
+  assert.equal(root.textContent.includes("not drawn"), false, "thinking is not prose");
+});
+
+test("a finished Ticket's result draws a code block with its own copy button", () => {
+  const shown = { word: "Ready", endedAt: 0, ranFor: undefined, assignments: 1, cost: 0, partial: false, text: "Run:\n```sh\npnpm test\n```", evidence: undefined, resumes: false };
+  const outcome = only(drawTree(createElement(ticketHead.TicketSummary, { finished: true, shown })), "ticket-outcome");
+  const copy = only(outcome, "copy");
+  assert.equal(copy.tagName.toLowerCase(), "button");
+  assert.equal(copy.textContent, "복사");
+  assert.equal(outcome.props.onClick, undefined, "the button carries its own handler");
+});
+
+test("an answer's turn names who answered and when in one head line, and its model line sits under the answer", () => {
   const { root } = draw([entry({ id: "7.0", kind: "assistant", text: "done", model: "faux/main-1", thinkingLevel: "medium" })]);
-  const foot = only(root, "row-foot");
-  assert.deepEqual(foot.children.map((child) => child.tagName.toLowerCase()), ["time", "span"], "the time, then the model line, side by side");
+  const head = only(root, "turn-head");
+  assert.equal(only(head, "turn-who").textContent, "Executor");
+  assert.equal(only(head, "ts").tagName.toLowerCase(), "time");
   assert.match(only(root, "meta").textContent, /main-1 · 사고 수준 중간/);
 });
 
@@ -291,6 +390,35 @@ test("a card or thought opened by hand inside a run is drawn open again on the n
   assert.equal(only(again.root, "thought").open, true, "a thought inside the run keeps its state too");
 });
 
+test("d93e70e3: a manual card choice survives new entries and a run redraw", () => {
+  fc.assert(fc.property(fc.tuple(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean()), fc.nat(100), (choices, added) => {
+    const store = createStore(initialState());
+    const unexpected = () => { throw new Error("card toggles require no I/O"); };
+    const actions = createActions({
+      store,
+      client: { request: unexpected, post: unexpected, follow: unexpected, buildTag: unexpected },
+      storage: { getItem: unexpected, setItem: unexpected, removeItem: unexpected },
+      setTimeout: unexpected,
+      randomId: unexpected,
+    });
+    const drawRun = (entries: readonly Entry[]) => draw(entries, {
+      level: "lines",
+      cards: cardsFor(store.state, MAIN),
+      onCard: (id, open) => actions.rememberCard(MAIN, id, open),
+    }).root;
+    const cards = (root: Fake) => [only(root, "thought"), ...tagged(root, "tool").slice(0, 3)];
+    cards(drawRun(TURN)).forEach((card, index) => {
+      card.open = choices[index]!;
+      card.fire("toggle");
+    });
+    const redraw = drawRun([...TURN.map((item) => ({ ...item })),
+      entry({ id: `${5 + added}.1`, kind: "tool_call", tool: "bash", callId: "new", args: '{"command":"pwd"}' }),
+    ]);
+    assert.deepEqual(cards(redraw).map((card) => card.open), choices);
+    assert.equal(tagged(redraw, "tool").length, 4);
+  }), { seed: 93, examples: [[[true, true, true, false], 0]] });
+});
+
 test("two Tickets with overlapping entry ids share one run without sharing a key or a card's open state", () => {
   const call = (tag: string, id: string, callId: string) => entry({ id, kind: "tool_call", tool: "bash", callId, args: JSON.stringify({ command: `from ${tag}` }), tag });
   const result = (tag: string, id: string, callId: string) => entry({ id, kind: "tool_result", tool: "bash", callId, text: "ok", tag });
@@ -310,4 +438,62 @@ test("two Tickets with overlapping entry ids share one run without sharing a key
   const opened = draw(entries, { role: "executor", level: "lines", cards: new Map([["T2:1.1", true]]) });
   assert.deepEqual(tagged(opened.root, "tool").map((card) => card.open), [false, true]);
   assert.equal(tagged(root, "tool").length, 2);
+});
+
+test("a Report's picture is drawn under its summary, without hiding the summary when the picture is one this page cannot draw", () => {
+  const picture = { type: "table", columns: ["step", "result"], rows: [["build", "pass"]] } as const;
+  const withPicture = draw([entry({ id: "r1", kind: "report", text: "summary line", report: { state: "ready", text: "summary line", ticketId: "T1", picture } })]).root;
+  assert.match(withPicture.textContent, /summary line/);
+  assert.equal(tagged(withPicture, "picture-table").length, 1);
+  assert.match(withPicture.textContent, /build/);
+
+  // An older core, or a picture the page does not know, falls back to the summary alone.
+  const unknown = draw([entry({ id: "r2", kind: "report", text: "summary line", report: { state: "ready", text: "summary line" } })]).root;
+  assert.match(unknown.textContent, /summary line/);
+  assert.equal(tagged(unknown, "report-picture").length, 0);
+});
+
+test("a Report surface fallback reads its bound copy and traces once per Report", () => {
+  const messages = [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:merge", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+    { version: "1.0", updateComponents: { surfaceId: "report:T1:merge", components: [{ id: "root", component: "Unknown" }] } },
+    { version: "1.0", updateDataModel: { surfaceId: "report:T1:merge", path: "/", value: { content: { lead: "bound summary", evidence: "bound evidence" } } } },
+  ] as const;
+  const report = { state: "ready", text: "plain copy", evidence: "plain evidence", surface: { messages } };
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...parts: unknown[]) => { warnings.push(parts.map(String).join(" ")); };
+  try {
+    const entries = [entry({ id: "merge-fallback", kind: "report", text: "relay header", report })];
+    const root = draw(entries).root;
+    assert.match(root.textContent, /bound summary/);
+    assert.match(root.textContent, /bound evidence/);
+    assert.doesNotMatch(root.textContent, /plain copy|plain evidence|relay header/);
+    assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+    draw(entries);
+    draw([entry({ id: "merge-fallback-other", kind: "report", report })]);
+    assert.equal(warnings.length, 2, "redraws trace once, distinct Reports sharing a surface each trace");
+    assert.match(warnings[0] ?? "", /report=merge-fallback(?:\s|$)/);
+    assert.match(warnings[1] ?? "", /report=merge-fallback-other(?:\s|$)/);
+  } finally {
+    console.warn = original;
+  }
+});
+
+test("a refused surface keeps the summary, evidence and fallback note in its Report row", () => {
+  const root = draw([entry({ id: "merge-unreadable", kind: "report", report: {
+    state: "ready", text: "refused summary", evidence: "refused evidence",
+    surfaceUnreadable: { surfaceId: "report:T1:refused", reason: "invalid" },
+  } })]).root;
+  assert.match(root.textContent, /refused summary/);
+  assert.match(root.textContent, /refused evidence/);
+  assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
+});
+
+test("a refused picture without a surface draws the unreadable picture beside its summary", () => {
+  const root = draw([entry({ id: "merge-picture", kind: "report", report: {
+    state: "ready", text: "picture summary", pictureUnreadable: "tree",
+  } })]).root;
+  assert.match(root.textContent, /picture summary/);
+  assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
 });

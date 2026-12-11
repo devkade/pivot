@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Write it so that someone who has not seen your session can reproduce the bug and tell when it is fixed.
+        Write it so that someone who has not seen your session can reproduce the bug and tell when it is fixed: the behaviour as Given / When / Then, the structure as a Mermaid diagram.
         Use the terms of `GLOSSARY.md` (Ticket, Assignment, Executor Session). A GitHub issue is not a Ticket. Paths are repo-relative; do not link a `.scratch/` file, paste what matters.
         After filing, add an `area:<feature-slug>` label if one fits. A bug report does not need one.
   - type: textarea
@@ -48,17 +48,18 @@ body:
     validations:
       required: true
   - type: textarea
-    id: expected
+    id: behaviour
     attributes:
-      label: Expected behavior
-      description: What should happen.
-    validations:
-      required: true
-  - type: textarea
-    id: actual
-    attributes:
-      label: Actual behavior
-      description: What happens instead, as a person or the operator sees it.
+      label: Behaviour (Given / When / Then)
+      description: The scenario once, with what should happen and what happens instead.
+      placeholder: |
+        ```gherkin
+        Scenario: <the behaviour that breaks>
+          Given <the state or context>
+          When <the event or call>
+          Then <what should happen>
+          But <what happens instead, as a person or the operator sees it>
+        ```
     validations:
       required: true
   - type: textarea
@@ -77,10 +78,22 @@ body:
     validations:
       required: false
   - type: textarea
+    id: design
+    attributes:
+      label: Design sketch
+      description: If you know the modules involved, a Mermaid diagram of how they relate along the failing path (call or data flow), marking where it goes wrong, and one line on the coupling that lets it happen.
+      placeholder: |
+        ```mermaid
+        flowchart LR
+          trigger[caller] --> faulty[module with the defect]
+        ```
+    validations:
+      required: false
+  - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria for fix
-      description: What will be true once it is fixed. Include a test that fails without the fix.
+      description: What will be true once it is fixed. Include a test that fails without the fix; it pins the Behaviour scenario.
       placeholder: |
         - [ ]
         - [ ] A test that fails without the fix covers the steps above.
@@ -90,6 +103,7 @@ body:
     id: related
     attributes:
       label: Related issues
-      description: One line each, at the start of the line. `Part of #N` for a spec, `Blocked by: #N` for a blocker (every `#N` on that line blocks), `Deferred: <reason>` to keep it from starting.
+      description: >-
+        One line each, at the start of the line. `Part of #N` for a spec, `Blocked by: #N` for a blocker (every `#N` on that line blocks), `Deferred: <reason>` to keep it from starting.
     validations:
       required: false

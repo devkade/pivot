@@ -1,9 +1,10 @@
 // A job is a command that outlived the tool call that started it, so without this list nothing on the page would show
 // that it runs (`.scratch/main-never-blocks/issues/02`, "Seen").
-import { useImperativeHandle, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { useConsole } from "../lib/console.tsx";
 import { message } from "../state/actions/context.ts";
-import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
+import { panelStyles, type PanelSectionProps, type Refresh } from "./panel-section.ts";
 
 interface Job {
   readonly id: string;
@@ -32,6 +33,20 @@ function stateOf(job: Job) {
   return "유실";
 }
 
+/** The job list as a body tab: one read when the tab opens, and the list the Jobs section draws. */
+export function JobsPane() {
+  const { actions } = useConsole();
+  const refresh = useRef<Refresh>(null);
+  useLayoutEffect(() => {
+    void refresh.current?.();
+  }, []);
+  return (
+    <div className="jobs-pane min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <Jobs api={actions.request} announce={actions.announce} ref={refresh} />
+    </div>
+  );
+}
+
 export function Jobs({ api, announce, ref }: PanelSectionProps) {
   const [items, setItems] = useState<readonly Job[]>();
   const [error, setError] = useState("");
@@ -53,7 +68,7 @@ export function Jobs({ api, announce, ref }: PanelSectionProps) {
     setError("");
     try {
       await api(`/api/jobs/${encodeURIComponent(id)}/kill`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      announce(`${id} 작업을 강제 종료했습니다`);
+      announce?.(`${id} 작업을 강제 종료했습니다`);
     } catch (failure) {
       setError(`${id}: ${message(failure)}`);
     }

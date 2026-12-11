@@ -59,8 +59,10 @@ export function replyNudgeText(threadKeys: readonly string[]): string {
 }
 
 // The tool result names the new Ticket's real answer destination, which can differ from the Trigger's.
-export function createdText(shown: string, created: boolean, thread: string, title: string, hasChannel: boolean): string {
+export function createdText(shown: string, created: boolean, thread: string, title: string, hasChannel: boolean, opening?: "pending" | "failed"): string {
   const line = `ticket ${shown} ${created ? "created" : "already existed"}; its thread is ${thread}; title ${JSON.stringify(title)}`;
+  if (opening === "pending") return `${line}\nThread opening is pending. The work was accepted, but the Executor may not have started. ${created ? `Reply in the thread where the work was requested to acknowledge acceptance; do not reply in ${thread} yet.` : "Do not announce the Ticket again."}`;
+  if (opening === "failed") return `${line}\nThread opening failed; do not say the work has started or reply in ${thread}.`;
   if (!created) return line;
   const where = hasChannel ? `Reply in thread ${thread}` : "Answer in plain text in this conversation";
   return `${line}\nnext: ${where} now, in the person's language, with one short line naming the work by its title and saying you have started it. Do not wait for the executor.`;
@@ -222,6 +224,39 @@ export function retryText(report: { readonly text: string } | null | undefined):
   ].join("\n");
 }
 
+// The first input of an Assignment whose conversation was compacted past the Ticket's first brief: that brief again, then
+// what this Assignment adds (builtin-executor.ts).
+export function briefAgainText(firstBrief: string, brief: string): string {
+  return [card("brief-again-head"), "", firstBrief, "", card("brief-again-tail"), brief].join("\n");
+}
+
+// The Ticket's own worktree of the repository Main named (ticket-task.ts `startOf`), and the line that replaces it when
+// the worktree could not be made.
+export function workspaceText(root: string, branch: string, base: string): string {
+  return `This directory is a git worktree of ${root} on branch ${branch}, made from ${base}. ${card("workspace")}`;
+}
+
+export function workspaceFailedText(root: string, reason: string): string {
+  // git's own message usually ends with a period; one is enough.
+  return `${workspaceFailedHead(root)}${reason.replace(/\.+$/, "")}. ${card("workspace-failed")}`;
+}
+
+const workspaceFailedHead = (root: string): string => `The worktree of ${root} for this ticket could not be made: `;
+
+// `instructions` with its workspace failure line swapped for `line` and every other byte kept; undefined when it has none.
+// The line is looked for only where the core put it, right after the work-directory line, so the same words quoted in
+// the profile above or the instance context below are never taken for it.
+export function replaceWorkspaceFailed(instructions: string, workDir: string, root: string, line: string): string | undefined {
+  // Both lines together, the directory being this Ticket's own: no text written before the Ticket existed holds them.
+  const anchor = `${workDirText(workDir)}\n\n`;
+  const at = instructions.indexOf(`${anchor}${workspaceFailedHead(root)}`);
+  if (at < 0) return undefined;
+  const from = at + anchor.length;
+  const tail = card("workspace-failed");
+  const to = instructions.indexOf(tail, from);
+  return to < 0 ? undefined : instructions.slice(0, from) + line + instructions.slice(to + tail.length);
+}
+
 // Placed right after a mid-transcript instructions update in Main's request (instructions-notice.ts). Without it a model
 // keeps following the old text it answered by earlier in the same conversation.
 export function instructionsUpdatedText(): string {
@@ -242,17 +277,17 @@ export function retrySwitchText(brief: string, earlier: string | undefined): str
   ].join("\n");
 }
 
-export const SWITCHED_RESULT_TEXT = "Ended by a retry on another Executor; the work continues in a new period.";
-
 // What a trigger card tells Main about the Executors it can choose between; shown only when there is a choice.
 export function executorsLine(executors: readonly { readonly id: string; readonly description: string }[], defaultId: string): string {
   const list = executors.map((item) => `${item.id}${item.id === defaultId ? " (default)" : ""}: ${item.description}`).join(" | ");
   return `${card("executors-choice")}: ${list}`;
 }
 
-const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault" } as const;
+const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", faulted: "had ended with a fault", failed: "had ended with a failed Report" } as const;
 
-export function resumeText(trigger: Trigger, after: keyof typeof ENDED_WORDS, extra?: DeliveryContext): string {
+export type ResumedAfter = keyof typeof ENDED_WORDS;
+
+export function resumeText(trigger: Trigger, after: ResumedAfter, extra?: DeliveryContext): string {
   return [
     deliveryText(trigger, extra),
     `Your earlier work on this ticket ${ENDED_WORDS[after]}. ${card("resume-continue")}`,

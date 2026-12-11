@@ -3,7 +3,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -40,6 +40,8 @@ export interface HostConfig {
   // The reply nudge (core reply-nudge.ts): on unless false; a host test that scripts Main's text turns it off.
   readonly replyNudge?: boolean;
   readonly executorPromptSuffix?: string;
+  // Per-Ticket git worktrees (workspace.ts). Absent: create_ticket refuses a workspace.
+  readonly workspaces?: Workspaces;
   readonly loop?: RunPivotOptions;
   // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
   // `server.enabled: false` in the settings): nothing listens on the port.
@@ -48,7 +50,7 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
-  // Durable's compaction policy for the Main Session, from `runtime.compaction`. Absent: Durable's defaults.
+  // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
@@ -177,8 +179,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.executors ? { executors: config.executors } : {}),
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
-    // Main holds coding tools now (`@pivot/agent-entries/issues/02`): its conversation runs in the agent home, and a write
-    // there is confined to it. Without a cwd a path tool would refuse every path.
+    // Main holds coding tools now (`@pivot/agent-entries/issues/02`): its conversation runs in the agent home, and its tools
+    // resolve relative paths against it. Without a cwd a path tool would refuse every path.
     ...(config.builtinExecutor === undefined ? {} : { mainWorkDir: config.builtinExecutor.agentHome }),
     messengers: config.messengers,
     ...(config.mainExtensions === undefined || config.mainExtensions.length === 0 ? {} : { mainExtensions: config.mainExtensions }),
@@ -187,6 +189,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     env: config.env ?? workDirEnv,
     ...(config.mainPromptSuffix ? { mainPromptSuffix: config.mainPromptSuffix } : {}),
     ...(config.executorPromptSuffix ? { executorPromptSuffix: config.executorPromptSuffix } : {}),
+    ...(config.workspaces ? { workspaces: config.workspaces } : {}),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),

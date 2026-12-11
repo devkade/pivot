@@ -34,8 +34,11 @@ export interface ComposeInput {
   };
   readonly agentDir: string;
   readonly clock?: Clock;
-  // Process-wide values the host builds once (main.ts) and the core only uses: the image processor for `read` and the
-  // renderer of the Executor's skill section. Left out (a test, an eval): neither feature is on.
+  // The pnpm store this host's own install came from (pnpm-store.ts). Every entry's services carry it, so a shell that
+  // runs pnpm is told the store instead of resolving one from its own HOME. Absent: pnpm resolves its own default.
+  readonly pnpmStoreDir?: string;
+  // The image processor the host builds once per process (main.ts) and hands every entry's services, for `read`. Left
+  // out (a test, an eval): an image within the model's limits passes through as it is, a larger one is refused.
   readonly images?: ImageProcessor;
 }
 
@@ -130,8 +133,10 @@ export function composeFromConfig(input: ComposeInput): Composed {
     entryId: entryId(entry.entryId),
     agentDir: input.agentDir,
     agentHome: agentHomeOf(input.agentDir),
+    ...(input.pnpmStoreDir === undefined ? {} : { pnpmStoreDir: input.pnpmStoreDir }),
     skillsDir: executorSkillsDirOf(input.agentDir),
     clock: input.clock ?? systemClock,
+    ...(input.images === undefined ? {} : { images: input.images }),
     messenger(entryId) {
       if (!allEntryIds.has(entryId)) throw new HostServiceError(`extension entry "${entryId}" does not exist`);
       const built = channels.get(entryId);
@@ -258,7 +263,6 @@ export function composeFromConfig(input: ComposeInput): Composed {
       // On by default, with no tool declarations in the section: `codemode: false` is the way to turn it off, and
       // the budget is there for a tool set too big to know from the declarations.
       ...(config.builtin?.codemode === false ? {} : { codemode: true, codemodeInlineBudget: config.builtin?.codemodeInlineBudget ?? 0 }),
-      ...(input.images === undefined ? {} : { images: input.images }),
     },
     messengers: messengerNames,
     watchdogs,

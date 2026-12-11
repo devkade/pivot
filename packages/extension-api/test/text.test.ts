@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import { splitText, textLength, type TextLimit } from "../src/index.ts";
 
 // One split for every Channel (issue 03): the platform's limit is `{ max, unit }`, and a piece never cuts inside a
@@ -166,4 +167,52 @@ describe("splitText refuses a limit it cannot honour", () => {
     assert.deepEqual(splitText("ab", codeUnits(2)), ["ab"]);
     assert.deepEqual(splitText("\u{1F600}\u{1F600}", bytes(4)), ["\u{1F600}", "\u{1F600}"]);
   });
+});
+
+it("b6500c76: splits well-formed Unicode within the selected bound without breaking fitting graphemes", () => {
+  const fragment = fc.oneof(
+    fc.string({ unit: "binary", minLength: 1, maxLength: 4 }).filter((text) => !/[\r\n]/.test(text)),
+    fc.integer({ min: 1, max: 24 }).map((count) => `e${"\u0301".repeat(count)}`),
+    fc.integer({ min: 1, max: 12 }).map((count) => `👩${"\u200D👩".repeat(count)}`),
+    fc.constantFrom("한", "\u1100\u1161\u11A8", "🇰🇷", " ", "\r\n", "\n"),
+  );
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const measures = [
+    { unit: "code-points", min: 1, length: (text: string) => [...text].length },
+    { unit: "code-units", min: 2, length: (text: string) => text.length },
+    { unit: "bytes", min: 4, length: (text: string) => Buffer.byteLength(text) },
+  ] as const;
+  fc.assert(fc.property(fc.array(fragment, { maxLength: 20 }), fc.integer({ min: 0, max: 32 }), (parts, extra) => {
+    const text = parts.join("");
+    for (const { unit, min, length } of measures) {
+      const max = min + extra;
+      const pieces = splitText(text, { unit, max });
+      if (length(text) <= max) {
+        assert.deepEqual(pieces, [text]);
+        continue;
+      }
+      const boundaries = new Set([0]);
+      for (const { segment, index } of segmenter.segment(text)) {
+        let end = index + segment.length;
+        boundaries.add(end);
+        if (segment.endsWith("\n")) boundaries.add(end - 1);
+        if (length(segment) <= max) continue;
+        end = index;
+        for (const point of segment) {
+          end += point.length;
+          boundaries.add(end);
+        }
+      }
+      let offset = 0;
+      for (const piece of pieces) {
+        assert.ok(piece.length > 0 && piece.isWellFormed());
+        assert.ok(length(piece) <= max, `${JSON.stringify(piece)} exceeds ${max} ${unit}`);
+        while (text[offset] === "\n" && !text.startsWith(piece, offset)) offset++;
+        assert.ok(text.startsWith(piece, offset), `text changed at ${offset}`);
+        offset += piece.length;
+        assert.ok(boundaries.has(offset), `unexpected split at ${offset}`);
+      }
+      assert.match(text.slice(offset), /^\n*$/);
+    }
+  }), { seed: 650076, numRuns: 300 });
 });

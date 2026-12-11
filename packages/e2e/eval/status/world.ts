@@ -23,7 +23,7 @@ import {
 } from "@pivot/core/testing";
 import type { Scene } from "./scenes.ts";
 
-export interface ToolCall {
+interface ToolCall {
   readonly name: string;
   readonly args: Readonly<Record<string, unknown>>;
 }

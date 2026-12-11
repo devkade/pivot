@@ -1,13 +1,26 @@
+import type { ModelRef } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
+import type { EndingState } from "./docs.ts";
+import type { TicketWorkspace } from "./options.ts";
 
-export type Ended = "completed" | "dropped" | "stopped" | "faulted";
+// How a period ended. `failed` and `faulted` leave the Ticket retryable: the Executor reported it could not do the work, or
+// the host's restart limit was hit.
+export type Ended = "completed" | "dropped" | "stopped" | "faulted" | "failed";
+
+// What an ending Report makes the period: the Ticket's finished outcome.
+export type Finished = Extract<Ended, "completed" | "dropped" | "failed">;
+
+export const endedAs = (state: EndingState | undefined): Finished => (state === "dropped" ? "dropped" : state === "failed" ? "failed" : "completed");
 
 export type TicketInput = {
   ticketId: string;
+  // A concise name in the person's language, preserved across periods.
+  title?: string;
   source: { entry: EntryId };
   triggerId: string;
   index: number;
   startThread: string;
+  openingTask?: number;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot
@@ -17,6 +30,11 @@ export type TicketInput = {
   // The Executor this Ticket runs on: an entry id or BUILTIN_EXECUTOR_ID. Resume and retry periods copy it, so Recovery,
   // `deliver` and `stop` reach the same Executor after a restart. Absent in older records: read as the default.
   executor?: string;
+  // A model the person requested for this Ticket. Copied across periods; absent follows the configured Executor.
+  model?: ModelRef;
+  // The repository the Ticket works in, made into its own worktree when its first conversation is created. Absent: the
+  // Executor starts in the Ticket's directory, as before workspaces existed.
+  workspace?: TicketWorkspace;
   // Durable task id of the previous period's Ticket task; null in the first period.
   prev: number | null;
   // Executor conversation this period reuses; null in the first period (its start phase creates it).
@@ -35,16 +53,21 @@ export type TicketInput = {
     pointsAt?: string;
   };
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
-  retry?: null | { text: string; after: "faulted" | "failed" };
+  // `compact`: the previous period's newest run ended because the provider refused the request for its size (#341), so the
+  // start phase compacts the reused conversation before it hands over the new Assignment.
+  retry?: null | { text: string; after: "faulted" | "failed"; compact?: true };
 };
 
-export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null; latch: number };
+// `settle`: the period is decided; it sleeps on its settle signal, however long that takes, and then seals its outcome.
+export type TicketCheckpoint = { phase: "start" } | { phase: "settle"; lane: number | null };
 
 export type TicketResult = {
-  state: "ready" | "dropped";
+  state: EndingState;
   text: string;
   evidence: string | null;
   endedAt: number;
-  // This period's Assignments; a Ticket's total is `input.base` plus this.
-  assignments: number;
+  // The ending Report's place in the Ticket's report count and the time the core accepted it; absent on a period
+  // sealed before they were carried, when `endedAt` is all there is.
+  seq?: number;
+  receivedAt?: number;
 };

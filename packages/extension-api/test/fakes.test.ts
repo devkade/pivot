@@ -329,11 +329,11 @@ test("a pane driver reports failed when its pane is gone instead of pretending t
 test("a pane driver writes a claim that carries evidence, and the next run reads it", async () => {
   const driver = createFakePaneDriver();
   const context = makeExecutorContext("t1", []);
-  driver.script("t1", [{ state: "ready", text: "done", evidence: "npm test: 412 passing" }]);
+  driver.script("t1", [{ state: "ready", text: "done", evidence: "pnpm test: 412 passing" }]);
   await driver.start(makeAssignment({ ticketId: "t1" }), context);
   await driver.settle();
   const claim = await context.claim.read(1);
-  assert.equal(claim?.evidence.summary, "npm test: 412 passing");
+  assert.equal(claim?.evidence.summary, "pnpm test: 412 passing");
   assert.ok(claim?.evidence.command !== undefined, "a claim that carries evidence says what was run");
 });
 

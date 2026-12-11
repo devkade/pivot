@@ -1,6 +1,6 @@
 // The process the codemode SIGKILL test kills: the real host assembly on SQLite with no extension, the built-in Executor
-// with codemode on, and one Ticket whose Executor runs a script. The kill is the script's own second nested call
-// (`kill -9 $PPID`), so the process dies mid-script, after two of the three tool calls.
+// with codemode on, and one Ticket whose Executor runs a script. The kill is the script's own second nested call, which
+// names this process's pid, so the process dies mid-script, after two of the three tool calls.
 //
 //   node child.ts --dir <dir> --phase run|recover --scenario codemode [--tag <label>]
 //
@@ -15,7 +15,8 @@ import { threadKey } from "@pivot/extension-api";
 import { call, fauxModels, parseTrigger, say, scripted } from "../kit.ts";
 import { bashEntry, codingToolEntry } from "../bash-tool.ts";
 import { appendEvent, resultPath, type EventInput } from "../recovery/events.ts";
-import { RESULT_TEXT, SCRIPT, SOURCE, TRIGGER_ID } from "./shared.ts";
+import { RESULT_TEXT, script, SOURCE, TRIGGER_ID } from "./shared.ts";
+import { changeSignal, waitUntil } from "@pivot/extension-api/testing";
 
 const { values } = parseArgs({ options: { dir: { type: "string" }, phase: { type: "string" }, scenario: { type: "string" }, tag: { type: "string" } } });
 const dir = values.dir ?? fail("--dir is required");
@@ -30,27 +31,12 @@ function fail(message: string): never {
 const record = (event: EventInput): void => appendEvent(dir, tag, event);
 record({ t: "process-start", phase, killAt: null });
 
-let version = 0;
-let wake: (() => void) | undefined;
-const poke = (): void => {
-  version += 1;
-  wake?.();
-};
+// Each place the world changes pokes; a wait re-checks only then, or fails at its deadline.
+const changes = changeSignal();
+const poke = changes.poke;
 
-async function until(check: () => Promise<boolean>, what: string, ms = 120_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const seen = version;
-    if (await check()) return;
-    if (version !== seen) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve, reject) => {
-      wake = resolve;
-      timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), Math.max(1, deadline - Date.now()));
-    }).finally(() => clearTimeout(timer));
-    wake = undefined;
-  }
-}
+const until = (check: () => Promise<boolean>, what: string): Promise<void> =>
+  waitUntil(check, what, { ms: 120_000, pollMs: Number.POSITIVE_INFINITY, wake: changes.wake });
 
 const main = scripted((messages) => {
   const last = messages.at(-1)!;
@@ -83,7 +69,8 @@ const exec = scripted(async (messages) => {
     return call("report", { state: "ready", text: RESULT_TEXT, evidence: last.text.slice(0, 200) });
   }
   // One script, then the report: the script is where the kill happens.
-  if (toolResults.length === 0) return call("codemode", { code: SCRIPT });
+  // The kill names this process, so it lands on the host and not on the job's collector under it.
+  if (toolResults.length === 0) return call("codemode", { code: script(process.pid) });
   reported = true;
   // After Recovery the script comes back as an error that names what ran: report that, not a claim of success.
   const interrupted = last.text.includes("may have partially run");

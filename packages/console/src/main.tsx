@@ -5,11 +5,15 @@ import { ConsoleProvider } from "./lib/console.tsx";
 import { createActions, savedChoices } from "./state/actions/index.ts";
 import { createClient } from "./state/client.ts";
 import { createStore, initialState } from "./state/store.ts";
+import { applyTheme } from "./state/theme.ts";
 import "./index.css";
 
-const store = createStore(initialState(savedChoices(localStorage)));
+const saved = savedChoices(localStorage);
+// Before the first paint, so a dark system or a held scheme never flashes the other one.
+applyTheme(saved.theme ?? "system");
+const store = createStore(initialState(saved));
 const client = createClient({ fetch: (...args) => fetch(...args), EventSource, origin: location.origin });
-const actions = createActions({ store, client, storage: localStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID() });
+const actions = createActions({ store, client, storage: localStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID(), copy: (text) => navigator.clipboard.writeText(text), reload: () => location.reload() });
 const console = { store, actions };
 
 await boot(console);

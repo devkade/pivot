@@ -1,12 +1,12 @@
 // The desktop body's tabs as plain values: which views are open as tabs, in what order, and which one a close or an
-// arrow key lands on. No DOM; the desktop shell draws what these return. Main is never a tab: it lives in its own
-// sidebar, so a route that names Main opens no tab.
+// arrow key lands on. No DOM; the desktop shell draws what these return. Opening Main opens no tab: it lives in its own
+// sidebar, and only `openMainTab` adds its linked centre tab. The job list and a new tab are tabs like any other.
 
 import { sameView } from "./store.ts";
-import type { View } from "./types.ts";
+import type { Tab, View } from "./types.ts";
 
-/** `tabs` with `view` open: unchanged when it already has a tab (opening it again focuses that tab), else appended. */
-export function withTab(tabs: readonly View[], view: View): readonly View[] {
+/** `tabs` with `view` open: unchanged when it already has a tab (opening it again focuses that tab) or is Main, else appended. */
+export function withTab(tabs: readonly Tab[], view: View): readonly Tab[] {
   if (view.kind === "main" || tabs.some((tab) => sameView(tab, view))) return tabs;
   return [...tabs, view];
 }
@@ -16,12 +16,19 @@ export function withTab(tabs: readonly View[], view: View): readonly View[] {
  * closing another tab keeps the shown one, closing the shown one shows its right neighbour, else its left one, else
  * nothing.
  */
-export function closeTab(tabs: readonly View[], active: View | undefined, view: View): { tabs: readonly View[]; active: View | undefined } {
+export function closeTab(tabs: readonly Tab[], active: View | undefined, view: View, explicit = false): { tabs: readonly Tab[]; active: View | undefined } {
   const at = tabs.findIndex((tab) => sameView(tab, view));
-  if (at === -1) return { tabs, active };
+  if (at === -1 || (tabs[at]?.pinned && !explicit)) return { tabs, active };
   const rest = tabs.filter((_, index) => index !== at);
   if (!sameView(view, active)) return { tabs: rest, active };
   return { tabs: rest, active: rest[at] ?? rest[at - 1] };
+}
+
+/** Toggles a tab's pin, keeping relative order within each group and every pin before ordinary tabs. */
+export function toggleTabPin(tabs: readonly Tab[], view: View): readonly Tab[] {
+  if (!tabs.some((tab) => sameView(tab, view))) return tabs;
+  const next = tabs.map((tab) => sameView(tab, view) ? { ...tab, pinned: !tab.pinned } : tab);
+  return [...next.filter((tab) => tab.pinned), ...next.filter((tab) => !tab.pinned)];
 }
 
 /** The tab `step` places from `view` (ArrowRight: 1, ArrowLeft: -1), wrapping at either end. */
