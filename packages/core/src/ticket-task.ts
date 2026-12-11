@@ -28,11 +28,6 @@ function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile
   });
 }
 
-// What differs from Main's agent. Durable made the conversation a copy of it (it is owned by a Ticket task on Main), so the
-// model and the thinking level are written only when they are not the ones Main has; the extensions, the prompt, the
-// directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
-// reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
-// Main alone, so the copy is cleared.
 // The level this Ticket's Executor runs at: the level the person asked for on this Ticket, else the Executor's own setting
 // (`executors.builtin.thinking`), else the level the settings file gives every Executor (`models.executor.thinkingLevel`),
 // else the shared one Main runs at.
@@ -40,6 +35,11 @@ function thinkingLevelOf(runtime: Runtime, profile: ExecutorAgentProfile, input:
   return input.thinkingLevel ?? profile.thinkingLevel ?? runtime.options.executorThinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
 }
 
+// What differs from Main's agent. Durable made the conversation a copy of it (it is owned by a Ticket task on Main), so the
+// model and the thinking level are written only when they are not the ones Main has; the extensions, the prompt, the
+// directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
+// reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
+// Main alone, so the copy is cleared.
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, input: TicketInput, start: Start, main: AgentState): AgentChange {
   const thinkingLevel = thinkingLevelOf(runtime, profile, input);
   return {
