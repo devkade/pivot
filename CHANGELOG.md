@@ -7,6 +7,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The sidebar's split divider no longer takes a press meant for the rail under it. The 24 px grab band still lies over
+  the panes' facing edges, but the rail's own controls outrank it, so pressing the top edge of a lower pane's tab button
+  or its layout menu acts on that control instead of starting a resize, and the line still drags from everywhere else on
+  the band (`left-layout.e2e.test.ts`, #486).
 - An Inbox mark survives its own no-op. A write that changed nothing answers the mark the Ticket already had instead of
   an empty one, so opening an already-read Report again no longer makes it unread and its handled and aside flags stay;
   and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both
