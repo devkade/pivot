@@ -291,6 +291,7 @@ test("the policy follows the doctype, which keeps the document in standards mode
     ["<!doctype html><html><head><title>t</title></head><body></body></html>", "<!doctype html>"],
     ["  <!DOCTYPE HTML><h1>bare</h1>", "  <!DOCTYPE HTML>"],
     ["<!DoCtYpE  html ><p>x</p>", "<!DoCtYpE  html >"],
+    // A leading byte order mark is stripped as the stream is read; one anywhere else is content.
     ["\ufeff<!doctype html><p>x</p>", "\ufeff<!doctype html>"],
     ["<!-- lead --><!doctype html><p>x</p>", "<!-- lead --><!doctype html>"],
     ["<!-- seen --!><!doctype html><p>x</p>", "<!-- seen --!><!doctype html>"],
@@ -302,6 +303,14 @@ test("the policy follows the doctype, which keeps the document in standards mode
 
 test("a document with no doctype gets the policy as its first byte", () => {
   for (const document of ["<h1>bare</h1>", "<html><head><title>t</title></head><body></body></html>", "<script>window.ran = 1</script>"]) {
+    assert.equal(confined(document), POLICY + document, `the policy leads the document: ${JSON.stringify(document)}`);
+  }
+});
+
+test("a space the parser reads as content keeps the policy in front of the doctype", () => {
+  // The parser skips only ASCII whitespace before a doctype: a no-break space or an ideographic space is body text, the
+  // doctype after it is ignored, and the policy would then sit in the body where it counts for nothing (#421, review).
+  for (const document of ["\u00a0<!doctype html><img src=\"http://127.0.0.1/pixel.png\">", "\u3000<!doctype html><p>x</p>", " \ufeff<!doctype html><p>x</p>"]) {
     assert.equal(confined(document), POLICY + document, `the policy leads the document: ${JSON.stringify(document)}`);
   }
 });
