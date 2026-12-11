@@ -428,6 +428,7 @@
 
 /* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
 .row.report[data-report-focus],
+.report-group[data-report-focus],
 .report-item[data-report-focus] {
   animation: report-focus 2s ease-out;
 }
@@ -437,6 +438,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .row.report[data-report-focus],
+  .report-group[data-report-focus],
   .report-item[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
 }
 

@@ -135,6 +135,16 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await marked.getAttribute("data-report-seq"), "3", "the Report the Inbox named, not the run's first");
       assert.equal(await page.locator('.conv[data-view="main"] .report-group-head[aria-expanded="true"]').count(), 1, "its group was opened to show it");
       await shot(page, `main-report-groups-${name}-focused`);
+
+      // The card's own line carries its first Report's key, so a Report inside it is found by the item, not the card.
+      await page.goto(`${fixture.url}#/report/T1/1`);
+      await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
+      await page.click('.location-bar .report-action:has-text("Main 대화로")');
+      const first = page.locator('.conv[data-view="main"] .report-group [data-report-focus]');
+      await first.waitFor();
+      assert.equal(await first.getAttribute("data-report-seq"), "1");
+      assert.equal(await first.evaluate((node) => node.classList.contains("report-item")), true, "the Report is marked, not the whole card");
+      assert.equal(await page.locator('.conv[data-view="main"] .report-group[data-report-focus]').count(), 0, "the card itself is not what the Inbox pointed at");
     } finally {
       await context.close();
       await fixture.close();

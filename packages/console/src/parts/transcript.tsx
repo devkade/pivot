@@ -29,8 +29,9 @@ const ROW = "row relative";
 const CODE = "code m-0 max-h-80 overflow-auto whitespace-pre-wrap [word-break:break-word] rounded-sm bg-page px-3 py-2 font-mono text-xs leading-[1.6]";
 const THOUGHT = "thought border-l-2 border-hair pl-3";
 
-/** The accent a Ticket's reports are drawn in: one of six, from the id, so the same Ticket is the same colour every time
- * and no colour is a state's (red, amber and green belong to error, a wait and a finish). */
+/** The accent a Ticket's reports are drawn in: one of five, from the id, so the same Ticket is the same colour every
+ * time and no colour is a state's (red, amber and green belong to error, a wait and a finish). A Report that names no
+ * Ticket takes the neutral one. */
 const TICKET_ACCENTS = 5;
 function accentClass(ticketId: string | undefined): string {
   if (ticketId === undefined) return "ticket-accent-0";
@@ -407,7 +408,7 @@ function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, ...cont
         </details>
       )}
       {seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
-        <button type="button" className={cx("report-open report-ref report-ref-link self-start rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
+        <button type="button" className={cx("report-open report-ref report-ref-link min-h-6 self-start rounded-full bg-block px-2 text-mute hover:text-ink phone:min-h-(--target)", MONO)} onClick={() => onOpenReport(ticketId, seq)}>
           {`${shown} / Report #${seq} \u2197`}
         </button>
       )}
@@ -436,7 +437,7 @@ function GroupQuestions({ row, open, onOpenReport }: { readonly row: Row; readon
       {waiting.length > 1 ? <span className="pointer-count flex-none">{`외 ${waiting.length - 1}건`}</span> : null}
       <span className="pointer-text min-w-0 flex-1">{question.text}</span>
       {seq === undefined || onOpenReport === undefined || ticketId === undefined ? null : (
-        <button type="button" className="pointer-open flex-none cursor-pointer underline [&:hover]:text-ink phone:min-h-(--target)" onClick={() => onOpenReport(ticketId, seq)}>
+        <button type="button" className="pointer-open min-h-6 flex-none cursor-pointer underline [&:hover]:text-ink phone:min-h-(--target)" onClick={() => onOpenReport(ticketId, seq)}>
           {`질문 보고 #${seq} \u2197`}
         </button>
       )}
@@ -467,7 +468,6 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, onOp
         type="button"
         className={cx("report-group-head flex min-w-0 flex-wrap items-baseline gap-2 px-3 py-2 text-left text-mute [&:hover]:text-ink", MONO)}
         aria-expanded={open}
-        aria-label={`${shown} ${title} 보고 ${count} \u2014 ${open ? "접기" : "열기"}`}
         onClick={() => onToggle(key, row.role, "report-group")}
       >
         <Chevron open={open} />
@@ -480,7 +480,8 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, onOp
           {row.reportContinued === true ? <><span className="group-continued">{"계속"}</span><span className="group-dot" aria-hidden="true">{"\u00b7"}</span></> : null}
           <span className="group-count text-faint">{count}</span>
           <span className="group-dot" aria-hidden="true">{"\u00b7"}</span>
-          <span className="group-open text-faint">{open ? "접기" : "열기"}</span>
+          {/* The open word says what a click does; the line already says how many Reports the run holds. */}
+          <span className="group-open text-faint" aria-hidden="true">{open ? "접기" : "열기"}</span>
         </span>
       </button>
       <GroupQuestions row={row} open={openQuestions(ticketId)} onOpenReport={onOpenReport} />

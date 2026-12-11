@@ -156,13 +156,19 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       return;
     }
     // A Report now lives inside its Ticket's group, which starts shut: the card it names does not exist yet, so the
-    // group is opened first and the draw that follows finds it. Opening is a fold, remembered as any other.
+    // group is opened first and the draw that follows finds it. Opening is idempotent, because Main's tab and Main's
+    // sidebar can both be on screen and both run this pass. The group is remembered as any other fold.
     const holder = rowHolding(built.rows, entry.id);
-    if (holder !== undefined && holder.kind === "report-group" && (overrides.get(holder.key ?? holder.id) ?? "folded") === "folded") {
-      actions.toggleRow(view, holder.key ?? holder.id, holder.role, "report-group");
+    const group = holder?.kind === "report-group" ? holder : undefined;
+    if (group !== undefined && (overrides.get(group.key ?? group.id) ?? "folded") === "folded") {
+      actions.openRow(view, group.key ?? group.id);
       return;
     }
-    const card = rows.querySelector<HTMLElement>(rowSelector(entry.id));
+    // A group carries its first Report's key too, so the card's own line would answer first: a Report inside one is
+    // found by its item, and the one drawn for it is the one its place in the count names (a repeat is dropped).
+    const item = group?.reports?.find((report) => report.reportSeq === focus.seq && report.reportTicketId === focus.ticketId);
+    const key = item?.key ?? entry.id;
+    const card = rows.querySelector<HTMLElement>(group === undefined ? rowSelector(key) : `.report-item${rowSelector(key)}`);
     // A hidden transcript draws nothing: the report is not read until its card is actually on screen.
     if (card === null || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });
