@@ -398,7 +398,9 @@ async function faultsDone(): Promise<boolean> {
   if (asks.length === 0) return false;
   for (const ask of asks) {
     const ticketId = await startedTicket(ask.id);
-    if (ticketId === undefined || !threadBotTexts(ask.id)?.includes(faultReplyFor(ticketId))) return false;
+    const view = ticketId === undefined ? undefined : await core().read({ kind: "ticket", ticketId });
+    // Main answers the fault note with the id the note showed it: the Ticket's alias, not its storage id.
+    if (view === undefined || !threadBotTexts(ask.id)?.includes(faultReplyFor(view.displayId))) return false;
   }
   return (await theProbe().pendingReceipts()).length === 0;
 }
