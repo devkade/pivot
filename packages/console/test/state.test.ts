@@ -318,6 +318,66 @@ test("composer answers one selected question, preserves retry identity, and canc
   assert.equal(calls.at(-1)?.path, "/api/deliver");
 });
 
+// ---- E: the Report is handled at once, the write follows ------------------------------------------------
+
+const readyTicket = { ticketId: "T1", status: "working", updatedAt: 1, latestReport: { state: "ready" as const, text: "done", receivedAt: 100, seq: 2 } };
+const handledMark = { seq: 2, receivedAt: 100, state: "ready", text: "done", at: 5, how: "read" as const };
+
+/** A console holding `readyTicket`'s result Report open, with the Inbox write held until the test lets it go. */
+function reportOpen(write: (call: Call) => Answer | Promise<Answer>) {
+  const { store, actions, calls } = harness((call) => (call.path.startsWith("/api/inbox/") ? write(call) : listed([readyTicket], call)));
+  store.state.tickets = [readyTicket];
+  store.state.inbox = { marks: {}, asOf: 0 };
+  const view = { kind: "report", ticketId: "T1", seq: 2 } as const;
+  actions.open(view);
+  return { store, actions, calls, view };
+}
+
+test("E closes the Report and marks it handled before the write answers", async () => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => void (release = resolve));
+  const { store, actions, view } = reportOpen(async () => {
+    await held;
+    return { status: 200, body: { mark: { seen: { seq: 2, receivedAt: 100 }, handled: handledMark, aside: [] }, asOf: 5 } };
+  });
+  actions.confirmReport(view);
+  assert.notEqual(store.state.view.kind, "report", "the document closes on the key press, not on the answer");
+  assert.equal(store.state.tabs.some((tab) => tab.kind === "report"), false, "its tab is gone");
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 2, "the mark is applied at once");
+  assert.equal(store.state.status, "확인함 · Main에 보내지 않았습니다", "the status line says what happened");
+  release();
+  await settle();
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 2, "the answer keeps the same mark");
+});
+
+test("a write that fails puts the mark back and says why", async () => {
+  const { store, actions, view } = reportOpen(async () => ({ status: 503, body: { message: "offline" } }));
+  actions.confirmReport(view);
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 2, "applied while the write is out");
+  await settle();
+  assert.equal(store.state.inbox.marks.T1?.handled ?? null, null, "the failed write leaves the Report in the Inbox");
+  assert.equal(store.state.errors.get("ticket:T1"), "offline", "and the status line says why");
+});
+
+test("the write's answer replaces one mark, and an older host's whole answer still applies", async () => {
+  const other = { seen: null, handled: { ...handledMark, seq: 1, text: "older" }, aside: [] };
+  const held = reportOpen(async () => ({ status: 200, body: { mark: { seen: { seq: 2, receivedAt: 100 }, handled: handledMark, aside: [] }, asOf: 9 } }));
+  const before = { ...other };
+  held.store.state.inbox = { marks: { T2: before }, asOf: 0 };
+  held.actions.confirmReport(held.view);
+  await settle();
+  assert.equal(held.store.state.inbox.marks.T1?.handled?.seq, 2, "the written Ticket's mark came back");
+  assert.equal(held.store.state.inbox.marks.T2, before, "every other Ticket's mark is the same object, untouched");
+  assert.equal(held.store.state.inbox.asOf, 9, "the answer's clock is kept");
+  assert.equal(held.calls.filter((call) => call.path.startsWith("/api/inbox/")).at(0)?.path, "/api/inbox/T1/handle?mark=1", "the page asks for the one mark");
+
+  const old = reportOpen(async () => ({ status: 200, body: { marks: { T1: { seen: null, handled: handledMark, aside: [] } }, asOf: 7 } }));
+  old.actions.confirmReport(old.view);
+  await settle();
+  assert.equal(old.store.state.inbox.marks.T1?.handled?.seq, 2, "an older host's whole answer is read as before");
+  assert.equal(old.store.state.inbox.asOf, 7);
+});
+
 test("a cold Report send is refused without clearing its draft or claiming success", async () => {
   const { actions, store, calls } = harness();
   const view = { kind: "report", ticketId: "T1", seq: 1 } as const;
@@ -1232,7 +1292,7 @@ test("read ordinary progress tabs replace each other across Tickets, but results
 test("moving to Main retires read progress tabs through direct, centre-tab and confirmation navigation", async () => {
   for (const navigation of ["direct", "centre", "already-main", "persisted-read", "confirm"] as const) {
     const confirmed = { seq: 1, receivedAt: 700 };
-    const { actions, store, stored } = harness((call) => call.path === "/api/inbox/confirmed/handle" ? { status: 200, body: { marks: { confirmed: { seen: confirmed, handled: { ...confirmed, state: "ready", text: "done", at: 701, how: "read" }, aside: [] } }, asOf: 701 } } : undefined);
+    const { actions, store, stored } = harness((call) => call.path === "/api/inbox/confirmed/handle?mark=1" ? { status: 200, body: { marks: { confirmed: { seen: confirmed, handled: { ...confirmed, state: "ready", text: "done", at: 701, how: "read" }, aside: [] } }, asOf: 701 } } : undefined);
     const reports: Entry[] = [
       ...["read", "unread", "ready", "failed", "blocked", "confirmed"].map((id): Entry => ({ id, at: 1, kind: "report", text: id, report: { ticketId: id, seq: 1, state: id === "read" || id === "unread" ? "progress" : id === "confirmed" ? "ready" : id, text: id, ...(id === "confirmed" ? { receivedAt: 700 } : {}) } })),
       { id: "question", at: 2, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
@@ -1277,7 +1337,7 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
 });
 
 test("pinned tabs survive progress replacement, Main navigation, confirmation and reload until explicitly unpinned", async () => {
-  const { actions, store, stored } = harness((call) => call.path === "/api/inbox/A/handle" ? { status: 200, body: { marks: {}, asOf: 10 } } : undefined);
+  const { actions, store, stored } = harness((call) => call.path === "/api/inbox/A/handle?mark=1" ? { status: 200, body: { marks: {}, asOf: 10 } } : undefined);
   const a = { kind: "report", ticketId: "A", seq: 1 } as const;
   const b = { kind: "report", ticketId: "B", seq: 1 } as const;
   const entries: Entry[] = [a, b].map((view) => ({ id: view.ticketId, at: 1, kind: "report", text: "progress", report: { ...view, state: "progress", text: "progress", receivedAt: 1 } }));
@@ -1316,7 +1376,7 @@ test("an interim Report reference remains available for Main navigation, indepen
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {
   const inbox = { marks: { T1: { seen: { seq: 7, receivedAt: 500 }, handled: null, aside: [] } }, asOf: 1 };
-  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen" ? { status: 200, body: inbox } : undefined);
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/seen?mark=1" ? { status: 200, body: inbox } : undefined);
   const { actions, store, calls } = harness(route);
   actions.open(ticket("T2"));
   actions.openReport("T1", { receivedAt: 500, seq: 7 });
@@ -1338,7 +1398,7 @@ test("an Inbox report row opens the Report as its own document; Main shows its c
 
   actions.reportShown("T1");
   await settle();
-  const seen = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/seen");
+  const seen = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/seen?mark=1");
   assert.deepEqual(seen?.body, { report: { seq: 7, receivedAt: 500 } }, "the core hears which Report was drawn");
   assert.equal(store.state.reportFocus, undefined, "the focus is spent");
   assert.equal(store.state.inbox.marks.T1?.seen?.seq, 7, "and the marks it answers with are the ones the page reads");
@@ -1347,7 +1407,7 @@ test("an Inbox report row opens the Report as its own document; Main shows its c
 test("a message to Main after showing a Report there is the reply that handles it; another view ends the offer", async () => {
   let handled: unknown;
   const route: Route = (call) => {
-    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1") {
       handled = call.body;
       return { status: 200, body: { marks: { T1: { seen: null, handled: { seq: 7, receivedAt: 500, state: "ready", text: "done", at: 900, how: "reply" }, aside: [] } }, asOf: 900 } };
     }
@@ -1379,7 +1439,7 @@ test("a Report row from before the count names no document and shows Main instea
 test("a follow-up from a Report's document goes to Main about that Report of its Ticket and handles it", async () => {
   const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
   const route: Route = (call) => {
-    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") return { status: 200, body: { marks: {}, asOf: 900 } };
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1") return { status: 200, body: { marks: {}, asOf: 900 } };
     return listed(tickets, call);
   };
   const { actions, store, calls } = harness(route);
@@ -1390,7 +1450,7 @@ test("a follow-up from a Report's document goes to Main about that Report of its
   await settle();
   const say = calls.find((call) => call.method === "POST" && call.path === "/api/say");
   assert.deepEqual(say?.body, { text: "운영 반영 전에 실패 로그 예시도 추가해 줘", clientMessageId: "m-1", ticketId: "T1", report: { seq: 7, receivedAt: 500 } }, "Main hears which Report it follows up");
-  const handle = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
+  const handle = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1");
   assert.deepEqual(handle?.body, { how: "reply", report: { seq: 7, receivedAt: 500 } }, "and the Report it answers is handled by that reply");
   assert.equal(store.state.status, "후속 요청 → Main · Report 참조 포함 · 보고 처리됨");
   assert.equal(store.state.followUps, 1, "Main's head counts the follow-up");
@@ -1406,11 +1466,11 @@ test("a reply handles the Report it was sent for, even if another is opened whil
         releaseSay = () => resolve({ status: 200, body: { result: "accepted" } });
       });
     }
-    if (call.method === "POST" && call.path === "/api/inbox/T1/handle") {
+    if (call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1") {
       handled.push(call.body);
       return { status: 200, body: marks };
     }
-    if (call.method === "POST" && call.path === "/api/inbox/T2/handle") {
+    if (call.method === "POST" && call.path === "/api/inbox/T2/handle?mark=1") {
       handled.push(call.body);
       return { status: 200, body: marks };
     }
@@ -1431,17 +1491,17 @@ test("a reply handles the Report it was sent for, even if another is opened whil
 
 test("a message to a Ticket's Executor is not a reply to Main, and 확인함 handles the Report quietly", async () => {
   const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
-  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : listed(tickets, call));
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1" ? { status: 200, body: { marks: {}, asOf: 1 } } : listed(tickets, call));
   const { actions, store, calls } = harness(route);
   await actions.refreshTickets();
   actions.showReportInMain("T1", { receivedAt: 500, seq: 7 });
   await actions.send(ticket("T1"), "이 Ticket에 보냅니다");
   await settle();
-  assert.equal(calls.some((call) => call.path === "/api/inbox/T1/handle"), false, "the Executor's answer is not Main's reply");
+  assert.equal(calls.some((call) => call.path === "/api/inbox/T1/handle?mark=1"), false, "the Executor's answer is not Main's reply");
 
   actions.confirmReport({ kind: "report", ticketId: "T1", seq: 7 });
   await settle();
-  const quiet = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle");
+  const quiet = calls.find((call) => call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1");
   assert.deepEqual(quiet?.body, { how: "read", report: { seq: 7, receivedAt: 500 } }, "확인함 names the Report and tells no one");
   assert.equal(calls.some((call) => call.path === "/api/say"), false, "nothing goes to Main");
   assert.equal(store.state.replyTarget, undefined);
@@ -1450,7 +1510,7 @@ test("a message to a Ticket's Executor is not a reply to Main, and 확인함 han
 
 test("확인함 closes the document it was pressed on and brings Main forward", async () => {
   const tickets = [{ ticketId: "T1", status: "completed", title: "PR 392", updatedAt: 900, latestReport: { state: "ready", text: "PR #392 열림", receivedAt: 500, seq: 7 } }];
-  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle" ? { status: 200, body: { marks: {}, asOf: 1 } } : listed(tickets, call));
+  const route: Route = (call) => (call.method === "POST" && call.path === "/api/inbox/T1/handle?mark=1" ? { status: 200, body: { marks: {}, asOf: 1 } } : listed(tickets, call));
   const { actions, store } = harness(route);
   await actions.refreshTickets();
   actions.open(ticket("T1"));
