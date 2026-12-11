@@ -423,6 +423,10 @@
    into a filled band; keyboard focus also keeps the console's own 2 px ring around the grab area and thickens the line. */
 .left-split-gutter:hover, .left-split-gutter:focus-visible { background-image: linear-gradient(var(--brand), var(--brand)); }
 .left-split-gutter:focus-visible { background-size: 100% 2px; }
+/* A rail under the line starts its 28 px buttons 4 px into the strip, inside the 11.5 px the band reaches down, so the
+   band would take their presses and start a resize. The rail's own controls outrank the band instead: a press on a
+   button's top edge is the button's, and the bare strip beside and between them still grabs the divider. */
+.left-tab-row button, .left-tab-row summary { position: relative; z-index: 3; }
 .left-split-drop { position: absolute; inset: 50% 6px 6px; z-index: 10; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink); background: var(--chrome); border: 2px dashed var(--brand); border-radius: 4px; }
 .left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
 
