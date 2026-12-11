@@ -4,7 +4,7 @@
 import { buildOfModuleUrl } from "./running-build.ts";
 import type { Client } from "../client.ts";
 import { type State, type Store, viewKey } from "../store.ts";
-import type { InboxMarks, View } from "../types.ts";
+import type { InboxMark, InboxMarks, View } from "../types.ts";
 
 export interface ActionDeps {
   readonly store: Store;
