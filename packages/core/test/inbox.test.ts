@@ -132,6 +132,27 @@ test("IN1: an idle Report cannot be marked, handled or made unread in the Inbox"
   });
 });
 
+test("IN0: a write names the one mark it left, so a page never needs the whole Inbox to see its own write", TEST_OPTIONS, async () => {
+  const exec = execForQuestions(({ first }) => (first ? rep({ state: "ready", text: "the work is done" }) : undefined));
+  await withAttention({ exec }, async (world) => {
+    const { pivot, telemetry } = world;
+    const { ticketId } = await world.ticket();
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete");
+
+    const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "read" });
+    assert.equal(handled.changed?.ticketId, ticketId, "the write names whose mark it left");
+    assert.deepEqual(handled.changed?.mark, handled.marks[ticketId], "and it is the very mark the whole answer holds");
+    assert.equal(handled.changed?.mark.handled?.how, "read", "which is the one the person just made");
+
+    const again = await pivot.core.inbox({ kind: "handle", ticketId, how: "read" });
+    assert.equal(again.changed, null, "a write that changed nothing names no mark");
+    assert.equal(again.marks[ticketId]?.handled?.how, "read", "while the whole Inbox still answers as it always did");
+
+    const aside = await pivot.core.inbox({ kind: "aside", ticketId, questionId: "q-none" });
+    assert.equal(aside.changed, null, "an aside the core refuses names no mark either");
+  });
+});
+
 test("IN2: a ready Report is read on opening and handled only by 처리; a reply to Main counts too", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "ready", text: "the work is done" }) : undefined));
   await withAttention({ exec }, async (world) => {

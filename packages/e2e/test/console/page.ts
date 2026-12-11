@@ -294,7 +294,8 @@ function fakeCore(
       }
       if (action.kind === "aside" && !mark.aside.includes(action.questionId)) mark.aside.push(action.questionId);
       if (action.kind === "unaside") mark.aside = mark.aside.filter((id) => id !== action.questionId);
-      return { marks, asOf: 0 };
+      // As the core does: the whole map, and the one mark this write left for a page that asked with `?mark=1`.
+      return { marks, asOf: 0, changed: marks[action.ticketId] === undefined ? null : { ticketId: action.ticketId, mark: marks[action.ticketId] } };
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
     stop: async (input: { ticketId: string }) => {

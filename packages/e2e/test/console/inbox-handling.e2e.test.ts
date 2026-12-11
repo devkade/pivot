@@ -47,6 +47,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 }
 
 const READY = { state: "ready", text: "PR #392 열림, 체크 통과", receivedAt: AT, seq: 4 };
+
 const fixture = {
   tickets: [
     { ticketId: "T1", title: "벤치 B", status: "working", updatedAt: AT, latestReport: { state: "ready", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT - 1_800_000, seq: 1 } },
@@ -119,14 +120,16 @@ test("the Inbox groups final Reports and questions by Ticket, and 확인함 hand
     assert.equal(await page.locator('.inbox-unread-total').count(), 0, 'read result remains an arrival without an unread badge');
     assert.equal(await page.locator(".inbox-report .inbox-action").count(), 0, "a Report row has no 처리 of its own: the document holds it");
     const sentBeforeRead = fixtureServer.sent.length;
-    const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/") && request.url().endsWith("/handle") && request.method() === "POST");
+    const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/") && request.url().includes("/handle") && request.method() === "POST");
     await page.click(".location-bar .report-handle");
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T2"]').length === 0);
     assert.match(await handledBand(), /처리됨2/, "the handled Report is counted even while the band is folded");
     await page.click('.inbox-band-toggle:has-text("처리됨")');
     await page.waitForSelector('.inbox-handled[data-inbox-handled="handled:T2"]');
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "read");
-    assert.equal((await handleRequest).postDataJSON().how, "read");
+    const confirmed = await handleRequest;
+    assert.equal(confirmed.postDataJSON().how, "read");
+    assert.match(confirmed.url(), /\?mark=1$/, "확인함 asks for the one mark its own write leaves, not the whole Inbox");
     assert.equal(fixtureServer.sent.length, sentBeforeRead, "확인함 sends nothing to Main");
     // The check ends the document it was pressed on: the Report left the Inbox, so its tab closes and Main comes forward.
     assert.equal(await page.locator('.report-page[data-report-view="report:T2:4"]').count(), 0, "the document closes");
@@ -165,7 +168,7 @@ test("Korean-layout E confirms a Report and Alt+M folds Main while editing and c
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handles: unknown[] = [];
   page.on("request", (request) => {
-    if (request.method() === "POST" && request.url().endsWith("/handle")) handles.push(request.postDataJSON());
+    if (request.method() === "POST" && request.url().includes("/handle")) handles.push(request.postDataJSON());
   });
   try {
     await page.waitForSelector(".inbox-rows");
@@ -199,7 +202,7 @@ test("Korean-layout E confirms a Report and Alt+M folds Main while editing and c
     assert.equal(handles.length, 0, "a focused question must not fall back to the open result");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1);
     await page.locator('.location-bar .report-handle').focus();
-    const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T2/handle") && request.method() === "POST");
+    const request = page.waitForRequest((request) => request.url().includes("/api/inbox/T2/handle") && request.method() === "POST");
     await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true, cancelable: true })));
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 4, receivedAt: AT } });
     assert.equal(handles.length, 1, "only the positive E press sent a handle request");
@@ -223,7 +226,7 @@ test("E prefers a focused Inbox result over a different open Report", async () =
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.locator('.inbox-report[data-inbox-report="T5"] .inbox-open').focus();
-    const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T5/handle") && request.method() === "POST");
+    const request = page.waitForRequest((request) => request.url().includes("/api/inbox/T5/handle") && request.method() === "POST");
     await page.keyboard.press("e");
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 5, receivedAt: AT + 1 } });
     await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T5"]') === null);
@@ -395,6 +398,28 @@ test("the Inbox's screenshots at 1440 light and dark and 390", async () => {
       }
     }
   } finally {
+    await fixtureServer.close();
+  }
+});
+
+test("on the phone, 확인함 works from the open Inbox drawer: E handles the focused row and Main comes forward", async () => {
+  const fixtureServer = await startConsole(fixture);
+  const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, PHONE);
+  try {
+    await page.waitForSelector(".conv-rows", { state: "attached" });
+    await page.click(".drawer-left-toggle");
+    await page.waitForSelector('.inbox-rows [data-inbox-report="T2"]');
+    await page.locator('[data-inbox-report="T2"] .inbox-open').focus();
+    const handleRequest = page.waitForRequest((request) => request.url().includes("/inbox/T2/handle") && request.method() === "POST");
+    await page.keyboard.press("e");
+    const confirmed = await handleRequest;
+    assert.equal(confirmed.postDataJSON().how, "read");
+    assert.match(confirmed.url(), /\?mark=1$/, "the same one-mark answer the desktop asks for");
+    await page.waitForSelector('.inbox-rows [data-inbox-report="T2"]', { state: "detached" });
+    assert.equal(await page.locator('.command-palette:not([hidden])').count(), 0, "E did not fall through to another action");
+    assert.equal(await page.locator(".main-tab").count(), 1, "Main comes forward, as it does on the desktop");
+  } finally {
+    await context.close();
     await fixtureServer.close();
   }
 });
