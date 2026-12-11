@@ -29,6 +29,8 @@ interface DrawOptions {
   readonly level?: "folded" | "lines";
   /** The Ticket's open question ids, as the conversation reads them from the Ticket list. */
   readonly openQuestions?: (ticketId: string | undefined) => readonly string[] | undefined;
+  /** The Ticket's open question records, for a question a Report carried before Interviews existed. */
+  readonly ticketQuestions?: (ticketId: string | undefined) => readonly { readonly id?: string; readonly reportSeq?: number; readonly text?: string; readonly blocking?: boolean; readonly askedAt: number }[] | undefined;
   readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   /** Who answers here, as the conversation passes it: Main in Main's view, the Ticket's Executor in its own. */
@@ -47,6 +49,7 @@ function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: rea
       cards: options.cards ?? new Map(),
       onCard: (id, open) => options.onCard?.(id, open),
       openQuestions: options.openQuestions ?? (() => undefined),
+      ticketQuestions: options.ticketQuestions ?? (() => undefined),
       answerInterview: async () => undefined,
       newAnswerId: () => "test-answer",
       ...(options.ticketNames === undefined ? {} : { ticketNames: options.ticketNames }),
@@ -362,6 +365,22 @@ test("a note is marked as one and a failure keeps its loud chip, inside the grou
   assert.match(heads[0]?.textContent ?? "", /실패/, "a failed Report ended its run, so the head says so");
   assert.match(heads[1]?.textContent ?? "", /Progress/, "the run after it carries on as a resumption");
   assert.match(heads[1]?.textContent ?? "", /계속/);
+});
+
+test("a stored question with no Interview still points at its Report from a shut card", () => {
+  const ticketId = "T1";
+  // A Report from before Interviews: its question lives in the Ticket's record, not in the Report's own surface.
+  const { root } = draw([entry({ id: "r1", kind: "report", report: { ticketId, seq: 1, state: "blocked", text: "Merge 전 확인" } })], {
+    openQuestions: () => ["q1"],
+    ticketQuestions: () => [{ id: "q1", reportSeq: 1, text: "어느 브랜치로 머지할까요?", blocking: true, askedAt: 1 }],
+    ticketNames: new Map([[ticketId, { displayId: "T1", title: "A run" }]]),
+    onOpenReport: () => {},
+  });
+  const pointer = only(root, "report-pointer");
+  assert.equal(pointer.getAttribute("data-pointer"), "waiting", "the Ticket still lists it open");
+  assert.match(pointer.textContent, /어느 브랜치로 머지할까요\?/, "the question itself, from the Ticket's record");
+  assert.match(pointer.textContent, /질문 보고 #1/, "and the way into the Report that asked it");
+  assert.equal(tagged(root, "report-item").length, 0, "a shut card still draws none of its Reports");
 });
 
 test("a person's turn and Main's are told apart by their own mark and colour", () => {
