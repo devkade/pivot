@@ -130,20 +130,21 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
   });
 
   test(`${name}: each kind of Report is named on its card and drawn in its own colour`, async () => {
-    // One Report of every kind the console knows, each its own card: the palette is what a person scans Main by.
+    // One Report of every kind the console knows, each its own card: the palette is what a person scans Main by. The title
+    // is the Ticket's own, so the line reads what a Report is, whose it is, and what it is called.
     const KINDS = [
-      { ticket: "K1", state: "progress", kind: "progress", word: "진행" },
-      { ticket: "K2", state: "progress", note: true, kind: "note", word: "소식" },
-      { ticket: "K3", state: "blocked", asks: true, kind: "question", word: "질문" },
-      { ticket: "K4", state: "ready", kind: "ready", word: "완료" },
-      { ticket: "K5", state: "blocked", kind: "blocked", word: "승인 대기" },
-      { ticket: "K6", state: "idle", kind: "idle", word: "대기" },
-      { ticket: "K7", state: "failed", kind: "failed", word: "실패" },
-      { ticket: "K8", state: "dropped", kind: "dropped", word: "중단" },
+      { ticket: "K1", state: "progress", kind: "progress", word: "진행", title: "릴리스 준비 점검" },
+      { ticket: "K2", state: "progress", note: true, kind: "note", word: "소식", title: "캐시 만료 조사" },
+      { ticket: "K3", state: "blocked", asks: true, kind: "question", word: "질문", title: "마이그레이션 승인" },
+      { ticket: "K4", state: "ready", kind: "ready", word: "완료", title: "회귀 테스트 정리" },
+      { ticket: "K5", state: "blocked", kind: "blocked", word: "승인 대기", title: "배포 순서 확정" },
+      { ticket: "K6", state: "idle", kind: "idle", word: "대기", title: "다음 주기 대기" },
+      { ticket: "K7", state: "failed", kind: "failed", word: "실패", title: "링커 오류 수정" },
+      { ticket: "K8", state: "dropped", kind: "dropped", word: "중단", title: "문서 이전 취소" },
     ] as const;
     const fixture = await startConsole({
       tickets: KINDS.map((each) => ({
-        ticketId: each.ticket, title: `${each.word} 보고`, status: "working", updatedAt: AT,
+        ticketId: each.ticket, title: each.title, status: "working", updatedAt: AT,
         ...("asks" in each ? { questions: [{ id: `${each.ticket}-q`, text: `${each.word} 확인이 필요합니다.`, blocking: true, askedAt: AT }] } : {}),
       })),
       entries: { main: KINDS.map((each, index) => ({
@@ -169,6 +170,20 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
             await chips.evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("data-report-kind")}:${node.textContent}`)),
             KINDS.map((each) => `${each.kind}:${each.word}`),
             `${colorScheme}: each card names the kind of the Report it last drew, in the console's language`,
+          );
+          // The line reads what a Report is, then whose it is, then what it is called: the badge goes before the alias.
+          assert.deepEqual(
+            await seen.locator('.conv[data-view="main"] .report-group-head').evaluateAll((nodes) => nodes.map((node) => {
+              const at = (selector: string) => [...node.children].findIndex((child) => child.matches(selector));
+              return at(".report-kind") >= 0 && at(".report-kind") < at(".group-ticket") && at(".group-ticket") < at(".group-title");
+            })),
+            KINDS.map(() => true),
+            `${colorScheme}: the kind leads the card's line, before the Ticket's alias, and its title follows`,
+          );
+          assert.deepEqual(
+            await seen.locator('.conv[data-view="main"] .report-group-head .group-title').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+            KINDS.map((each) => each.title),
+            `${colorScheme}: and the Ticket's title is on that same line, not summed up by the badge`,
           );
           // Every badge is filled with its kind's colour, so a kind is a colour as well as a word, and the word is not
           // the only thing holding the meaning: the wash is measured against the card it sits on.

@@ -271,7 +271,7 @@ test("the progress heartbeat rides on the folded line and is pinned at lines", (
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
-test("a Ticket's reports are one card headed by its short id, its title, its last state and its count", () => {
+test("a Ticket's reports are one card headed by its kind, its short id, its title and its count", () => {
   const ticketId = "0123456789abcdef";
   const entries = [
     entry({ id: "10", at: 10, kind: "report", text: "Work directly in /private/repository", report: { ticketId, seq: 1, state: "progress", text: "Work directly in /private/repository" } }),
@@ -284,6 +284,13 @@ test("a Ticket's reports are one card headed by its short id, its title, its las
   assert.match(head.textContent, /진행/, "the state of the last Report");
   assert.match(head.textContent, /2건/);
   assert.match(head.textContent, /열기/, "the line says what pressing it does");
+  // What a Report is, then whose it is, then what it is called: the kind goes in front of the Ticket's alias.
+  const kind = only(head, "report-kind");
+  const alias = only(head, "group-ticket");
+  const title = only(head, "group-title");
+  const order = [kind, alias, title].map((node) => head.children.indexOf(node));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "the kind is read before the alias, and the title after it");
+  assert.equal(kind.textContent, "진행");
   assert.equal(head.getAttribute("aria-expanded"), "false", "a group starts shut");
   assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/, "shut, it holds nothing of the Reports");
   assert.equal(tagged(root, "report-item").length, 0, "a shut group builds no body at all");
