@@ -21,6 +21,7 @@ function validReply(reply: Trigger["replyTo"]): boolean {
     typeof reply === "object" &&
     reply !== null &&
     nonEmpty(reply.messageId) &&
+    (reply.entryId === undefined || (Number.isSafeInteger(reply.entryId) && reply.entryId > 0)) &&
     (reply.author === undefined || nonEmpty(reply.author?.id)) &&
     (reply.text === undefined || typeof reply.text === "string") &&
     (reply.fromPivot === undefined || typeof reply.fromPivot === "boolean")
@@ -47,6 +48,7 @@ function validate(trigger: Trigger): void {
 function replyStateOf(reply: NonNullable<Trigger["replyTo"]>): ReplyState {
   return {
     messageId: reply.messageId,
+    ...(reply.entryId === undefined ? {} : { entryId: reply.entryId }),
     author: reply.author === undefined ? null : { id: reply.author.id, name: reply.author.name ?? null },
     text: reply.text ?? null,
     fromPivot: reply.fromPivot === true,

@@ -22,8 +22,9 @@ import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
 import { NOTE_MAX } from "./progress.ts";
 import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
-import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
+import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
@@ -306,6 +307,30 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // Ids are global to the Pivot session, so an id from a Ticket's Executor conversation is simply absent here: the refusal
+  // says where ids come from rather than claiming the entry was never written.
+  const readEntryTool = defineTool({
+    name: "read_entry",
+    description: readPrompt("tools/read_entry.md"),
+    parameters: obj({
+      entryId: int({ minimum: 1, description: "The entry id the in reply to: line of a trigger card names" }),
+      around: opt(int({ minimum: 0, maximum: ENTRY_WINDOW_MAX, description: `How many entries on each side of it to show too, 0 to ${ENTRY_WINDOW_MAX}; default 0` })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const runtime = runtimeOf();
+        const window = await readEntryWindow(runtime, "main", args.entryId, args.around ?? 0);
+        if (!window.found) {
+          return text(`unknown_entry: no entry ${args.entryId} in Main's own conversation; a Ticket's Executor conversation keeps its own entries, and this tool reads only the id a trigger card's in reply to: line names`, true);
+        }
+        return text(formatEntryWindow(window, args.entryId, runtime.timeZone));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportParameters = obj({
     state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
     text: str({ description: "The summary a person reads" }),
@@ -458,7 +483,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),

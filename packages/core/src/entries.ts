@@ -2,7 +2,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import type { BlockEvent } from "@pivot/extension-api";
-import type { ConversationActivity, ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
+import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
 import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
@@ -122,6 +122,38 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
     items: page.items.flatMap((entry) => renderEntry(entry).reverse()),
     ...(page.next !== undefined && oldest !== undefined ? { next: String(oldest.id) } : {}),
   };
+}
+
+/** How far `read_entry` looks on each side of the entry it was asked for, at most. */
+export const ENTRY_WINDOW_MAX = 5;
+
+/** One stored entry of a conversation, as the console draws it. */
+export interface WindowEntry {
+  /** The stored entry's own id, as the console's rows carry it. */
+  readonly id: string;
+  /** What the console draws for it, oldest part first; empty when it draws nothing. */
+  readonly lines: readonly ConversationEntry[];
+}
+
+export interface EntryWindow {
+  /** False when this conversation holds no stored entry with the id it was asked for. */
+  readonly found: boolean;
+  /** The entries around the one asked for, oldest first, including it when it exists. */
+  readonly entries: readonly WindowEntry[];
+}
+
+// One entry of a conversation by its id, with up to `around` entries on each side. Ids are global to the Pivot session, so
+// an id that belongs to another conversation (a Ticket's Executor) is a gap here and reads as not found, and the entries on
+// each side are counted, not the ids: a gap in the ids on one side never shortens the window. A compaction marker or a
+// reset never removes what came before it: the range scans the raw history, not the context.
+export async function readEntryWindow(rt: Runtime, conversationRef: ConversationRef, entryId: number, around: number): Promise<EntryWindow> {
+  const conversation = await conversationOf(rt, conversationRef, "read_entry");
+  if (conversation === undefined) return { found: false, entries: [] };
+  const older = await conversation.entries({ maxEntryId: entryId as EntryId }, around + 1, undefined, CTX);
+  if (older.items[0]?.id !== entryId) return { found: false, entries: [] };
+  const newer = around === 0 ? { items: [] } : await conversation.entries({ minEntryId: (entryId + 1) as EntryId, order: "ascending" }, around, undefined, CTX);
+  const window = [...[...older.items].reverse(), ...newer.items];
+  return { found: true, entries: window.map((entry) => ({ id: String(entry.id), lines: renderEntry(entry) })) };
 }
 
 export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {
