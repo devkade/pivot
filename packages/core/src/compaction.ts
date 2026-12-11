@@ -55,6 +55,7 @@ function render(input: SummaryInput, detail: Detail): string {
       `ticket ${item.displayId} (${item.status}) "${item.title}" start=${item.startThread}${attached.length > 0 ? ` attached=${attached.join(",")}` : ""} updated=${isoOf(item.updatedAt)}`,
     );
     if (item.model !== undefined) lines.push(`  model: ${item.model.provider}/${item.model.model}`);
+    if (item.thinkingLevel !== undefined) lines.push(`  thinking: ${item.thinkingLevel}`);
     if (detail.latest && item.latest !== undefined) lines.push(`  latest: ${item.latest}`);
     for (const question of item.questions) {
       lines.push(`  question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}): ${clip(question.text, detail.questionMax)}`);
@@ -65,6 +66,7 @@ function render(input: SummaryInput, detail: Detail): string {
   for (const item of ended) {
     lines.push(`ticket ${item.displayId} (${item.status}) "${item.title}" updated=${isoOf(item.updatedAt)}`);
     if (item.model !== undefined) lines.push(`  model: ${item.model.provider}/${item.model.model}`);
+    if (item.thinkingLevel !== undefined) lines.push(`  thinking: ${item.thinkingLevel}`);
     if (detail.latest && item.latest !== undefined) lines.push(`  outcome: ${item.latest}`);
   }
   if (endedTotal > ended.length) lines.push(`older-ended: ${endedTotal - ended.length}; call read_tickets`);
