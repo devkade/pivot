@@ -23,6 +23,10 @@ export const MERGE_SET: ReadonlyMap<string, string> = new Map([
   ["KS7", "a stop posted while the host is down"],
   ["KA1", "the earliest attention crash, replayed through the whole story"],
   ["K4", "the restart limit reaches compaction through the host"],
+  // The limit's own ending: the Ticket turns `faulted` and the fault note names it to Main by the alias a person reads.
+  // Twenty seconds, and it is the only kill test that reaches the fault note (`noticeFaulted`); K4 reaches the limit
+  // through compaction without one.
+  ["RL-at", "the restart limit ends the Ticket faulted and Main is told once"],
   ["KC2", "models in flight in a two-Ticket process"],
   ["CM1", "a kill inside a codemode script"],
   ["X2", "a kill inside an external Executor's start, after its effect landed"],
