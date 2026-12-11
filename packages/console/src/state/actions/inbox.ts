@@ -131,7 +131,7 @@ export function inboxActions(ctx: Context) {
       // write that fails puts the mark back and says why. Waiting for the round trip first is what made E feel slow.
       const before = state.inbox.marks[view.ticketId];
       const optimistic = handledLocally(ctx, view, ref);
-      // The mark is as new as this Ticket's newest answer, so a write that had already answered lands on top of it.
+      // The mark is stamped with this Ticket's newest answer, so it replaces that answer and a newer one replaces it.
       const asOf = markStamp(ctx, view.ticketId);
       installMark(ctx, view.ticketId, optimistic, asOf);
       closeTab(ctx, view);

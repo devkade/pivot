@@ -158,17 +158,21 @@ test("a write that changed nothing still answers the mark the Ticket has to a pa
   // A Report opened twice: the second write is a no-op, so the core answers `changed: null` and the Ticket keeps its mark.
   const stored = { seen: { seq: 2, receivedAt: 10 }, handled: { seq: 2, receivedAt: 10, state: "ready", text: "done", at: 7, how: "read" }, aside: [] };
   inboxAnswer = { marks: { T1: stored }, asOf: 1_002, changed: null };
-  await withServer({}, async (server) => {
-    const answer = await send(server.port, "/api/inbox/T1/seen?mark=1", {
-      method: "POST",
-      headers: loopback(server, { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` }),
-      body: JSON.stringify({ report: { seq: 2, receivedAt: 10 } }),
+  try {
+    await withServer({}, async (server) => {
+      const answer = await send(server.port, "/api/inbox/T1/seen?mark=1", {
+        method: "POST",
+        headers: loopback(server, { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` }),
+        body: JSON.stringify({ report: { seq: 2, receivedAt: 10 } }),
+      });
+      assert.equal(answer.status, 200);
+      // A null here would erase the mark the page already drew: a no-op answers the mark the Ticket has (#493).
+      assert.deepEqual(answer.json(), { mark: stored, asOf: 1_002 });
     });
-    assert.equal(answer.status, 200);
-    // A null here would erase the mark the page already drew: a no-op answers the mark the Ticket has (#493).
-    assert.deepEqual(answer.json(), { mark: stored, asOf: 1_002 });
-  });
-  inboxAnswer = { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
+  } finally {
+    // The fake core is shared with the other Inbox routes, so a failed assertion here must not answer them differently.
+    inboxAnswer = { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
+  }
 });
 
 test("the job routes read the jobs, kill one and stop Main, and a failed Receipt is dismissed, each as a person's write", async () => {

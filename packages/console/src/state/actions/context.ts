@@ -82,8 +82,8 @@ function putMarks(ctx: Context, marks: Readonly<Record<string, InboxMark | undef
   const stamp = { ...(ctx.state.inbox.stamp ?? {}) };
   const next = { ...ctx.state.inbox.marks };
   for (const ticketId of tickets) {
-    // A Ticket no answer named yet is as old as the last read that covered the Inbox, which `asOf` records.
-    if (asOf < (stamp[ticketId] ?? ctx.state.inbox.asOf)) continue;
+    // A Ticket is as old as the later of its own newest answer and the last read that covered the Inbox.
+    if (asOf < Math.max(stamp[ticketId] ?? 0, ctx.state.inbox.asOf)) continue;
     stamp[ticketId] = asOf;
     const mark = marks[ticketId];
     if (mark === undefined) delete next[ticketId];
@@ -110,9 +110,9 @@ export function installMark(ctx: Context, ticketId: string, mark: InboxMark | un
   ctx.store.emit("inbox-marks");
 }
 
-/** The host's clock of the newest answer about one Ticket: its own stamp, or the whole read that covered it. */
+/** The host's clock of the newest answer about one Ticket: its own stamp, or the whole read that covered it, whichever is later. */
 export function markStamp(ctx: Context, ticketId: string): number {
-  return ctx.state.inbox.stamp?.[ticketId] ?? ctx.state.inbox.asOf;
+  return Math.max(ctx.state.inbox.stamp?.[ticketId] ?? 0, ctx.state.inbox.asOf);
 }
 
 export const message = (error: unknown): string =>
