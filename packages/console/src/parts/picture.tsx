@@ -572,7 +572,10 @@ function ChartTable({ picture }: { readonly picture: Extract<Picture, { readonly
 // anything either. Both are the viewer's promise (#180/#226), not the file's.
 const FILE_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
 
-function withPolicy(html: string): string {
+/**
+ * A document carrying the policy that confines it.
+ */
+export function withPolicy(html: string): string {
   const head = /<head[^>]*>/i.exec(html);
   if (head !== null) return html.slice(0, head.index + head[0].length) + FILE_POLICY + html.slice(head.index + head[0].length);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);

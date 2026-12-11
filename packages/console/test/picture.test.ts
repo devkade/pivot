@@ -270,3 +270,60 @@ test("a file picture says it cannot read one when the page has no reader", () =>
   assert.match(root.textContent, /out\/report\.html/);
   assert.match(root.textContent, /파일을 열 수 없습니다/);
 });
+
+// The policy a document's frame carries is the viewer's promise (#180/#226): it keeps the file from loading anything of
+// its own. A `<meta>` policy covers only the bytes that follow it, so it has to lead the document, right after its
+// doctype (#421).
+const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
+
+const confined = (html: string): string => part.withPolicy(html);
+
+/** The bytes before the policy: what the document opens with, and nothing else. */
+const lead = (html: string): string => {
+  const page = confined(html);
+  const at = page.indexOf(POLICY);
+  assert.notEqual(at, -1, `the policy is there: ${JSON.stringify(html)}`);
+  return page.slice(0, at);
+};
+
+test("the policy follows the doctype, which keeps the document in standards mode", () => {
+  for (const [document, doctype] of [
+    ["<!doctype html><html><head><title>t</title></head><body></body></html>", "<!doctype html>"],
+    ["  <!DOCTYPE HTML><h1>bare</h1>", "  <!DOCTYPE HTML>"],
+    ["<!DoCtYpE  html ><p>x</p>", "<!DoCtYpE  html >"],
+    ["\ufeff<!doctype html><p>x</p>", "\ufeff<!doctype html>"],
+    ["<!-- lead --><!doctype html><p>x</p>", "<!-- lead --><!doctype html>"],
+  ] as const) {
+    assert.equal(lead(document), doctype, `the policy comes right after the doctype: ${JSON.stringify(document)}`);
+    assert.equal(confined(document), doctype + POLICY + document.slice(doctype.length), `and the document's own bytes are untouched: ${JSON.stringify(document)}`);
+  }
+});
+
+test("a document with no doctype gets the policy as its first byte", () => {
+  for (const document of ["<h1>bare</h1>", "<html><head><title>t</title></head><body></body></html>", "<script>window.ran = 1</script>"]) {
+    assert.equal(confined(document), POLICY + document, `the policy leads the document: ${JSON.stringify(document)}`);
+  }
+});
+
+test("the policy leads every byte of a document, whatever it opens with", () => {
+  // A `<header>` and a comment that spells `<head>` both match a search for the document's own head, which used to put
+  // the policy where a browser ignores it and left the document free to load what it likes (#421).
+  for (const document of [
+    "<!doctype html><html><body><header><h1>t</h1></header><script>window.ran = 1</script></body></html>",
+    "<!doctype html><!-- <head> --><html><body><script>window.ran = 1</script></body></html>",
+    "<!doctype html><header><h1>t</h1></header><html><head></head><body></body></html>",
+    "<!doctype html><script>window.ran = 1</script><html><head><title>t</title></head><body></body></html>",
+    "<!doctype html><img src=\"http://127.0.0.1/pixel.png\"><h1>t</h1>",
+  ]) {
+    assert.equal(lead(document), "<!doctype html>", `nothing of the document's own comes before the policy: ${JSON.stringify(document)}`);
+    assert.ok(!lead(document).includes("<!--"), "and the policy is never sealed inside a comment");
+  }
+});
+
+test("a document's frame carries no script permission at all", () => {
+  const document = '<!doctype html><html><head><title>t</title></head><body><h1>report body</h1><script>window.ran = 1</script></body></html>';
+  const page = confined(document);
+  assert.doesNotMatch(POLICY, /script-src|nonce/, "the policy admits no script");
+  assert.equal(page.match(/<script/g)?.length, 1, "the document keeps its own script, unrun");
+  assert.equal(page.slice(page.indexOf(POLICY) + POLICY.length), document.slice("<!doctype html>".length), "and none of its bytes were rewritten");
+});

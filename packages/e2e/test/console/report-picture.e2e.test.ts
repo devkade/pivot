@@ -3,6 +3,7 @@
 // script. The core is the console fake that serves the entries; the page, host routes and files are real.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -600,6 +601,19 @@ for (const { viewport, name } of viewports) {
           const full = await page.locator(".diagram-zoom-frame").boundingBox();
           assert.ok(full !== null && full.width >= viewport.width - 1 && full.height >= viewport.height - 1, `the document fills the window (${full?.width}x${full?.height})`);
           await shot(page, `file-frame-${name}-${colorScheme}`);
+          // The document's frame is a browsing context of its own and the viewer keeps it scriptless (#421, option B), so
+          // a click inside it leaves the focus there: Escape does not reach the page, and the close button is the way
+          // out. It still closes the viewer while the reader's focus is on the page.
+          await frame.click("h1");
+          assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("diagram-zoom-frame") ?? false), true, "the click left the reader inside the document");
+          await page.keyboard.press("Escape");
+          assert.equal(await viewer.count(), 1, "Escape inside the document does not close the viewer");
+          await page.click(".diagram-zoom-close");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
+          await page.locator(`${documentCard} .file-open`).click();
+          await viewer.waitFor();
+          await page.waitForSelector(".diagram-zoom-frame");
           await page.keyboard.press("Escape");
           await viewer.waitFor({ state: "detached" });
           await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
@@ -613,6 +627,75 @@ for (const { viewport, name } of viewports) {
     });
   }
 }
+
+test("a document that opens with something that looks like its head still makes no request", async () => {
+  // The policy is what keeps a document from loading anything of its own, and a `<meta>` policy covers only the bytes
+  // that follow it. A `<header>`, or a comment that spells `<head>`, used to push the policy into a place a browser
+  // ignores, which left the document free to load what it liked (#421).
+  let hits = 0;
+  const pixel = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#334155"/></svg>';
+  const probe = createServer((_request, response) => {
+    hits += 1;
+    response.writeHead(200, { "content-type": "image/svg+xml" });
+    response.end(pixel);
+  });
+  await new Promise<void>((listening) => probe.listen(0, "127.0.0.1", listening));
+  const address = probe.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  const image = `http://127.0.0.1:${port}/pixel.svg`;
+  const root = await mkdtemp(join(tmpdir(), "pivot-report-confine-"));
+  const workingDir = join(root, "ticket");
+  await mkdir(workingDir);
+  await writeFile(join(workingDir, "report.html"), `<!doctype html><!-- <head> --><html><body><header><h1>report body</h1></header><img src="${image}" alt=""><script>window.__ran = 1</script></body></html>`);
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Confine the document", status: "working", updatedAt: AT, workingDir }],
+    entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "confine the document" }] },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+    try {
+      // The probe answers a browser's request, so a count that does not move means the frame asked for nothing.
+      const loaded = await page.evaluate(
+        (src) => new Promise<number>((done) => {
+          const drawn = new Image();
+          drawn.onload = () => done(drawn.naturalWidth);
+          drawn.onerror = () => done(-1);
+          drawn.src = src;
+        }),
+        image,
+      );
+      assert.equal(loaded, 8, "the probe answers an image the page asks for");
+      assert.equal(hits, 1, "and counted that request");
+      server.push("T1", [{ id: "c1", at: AT, kind: "report", text: "Report: document.", report: { state: "ready", text: "The document:", ticketId: "T1", picture: { type: "file", path: "report.html", kind: "html" } } }]);
+      const frameElement = await page.waitForSelector(`${TICKET} .row.report[data-row-key="c1"] iframe`);
+      const frame = await frameElement.contentFrame();
+      assert.ok(frame !== null, "the document is in a frame");
+      await frame.waitForSelector("h1");
+      assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body", "the document is drawn");
+      const drawn = await frame.evaluate(async () => {
+        const element = document.querySelector("img");
+        if (element === null) return null;
+        if (!element.complete) {
+          await new Promise((done) => {
+            element.addEventListener("load", done, { once: true });
+            element.addEventListener("error", done, { once: true });
+          });
+        }
+        return { complete: element.complete, natural: element.naturalWidth };
+      });
+      assert.deepEqual(drawn, { complete: true, natural: 0 }, "the policy blocked the document's image");
+      assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "and its script never ran");
+      assert.equal(hits, 1, "so the document made no request of its own");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+    probe.closeAllConnections();
+    await new Promise<void>((closed) => probe.close(() => closed()));
+  }
+});
 
 test("a wide table that is still being written says it scrolls", async () => {
   const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"];
