@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -9,7 +9,15 @@ import { isolatedGitEnv } from "./release-fixture.ts";
 
 const SCRIPT = fileURLToPath(new URL("./checked-tree.ts", import.meta.url));
 
-function repo(t: TestContext): { dir: string; git: (...args: string[]) => string; script: (...args: string[]) => number } {
+interface Fixture {
+  readonly dir: string;
+  readonly git: (...args: string[]) => string;
+  readonly script: (...args: string[]) => number;
+  /** `--passed` for the current HEAD's tree, which is what the push hook asks about. */
+  readonly passed: (target: string) => number;
+}
+
+function repo(t: TestContext): Fixture {
   const dir = mkdtempSync(join(tmpdir(), "pivot-checked-tree-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // Inside a git hook, GIT_DIR and GIT_INDEX_FILE point at the outer repository; inheriting them commits into it.
@@ -20,11 +28,12 @@ function repo(t: TestContext): { dir: string; git: (...args: string[]) => string
     return result.stdout.trim();
   };
   const script = (...args: string[]): number => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, stdio: "ignore" }).status ?? -1;
+  const passed = (target: string): number => script("--passed", git("rev-parse", "HEAD"), target);
   git("init", "-q");
   writeFileSync(join(dir, "a.txt"), "one\n");
   git("add", "a.txt");
   git("commit", "-q", "-m", "first");
-  return { dir, git, script };
+  return { dir, git, passed, script };
 }
 
 test("a passing run makes the commit of everything it checked fresh, and nothing else", (t) => {
@@ -83,42 +92,72 @@ test("a failing run, a run whose base does not resolve, and a run that edits the
 });
 
 test("a run given a base records that commit, and covers a push against that commit only", (t) => {
-  const { dir, git, script } = repo(t);
+  const { dir, git, passed, script } = repo(t);
   const base = git("rev-parse", "HEAD");
   writeFileSync(join(dir, "a.txt"), "two\n");
   git("add", "a.txt");
   git("commit", "-q", "-m", "second");
   assert.equal(script(`true --base ${base}`), 0);
   assert.equal(script("--fresh"), 0, "the commit holds exactly what the run checked");
-  assert.equal(script("--passed", base), 0, "a push against that base runs this selection or less");
-  assert.equal(script("--passed", git("rev-parse", "HEAD")), 1, "another base selects other tests");
-  assert.equal(script("--passed", "all"), 1, "no base known runs every unit test");
+  assert.equal(passed(base), 0, "a push against that base runs this selection or less");
+  assert.equal(passed(git("rev-parse", "HEAD")), 1, "another base selects other tests");
+  assert.equal(passed("all"), 1, "no base known runs every unit test");
   writeFileSync(join(dir, "b.txt"), "new\n");
   git("add", "b.txt");
   git("commit", "-q", "-m", "third");
-  assert.equal(script("--passed", base), 1, "a tree the run never saw");
+  assert.equal(passed(base), 1, "a tree the run never saw");
 });
 
-test("a full check records a pass that covers any base, and a selected run covers none of them", (t) => {
-  const { git, script } = repo(t);
+test("a full check records a pass for the tree whatever the base and whether one is known", (t) => {
+  const { dir, git, passed, script } = repo(t);
   assert.equal(script("--all", "true"), 0);
-  assert.equal(script("--passed", "all"), 0);
-  assert.equal(script("--passed", git("rev-parse", "HEAD")), 0);
+  assert.equal(passed("all"), 0);
+  assert.equal(passed(git("rev-parse", "HEAD")), 0);
   assert.equal(script("true"), 0);
-  assert.equal(script("--passed", git("rev-parse", "HEAD")), 1, "selected by the diff against HEAD, not by a base");
-  assert.equal(script("--passed", "all"), 1);
+  assert.equal(passed(git("rev-parse", "HEAD")), 1, "selected by the diff against HEAD, not by a base");
+  assert.equal(passed("all"), 1);
   assert.equal(script("--fresh"), 0, "the commit hook takes any pass on exactly this tree");
+  // The full run selected nothing and tested everything, so another commit of the same bytes is covered too.
+  assert.equal(script("--all", "true"), 0);
+  git("commit", "-q", "--allow-empty", "-m", "same tree");
+  assert.equal(passed("all"), 0);
+  writeFileSync(join(dir, "a.txt"), "two\n");
+  assert.equal(passed("all"), 1, "bytes the run never saw");
 });
 
 test("a pass made before the commit covers the commit hook, not a push of that commit", (t) => {
-  const { dir, git, script } = repo(t);
+  const { dir, git, passed, script } = repo(t);
   const base = git("rev-parse", "HEAD");
   writeFileSync(join(dir, "a.txt"), "two\n");
   git("add", "a.txt");
   assert.equal(script(`true --base ${base}`), 0);
   assert.equal(script("--fresh"), 0, "the staged tree is what the run checked");
-  assert.equal(script("--passed", base), 1, "the run saw the change as staged, never as what the push diffs");
+  assert.equal(passed(base), 1, "the run saw the change as staged, never as what the push diffs");
   git("commit", "-q", "-m", "second");
   assert.equal(script(`true --base ${base}`), 0);
-  assert.equal(script("--passed", base), 0, "a run on the pushed commit selects what the push selects");
+  assert.equal(passed(base), 0, "a run on the pushed commit selects what the push selects");
+});
+
+test("a run that tests less than the push would records nothing", (t) => {
+  const { git, passed, script } = repo(t);
+  const base = git("rev-parse", "HEAD");
+  assert.equal(script(`true --base ${base} --list`), 0, "--list prints the selection and runs no test");
+  assert.equal(script("--fresh"), 1);
+  assert.equal(script(`true --base ${base} -- --test-name-pattern a-test`), 0, "runner flags select a subset");
+  assert.equal(script("--fresh"), 1);
+  assert.equal(script(`true --base ${base} --test-shard=1/2`), 0, "a shard is a subset");
+  assert.equal(script("--fresh"), 1);
+  assert.equal(script("--all", "true", "--test-shard=1/2"), 0, "nor is a shard of a full check");
+  assert.equal(script("--fresh"), 1);
+  assert.equal(script(`true --base ${base} --dev --with-console --packages`), 0, "these widen the run");
+  assert.equal(passed(base), 0);
+});
+
+test("a run during which HEAD moves records nothing", (t) => {
+  const { git, script } = repo(t);
+  const base = git("rev-parse", "HEAD");
+  const record = git("rev-parse", "--path-format=absolute", "--git-path", "pivot-checked-tree");
+  // A commit on the same tree: only the HEAD the run started on can tell it apart from the run it recorded.
+  assert.equal(script(`git update-ref HEAD $(git commit-tree $(git rev-parse 'HEAD^{tree}') -m moved); true --base ${base}`), 0);
+  assert.equal(existsSync(record), false, "the run's HEAD was not the one it would have recorded");
 });

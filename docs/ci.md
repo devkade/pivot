@@ -94,7 +94,7 @@ two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill
   `release only (PIVOT_KILL_SET=merge)`. `pnpm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
 - `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all pnpm run check`) and `release.yml` use it.
 
-When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `pnpm run check:changed --base origin/dev` per pull request; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. A passing `pnpm run check:dev --base origin/dev` (with or without `--with-console`) or `pnpm run check` on the committed head already ran the static checks and the tests the change reaches, so it stands in for the `check:changed` a pull request asks for: do not run the smaller one again on the same head, and the hooks below skip the same tree. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
+When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `pnpm run check:changed --base origin/dev` per pull request; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. A passing `check:dev` against the same base (with or without `--with-console`), or a full `check`, already ran the static checks and the tests the change reaches, so it stands in for the `check:changed` a pull request asks for: do not run the smaller one again on the same head, and the hooks below skip the same tree. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
@@ -119,9 +119,12 @@ The pre-commit hook skips `check:static` when the commit is exactly what the las
 the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included
 (`scripts/checked-tree.ts`; the record lives in the worktree's git dir). The pre-push hook skips the same way, when the
 pushed tree's bytes already passed a `check:changed` or a `check:dev` against the base that push would diff, or a full
-`check`, which selects nothing and runs every unit test. A run that fails, one during which the working tree or `HEAD`
-moved, and one whose base does not resolve record nothing; a `base:` pass made before the commit being pushed covers
-that commit's own hook but not its push, since the change was still staged when the run selected its tests.
+`check`, which selects nothing and runs every unit test. A line's first push diffs against the remote's default branch,
+which is what a `--base origin/dev` pass covers; a later push diffs against the branch's own old tip, so it runs as
+before unless a full `check` covered the tree. A run that fails, one during which the working tree, `HEAD` or the base
+ref moved, one whose base does not resolve, and one given a flag that narrows what it tests (`--list`, a runner flag,
+anything after `--`) record nothing; a `base:` pass made before the commit being pushed covers that commit's own hook
+but not its push, since the change was still staged when the run selected its tests.
 
 ## Compile cache
 

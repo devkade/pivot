@@ -205,6 +205,19 @@ test("pre-push runs the tests when the recorded pass is for another base or anot
   assert.doesNotMatch(otherTree.stderr, /not running the checks again/);
 });
 
+test("pre-push skips when a full check covered the tree and no base is known", (t) => {
+  const repo = testedRepository(t);
+  const work = repo.git(["rev-parse", "--show-toplevel"]);
+  // Without the remote's default branch the hook cannot narrow the selection, so it would run every unit test.
+  repo.git(["remote", "set-head", "origin", "--delete"]);
+  repo.redTest();
+  const recorded = spawnSync(process.execPath, ["scripts/checked-tree.ts", "--all", "true"], { cwd: work, env: repo.gitEnv(), stdio: "ignore" });
+  assert.equal(recorded.status, 0, "the fixture records the pass a real run would");
+  const result = repo.push("HEAD:refs/heads/topic");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /not running the checks again/);
+});
+
 test("pre-commit runs no tests, so the failing-test commit is made without --no-verify", (t) => {
   const repo = testedRepository(t);
   const work = repo.git(["rev-parse", "--show-toplevel"]);
