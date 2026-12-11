@@ -181,6 +181,11 @@ export interface InboxMark {
 export interface InboxMarks {
   readonly marks: Readonly<Record<string, InboxMark>>;
   readonly asOf: number;
+  /**
+   * The host's clock of the newest answer about each Ticket. A write answers about one Ticket, so its answer is ordered
+   * by that Ticket's own stamp instead of the whole map's (`asOf`); a whole read stamps every Ticket it lists.
+   */
+  readonly stamp?: Readonly<Record<string, number>>;
 }
 
 /** One Ticket as `/api/tickets` lists it. */

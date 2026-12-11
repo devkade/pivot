@@ -248,8 +248,11 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "inbox-write": {
       const answer = await need().inbox(request.action);
       // A page that asked for `?mark=1` takes only the mark its own write left, so a 확인함's answer no longer grows with
-      // the Inbox; every other caller, including an older page, still reads the whole map exactly as before.
-      return json(request.mark === true ? { mark: answer.changed?.mark ?? null, asOf: answer.asOf } : answer);
+      // the Inbox; every other caller, including an older page, still reads the whole map exactly as before. A write that
+      // changed nothing left the mark the Ticket already had, and that mark is the answer: a null there would erase a
+      // mark the page drew, making an already-read Report unread again (#493).
+      const mark = answer.changed?.mark ?? answer.marks[request.action.ticketId] ?? null;
+      return json(request.mark === true ? { mark, asOf: answer.asOf } : answer);
     }
 
     case "tickets": {

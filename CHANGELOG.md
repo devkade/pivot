@@ -7,6 +7,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- An Inbox mark survives its own no-op. A write that changed nothing answers the mark the Ticket already had instead of
+  an empty one, so opening an already-read Report again no longer makes it unread and its handled and aside flags stay;
+  and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both
+  show however their answers arrive, and a 확인함 that fails no longer puts its captured mark back over a newer answer
+  (`server-http.test.ts`, `state.test.ts`, #493).
 - E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
   Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
   status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),

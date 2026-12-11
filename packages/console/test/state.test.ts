@@ -368,7 +368,7 @@ test("the write's answer replaces one mark, and an older host's whole answer sti
   await settle();
   assert.equal(held.store.state.inbox.marks.T1?.handled?.seq, 2, "the written Ticket's mark came back");
   assert.equal(held.store.state.inbox.marks.T2, before, "every other Ticket's mark is the same object, untouched");
-  assert.equal(held.store.state.inbox.asOf, 9, "the answer's clock is kept");
+  assert.equal(held.store.state.inbox.stamp?.T1, 9, "the answer's clock is kept against the Ticket it answered");
   assert.equal(held.calls.filter((call) => call.path.startsWith("/api/inbox/")).at(0)?.path, "/api/inbox/T1/handle?mark=1", "the page asks for the one mark");
 
   const old = reportOpen(async () => ({ status: 200, body: { marks: { T1: { seen: null, handled: handledMark, aside: [] } }, asOf: 7 } }));
