@@ -693,6 +693,11 @@ export interface ConversationEntry {
     readonly receivedAt?: number;
     /** Kept in history and relayed to Main, but excluded from Inbox arrivals. */
     readonly heartbeat?: boolean;
+    /**
+     * The news form of the same progress Report (the Executor telling the person something rather than its usual step
+     * log). Absent on an entry written before it was served, which is ordinary progress: it is never inferred.
+     */
+    readonly note?: boolean;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
