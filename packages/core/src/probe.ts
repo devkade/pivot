@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { AgentDoc, CompactionEntry } from "@earendil-works/pi-durable";
+import { AgentDoc, CompactionEntry, ResetEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
@@ -75,12 +75,14 @@ export function createProbe(rt: Runtime): PivotProbe {
     },
     async mainContext() {
       const view = await rt.root.context(CTX);
-      const marker = CompactionEntry.is(view.head) ? view.head.model?.[0] : undefined;
+      const marker = CompactionEntry.is(view.head) || ResetEntry.is(view.head) ? view.head.model?.[0] : undefined;
       // The head marker wraps the summary: `...compacted into the following summary:\n\n<summary>\n...\n</summary>`.
       const wrapped = marker === undefined ? undefined : textOf(marker);
       const summary = wrapped === undefined ? undefined : (/<summary>\n([\s\S]*)\n<\/summary>/.exec(wrapped)?.[1] ?? wrapped);
       return {
         ...(summary === undefined ? {} : { summary }),
+        // `/clear`'s reset carries the header unwrapped, so a test reads it as it is.
+        ...(ResetEntry.is(view.head) && wrapped !== undefined ? { reset: wrapped } : {}),
         messages: view.messages.length,
         chars: view.messages.reduce((sum, message) => sum + textOf(message).length, 0),
       };

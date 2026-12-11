@@ -1,5 +1,5 @@
 // The URL names what is open, never where a shell places it: `#/main`, `#/all`, `#/jobs`, `#/new`, `#/ticket/<id>`,
-// `#/report/<ticket id>/<seq>`. Both shells map the same fragment to their own placement, so a link copied on the phone
+// `#/report/<ticket id>/<seq>`, `#/document/<ticket id>/<encoded path>`. Both shells map the same fragment to their own placement, so a link copied on the phone
 // opens the same thing on the laptop. A fragment needs no server change: the server answers `/` with the page whatever
 // follows the `#`.
 import { ALL, JOBS, MAIN, NEW, sameView } from "./store.ts";
@@ -7,6 +7,7 @@ import type { View } from "./types.ts";
 
 /** The fragment for a view. */
 export function formatRoute(view: View): string {
+  if (view.kind === "document") return `#/document/${encodeURIComponent(view.ticketId)}/${encodeURIComponent(view.path)}`;
   if (view.kind === "ticket") return `#/ticket/${encodeURIComponent(view.id)}`;
   if (view.kind === "report") return `#/report/${encodeURIComponent(view.ticketId)}/${view.seq}`;
   return view.kind === "all" ? "#/all" : view.kind === "jobs" ? "#/jobs" : view.kind === "new" ? "#/new" : "#/main";
@@ -19,6 +20,14 @@ export function parseRoute(hash: string | undefined): View | undefined {
   if (path === "/all") return ALL;
   if (path === "/jobs") return JOBS;
   if (path === "/new") return NEW;
+  const document = /^\/document\/([^/]+)\/([^/]+)$/.exec(path);
+  if (document !== null) {
+    try {
+      return { kind: "document", ticketId: decodeURIComponent(document[1] ?? ""), path: decodeURIComponent(document[2] ?? "") };
+    } catch {
+      return undefined;
+    }
+  }
   const report = /^\/report\/([^/]+)\/(\d+)$/.exec(path);
   const ticket = /^\/ticket\/([^/]+)$/.exec(path);
   const encoded = report?.[1] ?? ticket?.[1];

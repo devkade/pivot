@@ -3,8 +3,9 @@
 // confined route, and it is shown in a frame that runs no script. An image or a document in it opens large over the
 // page (`picture-zoom.tsx`), because a card is too narrow to read a screenshot.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { Picture, TicketFile } from "../state/types.ts";
-import { Markdown, TableWrap } from "./markdown.tsx";
+import { formatRoute } from "../state/route.ts";
+import type { GraphNode, Picture, TicketFile } from "../state/types.ts";
+import { InlineMarkdown, TableWrap } from "./markdown.tsx";
 import { DiagramZoom, imageLarge, type Large, PictureViewer } from "./picture-zoom.tsx";
 import { MermaidDiagram } from "./mermaid.tsx";
 import { Icon } from "./icons.tsx";
@@ -131,7 +132,209 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
   );
 }
 
-function StructurePicture({ picture }: { readonly picture: Extract<Picture, { readonly type: "structure" }> }) {
+// A structure is a graph: nodes and the edges between them. The layout is computed here rather than stored, so one
+// drawing is readable at a phone width (the card's 390 px) as well as on a desktop: nodes stack in layers top to
+// bottom, at most three to a row, and every edge is a labelled arrow between the boxes it joins.
+const GRAPH_WIDTH = 360;
+const GRAPH_PAD = 12;
+const GRAPH_NODE_HEIGHT = 34;
+const GRAPH_NODE_MAX = 200;
+const GRAPH_COL_GAP = 10;
+const GRAPH_CAPTION = 16;
+const GRAPH_ROW_GAP = 30;
+const GRAPH_LAYER_GAP = 26;
+const GRAPH_PER_ROW = 3;
+
+type GraphPicture = Extract<Picture, { readonly type: "structure"; readonly nodes: readonly GraphNode[] }>;
+
+interface PlacedNode {
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+}
+
+interface PlacedEdge {
+  readonly path: string;
+  readonly labelX: number;
+  readonly labelY: number;
+  readonly label?: string;
+}
+
+interface PlacedGroup {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Where a graph's boxes and arrows go. Layers follow the edges: a node sits one layer below the deepest node that reaches
+ * it, so a cycle cannot loop forever (the pass count bounds it) and a back edge is still drawn. A row's group caption
+ * needs a little air above it, which is why a row with groups is taller than one without.
+ */
+function graphLayout(picture: GraphPicture) {
+  const byId = new Map(picture.nodes.map((node) => [node.id, node]));
+  const level = new Map<string, number>(picture.nodes.map((node) => [node.id, 0]));
+  for (let pass = 0; pass < picture.nodes.length; pass += 1) {
+    let moved = false;
+    for (const edge of picture.edges) {
+      if (edge.from === edge.to) continue;
+      const want = (level.get(edge.from) ?? 0) + 1;
+      if (want > (level.get(edge.to) ?? 0) && want < picture.nodes.length) {
+        level.set(edge.to, want);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  const layers: string[][] = [];
+  for (const node of picture.nodes) {
+    const at = level.get(node.id) ?? 0;
+    layers[at] = [...(layers[at] ?? []), node.id];
+  }
+
+  const nodes: PlacedNode[] = [];
+  const groups: PlacedGroup[] = [];
+  let y = GRAPH_PAD;
+  // The last row's bottom, so the drawing carries no dead space under its boxes.
+  let bottom = GRAPH_PAD;
+  for (const layer of layers) {
+    for (let start = 0; start < layer.length; start += GRAPH_PER_ROW) {
+      const row = layer.slice(start, start + GRAPH_PER_ROW);
+      const caption = row.some((id) => byId.get(id)?.group !== undefined) ? GRAPH_CAPTION : 0;
+      const w = Math.min(GRAPH_NODE_MAX, Math.floor((GRAPH_WIDTH - GRAPH_PAD * 2 - GRAPH_COL_GAP * (row.length - 1)) / row.length));
+      const total = w * row.length + GRAPH_COL_GAP * (row.length - 1);
+      const left = Math.max(GRAPH_PAD, (GRAPH_WIDTH - total) / 2);
+      const nodeY = y + caption;
+      for (const [index, id] of row.entries()) {
+        const node = byId.get(id);
+        if (node === undefined) continue;
+        nodes.push({ id, label: node.label, ...(node.group === undefined ? {} : { group: node.group }), x: left + index * (w + GRAPH_COL_GAP), y: nodeY, w });
+      }
+      // One box per contiguous run of the same group, captioned once, so a group reads as the container it is.
+      for (let at = 0; at < row.length; at += 1) {
+        const name = byId.get(row[at] ?? "")?.group;
+        if (name === undefined) continue;
+        let end = at;
+        while (end + 1 < row.length && byId.get(row[end + 1] ?? "")?.group === name) end += 1;
+        groups.push({
+          name,
+          x: left + at * (w + GRAPH_COL_GAP) - 4,
+          // The box holds the caption band above the boxes as well as the boxes themselves, so the name never sits on a node.
+          y: y - 4,
+          w: w * (end - at + 1) + GRAPH_COL_GAP * (end - at) + 8,
+          h: GRAPH_CAPTION + GRAPH_NODE_HEIGHT,
+        });
+        at = end;
+      }
+      bottom = nodeY + GRAPH_NODE_HEIGHT;
+      y = bottom + (caption > 0 ? 4 : 0) + GRAPH_ROW_GAP / 2;
+    }
+    y += GRAPH_LAYER_GAP;
+  }
+
+  const placed = new Map(nodes.map((node) => [node.id, node]));
+  const edges: PlacedEdge[] = [];
+  for (const edge of picture.edges) {
+    const from = placed.get(edge.from);
+    const to = placed.get(edge.to);
+    if (from === undefined || to === undefined) continue;
+    const label = edge.label;
+    if (from.id === to.id) {
+      const x = from.x + from.w;
+      const top = from.y + 8;
+      edges.push({ path: `M ${x} ${top} c 26 0 26 20 0 20`, labelX: x + 30, labelY: top + 8, ...(label === undefined ? {} : { label }) });
+      continue;
+    }
+    const forward = to.y > from.y + GRAPH_NODE_HEIGHT / 2;
+    if (forward) {
+      const x1 = from.x + from.w / 2;
+      const y1 = from.y + GRAPH_NODE_HEIGHT;
+      const x2 = to.x + to.w / 2;
+      const y2 = to.y;
+      const bend = Math.max(12, (y2 - y1) / 2);
+      edges.push({ path: `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`, labelX: (x1 + x2) / 2, labelY: (y1 + y2) / 2, ...(label === undefined ? {} : { label }) });
+      continue;
+    }
+    // A back edge, or one between two nodes of the same layer: it leaves and re-enters on the side, so the drawing never
+    // pretends the arrow points somewhere it does not.
+    const right = from.x + from.w + 18 <= GRAPH_WIDTH - 4;
+    const x1 = right ? from.x + from.w : from.x;
+    const x2 = right ? to.x + to.w : to.x;
+    const y1 = from.y + GRAPH_NODE_HEIGHT / 2;
+    const y2 = to.y + GRAPH_NODE_HEIGHT / 2;
+    const bend = right ? 22 : -22;
+    edges.push({ path: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 + bend} ${y2}, ${x2} ${y2}`, labelX: (x1 + x2) / 2 + bend, labelY: (y1 + y2) / 2, ...(label === undefined ? {} : { label }) });
+  }
+
+  return { nodes, edges, groups, height: Math.max(bottom + GRAPH_PAD, GRAPH_PAD * 2) };
+}
+
+function StructureGraph({ picture }: { readonly picture: GraphPicture }) {
+  const [shown, setShown] = useState<"text" | "picture">("picture");
+  const svgId = useId().replace(/[^A-Za-z0-9_-]/g, "");
+  const marker = `graph-arrow-${svgId}`;
+  const layout = graphLayout(picture);
+  const aria = `구조 그림: 노드 ${picture.nodes.length}개, 연결 ${picture.edges.length}개`;
+  const labelOf = new Map(picture.nodes.map((node) => [node.id, node.label]));
+
+  return (
+    <Figure kind="structure" shown={shown} toggle={() => setShown(shown === "text" ? "picture" : "text")}>
+      {shown === "text" ? (
+        <pre className="picture-lines">
+          {picture.edges.map((edge) => `${labelOf.get(edge.from) ?? edge.from} → ${labelOf.get(edge.to) ?? edge.to}${edge.label === undefined ? "" : `: ${edge.label}`}`).join("\n") ||
+            picture.nodes.map((node) => node.label).join("\n")}
+        </pre>
+      ) : (
+        <DiagramZoom label="구조 그림">
+          <svg role="img" aria-label={aria} className="picture-svg" width={GRAPH_WIDTH} height={layout.height} viewBox={`0 0 ${GRAPH_WIDTH} ${layout.height}`}>
+            <defs>
+              <marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="var(--soft)" />
+              </marker>
+            </defs>
+            {layout.groups.map((group) => (
+              <g key={group.name}>
+                <rect x={group.x} y={group.y} width={group.w} height={group.h} rx="6" fill="none" stroke="var(--hair)" strokeDasharray="3 3" />
+                <text x={group.x + 6} y={group.y + 11} fontSize="10" fill="var(--faint)">{clip(group.name, Math.floor(group.w / 6))}</text>
+              </g>
+            ))}
+            {layout.edges.map((edge, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: an edge is positional in the source.
+              <g key={index}>
+                <path d={edge.path} fill="none" stroke="var(--soft)" markerEnd={`url(#${marker})`} />
+                {edge.label === undefined ? null : (
+                  <text x={edge.labelX} y={edge.labelY} textAnchor="middle" fontSize="10" fill="var(--mute)" stroke="var(--paper)" strokeWidth="3" paintOrder="stroke">
+                    {clip(edge.label, 24)}
+                    <title>{edge.label}</title>
+                  </text>
+                )}
+              </g>
+            ))}
+            {layout.nodes.map((node) => (
+              <g key={node.id}>
+                <rect x={node.x} y={node.y} width={node.w} height={GRAPH_NODE_HEIGHT} rx="4" fill="var(--page)" stroke="var(--soft)" />
+                <text x={node.x + node.w / 2} y={node.y + GRAPH_NODE_HEIGHT / 2 + 4} textAnchor="middle" fontSize="12" fill="var(--ink)">
+                  {clip(node.label, Math.max(4, Math.floor(node.w / 7)))}
+                  <title>{node.label}</title>
+                </text>
+              </g>
+            ))}
+          </svg>
+        </DiagramZoom>
+      )}
+    </Figure>
+  );
+}
+
+// A structure a Report wrote before graphs existed: boxes in columns, with nothing said about what connects to what. It
+// keeps rendering, so an old Report is read as it was written; a new Report is refused by the core and told to send a
+// graph, which is why this path is read-only.
+function ColumnsStructure({ picture }: { readonly picture: Extract<Picture, { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }> }) {
   const [shown, setShown] = useState<"text" | "picture">("picture");
   return (
     <Figure kind="structure" shown={shown} toggle={() => setShown(shown === "text" ? "picture" : "text")}>
@@ -165,7 +368,7 @@ function TablePicture({ picture }: { readonly picture: Extract<Picture, { readon
             <tr>
               {picture.columns.map((column, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
-                <th key={index}>{column}</th>
+                <th key={index} scope="col">{column}</th>
               ))}
             </tr>
           </thead>
@@ -175,7 +378,10 @@ function TablePicture({ picture }: { readonly picture: Extract<Picture, { readon
               <tr key={at}>
                 {row.map((cell, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
-                  <td key={index}>{cell}</td>
+                  <td key={index}>
+                    <span className="table-cell-label">{picture.columns[index]}</span>
+                    <div className="table-cell-value prose"><InlineMarkdown text={cell} /></div>
+                  </td>
                 ))}
               </tr>
             ))}
@@ -426,13 +632,7 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
         </button>
       );
     }
-    if (file.kind === "markdown") {
-      return (
-        <div className="prose file-markdown">
-          <Markdown text={file.text ?? ""} />
-        </div>
-      );
-    }
+    if (file.kind === "markdown") return <DocumentCard path={picture.path} ticketId={ticketId} />;
     return <pre className="picture-lines">{file.text ?? ""}</pre>;
   })();
 
@@ -458,6 +658,18 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
       </Figure>
       {large === undefined ? null : <PictureViewer large={large} label={picture.path} returnTo={opener} onClose={() => setLarge(undefined)} />}
     </>
+  );
+}
+
+function DocumentCard({ path, ticketId }: { readonly path: string; readonly ticketId: string | undefined }) {
+  return (
+    <div className="document-card">
+      <Icon name="report" size={18} />
+      <div><span className="file-kind">MARKDOWN</span><code className="file-path">{path}</code></div>
+      {ticketId === undefined ? <span className="file-note">파일을 열 수 없습니다: Ticket이 없습니다.</span> : (
+        <a className="document-open" href={formatRoute({ kind: "document", ticketId, path })}>문서 열기 <Icon name="expand" size={14} /></a>
+      )}
+    </div>
   );
 }
 
@@ -488,7 +700,7 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
     case "sequence":
       return <SequencePicture picture={picture} />;
     case "structure":
-      return <StructurePicture picture={picture} />;
+      return "columns" in picture ? <ColumnsStructure picture={picture} /> : <StructureGraph picture={picture} />;
     case "table":
       return <TablePicture picture={picture} />;
     case "chart":
@@ -500,6 +712,7 @@ export function ReportPicture({ picture, ticketId, readFile }: { readonly pictur
         </Figure>
       );
     case "file":
+      if (picture.kind === "markdown") return <Figure kind="file" extra="file-picture-markdown"><DocumentCard path={picture.path} ticketId={ticketId} /></Figure>;
       return <FilePicture picture={picture} ticketId={ticketId} readFile={readFile} />;
     default:
       // Older or tampered storage can carry a type outside the nine the core validates: name it, never vanish.

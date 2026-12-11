@@ -54,7 +54,7 @@ export interface ThreadLastTrigger {
     readonly source: { readonly entry: string };
     readonly receivedAt: number;
     readonly addressed: boolean;
-    readonly disposition: "filtered" | "main-session" | "ticket" | "none";
+    readonly disposition: "filtered" | "main-session" | "ticket" | "cleared" | "none";
     readonly started: readonly string[];
     readonly delivered: readonly string[];
   };

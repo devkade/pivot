@@ -13,6 +13,7 @@ import { Conversation } from "./conversation.tsx";
 import { Icon } from "./icons.tsx";
 import { JobsPane } from "./jobs.tsx";
 import { ReportPage } from "./report-page.tsx";
+import { DocumentPage } from "./document-page.tsx";
 import { TicketHead } from "./ticket-head.tsx";
 import { Usage } from "./usage.tsx";
 
@@ -21,6 +22,7 @@ const NEW_ACTION = "new-tab-action flex h-10 w-full items-center gap-3 rounded-l
 /** `view`: the tab shown, or `undefined` when the centre has none (Main opened in its sidebar alone). */
 export function Center({ view }: { readonly view: View | undefined }) {
   if (view === undefined || view.kind === "new") return <NewTab />;
+  if (view.kind === "document") return <DocumentPage key={viewKey(view)} view={view} />;
   if (view.kind === "report") return <ReportPage key={viewKey(view)} view={view} />;
   if (view.kind === "jobs") return <JobsPane />;
   if (view.kind === "main") {

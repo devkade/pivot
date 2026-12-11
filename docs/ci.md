@@ -94,7 +94,7 @@ two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill
   `release only (PIVOT_KILL_SET=merge)`. `pnpm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
 - `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all pnpm run check`) and `release.yml` use it.
 
-When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the static checks and the reached unit tests on each push (the pre-push hook); `pnpm run check:changed --base origin/dev` per pull request; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
+When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the same static checks on each push (the pre-push hook); the unit tests and the e2e the pull request reaches in GitHub CI, on the head merged with its base as the run started, which is the verification a pull request needs — a base that moves during or after the run means a rebase, a fresh push and a fresh green; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. Locally a session runs `check:static` and the test files that cover what it changed (`node --test <file>`) while it works, not a branch-wide selection: `pnpm run check:changed --base origin/dev` (the static checks plus the unit tests `scripts/affected.ts` selects, following the imports from the changed files; `--list` shows why, `--packages` selects by package instead) and `pnpm run check:dev --base origin/dev` (that plus the e2e it reaches, with `--with-console` for the console browser suite) both run the selection CI runs, in the machine's one slot, so they are for when CI cannot run or the answer is needed before the push. Two gaps CI does not cover: `check.yml` ignores `docs/**`, `**/*.md` and `.github/ISSUE_TEMPLATE/**`, so a change that touches only those runs no CI at all, and its `e2e` job starts the console browser suite only when the change edits the console e2e directory, so a change to the console's sources still asks for `pnpm run check:dev --base origin/dev --with-console` locally. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
@@ -118,7 +118,10 @@ flags keeps its own.
 The pre-commit hook skips `check:static` when the commit is exactly what the last passing `check:changed` in this
 worktree saw: the same `HEAD` and a staged tree equal to the working tree that run checked, untracked files included
 (`scripts/checked-tree.ts`; the record lives in the worktree's git dir). A run with `--base`, or one during which the
-working tree changed, records nothing.
+working tree changed, records nothing. The pre-push hook runs the same `check:static` and nothing else, in no slot: the
+tests the branch reaches are CI's, on the pull request, so a push neither runs a selection here nor waits behind another
+session's check. A push of a ref that is not the checked-out branch checks nothing, and a working tree that is not
+exactly the pushed commit is refused, since the checks read the working tree.
 
 ## Compile cache
 

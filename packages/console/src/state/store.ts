@@ -11,7 +11,7 @@ export const ALL: View = Object.freeze({ kind: "all" });
 export const JOBS: View = Object.freeze({ kind: "jobs" });
 export const NEW: View = Object.freeze({ kind: "new" });
 export const viewKey = (view: View): string =>
-  view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
+  view.kind === "document" ? `document:${encodeURIComponent(view.ticketId)}:${encodeURIComponent(view.path)}` : view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
 /** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
 export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "main") return MAIN;
@@ -20,6 +20,14 @@ export function viewOfKey(key: string | undefined): View | undefined {
   if (key === "new") return NEW;
   if (typeof key !== "string") return undefined;
   if (key.startsWith("ticket:") && key.length > "ticket:".length) return { kind: "ticket", id: key.slice("ticket:".length) };
+  const document = /^document:([^:]+):([^:]+)$/.exec(key);
+  if (document !== null) {
+    try {
+      return { kind: "document", ticketId: decodeURIComponent(document[1] ?? ""), path: decodeURIComponent(document[2] ?? "") };
+    } catch {
+      return undefined;
+    }
+  }
   const report = /^report:(.+):(\d+)$/.exec(key);
   return report === null ? undefined : { kind: "report", ticketId: report[1] ?? "", seq: Number(report[2]) };
 }

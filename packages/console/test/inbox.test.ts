@@ -15,6 +15,30 @@ const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMark
   asOf: AT,
 });
 
+test("only final Reports enter Inbox groups and unread counts; interim questions stay actionable", () => {
+  for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
+    const interim = ticket({ ticketId: state, latestReport: report(state, "interim body", AT, 3) });
+    assert.deepEqual(inboxGroups([interim], marks({})).report, [], state);
+    for (const blocking of [false, true]) {
+      const question = { id: "q1", text: "Which route?", askedAt: AT, reportSeq: 3, blocking };
+      const asking = { ...interim, questions: [question] };
+      const groups = inboxGroups([asking], marks({}));
+      assert.deepEqual(groups.attention[0]?.questions.map((row) => row.question), [question]);
+      assert.equal(groups.attention[0]?.report, undefined, `${state} body is not beside the question`);
+      assert.equal(groups.attention[0]?.unread, 0);
+      const aside = inboxGroups([asking], marks({ [state]: { aside: ["q1"] } }));
+      assert.equal(aside.aside[0]?.questions[0]?.question.id, "q1");
+      assert.deepEqual(aside.report, [], "setting aside a question does not expose the interim body");
+    }
+    const oldMark = marks({ [state]: { handled: { seq: 3, receivedAt: AT, state, text: "old interim", at: AT + 1, how: "read" } } });
+    assert.deepEqual(inboxGroups([interim], oldMark).handled, [], "legacy interim marks stay out too");
+  }
+  for (const state of ["ready", "failed", "dropped"]) {
+    const final = ticket({ ticketId: state, latestReport: report(state, "final body", AT, 4) });
+    assert.equal(inboxGroups([final], marks({})).report[0]?.unread, 1);
+  }
+});
+
 test("every heartbeat is history only: no Inbox group, unread count or report beside a question", () => {
   const kickoff = { ...report("progress", "starting work", AT, 1), heartbeat: true };
   const start = ticket({ ticketId: "start", latestReport: kickoff });
@@ -34,12 +58,12 @@ test("every heartbeat is history only: no Inbox group, unread count or report be
   assert.equal(inboxGroups([{ ...start, latestReport: report("progress", "legacy progress", AT, 1) }], marks({})).report.length, 0, "legacy progress is Main-only too");
 });
 
-test("a progress question keeps its decision entry and Report link, not a later ordinary note", () => {
+test("a progress question keeps its decision entry without an interim Report body", () => {
   const asking = ticket({ ticketId: "asking", status: "attention", latestReport: report("progress", "Choose while I work", AT, 3), questions: [{ id: "q1", text: "Choose", askedAt: AT, reportSeq: 3 }] });
   const group = inboxGroups([asking], marks({})).attention[0]!;
   assert.equal(group.questions.length, 1);
-  assert.equal(group.report?.seq, 3);
-  assert.equal(group.unread, 1);
+  assert.equal(group.report, undefined);
+  assert.equal(group.unread, 0);
   const later = { ...asking, latestReport: report("progress", "Still working", AT + 1, 4) };
   assert.equal(inboxGroups([later], marks({})).attention[0]?.report, undefined, "an older question does not turn an ordinary note into an arrival");
 });
@@ -56,17 +80,16 @@ test("Ticket groups keep every question and the latest Report under one short-ti
   const grouped = inboxGroups(tickets, marks({ "canonical-a": { aside: ["later"] } }));
   assert.equal(grouped.attention.length, 1);
   const group = grouped.attention[0]!;
-  assert.deepEqual([group.ticketId, group.displayId, group.title, group.attention, group.unread], ["canonical-a", "T-11", "Main 알림 사이드바 표시", 2, 1]);
+  assert.deepEqual([group.ticketId, group.displayId, group.title, group.attention, group.unread], ["canonical-a", "T-11", "Main 알림 사이드바 표시", 2, 0]);
   assert.deepEqual(group.questions.map((row) => row.question.id), ["blocking", "plain"]);
-  assert.equal(group.report?.seq, 3, "the Report is beside its questions, not duplicated in 새 도착");
+  assert.equal(group.report, undefined, "the interim body is Main-only, the questions stay here");
   assert.deepEqual(grouped.report.map((row) => row.ticketId), ["canonical-b"]);
   assert.deepEqual(grouped.aside[0]?.questions.map((row) => row.question.id), ["later"]);
   assert.equal(inboxGroups(tickets, marks({ "canonical-a": { seen: { seq: 3, receivedAt: AT } } })).attention[0]?.unread, 0);
   const handled = inboxGroups(tickets, marks({ "canonical-a": { handled: { seq: 3, receivedAt: AT, at: AT + 1, state: "blocked", text: "long report prose", how: "read" } } }));
   assert.equal(handled.attention[0]?.report, undefined, "handling removes the report, never the open questions");
   assert.equal(handled.attention[0]?.attention, 3);
-  assert.equal(handled.handled[0]?.displayId, "T-11");
-  assert.equal(handled.handled[0]?.title, "Main 알림 사이드바 표시");
+  assert.deepEqual(handled.handled, [], "old interim marks do not resurrect a Report");
 });
 
 test("sections: a blocking question wins over a plain one and over the Report, so a Ticket is one row", () => {
@@ -89,7 +112,7 @@ test("sections: a blocking question wins over a plain one and over the Report, s
   const sections = inboxSections(tickets, marks({}));
   assert.deepEqual(sections.stop.map((row) => `${row.ticket.ticketId}:${row.question.id}`), ["B:b1"], "the oldest blocking question, once");
   assert.deepEqual(sections.decide.map((row) => `${row.ticket.ticketId}:${row.question.id}`), ["A:a1"]);
-  assert.deepEqual(sections.report.map((row) => row.ticket.ticketId), ["R1", "R2"], "newest Report first; the blocked Ticket shows its question instead");
+  assert.deepEqual(sections.report.map((row) => row.ticket.ticketId), ["R2"], "only the final Report appears; the blocked Ticket keeps its question");
   assert.deepEqual(sections.aside, []);
   assert.deepEqual(sections.handled, []);
   assert.deepEqual(inboxRows(sections).map((row) => row.ticket.ticketId), ["B", "A"], "the rail counts what waits on a person");
@@ -104,7 +127,7 @@ test("reports: read marks, a handled Report leaving, and a newer one bringing th
   assert.deepEqual(inboxSections(tickets, handled).report, [], "a handled Report leaves the list");
   assert.equal(inboxSections(tickets, handled).handled.length, 1);
 
-  const newer = [ticket({ ticketId: "T1", latestReport: report("idle", "again", AT + 5000, 3) })];
+  const newer = [ticket({ ticketId: "T1", latestReport: report("ready", "again", AT + 5000, 3) })];
   assert.deepEqual(inboxSections(newer, handled).report.map((row) => row.seq), [3], "a newer Report starts fresh");
   assert.equal(inboxSections(newer, handled).handled[0]?.superseded, true, "and the handled one is history in the other view");
   assert.equal(sameReport({ receivedAt: AT }, { receivedAt: AT }), true, "a record from before the count matches by its time");

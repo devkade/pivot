@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { closeTab, stepTab, toggleTabPin, withTab } from "../src/state/tabs.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "new" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
+import type { View } from "../src/state/types.ts";
 const MAIN: View = { kind: "main" };
 const ALL: View = { kind: "all" };
 const ticket = (id: string): View => ({ kind: "ticket", id });
@@ -19,7 +19,7 @@ test("opening a Ticket that already has a tab keeps the tabs as they are, so tha
 });
 
 test("every tab kind can be pinned, pins lead in stable order and only explicit close removes them", () => {
-  const views: View[] = [ticket("A"), ALL, { kind: "jobs" }, { kind: "new" }, MAIN, { kind: "report", ticketId: "A", seq: 1 }];
+  const views: View[] = [ticket("A"), ALL, { kind: "jobs" }, { kind: "new" }, MAIN, { kind: "report", ticketId: "A", seq: 1 }, { kind: "document", ticketId: "A", path: "notes.md" }];
   let tabs = withTab([], ticket("other"));
   for (const view of views) {
     tabs = toggleTabPin([...tabs, view], view);

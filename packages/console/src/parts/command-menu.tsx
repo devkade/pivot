@@ -6,9 +6,7 @@ import { ignoredKey, matchesShortcut } from "../state/shortcuts.ts";
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import { entriesOfView } from "../state/actions/index.ts";
 import { choiceText, type Command, closedMenu, type Menu, menuKey, menuOptions, typedMenu } from "../state/commands.ts";
-import { buildRows } from "../state/rows.ts";
 import { MAIN, viewKey } from "../state/store.ts";
 import type { View } from "../state/types.ts";
 import { isSendKey } from "./shortcuts.ts";
@@ -93,7 +91,7 @@ function useOutsidePress(open: boolean, box: RefObject<HTMLDivElement | null>, i
  */
 function useEscapeStops(view: View): { readonly stops: boolean; readonly stop: () => void } {
   const { state, actions } = useStore(["conversation", viewKey(MAIN)], "picker", "settings", "sheet");
-  const working = view.kind === "main" && buildRows(entriesOfView(state, MAIN)).working;
+  const working = view.kind === "main" && state.conversations.get(viewKey(MAIN))?.working?.id !== undefined;
   return { stops: working && state.openPicker === undefined && !state.settingsOpen && !state.sheetOpen, stop: () => void actions.stopMain() };
 }
 

@@ -37,13 +37,16 @@ export function liveOf(models: ModelsConfig, maxTurns: number | undefined): Live
     mainModel: { provider: models.main.provider, modelId: models.main.model },
     executorModel: { provider: models.executor.provider, modelId: models.executor.model },
     thinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
+    executorThinkingLevel: models.executor.thinkingLevel ?? models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
     maxTurns: maxTurns ?? null,
   };
 }
 
-// The one wording for what a reload applied: the models, the thinking level and the turn limit, never a credential.
+// The one wording for what a reload applied: the models, the thinking levels and the turn limit, never a credential. The
+// Executor's own level is named only when it is not the shared one, so a reload of a file that names none reads as before.
 export function liveLine(live: LiveSettings): string {
-  return `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns ?? "default"}`}`;
+  const executorLevel = live.executorThinkingLevel === undefined || live.executorThinkingLevel === live.thinkingLevel ? "" : ` executorThinking=${live.executorThinkingLevel}`;
+  return `pivot: reload applied main=${live.mainModel!.provider}/${live.mainModel!.modelId} executor=${live.executorModel!.provider}/${live.executorModel!.modelId} thinking=${live.thinkingLevel}${executorLevel}${live.maxTurns === undefined ? "" : ` maxTurns=${live.maxTurns ?? "default"}`}`;
 }
 
 // Re-reads the settings file and applies the live part (nothing else is re-read). Throws when the file is invalid or

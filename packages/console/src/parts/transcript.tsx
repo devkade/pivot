@@ -5,6 +5,7 @@
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
+import { isResult } from "../state/inbox.ts";
 import { defaultLevel, formatUsage, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
@@ -328,7 +329,7 @@ function ReportRow({ row, now, onOpenReport, ticketNames, ...content }: RowProps
   const ticket = ticketId === undefined ? undefined : ticketNames?.get(ticketId);
   const shown = ticket?.displayId ?? "Ticket";
   const title = ticket?.title ?? "Ticket work report";
-  const arrival = onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
+  const arrival = state !== undefined && isResult(state) && onOpenReport !== undefined && ticketId !== undefined && seq !== undefined;
   const chip = (
     <span className={cx("chip rounded-sm border px-2", `chip-${tone}`, MONO, error ? "border-current bg-error-bg text-error" : tone === "ready" ? "border-current bg-paper text-ok" : "border-soft bg-paper text-mute")}>
       {state === undefined ? "Report" : stateLabel(state)}

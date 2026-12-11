@@ -53,6 +53,11 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
     setError(ctx, view, `알 수 없는 명령입니다: /${parsed.name} (/help로 목록을 봅니다. 메시지로 보내려면 맨 앞에 공백을 넣으세요)`);
     return false;
   }
+  // A command that acts on one view only says so before the draft is emptied, as an unknown name does.
+  if (parsed.command.onlyIn !== undefined && view.kind !== parsed.command.onlyIn) {
+    setError(ctx, view, `/${parsed.command.name}는 Main 보기에서만 쓸 수 있습니다`);
+    return false;
+  }
   setError(ctx, view, undefined);
   const after = buildRows(entriesOfView(ctx.state, view)).rows.at(-1)?.key;
   if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
@@ -87,6 +92,13 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   store.emit("composer", key);
   // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
   const toExecutor = destinationOf(state, view).to === "ticket";
+  const destination = toExecutor ? view : MAIN;
+  const conversation = conversationIn(state, destination);
+  const sending = { kind: "sending", since: ctx.now() } as const;
+  if (conversation.working?.id === undefined) conversation.working = sending;
+  conversationIn(state, view).sentTo = destination;
+  store.emit("conversation", key);
+  if (key !== viewKey(destination)) store.emit("conversation", viewKey(destination));
   // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
   // A Report's own document answers that Report.
   const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
@@ -99,6 +111,7 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
     const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef });
+    if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
@@ -116,10 +129,13 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     return true;
   } catch (error) {
     state.errors.set(key, message(error));
+    if (conversation.working === sending) conversation.working = { kind: "error", name: message(error), since: ctx.now() };
+    announce(ctx, `전송 실패: ${message(error)}`);
     return false;
   } finally {
     state.sending.delete(key);
     store.emit("composer", key);
+    store.emit("conversation", viewKey(destination));
   }
 }
 

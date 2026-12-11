@@ -94,8 +94,18 @@ test("choosing Main's model writes models.main, keeps every other key, backs the
   assert.equal(await readFile(join(dir, "backups", "config-2026-11-17T01-02-03.000Z.json"), "utf8"), FILE, "the backup is the file that was there");
 
   assert.deepEqual(applied, [
-    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium", maxTurns: null },
+    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium", executorThinkingLevel: "medium", maxTurns: null },
   ]);
+});
+
+// The Executor's level is a settings-file key of its own, like `executors.builtin.thinking`: the page never writes it, so
+// a write that moves the Executor's model must not carry a level away.
+test("choosing the Executor's model keeps the thinking level the file already holds", async () => {
+  const { path, panel } = await setup({
+    content: FILE.replace('"executor": { "provider": "faux-exec", "model": "exec-1" }', '"executor": { "provider": "faux-exec", "model": "exec-1", "thinkingLevel": "high" }'),
+  });
+  await panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" } });
+  assert.deepEqual((JSON.parse(await readFile(path, "utf8")) as { models: { executor: object } }).models.executor, { provider: "faux-exec", model: "exec-2", thinkingLevel: "high" });
 });
 
 test("choosing the Executor's model touches models.executor alone", async () => {
@@ -108,6 +118,7 @@ test("choosing the Executor's model touches models.executor alone", async () => 
     thinkingLevel: "medium",
   });
   assert.deepEqual(applied[0]?.executorModel, { provider: "faux-exec", modelId: "exec-2" });
+  assert.equal(Object.hasOwn((JSON.parse(await readFile(path, "utf8")) as { models: { executor: object } }).models.executor, "thinkingLevel"), false, "no level is invented");
 });
 
 test("Main's thinking level is written, and null drops the key so the host's own default applies again", async () => {
@@ -164,7 +175,7 @@ test("a provider the registry does not know, and an Executor level, are refused 
   await assert.rejects(panel.set("main", { model: { provider: "nowhere", model: "x" } }), (error: unknown) => error instanceof ModelChangeError && /models\.main\.provider/.test(error.message));
   await assert.rejects(
     panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, thinkingLevel: "high" }),
-    (error: unknown) => error instanceof ModelChangeError && /executors\.builtin\.thinking/.test(error.message),
+    (error: unknown) => error instanceof ModelChangeError && /models\.executor\.thinkingLevel/.test(error.message),
   );
   assert.equal(await readFile(path, "utf8"), FILE);
 });

@@ -6,6 +6,7 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "rea
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { Icon, type IconName } from "../parts/icons.tsx";
+import { BusyMarker } from "../parts/working.tsx";
 import { Update } from "../parts/header.tsx";
 import { titleOf } from "../state/actions/index.ts";
 import { NEW, sameView, viewKey } from "../state/store.ts";
@@ -13,10 +14,14 @@ import { stepTab } from "../state/tabs.ts";
 import type { View } from "../state/types.ts";
 
 export const BODY_PANEL_ID = "body-panel";
-export const tabId = (view: View) => `tab-${viewKey(view).replace(/[^\w-]/g, "_")}`;
+export const tabId = (view: View) => {
+  const key = viewKey(view);
+  // Document paths may differ only by punctuation; replacing it would collapse their aria-labelledby identities.
+  return `tab-${view.kind === "document" ? encodeURIComponent(key) : key.replace(/[^\w-]/g, "_")}`;
+};
 
 // Each tab names its kind with a glyph before its title (v29p); a new tab has none.
-const TAB_ICON: Readonly<Record<View["kind"], IconName | undefined>> = { report: "report", ticket: "ticket", all: "tickets", jobs: "jobs", main: "message", new: undefined };
+const TAB_ICON: Readonly<Record<View["kind"], IconName | undefined>> = { document: "report", report: "report", ticket: "ticket", all: "tickets", jobs: "jobs", main: "message", new: undefined };
 
 /** The tab the centre shows: the open view when it has a tab (Main only through its linked tab), else none. */
 export function shownTab(tabs: readonly View[], view: View): View | undefined {
@@ -120,6 +125,7 @@ function TabStrip() {
               onClick={() => (view.kind === "main" ? actions.openMainTab() : actions.open(view))}
             >
               <span className="min-w-0 truncate">{title}</span>
+              <BusyMarker view={view} />
             </button>
             <button
               type="button"

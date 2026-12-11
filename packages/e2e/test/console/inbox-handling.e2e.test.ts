@@ -1,5 +1,5 @@
 // The Inbox's handling rules on the real page, against the fake core that keeps the marks: one row per Ticket in v29p's
-// bands (정할 것, 새 도착, 처리됨), a idle Report handled by opening its document, a result Report read but kept
+// bands (정할 것, 새 도착, 처리됨), final Reports read but kept
 // until its document's 확인함, the 처리됨 band with undo, and a question put away under 나중에. The owner asked for these
 // shots at 1440 (light and dark) and 390 (PIVOT_REPORT_SCREENSHOT_DIR).
 import assert from "node:assert/strict";
@@ -49,7 +49,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 const READY = { state: "ready", text: "PR #392 열림, 체크 통과", receivedAt: AT, seq: 4 };
 const fixture = {
   tickets: [
-    { ticketId: "T1", title: "벤치 B", status: "working", updatedAt: AT, latestReport: { state: "idle", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT - 1_800_000, seq: 1 } },
+    { ticketId: "T1", title: "벤치 B", status: "working", updatedAt: AT, latestReport: { state: "ready", text: "벤치 B 62% · 08:45 종료 예상", receivedAt: AT - 1_800_000, seq: 1 } },
     { ticketId: "T2", title: "PR 392", status: "completed", updatedAt: AT, latestReport: READY },
     {
       ticketId: "T3",
@@ -64,19 +64,19 @@ const fixture = {
   entries: {
     main: [
       { id: "r2", at: AT, kind: "report", text: "[report ticket T2] state: ready\nPR #392 열림, 체크 통과", report: { ...READY, ticketId: "T2" } },
-      { id: "r1", at: AT - 1_800_000, kind: "report", text: "[report ticket T1] state: idle\n벤치 B 62% · 08:45 종료 예상", report: { state: "idle", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", receivedAt: AT - 1_800_000, seq: 1 } },
+      { id: "r1", at: AT - 1_800_000, kind: "report", text: "[report ticket T1] state: ready\n벤치 B 62% · 08:45 종료 예상", report: { state: "ready", text: "벤치 B 62% · 08:45 종료 예상", ticketId: "T1", receivedAt: AT - 1_800_000, seq: 1 } },
     ],
   },
 };
 
-test("the Inbox groups by Ticket, handles a idle Report by reading it, and a result one by 확인함 without messaging Main", async () => {
+test("the Inbox groups final Reports and questions by Ticket, and 확인함 handles a result without messaging Main", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handledBand = async () => (await page.locator('.inbox-band:has-text("처리됨")').textContent()) ?? "";
   try {
     await page.waitForSelector(".inbox-rows");
     assert.equal(await page.locator(".inbox-ticket-group").count(), 4, "one active group per Ticket");
-    assert.equal(await page.locator(".inbox-row").count(), 5, "questions and Reports stay together inside their groups");
+    assert.equal(await page.locator(".inbox-row").count(), 4, "questions and Reports stay together inside their groups");
     const bands = (await page.locator(".inbox-band").allTextContents()).join("|");
     assert.match(bands, /정할 것2/, "the blocking question and the open one");
     assert.match(bands, /새 도착2안 읽음 2/, "the two Reports share one unread count");
@@ -90,12 +90,13 @@ test("the Inbox groups by Ticket, handles a idle Report by reading it, and a res
     await page.locator('[data-inbox-ticket="T1"] .inbox-ticket-toggle').click();
     assert.deepEqual(await page.locator(".inbox-question-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-inbox-question"))), ["question:T3:q1", "question:T4:q2"], "the blocking question first");
 
-    // A idle Report is handled by opening it, and only once its document draws it.
+    // A final Report is read on opening, then handled by confirmation.
     await page.click('.inbox-report[data-inbox-report="T1"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
+    await page.click('.location-bar .report-handle');
     await page.waitForFunction(() => document.querySelectorAll('.inbox-report[data-inbox-report="T1"]').length === 0);
     assert.match(await handledBand(), /처리됨1/);
-    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 1', 'reading an idle report updates the aggregate');
+    assert.equal(await page.locator('.inbox-unread-total').textContent(), '안 읽음 1', 'confirming a final Report updates the aggregate');
 
     // What was handled sits behind 처리됨, folded as the Ticket list's 종료 is: it cannot be handled again, so the list is
     // there to look back through, and it carries no undo.
@@ -150,7 +151,7 @@ test("the Inbox groups by Ticket, handles a idle Report by reading it, and a res
     // The marks are the core's: a reload reads the same list.
     await page.reload();
     await page.waitForSelector(".inbox-rows");
-    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0, "the idle Report read once stays handled: there is no undo");
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0, "the confirmed final Report stays handled: there is no undo");
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 0, "the handled result Report is still gone");
     assert.match(await handledBand(), /처리됨2/, "both are counted under 처리됨");
   } finally {
@@ -159,7 +160,7 @@ test("the Inbox groups by Ticket, handles a idle Report by reading it, and a res
   }
 });
 
-test("E uses the open result's confirmation action and ignores editors, questions, composition and modifiers", async () => {
+test("Korean-layout E confirms a Report and Alt+M folds Main while editing and composition stay guarded", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handles: unknown[] = [];
@@ -171,6 +172,10 @@ test("E uses the open result's confirmation action and ignores editors, question
     await page.locator('.frame .toggle-main').focus();
     await page.keyboard.press("e");
     assert.equal(handles.length, 0, "Main has no Report target");
+    const expanded = await page.getAttribute(".frame .toggle-main", "aria-expanded");
+    await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㅡ", code: "KeyM", altKey: true, bubbles: true })));
+    await page.waitForFunction((previous) => document.querySelector(".frame .toggle-main")?.getAttribute("aria-expanded") !== previous, expanded);
+    await page.click(".frame .toggle-main");
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.evaluate(async () => {
@@ -179,13 +184,13 @@ test("E uses the open result's confirmation action and ignores editors, question
         if (tag === "div") field.contentEditable = "true";
         document.body.append(field);
         field.focus();
-        field.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true }));
         field.remove();
       }
       const button = document.querySelector<HTMLButtonElement>(".location-bar .report-handle")!;
       button.focus();
       for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
-        button.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, ...guard }));
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true, ...guard }));
       }
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     });
@@ -195,7 +200,7 @@ test("E uses the open result's confirmation action and ignores editors, question
     assert.equal(await page.locator('.inbox-report[data-inbox-report="T2"]').count(), 1);
     await page.locator('.location-bar .report-handle').focus();
     const request = page.waitForRequest((request) => request.url().endsWith("/api/inbox/T2/handle") && request.method() === "POST");
-    await page.keyboard.press("Shift+E");
+    await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㄷ", code: "KeyE", bubbles: true, cancelable: true })));
     assert.deepEqual((await request).postDataJSON(), { how: "read", report: { seq: 4, receivedAt: AT } });
     assert.equal(handles.length, 1, "only the positive E press sent a handle request");
     await page.waitForFunction(() => document.querySelector('.inbox-report[data-inbox-report="T2"]') === null);
@@ -252,12 +257,11 @@ test("a follow-up from a Report's document handles that Report while another is 
     await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
     fixtureServer.say.release();
 
-    // Both leave: T2 because the follow-up handled it, T1 because opening a idle Report does. Their rows sit behind
-    // the folded 처리됨 band.
+    // T2 leaves because the follow-up handled it. T1 stays read, not handled.
     await page.click('.inbox-band-toggle:has-text("처리됨")');
-    await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 2);
+    await page.waitForFunction(() => document.querySelectorAll(".inbox-handled").length === 1);
     assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T2"]').getAttribute("data-how"), "reply", "the follow-up handled its original Report");
-    assert.equal(await page.locator('.inbox-handled[data-inbox-handled="handled:T1"]').getAttribute("data-how"), "read", "opening the idle Report handled it by reading");
+    assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 1, "opening another final Report does not handle it");
   } finally {
     await context.close();
     await fixtureServer.close();

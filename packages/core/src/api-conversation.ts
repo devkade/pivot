@@ -86,3 +86,20 @@ export interface CompactionStatus {
   /** The newest failed compaction since one last produced a summary (what `core/main-compaction` reads for Main). */
   readonly failure?: { readonly trigger: CompactionTrigger; readonly error: string };
 }
+
+/** @slice S11 */
+export interface ClearInput {
+  /** Names this request: a repeat returns the first submission's answer and writes nothing. At most 200 characters. */
+  readonly requestId: string;
+}
+
+/**
+ * What `/clear` did. `cleared`: Main's context starts over now. `queued`: Main is mid-run, so the reset is placed at that
+ * run's next boundary, where a message waiting behind it lands in the new context. In both cases nothing was aborted
+ * mid-request and nothing durable was dropped; in the queued case the answer that run was writing is left unfinished. @slice S11
+ */
+export interface ClearResult {
+  readonly result: "cleared" | "queued";
+  /** Milliseconds since the Unix epoch, when the reset was admitted. */
+  readonly at: number;
+}

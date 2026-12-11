@@ -29,6 +29,8 @@ export interface ExecutorSet {
   choose(requested: unknown, where: string): string;
   // A model override is actionable only for an Executor with a Pivot-managed conversation.
   checkModel(id: string, where: string): void;
+  // The same, for a thinking level: an Executor that manages its own session never applies Pivot's choice.
+  checkThinking(id: string, where: string): void;
 }
 
 // Called once at creation: a wrong combination of options is a programming error of the host, not a state to survive.
@@ -90,6 +92,11 @@ export function createExecutorSet(options: PivotCoreOptions, builtin: ExecutorAP
     checkModel(id, where) {
       if (resolve(id)?.extension.agentProfile === undefined) {
         throw new CoreError("invalid_input", `${where}: executor "${id}" manages its own model; a Ticket model requires a Pivot-managed Executor conversation`);
+      }
+    },
+    checkThinking(id, where) {
+      if (resolve(id)?.extension.agentProfile === undefined) {
+        throw new CoreError("invalid_input", `${where}: executor "${id}" manages its own session; a Ticket thinking level requires a Pivot-managed Executor conversation`);
       }
     },
     choose(requested, where) {

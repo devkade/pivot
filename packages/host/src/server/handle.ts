@@ -292,6 +292,9 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       await need().abortMain();
       return json({ ok: true });
 
+    case "clear":
+      return json(await need().clearMain({ requestId: request.requestId }));
+
     case "compaction":
     case "compact":
     case "abort-compaction":

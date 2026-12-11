@@ -2,7 +2,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import type { BlockEvent } from "@pivot/extension-api";
-import type { ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
+import type { ConversationActivity, ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
 import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
@@ -90,7 +90,9 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     ];
   }
   if (CompactionEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) }];
-  if (ResetEntry.is(entry)) return [{ id, at, kind: "system", text: textOf(message) || "context reset" }];
+  // A reset starts the context over: `/clear` writes one, and the page draws it as the divider a person looks for. The
+  // header its message carries is model-facing, so it is not served as a transcript line.
+  if (ResetEntry.is(entry)) return [{ id, at, kind: "reset", text: "" }];
   if (SystemEntry.is(entry)) return [{ id, at, kind: "system", text: "prompt or tools changed" }];
   if (message?.role === "user") {
     const text = textOf(message);
@@ -122,12 +124,24 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
   };
 }
 
+export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {
+  if (live?.run === undefined) return undefined;
+  const id = String(live.run.taskId);
+  const tool = live.tools?.find((slot) => slot.status !== "done" && slot.status !== "pending");
+  if (live.run.afterRun !== undefined) return { kind: "waiting", id, name: "후처리" };
+  if (live.compactions?.some((task) => task.blocking)) return { kind: "waiting", id, name: "대화 압축" };
+  if (live.generation?.retry !== undefined) return { kind: "waiting", id, name: "모델 재시도" };
+  if (tool !== undefined) return { kind: tool.status === "waiting" || tool.status === "sleeping" ? "waiting" : "tool", id: String(tool.taskId ?? tool.callId), name: tool.name };
+  return { kind: "model", id };
+}
+
 export async function watchEntries(
   rt: Runtime,
   input: WatchEntriesInput,
   listener: (entries: readonly ConversationEntry[]) => void,
   partialListener?: (partial: PartialAnswer | undefined) => void,
   blockListener?: (events: readonly BlockEvent[]) => void,
+  activityListener?: (activity: ConversationActivity | undefined) => void,
 ): Promise<EntryWatch> {
   const ref = validConversationRef(input.conversation, "entries");
   const after = input.after === undefined ? undefined : entryIdOf(input.after, "after");
@@ -152,12 +166,27 @@ export async function watchEntries(
       rt.reportExtension(error);
     }
   };
+  let lastActivity: string | undefined;
+  const deliverActivity = (live: LiveState | undefined): void => {
+    if (activityListener === undefined) return;
+    const activity = conversationActivityOf(live);
+    // A fast failed run can start and end between watch deliveries. Its terminal task still changes the idle frame.
+    const signature = JSON.stringify([activity ?? null, live?.runFailure?.taskId]);
+    if (signature === lastActivity) return;
+    lastActivity = signature;
+    try {
+      activityListener(activity);
+    } catch (error) {
+      rt.reportExtension(error);
+    }
+  };
   let lastPartial: PartialAnswer | undefined;
   let partialSent = false;
   let firstDocs = true;
   const deliverPartial = (docs: Readonly<Record<string, unknown>>): void => {
     // Durable wrote this document with LiveDoc's type; the view carries documents by their kind only.
     const live = docs[LiveDoc.definition.kind] as LiveState | undefined;
+    deliverActivity(live);
     if (blocks !== undefined) {
       const events = firstDocs ? blocks.initial(outputSnapshotOf(live)) : blocks.update(outputSnapshotOf(live));
       firstDocs = false;

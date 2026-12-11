@@ -23,7 +23,7 @@ after(async () => {
 });
 
 const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"].map((name) => `${name}`);
-const table = { type: "table", columns, rows: [columns.map((_, index) => `cell ${index + 1}`)] };
+const table = { type: "table", columns, rows: [columns.map((_, index) => index === 0 ? '[PR](https://example.org/pr/1) https://example.org/bare `file.ts` **fixed** <img src=x onerror="window.__injected=1"> [unsafe](javascript:alert%281%29)' : `cell ${index + 1}`)] };
 const sequence = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix the build" }, { from: "executor", to: "person", label: "ready" }] };
 const chart = {
   type: "chart",
@@ -71,7 +71,7 @@ const viewports: readonly { viewport: Viewport; name: string }[] = [
 ];
 
 for (const { viewport, name } of viewports) {
-  test(`${viewport.width} wide: a Report draws its sequence, table, chart and Mermaid, and the table says it scrolls`, async () => {
+  test(`${viewport.width} wide: a Report draws its structured pictures and compact table rows`, async () => {
     const server = await startConsole({
       tickets: [{ ticketId: "T1", title: "Draw the report", status: "working", updatedAt: AT }],
       entries: {
@@ -194,6 +194,11 @@ for (const { viewport, name } of viewports) {
         }), [], "the viewer's copy renames every id instead of duplicating the card's");
         await shot(page, `mermaid-viewer-${name}`);
         const fittedPercent = await percent();
+        await viewer.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", { key: "+", code: "Digit1", bubbles: true, cancelable: true })));
+        await page.waitForFunction(() => document.querySelector(".diagram-zoom-scale")?.textContent === "100%");
+        assert.equal(await percent(), 100, "Digit1 shows actual size even when its unshifted character is +");
+        await viewer.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", { key: "à", code: "Digit0", bubbles: true, cancelable: true })));
+        await page.waitForFunction((expected) => Number.parseInt(document.querySelector(".diagram-zoom-scale")?.textContent ?? "0", 10) === expected, fittedPercent);
         await page.keyboard.press("Equal");
         assert.ok((await percent()) > fittedPercent, "+ zooms the viewer");
         const beforeArrow = await page.locator(".diagram-zoom-art").boundingBox();
@@ -263,6 +268,10 @@ for (const { viewport, name } of viewports) {
 
         const table = `${TICKET} .report-picture[data-picture="table"]`;
         await page.waitForSelector(`${table} .tablewrap table`);
+        assert.deepEqual(await page.locator(`${table} a`).evaluateAll((links) => links.map((link) => link.getAttribute("href"))), ["https://example.org/pr/1", "https://example.org/bare"]);
+        assert.equal(await page.locator(`${table} img, ${table} script`).count(), 0);
+        assert.equal(await page.locator(`${table} code`).first().textContent(), "file.ts");
+        assert.equal(await page.locator(`${table} strong`).first().textContent(), "fixed");
         const measured = await page.evaluate((selector) => {
           const wrap = document.querySelector(`${selector} .tablewrap`);
           const picture = document.querySelector(selector);
@@ -273,10 +282,10 @@ for (const { viewport, name } of viewports) {
             hint: picture?.querySelector(".table-hint")?.textContent ?? "",
           };
         }, table);
-        assert.equal(measured.overflow, "auto");
         if (viewport.width === PHONE.width) {
-          assert.ok(measured.scroll > measured.client, `the table overflows at ${viewport.width} (${measured.scroll} > ${measured.client})`);
-          assert.match(measured.hint, /옆으로 넘겨 보기/);
+          assert.equal(measured.overflow, "visible");
+          assert.ok(measured.scroll <= measured.client + 1, "the compact cards do not scroll sideways");
+          assert.equal(await page.locator(`${table} .table-cell-label`).first().isVisible(), true);
         }
         await page.locator(table).scrollIntoViewIfNeeded();
         await shot(page, `table-${name}`);
@@ -309,6 +318,8 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
   try {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
     try {
+      const markdownReads: string[] = [];
+      page.on("request", (request) => { if (request.url().includes("/file?path=notes.md")) markdownReads.push(request.url()); });
       // The reports arrive after the shell is up: their file reads are expected to log the refusals the assertions are
       // about, and the shell's own load must stay error-free.
       server.push("T1", [
@@ -334,13 +345,32 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
       const image = await page.waitForSelector(`${TICKET} .row.report[data-row-key="f3"] .file-image`);
       assert.match(await image.evaluate((element) => (element as HTMLImageElement).src), /^data:image\/png;base64,iVBOR/);
 
-      await page.waitForSelector(`${TICKET} .row.report[data-row-key="f4"] .file-markdown li`);
-      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f4"]`)) ?? "", /Notes/);
-      assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f4"]`)) ?? "", /one/);
+      const documentCard = page.locator(`${TICKET} .row.report[data-row-key="f4"] .document-card`);
+      await documentCard.waitFor();
+      assert.equal(await page.locator(`${TICKET} .file-markdown`).count(), 0, "the Markdown body is not embedded in its Report");
+      assert.equal(await documentCard.locator("a").getAttribute("href"), "#/document/T1/notes.md");
+      assert.equal(markdownReads.length, 0, "a Markdown card does not fetch the document before it is opened");
 
       await page.waitForSelector(`${TICKET} .row.report[data-row-key="f5"] .file-missing`);
       assert.match((await page.textContent(`${TICKET} .row.report[data-row-key="f5"]`)) ?? "", /no file missing\.html/);
       await shot(page, "report-file");
+      await documentCard.locator("a").click();
+      await page.waitForSelector(".document-page .document-content li");
+      assert.match((await page.textContent(".document-page")) ?? "", /Notes/);
+      assert.match((await page.textContent(".document-page")) ?? "", /one/);
+      assert.equal(await page.locator('.body-tabs [role="tab"]').count() >= 2, true, "the document opens beside the existing Ticket tab");
+      await shot(page, "report-markdown-document");
+      await page.reload();
+      await page.waitForSelector(".document-page .document-content li");
+      assert.match(page.url(), /#\/document\/T1\/notes.md$/);
+      assert.equal(markdownReads.length, 2, "opening and reloading each read the document once");
+      await page.goto(`${server.url}#/document/T1/report.html`);
+      await page.waitForSelector('.document-page [role="alert"]');
+      assert.match((await page.textContent(".document-page")) ?? "", /Markdown 문서가 아닙니다/);
+      assert.equal(await page.locator(".document-page iframe").count(), 0);
+      await page.goto(`${server.url}#/document/T1/missing.md`);
+      await page.waitForSelector('.document-page [role="alert"]');
+      assert.match((await page.textContent(".document-page")) ?? "", /no file missing\.md/);
     } finally {
       await context.close();
     }
@@ -484,7 +514,7 @@ test("a wide table that is still being written says it scrolls", async () => {
   }
 });
 
-test("the table hint follows the window after the table is drawn", async () => {
+test("a Report table follows its container width without changing the window",  async () => {
   const server = await startConsole({
     tickets: [{ ticketId: "T3", title: "Wide table", status: "working", updatedAt: AT }],
     entries: {
@@ -505,13 +535,39 @@ test("the table hint follows the window after the table is drawn", async () => {
     try {
       const wrap = `${view} .report-picture[data-picture="table"] .tablewrap`;
       await page.waitForSelector(`${wrap} table`);
-      await page.waitForFunction((selector) => {
-        const element = document.querySelector(selector);
-        return element !== null && element.scrollWidth <= element.clientWidth + 1;
-      }, wrap);
-      assert.equal(await page.locator(`${view} .table-hint`).count(), 0, "a table that fits has no hint");
-      await page.setViewportSize(PHONE);
-      await page.waitForSelector(`${view} .report-picture[data-picture="table"] .table-hint`);
+      const picture = page.locator(`${view} .picture-table`);
+      for (const width of [760, 400, 760]) {
+        await picture.evaluate((element, width) => { (element as HTMLElement).style.width = `${width}px`; }, width);
+        await page.waitForFunction(({ selector, narrow }) => {
+          const row = document.querySelector(`${selector} tbody tr`);
+          return row !== null && getComputedStyle(row).display === (narrow ? "grid" : "table-row");
+        }, { selector: wrap, narrow: width < 560 });
+        assert.equal(await picture.locator(".table-cell-label").first().isVisible(), width < 560);
+        assert.equal(await picture.locator("thead").evaluate((element) => getComputedStyle(element).position), width < 560 ? "absolute" : "static");
+      }
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+// A `push` while nothing follows the conversation used to be a silent no-op, so a page that had drawn its history and not
+// yet opened its stream lost the row it should have shown. That is the shape of the CI hang on "390 wide, dark": a
+// Report card that never appeared, then ten seconds of waiting for it.
+test("an entry pushed before the page opened its follow still arrives", async () => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Listen late", status: "working", updatedAt: AT }],
+    entries: { T1: [{ id: "before", at: AT - 1, kind: "user", text: "show the report" }] },
+  });
+  try {
+    assert.equal(server.follows.length, 0, "no page is listening yet");
+    server.push("T1", [{ id: "late", at: AT, kind: "assistant", text: "written before the page listened" }]);
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONE, { colorScheme: "dark" });
+    try {
+      await page.waitForSelector(`${TICKET} [data-row-key="late"]`);
+      assert.match((await page.textContent(`${TICKET} [data-row-key="late"]`)) ?? "", /written before the page listened/);
     } finally {
       await context.close();
     }

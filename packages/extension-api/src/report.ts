@@ -48,10 +48,9 @@ export type ReportPicture =
       readonly actors: readonly string[];
       readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[];
     }
-  // Boxes in columns, drawn as a structure diagram.
-  | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
-  // Columns and rows of text; a wide table keeps its rows and scrolls.
-  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  // A graph: nodes and the edges between them, drawn as boxes joined by labelled arrows. `group` names the container a
+  // node belongs to, so several boxes that are one part of the system read as one.
+  | { readonly type: "structure"; readonly nodes: readonly ReportGraphNode[]; readonly edges: readonly ReportGraphEdge[] }
   // Bar and line: one value per category. Scatter: x and y pairs. Always with a table view of the values.
   | (ReportChartLabels & {
       readonly type: "chart";
@@ -65,15 +64,67 @@ export type ReportPicture =
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
 
-// One next choice: what it is, what it is expected to do, and whether the Executor recommends it. Display only: a
-// person answers through the Report's question, never by pressing this card.
-export interface ReportOption {
+/** One node of a structure graph. `id` is what its edges name; `label` is what a person reads. */
+export interface ReportGraphNode {
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string;
+}
+
+/** One arrow of a structure graph: what it leaves, what it reaches, and what passes between them. */
+export interface ReportGraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly label?: string;
+}
+
+/** A structure drawn before graphs existed: boxes in columns, with no edges between them. Read-only history. */
+export interface StoredReportStructureColumns {
+  readonly type: "structure";
+  readonly columns: readonly (readonly string[])[];
+}
+
+/** Read-only history format. New Reports use ReportPicture; tables belong in Markdown prose, not a picture. */
+export type StoredReportPicture =
+  | ReportPicture
+  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
+  | StoredReportStructureColumns;
+
+/** One verification command and the lines it printed. */
+export interface ReportCommand {
+  readonly command: string;
+  readonly output: readonly string[];
+}
+
+/** One next choice as a new Report writes it: what it is, what it is expected to do, and whether it is recommended. */
+export interface ReportChoice {
   readonly key: string;
   readonly label: string;
   readonly result: string;
   readonly recommended?: boolean;
+}
+
+// One next choice: what it is, what it is expected to do, and whether the Executor recommends it. Display only: a
+// person answers through the Report's question, never by pressing this card.
+export interface ReportOption extends ReportChoice {
   readonly preview?: ReportPicture;
 }
+
+/**
+ * One block of a new Report's body. A body is blocks in the order they should be read, so prose and the picture that
+ * explains it sit next to each other, and a Report may show as many pictures as its evidence needs.
+ */
+export type ReportBlock =
+  // Prose, as Markdown: the explanation, an ordinary table, a link.
+  | { readonly kind: "markdown"; readonly text: string }
+  // One structured picture. Any number of blocks may be pictures.
+  | { readonly kind: "picture"; readonly picture: ReportPicture }
+  // The files a code Report changed, drawn with its paths and change lines.
+  | { readonly kind: "changed"; readonly lines: readonly string[]; readonly files: readonly string[] }
+  // Commands run and what they printed.
+  | { readonly kind: "commands"; readonly items: readonly ReportCommand[] }
+  // Display-only follow-up choices; a decision a person must make goes through `interview`.
+  | { readonly kind: "next"; readonly question: string; readonly options: readonly ReportChoice[] };
 
 export interface ReportNext {
   readonly question: string;
@@ -89,7 +140,7 @@ export interface ReportParts {
   readonly how?: string;
   readonly changed?: { readonly lines: readonly string[]; readonly files: readonly string[] };
   readonly picture?: ReportPicture;
-  readonly commands?: readonly { readonly command: string; readonly output: readonly string[] }[];
+  readonly commands?: readonly ReportCommand[];
   readonly next?: ReportNext;
   readonly differences?: string;
 }
@@ -128,10 +179,15 @@ export interface Report {
   // On `ready`: what the Executor Session checked (commands run, results). The core stores it and never judges it.
   readonly evidence?: string;
   /**
-   * The structured parts, lowered by the core into the Report's A2UI surface. Send this, not `picture`, when the
-   * evidence has a shape. A Report may carry one picture, in `parts.picture` or `picture`.
+   * The structured parts: the older form, which fixes the section order and allows one picture. A Report sends `body`
+   * or `parts`, never both.
    */
   readonly parts?: ReportParts;
+  /**
+   * The Report's body, in the order a person reads it: prose and pictures interleaved, and as many pictures as the
+   * evidence needs. This is the form new Reports use.
+   */
+  readonly body?: readonly ReportBlock[];
   // Evidence the console draws beside the summary. The messenger relay carries `text` alone. Kept as an older
   // Executor's way to carry one picture; new Executors put it in `parts.picture`.
   readonly picture?: ReportPicture;

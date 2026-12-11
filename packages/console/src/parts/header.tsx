@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
-import { entriesOfView, titleOf } from "../state/actions/index.ts";
-import { buildRows } from "../state/rows.ts";
+import { titleOf } from "../state/actions/index.ts";
 import { connectionWords, healthSummary } from "../state/status.ts";
 import { MAIN, sameView, viewKey } from "../state/store.ts";
 import { updateChip } from "../state/update.ts";
@@ -206,7 +205,7 @@ export function Connection() {
 export function StopMain({ withMain = false }: { readonly withMain?: boolean }) {
   const { state, actions } = useStore("view", ["conversation", viewKey(MAIN)]);
   const [stopping, setStopping] = useState(false);
-  const visible = (withMain || sameView(state.view, MAIN)) && buildRows(entriesOfView(state, MAIN)).working;
+  const visible = (withMain || sameView(state.view, MAIN)) && state.conversations.get(viewKey(MAIN))?.working?.id !== undefined;
   return (
     <button
       type="button"

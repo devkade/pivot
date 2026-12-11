@@ -42,6 +42,7 @@ function summaryOf(view: TicketView): TicketSummary {
     displayId: view.displayId,
     title: view.title,
     ...(view.model === undefined ? {} : { model: view.model }),
+    ...(view.thinkingLevel === undefined ? {} : { thinkingLevel: view.thinkingLevel }),
     status: view.status,
     stage: view.stage,
     startThread: view.startThread,

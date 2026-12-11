@@ -1,6 +1,7 @@
 #!/bin/sh
 # Static checks only: typecheck, lint and the whole-tree cheap checks (check:static). They hold for a failing-test-first
-# commit, so that commit needs no --no-verify. The tests the change reaches run at push (.githooks/pre-push).
+# commit, so that commit needs no --no-verify. The tests the branch reaches run in CI on the pull request
+# (.github/workflows/check.yml), not at push.
 # A commit that the last passing check:changed in this worktree already checked, byte for byte, skips it
 # (scripts/checked-tree.ts).
 node scripts/checked-tree.ts --fresh && exit 0

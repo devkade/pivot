@@ -3,7 +3,8 @@ import { useEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
-import { askingReportSeq, sameReport } from "../state/inbox.ts";
+import { askingReportSeq, isResult, sameReport } from "../state/inbox.ts";
+import { WorkingIndicator } from "./working.tsx";
 import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
@@ -45,8 +46,13 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const report = entry?.report;
   const handled = state.inbox.marks[view.ticketId]?.handled;
   const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
-  const asking = entry !== undefined && (ticket?.questions ?? []).some((question) => askingReportSeq([entry], view.ticketId, question.id) === view.seq);
-  const row = entry === undefined ? undefined : buildRows([entry]).rows[0];
+  const questions = (ticket?.questions ?? []).filter((question) => (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], view.ticketId, question.id))) === view.seq);
+  const asking = questions.length > 0;
+  // Question links keep their answer document, but an interim Report's body belongs only in Main.
+  const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
+    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages,
+      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "중간 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
+    : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>
     : report === undefined ? null
@@ -70,6 +76,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
           {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>
           )}
+          <WorkingIndicator view={view} />
         </article>
       </div>
       <div className="report-foot docfoot center-composer flex-none bg-paper"><Composer view={view} /></div>

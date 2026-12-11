@@ -69,7 +69,15 @@ export function duration(ms: number): string {
 /** Listens on the slot's port, or answers undefined when another process holds it. */
 function tryHold(port: number, holder: Holder): Promise<Server | undefined> {
   return new Promise((done, fail) => {
-    const server = createServer((socket) => socket.end(JSON.stringify(holder)));
+    // A waiter that resets its connection while this answer socket serves it makes Node emit an 'error' event on that
+    // socket, and an 'error' with no listener ends this process: the run under the slot stops mid-way and the port frees
+    // while its command is still going (measured: a reset client crashed the slot in 10 of 10 probe runs, and none of 6
+    // with this listener; a release check died this way on 2026-12-11). The connection is the only thing lost, so it is
+    // destroyed and the slot stays held.
+    const server = createServer((socket) => {
+      socket.on("error", () => socket.destroy());
+      socket.end(JSON.stringify(holder));
+    });
     server.once("error", (error: NodeJS.ErrnoException) => (error.code === "EADDRINUSE" ? done(undefined) : fail(error)));
     server.listen({ host: HOST, port, exclusive: true }, () => done(server));
   });

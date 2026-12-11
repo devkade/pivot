@@ -1,5 +1,6 @@
 import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, AgentState, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
@@ -27,13 +28,20 @@ function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile
   });
 }
 
+// The level this Ticket's Executor runs at: the level the person asked for on this Ticket, else the Executor's own setting
+// (`executors.builtin.thinking`), else the level the settings file gives every Executor (`models.executor.thinkingLevel`),
+// else the shared one Main runs at.
+function thinkingLevelOf(runtime: Runtime, profile: ExecutorAgentProfile, input: TicketInput): ModelThinkingLevel {
+  return input.thinkingLevel ?? profile.thinkingLevel ?? runtime.options.executorThinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
+}
+
 // What differs from Main's agent. Durable made the conversation a copy of it (it is owned by a Ticket task on Main), so the
 // model and the thinking level are written only when they are not the ones Main has; the extensions, the prompt, the
 // directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
 // reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
 // Main alone, so the copy is cleared.
-function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start, main: AgentState): AgentChange {
-  const thinkingLevel = profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
+function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, input: TicketInput, start: Start, main: AgentState): AgentChange {
+  const thinkingLevel = thinkingLevelOf(runtime, profile, input);
   return {
     ...(main.model?.provider === model.provider && main.model.modelId === model.modelId ? {} : { model }),
     ...(main.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
@@ -106,7 +114,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
             const main = await tx.doc(AgentDoc, runtime.root.id);
-            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
+            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, input, place?.start ?? { cwd: profile.workDir }, main));
           }
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();

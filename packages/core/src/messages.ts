@@ -40,6 +40,14 @@ export function answerLine(threadKey: string, hasChannel: boolean): string {
   return hasChannel ? `answer: in thread ${threadKey} (${card("reply-channel")})` : `answer: ${card("plain-answer")}`;
 }
 
+// What the Thread of a person's `/clear` is told (clear.ts): the command never reaches Main, so no run would answer it. A
+// queued one says when the reset lands, so the person knows the message behind it is still answered.
+export function clearedText(result: "cleared" | "queued"): string {
+  return result === "cleared"
+    ? "Main's session starts over now: earlier turns are no longer in its context. Tickets, Reports and this thread are unchanged."
+    : "Main is working now, so its session starts over at its next step. Anything waiting behind the reset is answered in the fresh context.";
+}
+
 // The steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts). It names the tools and
 // the count so the model sees which calls it repeated.
 export function loopSteerText(tools: readonly string[], rounds: number): string {

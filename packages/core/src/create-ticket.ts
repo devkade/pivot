@@ -11,6 +11,7 @@ import {
   TriggerDoc,
 } from "./docs.ts";
 import type { ChannelAPI } from "@pivot/extension-api";
+import { isThinkingLevel, THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { openingText } from "./messages.ts";
@@ -166,6 +167,13 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // Checked only for a Ticket that is created now: a repeat of an earlier call must still answer "already existed".
     const executor = rt.executors.choose(input.executor, "createTicket");
     const model = input.model;
+    const thinkingLevel = input.thinkingLevel;
+    if (thinkingLevel !== undefined) {
+      rt.executors.checkThinking(executor, "createTicket");
+      if (!isThinkingLevel(thinkingLevel)) {
+        throw new CoreError("invalid_input", `createTicket: thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}`);
+      }
+    }
     if (model !== undefined) {
       rt.executors.checkModel(executor, "createTicket");
       if (model === null || typeof model !== "object" || typeof model.provider !== "string" || model.provider === "" || typeof model.model !== "string" || model.model === "") {
@@ -222,6 +230,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           slug,
           executor,
           ...(model === undefined ? {} : { model: { provider: model.provider, modelId: model.model } }),
+          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
           ...(workspace === undefined ? {} : { workspace }),
           prev: null,
           lane: null,

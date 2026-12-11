@@ -12,9 +12,8 @@ import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
 import { ALL, createStore, initialState, type Store, viewKey, viewOfKey } from "../src/state/store.ts";
-import type { CompactionRequest, CompactionStatus, Entry, StreamingAnswer, StreamingEvent } from "../src/state/types.ts";
+import type { CompactionRequest, CompactionStatus, Entry, StreamingAnswer, StreamingEvent, View } from "../src/state/types.ts";
 
-type View = { kind: "main" } | { kind: "all" } | { kind: "jobs" } | { kind: "new" } | { kind: "ticket"; id: string } | { kind: "report"; ticketId: string; seq: number };
 const MAIN: View = { kind: "main" };
 const ticket = (id: string) => ({ kind: "ticket", id }) as const;
 
@@ -108,6 +107,185 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
   });
   return { store, actions, calls, timers, stored, topics, client, reloads, streams: FakeEventSource.streams };
 }
+
+function workingOf(state: Store["state"], view: View): { kind: string; name?: string } | undefined {
+  return state.conversations.get(viewKey(view))?.working;
+}
+
+test("working starts before send resolves, follows model/tools, ends only with the run, and reports failed sends", async () => {
+  let finish!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { finish = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const sent = actions.send(MAIN, "hello");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "sending");
+  finish({ status: 200, body: {} });
+  await sent;
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting");
+  const stream = FakeEventSource.streams.open[0]!;
+  const activity = (value: unknown) => stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: value }) });
+  activity(null);
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting", "an initial idle snapshot cannot cancel the queued send");
+  activity({ kind: "model", id: "run-1" });
+  assert.equal(workingOf(store.state, MAIN)?.kind, "model");
+  stream.push([{ id: "1", at: 1, kind: "tool_call", tool: "bash" }]);
+  activity({ kind: "tool", id: "tool-1", name: "bash" });
+  assert.equal(workingOf(store.state, MAIN)?.name, "bash");
+  stream.pushBlock({ type: "generation.end", conversation: "main", gen: "g", entryIds: [] });
+  assert.equal(workingOf(store.state, MAIN)?.kind, "tool", "generation end is not run end");
+  activity(null);
+  assert.equal(workingOf(store.state, MAIN), undefined);
+  activity({ kind: "model", id: "run-2" });
+  stream.onerror?.();
+  assert.equal(workingOf(store.state, MAIN)?.kind, "disconnected", "a broken stream must not claim live model work");
+  release();
+  const failed = harness((call) => call.path === "/api/say" ? { status: 503, body: { message: "offline" } } : undefined);
+  await failed.actions.send(MAIN, "hello");
+  assert.equal(workingOf(failed.store.state, MAIN)?.kind, "error");
+  assert.equal(workingOf(failed.store.state, MAIN)?.name, "offline");
+});
+
+test("a coalesced fast run or committed answer clears queued feedback, and a released follow clears stale activity", async () => {
+  const { store, actions } = harness();
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const stream = FakeEventSource.streams.open[0]!;
+  const idle = () => stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  idle();
+  await actions.send(MAIN, "fast failure");
+  idle();
+  assert.equal(workingOf(store.state, MAIN), undefined, "only the opening idle snapshot is ignored");
+  await actions.send(MAIN, "fast answer");
+  stream.push([{ id: "2", at: 2, kind: "assistant", text: "done" }]);
+  assert.equal(workingOf(store.state, MAIN), undefined, "an answer clears optimism even if busy was coalesced away");
+  stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "tool", id: "tool-1", name: "bash" } }) });
+  release();
+  await setImmediate();
+  assert.equal(workingOf(store.state, MAIN), undefined, "a closed follow must not leave a live badge");
+});
+
+// #470: opening idle cannot settle a delivery whose POST is still unresolved.
+for (const status of [200, 503]) {
+  test(`opening idle preserves an unresolved send and its later ${status === 200 ? "acknowledgement" : "delivery error"}`, async () => {
+    let acknowledge!: (answer: Answer) => void;
+    const { store, actions, timers } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { acknowledge = resolve; }) : undefined);
+    const release = actions.watch(MAIN);
+    await setImmediate();
+    FakeEventSource.streams.open[0]!.onerror?.();
+    const view = ticket("T1");
+    store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+    actions.toggleTarget(view);
+    const sent = actions.send(view, "follow up");
+    const sending = store.state.conversations.get("main")?.working;
+    try {
+      timers.shift()!();
+      await setImmediate();
+      const idle = () => FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+      idle();
+      assert.equal(workingOf(store.state, MAIN)?.kind, "sending", "opening idle must not erase an unresolved delivery");
+      assert.equal(store.state.conversations.get("main")?.working, sending);
+      assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN);
+      acknowledge({ status, body: { message: "offline" } });
+      assert.equal(await sent, status === 200);
+      assert.equal(workingOf(store.state, MAIN)?.kind, status === 200 ? "waiting" : "error");
+      if (status === 503) assert.equal(workingOf(store.state, MAIN)?.name, "offline");
+      idle();
+      assert.equal(workingOf(store.state, MAIN)?.kind, status === 200 ? undefined : "error");
+      assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, status === 200 ? undefined : MAIN);
+    } finally {
+      acknowledge({ status: 200, body: {} });
+      await sent;
+      release();
+    }
+  });
+}
+
+test("non-opening idle still clears a fast terminal run while delivery is unresolved", async () => {
+  let acknowledge!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { acknowledge = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const idle = () => FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  idle();
+  const sent = actions.send(MAIN, "fast failure");
+  try {
+    idle();
+    assert.equal(workingOf(store.state, MAIN), undefined, "non-opening idle retains the fast-terminal-run policy");
+    acknowledge({ status: 200, body: {} });
+    await sent;
+    assert.equal(workingOf(store.state, MAIN), undefined, "late acceptance must not revive terminal feedback");
+  } finally {
+    acknowledge({ status: 200, body: {} });
+    await sent;
+    release();
+  }
+});
+
+test("reconnect idle clears a send acknowledged while history was reopening, and expires its origin feedback", async () => {
+  let holdHistory = false;
+  let history!: (answer: Answer) => void;
+  let acknowledge!: (answer: Answer) => void;
+  const { store, actions, timers } = harness((call) => {
+    if (call.path === "/api/say") return new Promise<Answer>((resolve) => { acknowledge = resolve; });
+    if (holdHistory && call.path.startsWith("/api/history")) return new Promise<Answer>((resolve) => { history = resolve; });
+    return undefined;
+  });
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onerror?.();
+  const view = ticket("T1");
+  store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+  actions.toggleTarget(view);
+  const sent = actions.send(view, "follow up");
+  holdHistory = true;
+  timers.shift()!();
+  acknowledge({ status: 200, body: {} });
+  await sent;
+  history({ status: 200, body: { items: [] } });
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  assert.equal(workingOf(store.state, MAIN), undefined);
+  assert.equal(store.state.conversations.get(viewKey(view))?.sentTo, undefined);
+  release();
+});
+
+test("sending during a live tool preserves its status and stop eligibility until the run ends", async () => {
+  const { store, actions } = harness();
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "tool", id: "tool-1", name: "bash" } }) });
+  const sent = actions.send(MAIN, "follow-up");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "tool");
+  await sent;
+  assert.equal(store.state.conversations.get("main")?.working?.id, "tool-1");
+  release();
+});
+
+test("a late failed POST cannot overwrite a newer run or a concurrent send", async () => {
+  let fail!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { fail = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const sent = actions.send(MAIN, "first");
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "model", id: "run-1" } }) });
+  fail({ status: 503, body: { message: "lost reply" } });
+  assert.equal(await sent, false);
+  assert.equal(workingOf(store.state, MAIN)?.kind, "model");
+  assert.equal(store.state.errors.get("main"), "lost reply");
+  release();
+});
+
+test("Ticket to Main sends retain their destination for feedback in the originating view", async () => {
+  const { store, actions } = harness();
+  const view = ticket("T1");
+  store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+  actions.toggleTarget(view);
+  await actions.send(view, "ask Main");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting");
+  assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN);
+  actions.toggleTarget(view);
+  assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN, "flipping the chip does not move existing feedback");
+});
 
 test("composer answers one selected question, preserves retry identity, and cancel permits a normal message", async () => {
   let fail = true;
@@ -1021,20 +1199,25 @@ test("read ordinary progress tabs replace each other across Tickets, but results
     { id: "a", at: 1, kind: "report", text: "heartbeat", report: { ticketId: "A", seq: 1, state: "progress", text: "heartbeat" } },
     { id: "b", at: 2, kind: "report", text: "news note", report: { ticketId: "B", seq: 1, state: "progress", text: "news note" } },
     { id: "c", at: 3, kind: "report", text: "next heartbeat", report: { ticketId: "B", seq: 2, state: "progress", text: "next heartbeat" } },
-    ...["ready", "failed", "blocked"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
+    ...["ready", "failed", "blocked", "idle"].map((state, index): Entry => ({ id: state, at: index + 4, kind: "report", text: state, report: { ticketId: state, seq: 1, state, text: state } })),
     { id: "question", at: 7, kind: "report", text: "question", report: { ticketId: "question", seq: 1, state: "progress", text: "question", interview: { messages: [] } } },
     { id: "legacy-question", at: 8, kind: "report", text: "progress\nquestion q1 (blocking): which?", report: { ticketId: "legacy-question", seq: 1, state: "progress", text: "progress" } },
   ];
   store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
   const view = (ticketId: string, seq = 1) => ({ kind: "report" as const, ticketId, seq });
-  const protectedIds = ["ready", "failed", "blocked", "question", "legacy-question", "unknown"];
+  const protectedIds = ["ready", "failed", "question", "legacy-question", "unknown"];
   for (const id of protectedIds) {
+    actions.open(view(id));
+    actions.reportRead(view(id));
+  }
+  for (const id of ["blocked", "idle"]) {
     actions.open(view(id));
     actions.reportRead(view(id));
   }
   actions.open(view("A"));
   actions.reportRead(view("A"));
   actions.open(view("B"));
+  for (const id of ["blocked", "idle"]) assert.equal(store.state.tabs.some((tab) => viewKey(tab) === `report:${id}:1`), false, `${id} without an open question retires too`);
   assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:A:1"), false, "a read progress tab closes when another Ticket's progress opens");
   actions.open(view("B", 2));
   assert.equal(store.state.tabs.some((tab) => viewKey(tab) === "report:B:1"), true, "an unread progress document is not silently discarded");
@@ -1057,7 +1240,7 @@ test("moving to Main retires read progress tabs through direct, centre-tab and c
     ];
     store.state.conversations.set("main", { entries: new Map(reports.map((entry) => [entry.id, entry])), oldest: undefined, exhausted: true, loaded: true, error: undefined });
     const view = (ticketId: string) => ({ kind: "report" as const, ticketId, seq: 1 });
-    const preserved = ["unread", "ready", "failed", "blocked", "question", "legacy", "not-loaded"];
+    const preserved = ["unread", "ready", "failed", "question", "legacy", "not-loaded"];
     actions.open(ticket("work"));
     for (const id of preserved) {
       actions.open(view(id));
@@ -1124,11 +1307,11 @@ test("pinned tabs survive progress replacement, Main navigation, confirmation an
   assert.equal(savedChoices({ getItem: (key) => stored.get(key) ?? null }).tabs?.some((tab) => tab.kind === "main"), false);
 });
 
-test("a progress note never supplies an Inbox Report reference", () => {
+test("an interim Report reference remains available for Main navigation, independently of Inbox visibility", () => {
   const state = { ...initialState(), tickets: [{ ticketId: "T1", title: "work", status: "working", updatedAt: 600,
     latestReport: { state: "progress", text: "substantive note", receivedAt: 600, seq: 8 },
   }] };
-  assert.equal(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 8 }), undefined);
+  assert.deepEqual(reportRefOf(state, { kind: "report", ticketId: "T1", seq: 8 }), { seq: 8, receivedAt: 600 });
 });
 
 test("an Inbox report row opens the Report as its own document; Main shows its card on request and the read mark follows the draw", async () => {
@@ -1335,7 +1518,7 @@ test("a send names where it went, even when the target chip was flipped while th
   }
 });
 
-test("the status line says what a send, a stop and a level change did, says nothing for a refused send, and clears when another view opens", async () => {
+test("the status line says what a send, a stop and a level change did, announces a refused send, and clears when another view opens", async () => {
   const { actions, store } = harness((call) => (call.path === "/api/say" && (call.body as { text: string }).text === "refused" ? { status: 409, body: { error: "busy" } } : undefined));
   const said: string[] = [];
   store.on("status", () => said.push(store.state.status));
@@ -1348,10 +1531,10 @@ test("the status line says what a send, a stop and a level change did, says noth
   await actions.applyAgentChange(ticket("T1"), { thinkingLevel: "high" });
   // The object the model picker passes (composer.js), not a string.
   await actions.applyAgentChange(ticket("T1"), { model: { provider: "anthropic", model: "opus" } });
-  assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
+  assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "전송 실패: 요청 실패: 409", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
   actions.open(MAIN);
   assert.equal(store.state.status, "");
-  assert.equal(said.length, 6, "cleared once");
+  assert.equal(said.length, 7, "cleared once");
 });
 
 // ---- Main's model is the settings file's (#220) -------------------------------------------------------------------
@@ -2084,4 +2267,30 @@ test("/session whose size read fails says so instead of reading forever", async 
   await settle();
   const [line] = echoes(store, "main");
   assert.deepEqual(line?.kind === "session" && [line.tokens, line.sizeError], [undefined, "Pivot is not open"]);
+});
+
+test("/clear asks the host to start Main's session over: nothing is sent, and the answer says whether it landed or waits", async () => {
+  let answer: { result: "cleared" | "queued" } = { result: "cleared" };
+  const { actions, store, calls, stored } = harness((call) => (call.path === "/api/clear" ? { status: 200, body: answer } : undefined));
+  actions.setDraft(MAIN, "/clear");
+  assert.equal(await actions.send(MAIN, "/clear"), true);
+  await settle();
+  assert.deepEqual(posted(calls), ["/api/clear"], "the command reaches the host, never Main as a message");
+  assert.deepEqual(calls.find((call) => call.path === "/api/clear")?.body, { requestId: "m-1" });
+  assert.equal(stored.size, 0, "the draft empties as a sent one does");
+  assert.equal(store.state.status, "세션을 초기화했습니다");
+
+  answer = { result: "queued" };
+  await actions.send(MAIN, "/clear");
+  await settle();
+  assert.equal(store.state.status, "Main이 작업 중이라 다음 단계에서 세션을 초기화합니다", "a queued clear says when it lands");
+});
+
+test("/clear is Main's only: in a Ticket's composer it says so and asks the host for nothing", async () => {
+  const { actions, store, calls } = harness();
+  await actions.send(ticket("T1"), "/clear");
+  await settle();
+  assert.deepEqual(posted(calls), [], "no request, and nothing sent to the Executor");
+  assert.match(store.state.errors.get("ticket:T1") ?? "", /\/clear는 Main 보기에서만/);
+  assert.equal(store.state.status, "", "no confirmation for something that did not happen");
 });

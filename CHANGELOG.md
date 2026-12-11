@@ -5,7 +5,30 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- Console letter and digit shortcuts now accept their physical key with Korean input selected, while still accepting the Latin letter on layouts such as Dvorak. Editing scopes, composition and modifier guards are unchanged; help keeps Latin labels (`layout-shortcuts.test.ts`, `shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
+
 ### Added
+
+- Main's replies and relays, and every word an Executor sends through a Report, are written in the language the person wrote in. Main's language rule now names the relays it covers (a report's result, a note, a progress line, a question) and the Executor's prompt gains the same rule for a Report's text, its questions and its progress notes. Code, identifiers, commands, paths and quoted text stay as they are (`prompt-files.test.ts`).
+
+- A person can start Main's session over with `/clear` in Main's composer (or a Thread, or `POST /api/clear`), instead of
+  compaction summaries of summaries piling up. The next request carries the system prompt and the ticket-state snapshot
+  and nothing else; Tickets, Reports, Threads, the Inbox, open questions and the whole transcript stay, and the console
+  draws a `세션 초기화` divider where the session started over. A message already waiting in Main's queue lands after the
+  reset and is answered there, and a run in flight is never cut mid-request: the reset is placed at that run's next
+  boundary, which leaves the answer it was writing unfinished. Only a person can do it (`packages/core/test/clear.test.ts`, `packages/host/test/server-request.test.ts`,
+  `packages/host/test/server-http.test.ts`, `commands.test.ts`, `state.test.ts`, `render.test.ts`, `slash.e2e.test.ts`).
+- A new Report carries an ordered `body`: Markdown prose, pictures, changes, commands and display-only choices in the order the Executor wrote them, with as many pictures as the claims need. The fixed section order and the one-picture limit now belong to the older `parts` form, which still renders, and stored Reports read unchanged without a migration. A `structure` picture is a graph of `nodes` and labelled `edges` that the console lays out as boxes joined by arrows, readable at phone width; the old columns-only form is refused for new Reports and still renders in stored ones (`report-body.test.ts`, `report-picture.test.ts`, `report-templates.test.ts`, console `picture.test.ts` and `report-surface.test.ts`). The `report-templates` skill now teaches graph versus sequence, interleaving prose with pictures, Markdown tables and no option previews.
+- A push no longer runs the unit tests the branch reaches. The pre-push hook runs the static checks and nothing else, in no slot, and those tests run in GitHub CI on the pull request's exact head (two unit shards, four e2e shards, over the same `scripts/affected.ts` selection the local run made), which is what a pull request's green result now means. A session's push used to wait in the machine's one test slot for a selection CI runs on its own machines. The full `pnpm run check` on `dev` and the release SIGKILL set are unchanged (`pre-push.test.ts`).
+- A push no longer runs the unit tests the branch reaches. The pre-push hook runs the static checks and nothing else, in no slot, and those tests run in GitHub CI on the pull request's head merged with its base (two unit shards, four e2e shards, over the same `scripts/affected.ts` selection the local run made), which is what a pull request's green result now means. A session's push used to wait in the machine's one test slot for a selection CI runs on its own machines. The full `pnpm run check` on `dev` and the release SIGKILL set are unchanged (`pre-push.test.ts`).
+
+- Final Reports now have code, research, prototype, plan and ops templates in a bundled `report-templates` skill, discovered through the default skills entry and read only before the final Report. Each maps a short conclusion to design, changes, verification and remaining work; ordinary tables use short Markdown cells without consuming the picture slot, numeric comparisons prefer charts, and diagrams use structured objects rather than inline Markdown documents (`prompt-files.test.ts`, core and agent-skills `report-templates.test.ts`; Ticket-folder discovery/read test and local console examples at desktop and phone widths). Options in questions, Interviews and follow-ups use labels, one-line results and recommendations without preview cards. This is guidance, not a runtime format restriction.
+
+- Reports write tables as Markdown in text or how; table pictures, including option previews, are refused with guidance. Markdown tables keep safe clickable links and legible cell widths with horizontal scrolling on narrow screens. Stored table pictures still render with safe links and narrow-screen row cards; chart data tables keep their existing view (`report-table-policy.test.ts`, `report-tables.e2e.test.ts`, `picture.test.ts`).
+- Markdown file pictures are compact document cards that open their own console document tab instead of embedding the attachment in the Report (`document.test.ts`, `report-picture.e2e.test.ts`).
+- Console conversations show immediate send feedback, a working spinner for model and tool activity, and an inline error if delivery fails. Session tabs and sidebar rows carry the same busy marker; reduced-motion uses a static ring (`state.test.ts`, `working.e2e.test.ts`, `entries.test.ts`).
 
 - Report guidance now asks Executors to mix short summaries with A2UI parts for design, file changes, verification and one supporting picture, rather than long Markdown tables. Follow-up previews are not extra body pictures (`prompt-files.test.ts`; local console fixture).
 
@@ -13,7 +36,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Press E outside text fields to confirm the focused Inbox result Report or the open result Report, using the same action and feedback as 확인함. Questions, handled Reports, composition and modified keys are ignored; the shortcut sheet lists E (`shortcuts.test.ts`, `report-shortcut.test.ts`, `inbox-handling.e2e.test.ts`).
 - Press E outside text fields to confirm the focused Inbox result Report or the open result Report, using the same action and feedback as 확인함. Questions, handled Reports, composition and Ctrl/Cmd/Alt combinations are ignored; the shortcut sheet lists E (`shortcuts.test.ts`, `report-shortcut.test.ts`, `inbox-handling.e2e.test.ts`).
 - Console centre tabs can be pinned from their pin control or the command palette. Pins stay first and survive reloads, including linked Main tabs; automatic progress cleanup and 확인함 preserve them. The close button explicitly closes a pin; Ctrl+W/Delete leave it open. Phone shows the same pin control (`state.test.ts`, `tab-pin.e2e.test.ts`).
-- A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`). Per-Ticket thinking-level choices remain follow-up work.
+- An Executor can have a thinking level of its own, and a person can request one for a single Ticket. `models.executor.thinkingLevel` replaces the shared `models.thinkingLevel` for every Executor's Tickets, is applied without a restart, and `check-config` prints the level each role runs at and refuses a value outside Pi's set. A file that names none behaves exactly as before. On a person's explicit request Main passes `thinkingLevel` to `create_ticket`; Pivot refuses an unknown level, or a level for an Executor that manages its own session, before opening a thread, keeps it on resume and retry, and shows it in Ticket detail, candidate cards, status output, the compaction snapshot and the console's active Ticket head (`ticket-thinking.test.ts`, `models-panel.test.ts`, `reload.test.ts`, `check-config.test.ts`, `ticket-stop.e2e.test.ts`).
+- A person can request a model for one Ticket. Main passes its provider and model id at creation; Pivot refuses unknown or unauthenticated choices before opening a thread and keeps an accepted choice on resume. Ticket detail, candidate cards, status output, compaction snapshots and the console's active Ticket head show the override. Creation and retry refuse an Executor that cannot apply the requested model. With no request, the configured Executor model is unchanged (`ticket-model.test.ts`).
 
 - Console: drag Inbox or Tickets into the lower sidebar to show both in resizable stacked panes, or back onto the top tab strip to merge. The sidebar layout menu offers the same actions by keyboard; mode, order and divider position survive reloads. Phone drawers remain tabbed (`left-layout.e2e.test.ts`, `state.test.ts`).
 - A Report's Interview draws its questions, every option with its predicted result and the recommendation mark.
@@ -36,15 +60,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A Report can carry an `interview`: up to eight questions, each free text or a choice of 2–5 options. The core opens
   every question as a Ticket attention item and lowers the questions into their own stored Interview surface
   (`interview-surface.test.ts`).
-- The console's Inbox groups every active question and the latest unhandled Report under its Ticket. Ordinary
-  progress without questions stays out of the Inbox. A fresh Report has an unread mark and its state; opening it
+- The console's Inbox groups every active question and the latest unhandled final Report under its Ticket.
+  Interim Report bodies stay in Main. A fresh Report has an unread mark and its state; opening it
   reads the exact accepted Report into its own document tab and marks it read only once it is drawn. The stored
   marks survive reloads, and a newer Report is fresh again. Ticket summaries and Main entries carry the Report's
   accept time and place in its Ticket's report count so a card is matched to the Report it names
   (`read-tickets.test.ts`, `entries.test.ts`, `inbox.test.ts`, `state.test.ts`, `inbox-reports.e2e.test.ts`).
 - The Inbox's handled Reports are kept under the folded **처리됨** band, without undo. Questions can be put away under
   **나중에** still unanswered. Marks live in the core (`pivot.inbox-marks`), not the browser, so the phone and desktop
-  read one list. Opening a non-result Report is quiet; handling a result or replying to Main tells Main and, while
+  read one list. Reading a Report is quiet; handling a result explicitly or replying to Main tells Main and, while
   its period is open, the Ticket's Executor. The upgrade marks Reports already waiting handled once as bulk
   (`inbox.test.ts`, `state.test.ts`, `server-http.test.ts`, `inbox-handling.e2e.test.ts`). The older folded
   **읽은 보고** list and `pivot.inbox.read` are gone.
@@ -223,6 +247,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- All interim Reports, including idle and blocked updates, now stay in Main and Ticket history instead of entering Inbox Report lists, unread counts or Report arrivals. Only ready, dropped and failed Reports appear there as Reports. Open question cards and answer documents remain available (`inbox.test.ts` in core and console; `inbox-reports.e2e.test.ts`, `report-answer.e2e.test.ts`).
 - The left sidebar's foot is one line: the logo, `Pivot`, the instance's name, then the theme and settings buttons at its
   right end, all on the same row, instead of a brand row above an icon row. The job icon it used to carry is gone with
   the job list's move to the right sidebar (`desktop.e2e.test.ts`; the phone's drawer keeps its second row for the
@@ -600,11 +625,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A check that holds the machine's slot no longer dies when a queued session's connection resets: the slot answers each waiter on a socket with its own error listener, so the run under it finishes with its own result instead of stopping with no summary (`machine-slot.test.ts`; the new test fails on the base with `read ECONNRESET` and passes with the fix).
+
 - Successful slotted commands no longer intermittently leak Bash's internal job-control diagnostics to stderr. The bypass test also releases its holder on assertion failure instead of hanging the unit worker (`machine-slot.test.ts`; Linux amd64 watcher stress reproduction).
 
-- Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
+- Returning to a long Ticket summary preserves its reading position after the entrance animation settles. The newest row still fades in, without temporary movement distorting scroll anchor measurements (`console/ended-ticket.e2e.test.ts`).
 
-- Progress-state Reports without questions, including Executor notes and explicit progress, now stay only in Main and Ticket history, with full text and no Inbox arrival, unread count or Report-tab link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
+- Interim Reports with questions retain their Inbox decision entry, answer document and structured answer controls while the Executor keeps working. Their Report bodies stay Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
+
+- Interim Report bodies, including Executor notes and explicit progress, stay only in Main and Ticket history, with full text and no Inbox Report arrival, unread count or Report-tab arrival link. Heartbeats, notes and explicit progress share a per-Ticket three-minute minimum interval with a remaining-seconds refusal (questions and non-progress states bypass it); heartbeats retain their fifteen-minute cadence. Eligible notes reach Main immediately; guidance reserves them for findings, plan changes, risks and decisions rather than routine step completions (`core/test/inbox.test.ts`, `core/test/progress.test.ts`, `console/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/inbox-reports.e2e.test.ts`). Live model behaviour is untested.
 
 - Report composers ignore staged questions from other Reports of the same Ticket and keep follow-ups tied to the displayed Report. Sending waits for that Report's reference to load; a guarded send preserves the draft instead of posting without context (`state.test.ts`, `report-answer.e2e.test.ts`).
 
@@ -641,10 +670,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `interview.e2e.test.ts`, `report-answer.e2e.test.ts`).
 
 - Tickets and their Reports use concise work titles rather than brief or summary excerpts in the Inbox, Ticket list,
-  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and its
-  latest Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
-  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read ordinary progress-report tabs
-  replace each other across Tickets, while result, blocked, failed, question and unread documents stay open
+  tabs and Report arrivals. Inbox items are grouped under their Ticket's title and alias, with every question and any
+  final Report together and attention/unread counts on the group. Each group can fold, with a browser-saved expanded
+  or collapsed default in Settings → Inbox; the handled section keeps its own fold. Read legacy interim-report tabs
+  replace each other across Tickets, while final Reports, question and unread documents stay open
   (`inbox.test.ts`, `state.test.ts`).
 - Stable per-instance aliases such as `T-11` replace slug-plus-hex display IDs in the console
   and messenger-facing cards; tools also accept the aliases. Existing Tickets are numbered in original creation order
@@ -677,10 +706,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   the Ticket's Report count identifies it; a legacy row from before the count opens Main without focusing a card
   (`inbox-reports.e2e.test.ts`, `inbox.test.ts`).
 
-- Opening a Report that is not a result (progress, idle, blocked) in the Inbox no longer sends a note to Main or to the
-  Ticket's Executor. The Inbox still marks the Report read and handled, but a reading is quiet, so an Executor that
-  reported and stopped is not woken to answer a note that says no reply is needed, which had it report again and
-  refresh the Inbox in a loop (`packages/core/test/inbox.test.ts`).
+- Reading a Report sends no note to Main or the Ticket's Executor. Interim Reports cannot acquire Inbox read or
+  handled marks. A quiet reading never wakes an Executor to answer a note that says no reply is needed, avoiding
+  a read-and-report loop (`packages/core/test/inbox.test.ts`).
 - A Mermaid fence that does not parse no longer leaves Mermaid's "Syntax error" diagram at the bottom of the page,
   outside the card: the renderer suppresses its own error drawing, so the fence keeps its source and the note inside the
   card and nothing is appended to the page body (`report-picture.e2e.test.ts`).

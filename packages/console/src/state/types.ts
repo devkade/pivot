@@ -12,7 +12,8 @@ export type View =
   | { readonly kind: "jobs" }
   | { readonly kind: "new" }
   | { readonly kind: "ticket"; readonly id: string }
-  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number };
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number }
+  | { readonly kind: "document"; readonly ticketId: string; readonly path: string };
 
 /** Tab-local metadata, independent of the view's route and identity. */
 export type Tab = View & { readonly pinned?: boolean };
@@ -30,18 +31,35 @@ interface ChartLabels {
 }
 
 /**
- * A picture a Report carries, as data (the core's ReportPicture): the page draws it and never parses HTML from it.
+ * A stored Report picture, as data (the core's StoredReportPicture, including legacy tables): the page draws it and never parses HTML from it.
  * Unknown types and malformed values are refused by the core; the page draws only the kinds it knows.
  */
 export type Picture =
   | { readonly type: "tree" | "diff" | "code"; readonly lines: readonly string[] }
   | { readonly type: "sequence"; readonly actors: readonly string[]; readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[] }
+  | { readonly type: "structure"; readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }
+  // The columns form a Report wrote before structure became a graph: stored Reports keep drawing it, and a new Report
+  // that sends it is refused by the core.
   | { readonly type: "structure"; readonly columns: readonly (readonly string[])[] }
   | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
   | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
   | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
   | { readonly type: "mermaid"; readonly source: string }
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+
+/** One node of a structure graph: the id its edges name, and the label a person reads. */
+export interface GraphNode {
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string;
+}
+
+/** One arrow of a structure graph: what it leaves, what it reaches, and what passes between them. */
+export interface GraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly label?: string;
+}
 
 /** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
 export interface TicketFile {
@@ -169,6 +187,8 @@ export interface Ticket {
   readonly displayId?: string;
   readonly title?: string;
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's thinking-level override for this Ticket, as `TicketView.thinkingLevel`; absent when it follows the Executor's own. */
+  readonly thinkingLevel?: string;
   readonly status: string;
   readonly updatedAt: number;
   /** The newest Report (the outcome for an ended Ticket), as the list names it for the Inbox. */
@@ -282,7 +302,19 @@ export type StreamingEvent =
   | { readonly type: "block.close"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text?: string }
   | { readonly type: "generation.end"; readonly conversation: string; readonly gen: string; readonly entryIds: readonly string[] };
 
+export type StreamingActivity =
+  | { readonly kind: "model"; readonly id: string }
+  | { readonly kind: "tool" | "waiting"; readonly id: string; readonly name: string };
+
+export type Working =
+  | { readonly kind: "sending" | "waiting" | "disconnected"; readonly since: number; readonly id?: undefined; readonly name?: undefined }
+  | (StreamingActivity & { readonly since: number })
+  | { readonly kind: "error"; readonly name: string; readonly since: number; readonly id?: undefined };
+
 export interface ConversationState {
+  working?: Working;
+  /** The last composer destination, so feedback stays visible even if its target chip changes. */
+  sentTo?: View;
   readonly entries: Map<string, Entry>;
   oldest: string | undefined;
   exhausted: boolean;

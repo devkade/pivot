@@ -191,7 +191,8 @@
 /* With reduced motion nothing moves. Otherwise motion only shows a change (a row arriving, a fold turning) or work
    under way (a running tool's spinner); a state that merely holds (working, down) is a colour, never a pulse. */
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* Entrance motion must not move a row's box: scroll anchors measure it before the animation has settled. */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 /* The status toast shows for a few seconds, then gets out of the way; its words stay in the live region. */
 @keyframes toast { 0% { opacity: 0; transform: translateY(-4px); } 4%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
@@ -230,6 +231,12 @@
 .prose table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
 .prose th, .prose td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .prose th { background: var(--block); font-weight: 600; white-space: nowrap; }
+/* Keep Markdown tables as tables: narrow columns scroll rather than crushing prose and paths into a few letters. */
+.report-page .markdown-table :is(th, td) { min-width: 18ch; overflow-wrap: anywhere; }
+.report-page .markdown-table :is(th, td):first-child { min-width: 12ch; }
+/* A long table's hint belongs above it, where it can be seen before reading its rows. */
+.report-page .tableblock:has(.markdown-table) { display: flex; flex-direction: column; }
+.report-page .tableblock:has(.markdown-table) > .table-hint { order: -1; margin: 0 0 4px; }
 .prose tr:last-child td { border-bottom: 0; }
 .prose li.task-item { list-style: none; }
 .prose li.task-item input { margin: 0 6px 0 -18px; vertical-align: middle; }
@@ -239,6 +246,32 @@
 .prose .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
 .report-picture .tablewrap { margin: 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .report-picture .table-hint { display: block; margin-top: 4px; text-align: right; font: var(--fs-1) var(--mono); color: var(--faint); }
+/* Only structured table pictures reflow; chart data and Markdown tables keep their scrollers. */
+.picture-table { container: report-table / inline-size; }
+.picture-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
+.picture-table th, .picture-table td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.picture-table th { background: var(--block); font-weight: 600; white-space: nowrap; }
+.picture-table tr:last-child td { border-bottom: 0; }
+.picture-table .table-cell-label { display: none; }
+.picture-table .table-cell-value { overflow-wrap: anywhere; }
+@container report-table (max-width: 560px) {
+  .picture-table .tablewrap { overflow: visible; border: 0; }
+  .picture-table .table-hint { display: none; }
+  .picture-table table, .picture-table tbody { display: block; }
+  .picture-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .picture-table tbody { display: grid; gap: 8px; }
+  .picture-table tr { display: grid; padding: 8px; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+  .picture-table td { display: grid; grid-template-columns: minmax(64px, 28%) minmax(0, 1fr); gap: 8px; padding: 4px 0; border: 0; }
+  .picture-table .table-cell-label { display: block; color: var(--mute); font-weight: 600; overflow-wrap: anywhere; }
+}
+.document-card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.document-card > div { min-width: 0; flex: 1; }
+.document-card .file-path { display: block; overflow-wrap: anywhere; }
+.document-open { display: inline-flex; align-items: center; gap: 6px; padding: 8px; border-radius: var(--radius-sm); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.document-open:focus-visible { outline: 2px solid var(--focus); }
+.document-head { margin-bottom: 20px; overflow-wrap: anywhere; }
+.document-head h2 { margin: 0 0 8px; font-size: var(--fs-4); }
+.document-head code { color: var(--mute); font-size: var(--fs-1); }
 /* A Report's picture: data the page draws, never HTML. */
 .report-picture { position: relative; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
@@ -331,7 +364,6 @@
 .imagewrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: calc(var(--target) + 8px) 0 0; border: 0; background: none; cursor: zoom-in; }
 .imagewrap img { display: block; }
 .file-image { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
-.file-markdown { max-height: 480px; overflow-y: auto; }
 .file-note { margin: 0; font-size: var(--fs-2); color: var(--mute); }
 /* sugar-high writes color:var(--sh-<type>) inline and a sh__token-- class; without these the declarations are invalid
    and every token inherits the body colour. */

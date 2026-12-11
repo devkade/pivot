@@ -1,11 +1,32 @@
-import type { ReportChartLabels, ReportPicture } from "@pivot/extension-api";
+import type { ReportChartLabels, ReportPicture, StoredReportPicture } from "@pivot/extension-api";
 import { compile } from "@earendil-works/pi-schema";
 import { CoreError } from "./errors.ts";
-import { reportPictureSchema } from "./report-picture-schema.ts";
+import { legacyReportColumnsSchema, legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
+import { isRecord } from "./type-guards.ts";
 
 const validator = compile(reportPictureSchema);
+const legacyTableValidator = compile(legacyReportTableSchema);
+const legacyColumnsValidator = compile(legacyReportColumnsSchema);
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `report: picture ${message}`);
+
+/**
+ * Keep a stale Executor's picture refusal actionable: a table belongs in Markdown, and a structure is a graph of nodes
+ * and edges rather than boxes in columns. Both shapes still read from storage; only a new write is refused.
+ */
+export function refuseOldPictureShape(value: unknown): void {
+  if (!isRecord(value)) return;
+  if (value.type === "table") throw invalid('type "table" is not supported in new Reports or option previews; write a Markdown table in text or a markdown block instead');
+  if (value.type === "structure" && Array.isArray(value.columns)) {
+    throw invalid('the columns form of type "structure" is not supported in new Reports: send nodes and edges, so the diagram shows what connects to what');
+  }
+}
+
+/** The same refusal for the option previews a Report may carry, old shape or new. */
+export function refuseOldPicturePreviews(options: unknown): void {
+  if (!Array.isArray(options)) return;
+  for (const option of options) if (isRecord(option)) refuseOldPictureShape(option.preview);
+}
 
 function labelsOf(picture: { readonly title?: string; readonly xLabel?: string; readonly yLabel?: string; readonly xUnit?: string; readonly yUnit?: string }): ReportChartLabels {
   const { title, xLabel, yLabel, xUnit, yUnit } = picture;
@@ -28,17 +49,27 @@ function checkPath(path: string): string {
 }
 
 /** A stored picture if it still reads as one, else `undefined`: one bad entry never costs a conversation its rows. */
-export function readReportPicture(value: unknown): ReportPicture | undefined {
+export function readReportPicture(value: unknown): StoredReportPicture | undefined {
   if (value === undefined) return undefined;
   try {
+    if (isRecord(value) && value.type === "table") {
+      const parsed = legacyTableValidator.validate(value);
+      if (!parsed.ok || parsed.value.rows.some((row) => row.length !== parsed.value.columns.length)) return undefined;
+      return parsed.value;
+    }
+    if (isRecord(value) && value.type === "structure" && Array.isArray(value.columns)) {
+      const parsed = legacyColumnsValidator.validate(value);
+      return parsed.ok ? (parsed.value as StoredReportPicture) : undefined;
+    }
     return checkReportPicture(value);
   } catch {
     return undefined;
   }
 }
 
-/** The picture as stored, or a thrown `invalid_input`: only the kinds the console knows, each with the data it draws. */
+/** A new picture, or a thrown `invalid_input`. Stored compatibility belongs only to readReportPicture. */
 export function checkReportPicture(value: unknown): ReportPicture {
+  refuseOldPictureShape(value);
   const parsed = validator.validate(value);
   if (!parsed.ok) {
     const first = parsed.errors[0];
@@ -57,13 +88,19 @@ export function checkReportPicture(value: unknown): ReportPicture {
       }
       return { type: "sequence", actors: picture.actors, messages: picture.messages };
     }
-    case "structure":
-      return { type: "structure", columns: picture.columns };
-    case "table":
-      for (const [at, row] of picture.rows.entries()) {
-        if (row.length !== picture.columns.length) throw invalid(`table row ${at} must have ${picture.columns.length} cells`);
+    case "structure": {
+      const ids = picture.nodes.map((node) => node.id);
+      if (new Set(ids).size !== ids.length) throw invalid("structure node ids must be distinct");
+      const known = new Set(ids);
+      for (const [at, edge] of picture.edges.entries()) {
+        if (!known.has(edge.from) || !known.has(edge.to)) throw invalid(`structure edge ${at} names a node the graph does not list`);
       }
-      return { type: "table", columns: picture.columns, rows: picture.rows };
+      return {
+        type: "structure",
+        nodes: picture.nodes.map((node) => ({ id: node.id, label: node.label, ...(node.group === undefined ? {} : { group: node.group }) })),
+        edges: picture.edges.map((edge) => ({ from: edge.from, to: edge.to, ...(edge.label === undefined ? {} : { label: edge.label }) })),
+      };
+    }
     case "chart": {
       if (picture.variant === "scatter") {
         if (picture.categories !== undefined) throw invalid("a scatter chart has no categories");

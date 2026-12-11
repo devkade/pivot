@@ -29,12 +29,23 @@ const PINNED = {
   // original sentence is left byte for byte (REVIEW.md R-01): it still says how to make several calls. The routing
   // eval's decomposition scenes (packages/e2e/eval/routing/scenes.ts) pin the shape of the rule.
   // Keep full-content progress relays and Main-only heartbeats alongside the per-Ticket model and exact-ID rules.
-  // The combined MAIN_PROMPT measures 10085 characters; both branches' appended guidance is retained.
-  main: "22f10b2e7a1379784c9755128f801e583626aa7d25dbd6dc90998ce60c64f00c",
+  // The combined MAIN_PROMPT measures 10585 characters; both branches' appended guidance is retained.
+  // The per-Ticket thinking level: one appended bullet, the same rule the model's two already carry. MAIN_PROMPT
+  // measured 10260 characters (+175) on its own; the combined text above is left byte for byte.
+  // Generalize Main-only routing to all interim Reports without hiding questions; that text alone measured 10410
+  // characters, so this pin is the two changes together, recomputed from main.md rather than either side's value.
+  // The language rule now also covers every word the person reads from Main, relays included (a report's result, a
+  // note, a progress line, a question), and says code, identifiers, commands, paths and quoted text stay as they are.
+  // MAIN_PROMPT measures 10767 characters with the interim-Report routing and this language rule together.
+  main: "2d0eaa41db41eb0c4891c3cb4a42ec78051321a8e5ed2c5e734b210a752b6f7a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
-  executor: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
+  // One more line right after the one that says the person reads only what `report` sends: everything the person reads
+  // from the Executor (a Report's text, its questions and its progress notes) is written in the person's language, and
+  // code, identifiers, commands, paths and quoted text stay as they are. Every earlier line is left byte for byte;
+  // executor.md grows from 1398 to 1596 characters (+198).
+  executor: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -72,7 +83,16 @@ const TOOL_PINS: Record<string, string> = {
   // plus the parts, picture and interview schemas (#443).
   // 20: append concrete A2UI part-selection guidance, including code changes and the preview boundary.
   // report.md grows from 1,545 to 3,086 bytes (+240 words); the existing prompt remains an exact prefix.
-  report: "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504",
+  // 21: append common final-Report rules and an on-demand skill pointer, never inline the five templates.
+  // Description: 3,085 → 3,781 UTF-8 bytes, 504 → 603 words; inline draft was 11,915 bytes / 1,847 words.
+  // The skill is 9,082 bytes across SKILL.md and five templates, read on demand (schema unchanged).
+  // Existing report.md stays an exact prefix; report-templates assets are pinned in agent-skills tests.
+  // 22: disallow option preview cards in every Report, superseding the earlier preview allowance.
+  // Description: 3,781 → 4,087 UTF-8 bytes, 603 → 648 words; skill: 9,082 → 9,428 bytes.
+  // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
+  // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
+  // earlier prefixes are untouched and the guidance is appended.
+  report: "52175695cc0dc1507023eeeef8a2e94d28a8cc6b5db88a0012a999b0454b5776",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
@@ -125,6 +145,14 @@ test("every model-facing tool description is exactly the pinned wording and come
     const text = readFileSync(new URL(`../prompts/tools/${file}`, import.meta.url), "utf8");
     assert.ok(text.endsWith("\n") && !text.endsWith("\n\n") && !text.includes("\r"), `${file} ends with exactly one newline, no carriage return`);
   }
+});
+
+test("final-Report guidance preserves the measured prefix without inlining templates", () => {
+  const text = readPrompt("tools/report.md");
+  assert.equal(sha(text.slice(0, 3085)), "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504", "existing report guidance is unchanged");
+  assert.equal(sha(text.slice(0, 3781)), "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9", "on-demand guidance is unchanged before the preview correction");
+  assert.match(text, /read the `report-templates` skill/);
+  assert.doesNotMatch(text, /## (Code|Research|Prototype|Plan|Ops) Report/);
 });
 
 const CARD_PINS: Record<string, string> = {

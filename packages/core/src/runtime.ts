@@ -155,6 +155,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (live.mainModel) options.mainModel = live.mainModel;
     if (live.executorModel) options.executorModel = live.executorModel;
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
+    if (live.executorThinkingLevel) options.executorThinkingLevel = live.executorThinkingLevel;
     if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns ?? undefined };
     // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
     if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;

@@ -4,6 +4,7 @@ import { type Harness, ReadOnlySession, SessionFailed, StorageRequestError } fro
 import { abortMain } from "./abort-main.ts";
 import { setAgent } from "./agent-settings.ts";
 import type { ConsoleCore, ReadQuery } from "./api.ts";
+import { clearMain } from "./clear.ts";
 import { createTicket } from "./create-ticket.ts";
 import { deliver } from "./deliver.ts";
 import { readEntries, watchEntries } from "./entries.ts";
@@ -68,7 +69,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     retry: (request) => guarded(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
-    watchEntries: (input, listener, partialListener, blockListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener)),
+    watchEntries: (input, listener, partialListener, blockListener, activityListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener, activityListener)),
     setAgent: (input) => guarded(() => setAgent(runtime, input)),
     abortMain: () => guarded(() => abortMain(runtime)),
     jobs: () => guarded(() => listJobs(runtime)),
@@ -76,6 +77,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
     compact: (input) => guarded(() => compact(runtime, input)),
     abortCompaction: (input) => guarded(() => abortCompaction(runtime, input)),
+    clearMain: (input) => guarded(() => clearMain(runtime, input)),
     inbox: (action) => guarded(() => inboxAction(runtime, action)),
   };
 }

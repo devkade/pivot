@@ -40,7 +40,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("close-tab", "현재 탭 닫기 (브라우저가 허용할 때)", "탭", "outside-editor", ["Ctrl", "W"], [code("KeyW", { ctrl: true })], { risk: "action", condition: "Current centre tab exists; outside editable fields", enabled: (context) => context.hasTab }),
   shortcut("fold-main", "Main 표시 또는 숨기기", "보기", "outside-editor", ["alt", "M"], [code("KeyM", { alt: true })], { risk: "action" }),
   shortcut("palette", "명령 팔레트", "보기", "global", ["mod", "K"], [], platform(code("KeyK"))),
-  shortcut("handle-report", "보고 확인 (Inbox의 완료 보고)", "Inbox", "outside-editor", ["E"], [key("e"), key("E"), key("e", { shift: true }), key("E", { shift: true })], { risk: "action", condition: "Focused Inbox result or open unhandled result Report", enabled: (context) => context.hasReport === true }),
+  shortcut("handle-report", "보고 확인 (Inbox의 완료 보고)", "Inbox", "outside-editor", ["E"], [key("e"), key("e", { shift: true })], { risk: "action", condition: "Focused Inbox result or open unhandled result Report", enabled: (context) => context.hasReport === true }),
   shortcut("fold-inbox", "Inbox 목록 접기 또는 펴기", "보기", "outside-editor", ["]"], [key("]")], { risk: "action" }),
   shortcut("settings", "설정", "보기", "global", ["mod", ","], [key(",", { meta: true }), key(",", { ctrl: true })]),
   shortcut("overlay-focus", "대화상자 안에서 포커스 이동", "보기", "overlay", ["⇥", "⇧⇥"], [key("Tab"), key("Tab", { shift: true })], { repeat: true }),
@@ -71,14 +71,21 @@ export function shortcutById(id: string): Shortcut {
 export function ignoredKey(event: KeyEvent): boolean {
   return !!(event.defaultPrevented || event.isComposing || event.keyCode === 229);
 }
+/** Match key identity only; callers enforce modifiers, composition and scope through matchesShortcut. */
+export function matchesKey(event: KeyEvent, key: string): boolean {
+  if (/^[a-z]$/i.test(key)) return event.code === `Key${key.toUpperCase()}` || event.key?.toLowerCase() === key.toLowerCase();
+  if (/^[0-9]$/.test(key)) return event.code === `Digit${key}` || event.key === key;
+  return event.key === key;
+}
 export function matchesShortcut(id: string, event: KeyEvent, mac = isMac()): boolean {
   const entry = shortcutById(id);
   if (ignoredKey(event) || (event.repeat && !entry.repeat)) return false;
   return (mac ? entry.mac : entry.other).some((binding) => {
     if (!!event.metaKey !== !!binding.meta || !!event.ctrlKey !== !!binding.ctrl || !!event.altKey !== !!binding.alt || !!event.shiftKey !== !!binding.shift) return false;
-    if (!binding.code) return event.key === binding.key;
-    if (event.code) return event.code === binding.code;
-    return binding.code === "Slash" ? event.key === "/" || event.key === "?" : event.key?.toLowerCase() === binding.code.slice(3).toLowerCase();
+    if (!binding.code) return binding.key !== undefined && matchesKey(event, binding.key);
+    if (event.code === binding.code) return true;
+    if (binding.code.startsWith("Key")) return matchesKey(event, binding.code.slice(3));
+    return !event.code && binding.code === "Slash" && (event.key === "/" || event.key === "?");
   });
 }
 export function shortcutKeys(id: string, mac = isMac()): readonly string[] {

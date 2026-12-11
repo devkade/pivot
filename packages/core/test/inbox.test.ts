@@ -13,6 +13,26 @@ import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const latestOf = async (pivot: Parameters<typeof viewOf>[0], ticketId: string) => (await pivot.core.read({ kind: "ticket", ticketId }))?.latestReport;
 
+test("interim Reports stay in Main and history without Inbox marks, even when they ask questions", TEST_OPTIONS, async () => {
+  for (const state of ["progress", "idle", "blocked"] as const) {
+    const exec = execForQuestions(() => say("working"));
+    await withAttention({ exec }, async ({ pivot, ticket, main }) => {
+      const { ticketId } = await ticket();
+      await exec.whenCalls(1);
+      await pivot.core.report({ ticketId, state, text: `${state} interim update` });
+      await main.whenRelays(1);
+      assert.match(main.relays()[0]!.body, new RegExp(`${state} interim update`));
+      const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
+      assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
+      for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
+        const marks = await pivot.core.inbox({ ...action, ticketId });
+        assert.equal(marks.marks[ticketId], undefined, `${state} is not an Inbox Report, including an implicit blocked question`);
+      }
+      if (state === "blocked") assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+    });
+  }
+});
+
 test("kickoff heartbeats remain in Main and history but cannot become Inbox marks; later notes stay Main-only", TEST_OPTIONS, async () => {
   const exec = execForQuestions(() => say("working"));
   const clock = { t: Date.now() };
@@ -67,7 +87,7 @@ test("notes and explicit progress before the first heartbeat never become arriva
   }
 });
 
-test("progress questions retain their Report reference and Inbox marks while ordinary progress does not", TEST_OPTIONS, async () => {
+test("progress questions retain their answer surface without Inbox Report marks", TEST_OPTIONS, async () => {
   for (const payload of [
     { question: QUESTION },
     { interview: { questions: [{ text: QUESTION, kind: "choice" as const, options: [{ key: "a", label: "A", result: "Use A" }, { key: "b", label: "B", result: "Use B" }] }] } },
@@ -84,13 +104,12 @@ test("progress questions retain their Report reference and Inbox marks while ord
       const report = entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report;
       assert.ok(report?.interview, "both plain and choice questions expose a structured Interview");
       const seen = await pivot.core.inbox({ kind: "seen", ticketId });
-      assert.equal(seen.marks[ticketId]?.seen?.seq, view.latestReport?.seq);
-      assert.equal(seen.marks[ticketId]?.handled?.state, "progress", "question Reports remain valid mark targets");
+      assert.equal(seen.marks[ticketId], undefined, "only the question, not its Report body, belongs in the Inbox");
     });
   }
 });
 
-test("IN1: a idle Report is handled by opening it, and only a result Report waits for 처리", TEST_OPTIONS, async () => {
+test("IN1: an idle Report cannot be marked, handled or made unread in the Inbox", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, telemetry } = world;
@@ -100,9 +119,7 @@ test("IN1: a idle Report is handled by opening it, and only a result Report wait
 
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
     const mark = seen.marks[ticketId];
-    assert.equal(mark?.handled?.how, "read", "opening a idle Report handled it");
-    assert.equal(mark?.seen?.seq, 1);
-    assert.equal(mark?.handled?.text, "halfway there", "the handled view keeps the summary");
+    assert.equal(mark, undefined, "opening Main-only news cannot create Inbox marks");
 
     // A repeat, or a page that names another Report, sends nothing and changes nothing.
     const again = await pivot.core.inbox({ kind: "seen", ticketId });
@@ -111,8 +128,7 @@ test("IN1: a idle Report is handled by opening it, and only a result Report wait
     assert.deepEqual(stale.marks[ticketId], mark, "a stale page does not mark the Report it did not see");
 
     const unread = await pivot.core.inbox({ kind: "unread", ticketId });
-    assert.equal(unread.marks[ticketId]?.seen, null, "unread clears the opening");
-    assert.equal(unread.marks[ticketId]?.handled, null, "and returns a idle Report to the list with it");
+    assert.equal(unread.marks[ticketId], undefined, "unread cannot return an interim Report to the Inbox");
   });
 });
 
@@ -131,6 +147,8 @@ test("IN2: a ready Report is read on opening and handled only by 처리; a reply
     assert.equal(handled.marks[ticketId]?.handled?.how, "explicit");
     assert.equal(handled.marks[ticketId]?.handled?.state, "ready");
     assert.equal(handled.marks[ticketId]?.handled?.text, "the work is done");
+    await withTimeout(pivot.probe.mainIdle(), "Main to read the explicit handling note");
+    assert.ok((await pivot.probe.mainMessages()).some((message) => message.role === "user" && message.text.includes("[inbox]") && message.text.includes("ready")), "explicit handling still tells Main");
 
     const undone = await pivot.core.inbox({ kind: "unhandle", ticketId });
     assert.equal(undone.marks[ticketId]?.handled, null);
@@ -152,7 +170,7 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
 
     // Reading the Report that carries the question answers nothing: the question stays open and the Ticket keeps waiting.
     const read = await pivot.core.inbox({ kind: "seen", ticketId });
-    assert.equal(read.marks[ticketId]?.handled?.how, "read", "the Report was read");
+    assert.equal(read.marks[ticketId], undefined, "the interim body is not an Inbox Report");
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question is still open");
     assert.equal((await viewOf(pivot, ticketId)).status, "attention", "and the Ticket still waits on it");
 
@@ -166,7 +184,7 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
   });
 });
 
-test("IN4: reading a Report that is not a result handles it and sends nothing to Main or the Executor", TEST_OPTIONS, async () => {
+test("IN4: reading a Main-only Report creates no Inbox marks and wakes nobody", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry, main } = world;
@@ -177,8 +195,7 @@ test("IN4: reading a Report that is not a result handles it and sends nothing to
     const execCalls = exec.calls.length;
 
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
-    assert.equal(seen.marks[ticketId]?.handled?.how, "read", "the mark still says the reading handled it");
-    assert.equal(seen.marks[ticketId]?.seen?.seq, 1, "and that the Report was opened");
+    assert.equal(seen.marks[ticketId], undefined, "the reading creates no Inbox marks");
 
     // The reading is the whole of the handling, so nothing is sent: Main's context is spared a note it must read, and the
     // run that reported is not woken to answer it (which is what starts the read-and-report loop).
@@ -200,7 +217,7 @@ test("IN4: reading a Report that is not a result handles it and sends nothing to
   });
 });
 
-test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while its period is open", TEST_OPTIONS, async () => {
+test("IN5: a stale explicit 처리 for an interim Report cannot wake Main or the Executor", TEST_OPTIONS, async () => {
   const exec = execForQuestions(({ first }) => (first ? rep({ state: "idle", text: "halfway there" }) : undefined));
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry } = world;
@@ -211,15 +228,11 @@ test("IN5: the explicit 처리 still tells Main, and the Ticket's Executor while
     await pivot.core.inbox({ kind: "unhandle", ticketId });
 
     const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "explicit" });
-    assert.equal(handled.marks[ticketId]?.handled?.how, "explicit");
-    await withTimeout(executor.whenDelivered(1), "the Executor's note");
-    assert.match(executor.deliveries[0]!.input, /handled your report \(idle\)/);
-    await withTimeout(pivot.probe.mainIdle(), "Main to read the note");
+    assert.equal(handled.marks[ticketId], undefined);
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    assert.equal(executor.deliveries.length, 0);
     const messages = await pivot.probe.mainMessages();
-    assert.ok(
-      messages.some((message) => message.role === "user" && message.text.includes("[inbox]")),
-      "Main was told which Report was handled",
-    );
+    assert.equal(messages.some((message) => message.role === "user" && message.text.includes("[inbox]")), false);
   });
 });
 

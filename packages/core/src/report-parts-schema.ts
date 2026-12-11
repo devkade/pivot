@@ -1,4 +1,4 @@
-import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { reportPictureSchema } from "./report-picture-schema.ts";
 
 // The show-me parts of a Report, as a model writes them. One schema for the tool and the boundary; semantic rules
@@ -9,6 +9,25 @@ const file = { minLength: 1, maxLength: 512 } as const;
 const optionKey = { minLength: 1, maxLength: 32 } as const;
 const optionLabel = { minLength: 1, maxLength: 80 } as const;
 const optionResult = { minLength: 1, maxLength: 160 } as const;
+
+const command = obj({
+  command: str({ minLength: 1, maxLength: 500 }),
+  output: arr(str(line), { maxItems: 200 }),
+});
+
+// The two lists a change carries, shared by the parts form and a body's changed block so their caps cannot drift.
+const changedLines = arr(str(line), { maxItems: 200 });
+const changedFiles = arr(str(file), { maxItems: 100 });
+
+const changed = obj({ lines: changedLines, files: changedFiles });
+
+// A new Report's choices carry no preview picture: a choice is a label, a predicted result and a recommendation.
+const choice = obj({
+  key: str(optionKey),
+  label: str(optionLabel),
+  result: str(optionResult),
+  recommended: opt(bool()),
+});
 
 // One choice a Report shows; the Interview's questions use the same shape. Preview is display-only data, never HTML.
 export const reportOptionSchema = obj({
@@ -22,22 +41,9 @@ export const reportOptionSchema = obj({
 export const reportPartsSchema = obj(
   {
     how: opt(str(text)),
-    changed: opt(
-      obj({
-        lines: arr(str(line), { maxItems: 200 }),
-        files: arr(str(file), { maxItems: 100 }),
-      }),
-    ),
+    changed: opt(changed),
     picture: opt(reportPictureSchema),
-    commands: opt(
-      arr(
-        obj({
-          command: str({ minLength: 1, maxLength: 500 }),
-          output: arr(str(line), { maxItems: 200 }),
-        }),
-        { minItems: 1, maxItems: 20 },
-      ),
-    ),
+    commands: opt(arr(command, { minItems: 1, maxItems: 20 })),
     next: opt(
       obj({
         question: str({ minLength: 1, maxLength: 2_000 }),
@@ -48,6 +54,29 @@ export const reportPartsSchema = obj(
   },
   {
     description:
-      "Optional show-me parts beside the summary, in this order: how, changed:{lines, files}, picture, commands:[{command, output}], next:{question, options:[{key, label, result, recommended?, preview?}]}, differences. Next is display-only: a person answers through the Report's question. Send at most one picture, here or in picture.",
+      "Older fixed-order form of the show-me parts, in this order: how, changed:{lines, files}, picture, commands:[{command, output}], next:{question, options:[{key, label, result, recommended?, preview?}]}, differences. New Reports send `body` instead. Next is display-only: a person answers through the Report's question. Send at most one picture, here or in picture.",
   },
 );
+
+// A Report's body: the blocks in the order a person reads them. Several blocks may be pictures, and prose sits between
+// them, so a Report is argued in its own order rather than the console's.
+export const reportBlockSchema = union(
+  [
+    obj({ kind: lit("markdown"), text: str(text) }),
+    obj({ kind: lit("picture"), picture: reportPictureSchema }),
+    obj({ kind: lit("changed"), lines: changedLines, files: changedFiles }),
+    obj({ kind: lit("commands"), items: arr(command, { minItems: 1, maxItems: 20 }) }),
+    obj({ kind: lit("next"), question: str({ minLength: 1, maxLength: 2_000 }), options: arr(choice, { minItems: 2, maxItems: 5 }) }),
+  ],
+  {
+    description:
+      "One block of the Report's body, in reading order: {kind:\"markdown\", text} for prose (including ordinary tables), {kind:\"picture\", picture} for one structured picture, {kind:\"changed\", lines, files}, {kind:\"commands\", items:[{command, output}]}, or {kind:\"next\", question, options:[{key, label, result, recommended?}]} for display-only choices.",
+  },
+);
+
+export const reportBodySchema = arr(reportBlockSchema, {
+  minItems: 1,
+  maxItems: 24,
+  description:
+    "The Report's body, read top to bottom: prose, pictures, changes, commands and next choices in the order they should appear, with as many pictures as the claims need. Send `body` or `parts`, never both. Keep `text` the standalone conclusion a messenger reader sees; `evidence` stays the folded proof.",
+});

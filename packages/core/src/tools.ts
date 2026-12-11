@@ -2,11 +2,12 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, threadChannelOf } from "./docs.ts";
+import { THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
@@ -24,10 +25,11 @@ import type { createTicketTasks } from "./ticket-task.ts";
 import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
-import { checkReportPicture } from "./report-picture.ts";
+import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
+import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
-import { reportPartsSchema } from "./report-parts-schema.ts";
-import { checkReportParts } from "./report-surface.ts";
+import { reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { checkReportBody, checkReportParts } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
 import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
 
@@ -132,6 +134,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         provider: str({ description: "Pi provider id for the model the person requested" }),
         model: str({ description: "Model id in that provider" }),
       }, { description: "Set only when the person explicitly asked for a model for this work; never choose one on your own judgement. Omit to use the configured Executor model" })),
+      thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Set only when the person explicitly asked for a thinking level for this work; never choose one on your own judgement. Omit to use the Executor's configured level" })),
       workspace: opt(
         obj({
           path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
@@ -155,6 +158,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.model === undefined ? {} : { model: args.model }),
+          ...(args.thinkingLevel === undefined ? {} : { thinkingLevel: args.thinkingLevel }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));
@@ -302,29 +306,49 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  const reportParameters = obj({
+    state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
+    text: str({ description: "The summary a person reads" }),
+    evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+    body: opt(reportBodySchema),
+    parts: opt(reportPartsSchema),
+    picture: opt(reportPictureSchema),
+    question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
+    interview: opt(interviewInputSchema),
+    blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
+    withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
+  });
   const reportTool = defineTool({
     name: "report",
     description: readPrompt("tools/report.md"),
-    parameters: obj({
-      state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
-      text: str({ description: "The summary a person reads" }),
-      evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
-      parts: opt(reportPartsSchema),
-      picture: opt(reportPictureSchema),
-      question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
-      interview: opt(interviewInputSchema),
-      blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
-      withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
-    }),
+    parameters: reportParameters,
     replay: "safe",
+    prepareArguments(args) {
+      // The harness validates the schema before execute; a stale picture shape needs guidance before its generic union
+      // error, in every slot a picture can sit in.
+      if (isRecord(args)) {
+        refuseOldPictureShape(args.picture);
+        if (Array.isArray(args.body)) for (const block of args.body) if (isRecord(block)) refuseOldPictureShape(block.picture);
+        if (isRecord(args.parts)) {
+          refuseOldPictureShape(args.parts.picture);
+          if (isRecord(args.parts.next)) refuseOldPicturePreviews(args.parts.next.options);
+        }
+        if (isRecord(args.interview) && Array.isArray(args.interview.questions)) {
+          for (const question of args.interview.questions) if (isRecord(question)) refuseOldPicturePreviews(question.options);
+        }
+      }
+      // Preparation only refuses retired picture shapes. The harness still validates and coerces this unchanged value.
+      return args as Static<typeof reportParameters>;
+    },
     async execute(args, api) {
       const runtime = runtimeOf();
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
-        // The schema types the chart union loosely; this check gives the core the exact ReportParts the API expects and
-        // refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
+        // The schema types the chart union loosely; this check gives the core the exact blocks and parts the API expects
+        // and refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
         const picture = args.picture === undefined ? undefined : checkReportPicture(args.picture);
+        const body = args.body === undefined ? undefined : checkReportBody(args.body);
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
         const result = await runtime.api.report({
@@ -332,6 +356,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
+          ...(body === undefined ? {} : { body }),
           ...(parts === undefined ? {} : { parts }),
           ...(picture === undefined ? {} : { picture }),
           ...(interview === undefined ? {} : { interview }),

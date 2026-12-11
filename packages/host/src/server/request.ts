@@ -47,6 +47,8 @@ export type Request =
   // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
   | { readonly kind: "dismiss-receipt"; readonly messageId: string }
   | { readonly kind: "abort"; readonly target: "main" }
+  // A person's `/clear`: Main's context starts over, and nothing durable is dropped (the console's /clear command).
+  | { readonly kind: "clear"; readonly requestId: string }
   | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
@@ -100,6 +102,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   "kill-job": true,
   "dismiss-receipt": true,
   abort: true,
+  clear: true,
   compaction: false,
   compact: true,
   "abort-compaction": true,
@@ -137,6 +140,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   "kill-job": "person",
   "dismiss-receipt": "person",
   abort: "person",
+  clear: "person",
   compaction: "person",
   compact: "person",
   "abort-compaction": "person",
@@ -401,6 +405,7 @@ export function parseRequest(raw: RawRequest): Parsed {
         if (body.target !== "main") throw new RequestError("invalid_input", 'target must be "main"');
         return { kind: "abort", target: "main" };
       }
+      if (path === "/api/clear") return { kind: "clear", requestId: textField(body, "requestId", BOUNDS.id) };
       if (path === "/api/say") {
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
         const report = reportRefField(body);

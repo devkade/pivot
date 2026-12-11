@@ -1,0 +1,34 @@
+---
+name: report-templates
+description: Before a final ready Report, read the template matching the main deliverable (code, research, prototype, plan or ops). Maps a short conclusion to existing Report fields without burying diagrams in documents.
+---
+
+# Final Report templates
+
+Read only the matching file beside this SKILL.md: `code.md`, `research.md`, `prototype.md`, `plan.md` or `ops.md`. Resolve it from this skill's absolute directory in the skills list, not from the Ticket's working folder. For mixed work, choose the main deliverable's kind; do not stack templates.
+
+Each template is a six-section content checklist: conclusion → request/scope → approach/design → changes/findings → verification → remaining. Map it to `text`, `body` and `evidence`, not literal headings. Omit sections with nothing to say; do not leave empty placeholders. `text` is the standalone conclusion a messenger reader sees; `evidence` is the folded proof and stays top-level.
+
+## Body order
+
+A new Report writes `body`: an ordered list of blocks, read top to bottom. `markdown` is prose, `picture` is one structured picture, `changed` is the files a change touched, `commands` is what was run and printed, and `next` is display-only follow-up choices. Put each block where a reader needs it, so a claim, the picture that proves it and the sentence that reads the picture sit together. A body may carry several pictures; nothing caps it at one. Leave `parts` to Reports written before bodies existed: it fixes the section order and allows a single picture.
+
+## Pictures: graph or sequence
+
+Use a `structure` graph when the evidence is what connects to what: `nodes` with an id and a label, and labelled `edges` saying what passes between them. `group` names the container several nodes belong to. Use a `sequence` for messages in time order between a few actors. Charts compare numbers, tree/diff/code carry excerpts, and a `file` picture shows an artifact. A picture never replaces the sentence that draws its conclusion, and repeating a picture is better than one diagram stretched to carry two claims.
+
+## Options without preview cards
+
+Do not attach `preview` pictures to question/interview options or `next` options. Option content is just a label, a one-line predicted result and a recommendation when useful. Retain schema-required keys, but do not add visual preview cards. This applies to every Report, including questions sent before ready.
+
+## Ordinary tables
+
+Use Markdown in a `markdown` block, or in `text` only when it preserves a short standalone conclusion. Do not spend a picture on an ordinary table Markdown already renders.
+
+Cells hold short values only: area, PR number, count or a one-line summary. Use at most about five columns and only the rows needed to support the conclusion. Put long explanations outside the table in nearby prose, and source/PR links outside cells in `text` or prose. Prefer a structured chart when the point is comparing numbers. Keep the conclusion and entry links visible first on a phone; do not turn the whole Report into a table.
+
+## Structured pictures and separate documents
+
+Reserve pictures for what Markdown cannot show well: graphs, sequence diagrams, charts, or tree/diff/code when useful; an image file can show an artifact. Diagrams and charts must be structured objects, never Markdown/Mermaid blocks or mermaid pictures. Do not use Markdown file pictures or embed whole documents inline. A `structure` picture is a graph of nodes and edges; the old columns form is refused in a new Report.
+
+Keep long documents in a separate file. Give an available entry link in `text` or prose for opening separately; if no open URL exists, give the file path and say so rather than inventing a link. Short prose, ordinary Markdown tables and clickable links remain useful. These are authoring rules, not changes to the runtime's accepted picture kinds.

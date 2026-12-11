@@ -10,8 +10,14 @@ import { CoreError } from "./errors.ts";
 import { mainCompactionOf } from "./harness-settings.ts";
 import type { Runtime } from "./runtime-context.ts";
 
-// Durable stores a thinking level verbatim, so the value is checked here, at the api boundary.
-const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/**
+ * The thinking levels a conversation or a Ticket may name, in Pi's own order. The settings file's list is the host's
+ * (config.ts); the core does not import the host, so the same levels are named here once (`scripts/check-deps.ts` records
+ * the copy).
+ */
+export const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** Whether a caller's value is one of `THINKING_LEVELS`: Durable stores a thinking level verbatim, so it is checked here. */
+export const isThinkingLevel = (value: unknown): value is ModelThinkingLevel => typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value);
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 

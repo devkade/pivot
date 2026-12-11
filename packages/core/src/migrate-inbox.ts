@@ -8,6 +8,7 @@
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ReportState } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
+import { endingOf } from "./attention.ts";
 import { InboxMarksDoc, type InboxMarkState } from "./docs.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { allTicketsRead, inputOf, type TicketPair } from "./ticket-lookup.ts";
@@ -25,7 +26,7 @@ export async function migrateInboxMarks(harness: Harness, now: number): Promise<
   for (const { record, generations } of newest.values()) {
     const view = await ticketView(rt, record, generations);
     const reported = view.latestReport;
-    if (reported === undefined || reported.state === "progress") continue;
+    if (reported === undefined || endingOf(reported.state) === undefined) continue;
     const mark = marks[view.ticketId];
     // A mark written before the sweep (a document this build wrote, then the sweep never finished) keeps its handling.
     if (mark !== undefined && mark.handled !== null) continue;

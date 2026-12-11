@@ -5,6 +5,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
 import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
 import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
+import { CLEARED_LINE } from "../src/compaction.ts";
 import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -59,6 +60,7 @@ interface SummaryTicket {
   readonly updated: string;
   readonly latest?: string;
   readonly model?: string;
+  readonly thinkingLevel?: string;
   readonly outcome?: string;
   readonly questions: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
 }
@@ -116,6 +118,7 @@ export function parseSummary(text: string): ParsedSummary {
       };
     } else if ((match = /^ {2}latest: (.*)$/.exec(line))) current = { ...current!, latest: match[1]! };
     else if ((match = /^ {2}model: (.*)$/.exec(line))) current = { ...current!, model: match[1]! };
+    else if ((match = /^ {2}thinking: (.*)$/.exec(line))) current = { ...current!, thinkingLevel: match[1]! };
     else if ((match = /^ {2}outcome: (.*)$/.exec(line))) current = { ...current!, outcome: match[1]! };
     else if ((match = SUMMARY_QUESTION.exec(line))) questions.push({ id: match[1]!, blocking: match[2] === "blocking", text: match[3]! });
     else if ((match = /^open-overflow: (\d+) more open tickets; call read_tickets$/.exec(line))) {
@@ -133,6 +136,8 @@ export function parseSummary(text: string): ParsedSummary {
       flush();
       section = "digest";
     } else if (line.startsWith("· ")) digest.push(line);
+    // `/clear`'s header: one line saying the earlier turns are gone, and a note that says the same about the snapshot.
+    else if (line === CLEARED_LINE) continue;
     else if (line.startsWith("note: ")) continue;
     else throw new Error(`parseSummary: unknown line ${JSON.stringify(line)}`);
   }

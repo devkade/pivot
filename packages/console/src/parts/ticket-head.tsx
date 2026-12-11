@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { SUMMARY_CLASS } from "../lib/classes.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
-import { formatCost, TICKET_SECTION } from "../state/model.ts";
+import { formatCost, thinkingLabel, TICKET_SECTION } from "../state/model.ts";
 import { type EndedSummary, endedSummary, readKey } from "../state/outcome.ts";
 import { sameView, viewKey } from "../state/store.ts";
 import { ago } from "../state/time.ts";
@@ -125,6 +125,7 @@ export function TicketHead({ view }: { readonly view: View }) {
         {ticket === undefined ? "" : stateLabel(ticket.status)}
       </span>
       {ticket?.model !== undefined && <span className="ticket-model font-mono text-xs text-mute">{ticket.model.provider}/{ticket.model.model}</span>}
+      {ticket?.thinkingLevel !== undefined && <span className="ticket-thinking font-mono text-xs text-mute">사고 수준 {thinkingLabel(ticket.thinkingLevel)}</span>}
       <button
         ref={stop}
         type="button"

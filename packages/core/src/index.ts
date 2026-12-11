@@ -1,6 +1,8 @@
 export type {
   AbortCompactionResult,
   AgentChangeInput,
+  ClearInput,
+  ClearResult,
   CompactInput,
   CompactionRequestState,
   CompactionRequestView,
@@ -58,6 +60,7 @@ export type {
   TicketSummary,
   TicketsWhere,
   TicketActivity,
+  ConversationActivity,
   TicketView,
   ThreadView,
   WatchEntriesInput,

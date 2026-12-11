@@ -400,7 +400,7 @@ export function TableWrap({ children }: { readonly children: ReactNode }) {
 function tableOf(table: Tokens.Table) {
   return (
     <TableWrap>
-      <table>
+      <table className="markdown-table">
         <thead>
           <tr>
             {table.header.map((cell, index) => (
@@ -431,44 +431,49 @@ function tableOf(table: Tokens.Table) {
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
-function inlinesOf(tokens: readonly Token[] | undefined): ReactNode {
+/** Cell-sized text shares the safe link renderer without admitting images, block Markdown or embedded diagrams. */
+export function InlineMarkdown({ text }: { readonly text: string }) {
+  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), false);
+}
+
+function inlinesOf(tokens: readonly Token[] | undefined, images = true): ReactNode {
   return tokens?.map((token, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: inline tokens are positional in the source.
-    <Fragment key={index}>{inlineOf(token)}</Fragment>
+    <Fragment key={index}>{inlineOf(token, images)}</Fragment>
   ));
 }
 
-function inlineOf(token: Token): ReactNode {
+function inlineOf(token: Token, images: boolean): ReactNode {
   switch (token.type) {
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? text.text : inlinesOf(text.tokens);
+      return text.tokens === undefined ? text.text : inlinesOf(text.tokens, images);
     }
     case "escape":
       return (token as Tokens.Escape).text;
     case "strong":
-      return <strong>{inlinesOf((token as Tokens.Strong).tokens)}</strong>;
+      return <strong>{inlinesOf((token as Tokens.Strong).tokens, images)}</strong>;
     case "em":
-      return <em>{inlinesOf((token as Tokens.Em).tokens)}</em>;
+      return <em>{inlinesOf((token as Tokens.Em).tokens, images)}</em>;
     case "codespan":
       return <code>{(token as Tokens.Codespan).text}</code>;
     case "del":
-      return <del>{inlinesOf((token as Tokens.Del).tokens)}</del>;
+      return <del>{inlinesOf((token as Tokens.Del).tokens, images)}</del>;
     case "br":
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
       return SAFE_LINK.test(link.href) ? (
         <a href={link.href} target="_blank" rel="noopener noreferrer">
-          {inlinesOf(link.tokens)}
+          {inlinesOf(link.tokens, images)}
         </a>
       ) : (
-        inlinesOf(link.tokens)
+        inlinesOf(link.tokens, images)
       );
     }
     case "image": {
       const image = token as Tokens.Image;
-      return <MarkdownImage href={image.href} alt={image.text} title={image.title} />;
+      return images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} /> : image.text;
     }
     case "html":
       return (token as Tokens.HTML).raw;

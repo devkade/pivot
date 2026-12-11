@@ -12,8 +12,8 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, ReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
-import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
+import type { BlockEvent, HealthEntry, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
 
@@ -63,7 +63,12 @@ export type Disposition =
       readonly delivered: readonly TicketId[];
     }
   /** Handed straight to this Ticket because the user typed into its Executor (`ReceiveOptions.deliverTo`). */
-  | { readonly kind: "ticket"; readonly ticketId: TicketId };
+  | { readonly kind: "ticket"; readonly ticketId: TicketId }
+  /**
+   * A person's `/clear` in one of the Trigger's Threads: the core started Main's context over instead of relaying it, so
+   * nothing of it reached the model and no Ticket was chosen (`clearMain`).
+   */
+  | { readonly kind: "cleared" };
 
 /** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
 export interface ReceiveOptions {
@@ -117,6 +122,8 @@ export interface CreateTicketInput {
   readonly executor?: string;
   /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. An Executor without an agent profile is refused because it manages its own model. Omitted: the Executor's configured model, unchanged. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** Only when the person requests a thinking level for this work, as one of Pi's levels. Retained on resume and retry. An Executor without an agent profile is refused because it manages its own session. Omitted: the Executor's configured level, unchanged. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /**
    * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
    * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
@@ -383,8 +390,10 @@ export interface TicketView {
   readonly workingDir?: string;
   /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's requested thinking level for this Ticket; absent when it follows the Executor's configured level. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
-  readonly latestReport?: Report & { readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
+  readonly latestReport?: Omit<Report, "picture"> & { readonly picture?: StoredReportPicture; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
   readonly deliveryContext?: { readonly context?: string; readonly pointsAt?: string; readonly at: number };
   /** Requested activity for an open Ticket: recorded run details, or an indication the Executor cannot be observed. */
@@ -415,6 +424,8 @@ export interface TicketSummary {
   readonly assignments: number;
   /** The person's model override, as in TicketView. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's thinking level override, as in TicketView. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
   /**
@@ -445,8 +456,8 @@ export interface TicketsWhere {
 }
 
 /**
- * How the person handled a Report: by opening it (`read`, the Inbox's own rule for a progress Report, and the one way of
- * handling that tells nobody), with the 처리 action (`explicit`), by answering Main about it (`reply`), or by the one
+ * How the person handled a final Report: with the quiet 확인함 (`read`, which tells nobody), with the 처리 action
+ * (`explicit`), by answering Main about it (`reply`), or by the one
  * deploy-time sweep that closed the backlog (`bulk`).
  */
 export type InboxHow = "read" | "explicit" | "reply" | "bulk";
@@ -481,7 +492,7 @@ export interface InboxMarks {
 }
 
 /**
- * One write to the Inbox. `seen` opens a Report (a progress one is handled by that alone); `handle` is the person's own
+ * One write to the Inbox. `seen` opens a final Report without handling it; `handle` is the person's own
  * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
  * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
  * again (and returns an auto-handled one to the list); `aside` and `unaside` put an open question away and bring it back. Every action is
@@ -607,7 +618,13 @@ export interface AgentChangeInput {
 }
 
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset";
+
+/** A live run's current step. A watch emits `undefined` when idle, including its initial snapshot. */
+export type ConversationActivity =
+  | { readonly kind: "model"; readonly id: string }
+  | { readonly kind: "tool"; readonly id: string; readonly name: string }
+  | { readonly kind: "waiting"; readonly id: string; readonly name: string };
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
@@ -640,7 +657,7 @@ export interface ConversationEntry {
     readonly text: string;
     readonly evidence?: string;
     readonly ticketId?: string;
-    readonly picture?: ReportPicture;
+    readonly picture?: StoredReportPicture;
     /** The Report's A2UI surface, or one the core lowered from an older Report's `picture`. Absent when the entry carried none. */
     readonly surface?: ReportSurface;
     /**
@@ -883,6 +900,7 @@ export interface Core {
    * behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a
    * Ticket whose Executor conversation does not exist yet.
    *
+   * `activityListener` receives the initial run state and changes, independently of output, then `undefined` on idle.
    * @slice S9
    */
   watchEntries(
@@ -890,6 +908,7 @@ export interface Core {
     listener: (entries: readonly ConversationEntry[]) => void,
     partialListener?: (partial: PartialAnswer | undefined) => void,
     blockListener?: (events: readonly BlockEvent[]) => void,
+    activityListener?: (activity: ConversationActivity | undefined) => void,
   ): Promise<EntryWatch>;
 
   /**
@@ -935,9 +954,9 @@ export interface Core {
   dismissReceipt(input: { readonly messageId: string; readonly by: string }): Promise<Receipt>;
 
   /**
-   * One Inbox write, answered with every mark as it now stands. A `seen` Report that is not a result (`progress`, `idle`,
-   * `blocked`) is handled by that alone and sends nothing: a reading is quiet, where an explicit 처리가 would tell Main
-   * and wake an Executor for no decision. A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
+   * One Inbox write, answered with every mark as it now stands. Interim Reports are Main-only and cannot be marked;
+   * their open questions still support `aside` and `unaside`. A `seen` final Report stays unhandled and sends nothing.
+   * A `ready`, `failed` or `dropped` Report needs `handle`. Handling sends a short
    * note to Main and, for a Report whose Ticket's period is still open, a delivery to its Executor; a `bulk` sweep at
    * open sends none. `handle` and `seen` name the Report the page showed, so a page holding a Report newer than this
    * Ticket's changes nothing. Every action is idempotent; a repeat returns the same marks and sends nothing again.
@@ -969,6 +988,25 @@ export interface Core {
    * @slice S11
    */
   abortCompaction(input: { readonly conversation?: ConversationRef }): Promise<AbortCompactionResult>;
+
+  /**
+   * Starts the Main Session's context over (`/clear`): Durable's `pi.reset` entry becomes the first entry of the active
+   * context, so the next request carries the system prompt and the ticket-state header compaction writes (open Tickets,
+   * the newest ended ones, no digest of what was said) and nothing else. Nothing durable is lost: Tickets, Reports,
+   * Threads, the Inbox, open questions and the transcript are their own records, and the transcript keeps every row, the
+   * reset among them. A message waiting in Main's queue is placed after the reset, in the new context.
+   *
+   * While Main is mid-run the reset is placed at that run's next boundary and the answer says `queued`: the request in
+   * flight is not aborted, a boundary with tools ends that run, and what waited behind the reset answers in the new
+   * context. An answer Main was still writing is therefore left unfinished (what it already committed stays in the
+   * transcript). The header names the Tickets as they stood when the reset was admitted; its `asof=` line says when.
+   * Idempotent per `requestId`: a repeat returns the same answer and clears nothing again. Rejects `invalid_input`,
+   * `unavailable`. Only a person's Trigger reaches it: the HTTP route is a person's, and a Watchdog's notice or a Trigger
+   * handed to a Ticket never clears.
+   *
+   * @slice S11
+   */
+  clearMain(input: ClearInput): Promise<ClearResult>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -982,6 +1020,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

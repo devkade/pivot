@@ -71,7 +71,12 @@ export interface PivotCoreOptions {
   mainModel: ModelRef;
   // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;
+  // Main's thinking level, and the level every Executor falls back to.
   thinkingLevel?: ModelThinkingLevel;
+  // The level every Executor's Tickets run at, when the settings file gives the Executor one of its own
+  // (`models.executor.thinkingLevel`). A Ticket's own request and an Executor's own setting sit above it; absent, the
+  // Executors follow `thinkingLevel` exactly as before.
+  executorThinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
   now?: () => number;
   // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on.
@@ -149,6 +154,8 @@ export interface LiveSettings {
   readonly mainModel?: ModelRef;
   readonly executorModel?: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
+  // `models.executor.thinkingLevel`: read at each Assignment, so a Ticket that starts after the change gets it.
+  readonly executorThinkingLevel?: ModelThinkingLevel;
   /** Null clears the override and restores the built-in default. */
   readonly maxTurns?: number | null;
   // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.

@@ -1,3 +1,4 @@
+import { BusyMarker } from "./working.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS } from "../lib/classes.ts";
@@ -59,6 +60,7 @@ function NavItem({ view, current, open, label, displayId, status, age, section }
           </span>
         ) : null}
       </span>
+      <BusyMarker view={view} />
     </button>
   );
 }
