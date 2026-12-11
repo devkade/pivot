@@ -1,6 +1,8 @@
 export type {
   AbortCompactionResult,
   AgentChangeInput,
+  ClearInput,
+  ClearResult,
   CompactInput,
   CompactionRequestState,
   CompactionRequestView,

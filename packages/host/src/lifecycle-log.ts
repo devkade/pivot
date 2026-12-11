@@ -15,6 +15,7 @@ export function lifecycleLine(event: PivotEvent): string {
       const head = `pivot: disposition source=${sourceOf(event.source)} trigger=${event.triggerId}`;
       if (event.outcome === "filtered") return `${head} filtered`;
       if (event.outcome === "main-session") return `${head} main-session candidates=${idsOf(event.ticketIds)}`;
+      if (event.outcome === "cleared") return `${head} cleared`;
       if (event.outcome === "started") return `${head} started tickets=${idsOf(event.ticketIds)}`;
       return `${head} ${event.outcome} tickets=${idsOf(event.ticketIds)}`;
     }

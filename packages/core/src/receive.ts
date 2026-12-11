@@ -2,12 +2,14 @@ import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
 import type { Trigger } from "@pivot/extension-api";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
+import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, type ReplyState, ThreadDoc, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
+import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerLine, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
+import { answerLine, clearedText, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
+import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
 import { endedOf, findTicketIn } from "./ticket-lookup.ts";
@@ -70,6 +72,7 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
 export function toDisposition(state: DispositionState): Disposition {
   if (state.kind === "filtered") return { kind: "filtered", reason: "unaddressed" };
   if (state.kind === "ticket") return { kind: "ticket", ticketId: state.ticketId };
+  if (state.kind === "cleared") return { kind: "cleared" };
   return {
     kind: "main-session",
     candidates: [...state.candidates],
@@ -139,6 +142,30 @@ async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
 export const FROM_WATCHDOG: unique symbol = Symbol("pivot.fromWatchdog");
 export type InternalReceiveOptions = ReceiveOptions & { readonly [FROM_WATCHDOG]?: true };
 
+// The one word a person types to start Main's context over (clear.ts). Nobody else's Trigger is a command: a Watchdog's
+// notice and a hand-over to a Ticket are messages whatever they say. A leading space keeps it a message, which is how a
+// person sends the word itself; a platform's trailing whitespace is ignored.
+const CLEAR_COMMAND = "/clear";
+
+function clearsMain(trigger: Trigger, options: InternalReceiveOptions): boolean {
+  return options.deliverTo === undefined && options[FROM_WATCHDOG] !== true && trigger.addressed && trigger.text.trimEnd() === CLEAR_COMMAND;
+}
+
+// What the Thread a person typed `/clear` in is told: the command never reached Main, so nothing else would answer it. A
+// Thread with no messenger (the console's own Source) has no one to tell; its page says what it did instead.
+async function confirmCleared(rt: Runtime, trigger: Trigger, key: string, result: "cleared" | "queued"): Promise<void> {
+  const threadKey = trigger.threadKeys[0];
+  if (threadKey === undefined) return;
+  const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(threadKey), CTX);
+  if (thread === undefined || rt.channel(threadChannelOf(thread)) === undefined) return;
+  try {
+    await sendReply(rt, { threadKey, text: clearedText(result), idempotencyKey: `clear:${key}` });
+  } catch (error) {
+    // A confirmation nobody could send is no reason to fail the clear that already happened.
+    if (!(error instanceof CoreError)) throw error;
+  }
+}
+
 // Main's copy of a relayed Trigger. `from` and `answerBy` are for `usage`: a Watchdog notice is no person's message, and a
 // Source with a messenger is answered by `reply`, one without by text in Main's conversation.
 function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean) {
@@ -170,6 +197,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
         const known = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
         if (known && known.subscriptions.length > 0) referenced.push(referenceKey);
       }
+      // A person's `/clear` becomes a reset instead of a relay, and its header is read before the commit that stores both.
+      const resetHeader = clearsMain(trigger, options) ? await resetHeaderOf(rt) : undefined;
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
@@ -221,6 +250,16 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
           }
 
+          if (resetHeader !== undefined) {
+            // The reset is admitted in this commit, so the Trigger's record and the reset are stored together: a crash
+            // before it leaves neither, and the Source's catch-up repeats the Trigger. The header was read before the
+            // commit, because a Harness read inside one waits on the line the commit holds.
+            doc.disposition = { kind: "cleared" };
+            route.setAttributes({ disposition: "cleared" });
+            await rt.root.admit(tx, { type: "write", requestId: triggerClearRequestId(key), entry: resetEntry(resetHeader, rt.now()) });
+            return { result: "accepted", disposition: { kind: "cleared" } };
+          }
+
           if (deliverTo !== undefined) {
             // `deliver` runs after this commit returns. A crash in between leaves this Disposition with no delivery; the
             // caller's retry with the same triggerId is a duplicate, and the duplicate path below runs `deliver` again.
@@ -247,6 +286,15 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
       }, CTX);
 
       let finalResult = result;
+      // The reset is already stored, in the commit above; what is left is the answer a person is owed in their Thread.
+      // Crash story: a kill between that commit and this send loses the confirmation for good, because the commit also
+      // moved the Source's cursor and catch-up will not repeat the Trigger. The reset the person asked for stands and the
+      // transcript shows its divider, so what is missing is one line in the Thread - the same bounded loss the hand-over's
+      // notice accepts (`submitNotice`). A repeat of the Trigger resends it, keyed `clear:<key>`, so nobody gets it twice.
+      if (finalResult.disposition.kind === "cleared") {
+        const cleared = await triggerClearResult(rt, key);
+        if (cleared !== undefined) await confirmCleared(rt, trigger, key, cleared);
+      }
       const handoverTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
       // Only the Ticket `deliverTo` named: a repeat whose recorded Disposition names another Ticket is a plain duplicate.
       if (handoverTicketId !== undefined && deliverTo === handoverTicketId) {
@@ -282,7 +330,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           kind: "disposition",
           source,
           triggerId: trigger.triggerId,
-          outcome: disposition.kind === "filtered" ? "filtered" : disposition.kind === "ticket" ? "ticket" : "main-session",
+          outcome: disposition.kind === "filtered" ? "filtered" : disposition.kind === "ticket" ? "ticket" : disposition.kind === "cleared" ? "cleared" : "main-session",
           ticketIds: disposition.kind === "main-session" ? disposition.candidates : disposition.kind === "ticket" ? [disposition.ticketId] : [],
         });
         await rt.failpoint("receive.after-commit");

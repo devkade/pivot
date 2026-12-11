@@ -8,13 +8,14 @@ export type PivotEvent =
   /**
    * What became of a Trigger. `filtered`: dropped before the Main Session. `main-session`: relayed to it, `ticketIds` are
    * the candidate Tickets. `started`: the Main Session created Tickets from it. `delivered` / `resumed`: it was handed
-   * to a Ticket (`resumed`: the Ticket had ended and is open again).
+   * to a Ticket (`resumed`: the Ticket had ended and is open again). `cleared`: it was a person's `/clear`, so the Main
+   * Session's context started over instead of reading it.
    */
   | {
       readonly kind: "disposition";
       readonly source: SourceInstance;
       readonly triggerId: string;
-      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed";
+      readonly outcome: "filtered" | "main-session" | "ticket" | "started" | "delivered" | "resumed" | "cleared";
       readonly ticketIds: readonly string[];
     }
   /** A Ticket was created, in the Thread the messenger opened for it (or the Trigger's own). */

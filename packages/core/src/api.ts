@@ -13,7 +13,7 @@
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { BlockEvent, HealthEntry, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
-import type { AbortCompactionResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
+import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
 
@@ -63,7 +63,12 @@ export type Disposition =
       readonly delivered: readonly TicketId[];
     }
   /** Handed straight to this Ticket because the user typed into its Executor (`ReceiveOptions.deliverTo`). */
-  | { readonly kind: "ticket"; readonly ticketId: TicketId };
+  | { readonly kind: "ticket"; readonly ticketId: TicketId }
+  /**
+   * A person's `/clear` in one of the Trigger's Threads: the core started Main's context over instead of relaying it, so
+   * nothing of it reached the model and no Ticket was chosen (`clearMain`).
+   */
+  | { readonly kind: "cleared" };
 
 /** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
 export interface ReceiveOptions {
@@ -613,7 +618,7 @@ export interface AgentChangeInput {
 }
 
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system";
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset";
 
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
@@ -975,6 +980,25 @@ export interface Core {
    * @slice S11
    */
   abortCompaction(input: { readonly conversation?: ConversationRef }): Promise<AbortCompactionResult>;
+
+  /**
+   * Starts the Main Session's context over (`/clear`): Durable's `pi.reset` entry becomes the first entry of the active
+   * context, so the next request carries the system prompt and the ticket-state header compaction writes (open Tickets,
+   * the newest ended ones, no digest of what was said) and nothing else. Nothing durable is lost: Tickets, Reports,
+   * Threads, the Inbox, open questions and the transcript are their own records, and the transcript keeps every row, the
+   * reset among them. A message waiting in Main's queue is placed after the reset, in the new context.
+   *
+   * While Main is mid-run the reset is placed at that run's next boundary and the answer says `queued`: the request in
+   * flight is not aborted, a boundary with tools ends that run, and what waited behind the reset answers in the new
+   * context. An answer Main was still writing is therefore left unfinished (what it already committed stays in the
+   * transcript). The header names the Tickets as they stood when the reset was admitted; its `asof=` line says when.
+   * Idempotent per `requestId`: a repeat returns the same answer and clears nothing again. Rejects `invalid_input`,
+   * `unavailable`. Only a person's Trigger reaches it: the HTTP route is a person's, and a Watchdog's notice or a Trigger
+   * handed to a Ticket never clears.
+   *
+   * @slice S11
+   */
+  clearMain(input: ClearInput): Promise<ClearResult>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -988,6 +1012,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "inbox";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

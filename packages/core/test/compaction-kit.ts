@@ -5,6 +5,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import type { Trigger } from "@pivot/extension-api";
 import { type FakeMessenger, waitForValue } from "@pivot/extension-api/testing";
 import type { CompactionRequestView, ConversationRef } from "../src/api.ts";
+import { CLEARED_LINE } from "../src/compaction.ts";
 import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACK } from "./follow-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -135,6 +136,8 @@ export function parseSummary(text: string): ParsedSummary {
       flush();
       section = "digest";
     } else if (line.startsWith("· ")) digest.push(line);
+    // `/clear`'s header: one line saying the earlier turns are gone, and a note that says the same about the snapshot.
+    else if (line === CLEARED_LINE) continue;
     else if (line.startsWith("note: ")) continue;
     else throw new Error(`parseSummary: unknown line ${JSON.stringify(line)}`);
   }

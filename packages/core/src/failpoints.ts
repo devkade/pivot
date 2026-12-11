@@ -80,8 +80,9 @@ export interface PivotProbe {
   active(): boolean;
   // Compacts the Main Session now (reason "manual") and waits for the compaction task to settle. @slice S8
   compactMain(): Promise<void>;
-  // The Main Session's model context: the summary text when its head is a compaction entry, the message count and the characters.
-  mainContext(): Promise<{ summary?: string; messages: number; chars: number }>;
+  // The Main Session's model context: the summary text when its head is a compaction entry, the `/clear` header when it is
+  // a reset, the message count and the characters.
+  mainContext(): Promise<{ summary?: string; reset?: string; messages: number; chars: number }>;
   // How many compaction entries the Main Session's raw history holds.
   mainCompactions(): Promise<number>;
   // The messages of the Main Session's model context, oldest first, as role and text.
