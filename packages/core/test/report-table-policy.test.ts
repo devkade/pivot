@@ -23,7 +23,7 @@ test("the advertised picture schema excludes tables and explains the Markdown pa
   assert.equal(compile(reportPictureSchema).validate(table).ok, false);
   const description = String(reportPictureSchema.description ?? "");
   assert.match(description, /Markdown.*(?:text|how)/i);
-  assert.equal(createHash("sha256").update(description).digest("hex"), "277d8cbe6ea9ade38aa3667df1bfe10fa96ebba29ff82b44c1b7a88450b9ac2b", "pin the model-facing picture guidance (561 characters)");
+  assert.equal(createHash("sha256").update(description).digest("hex"), "fb7172c749818e0b9f51b01f2c6a1a722eee769876febb565fdeb696d635782e", "pin the model-facing picture guidance (579 characters)");
   assert.equal(compile(reportPictureSchema).validate({ type: "structure", nodes: [{ id: "web", label: "web" }], edges: [{ from: "web", to: "web" }] }).ok, true);
 });
 
