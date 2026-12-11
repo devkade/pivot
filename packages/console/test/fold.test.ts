@@ -5,12 +5,15 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, type Row } from "./kit.ts";
+import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, type Entry, type Row } from "./kit.ts";
+
+/** The rows Main draws: the one view that folds a Ticket's consecutive Reports into a card of their own. */
+const mainRows = (entries: readonly Entry[]): readonly Row[] => buildRows(entries, { role: "main", groups: true }).rows;
 
 test("any heartbeat keeps its full text in Main, not a link standing in for the Report", () => {
   const text = `Inspect then verify.\n\n${"Substantive detail stays readable. ".repeat(18)}\n\nFinal line is not truncated.`;
   const start = entry({ id: "heartbeat", kind: "report", text: "relay metadata", report: { state: "progress", text, heartbeat: true, ticketId: "ticket", seq: 7 } });
-  const group = groupOf(buildRows([start], { role: "main" }).rows);
+  const group = groupOf(mainRows([start]));
   const [item] = group.reports;
   assert.equal(item?.kind, "report");
   assert.equal(item?.text, text, "the whole body, not a one-line summary");
@@ -23,22 +26,22 @@ test("any heartbeat keeps its full text in Main, not a link standing in for the 
 test("every ordinary interim Report keeps full text in Main, marked as a note only when the core said so", () => {
   for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
     const text = `${state} full interim body\nNo truncation.`;
-    const group = groupOf(buildRows([entry({ id: state, kind: "report", report: { state, text, ticketId: "ticket", seq: 8 } })]).rows);
+    const group = groupOf(mainRows([entry({ id: state, kind: "report", report: { state, text, ticketId: "ticket", seq: 8 } })]));
     assert.equal(group.reports[0]?.text, text, state);
     assert.equal(group.reports[0]?.reportNote, undefined, state);
   }
   // The core stores `note: true` on the news form. Nothing is inferred from a missing heartbeat: an entry written before
   // the core served the mark stays ordinary progress.
-  const note = groupOf(buildRows([entry({ id: "note", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 9, note: true } })]).rows);
+  const note = groupOf(mainRows([entry({ id: "note", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 9, note: true } })]));
   assert.equal(note.reports[0]?.reportNote, true);
-  const old = groupOf(buildRows([entry({ id: "old", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 10 } })]).rows);
+  const old = groupOf(mainRows([entry({ id: "old", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 10 } })]));
   assert.equal(old.reports[0]?.reportNote, undefined);
 });
 
 test("progress with an Interview keeps its Report link and structured question payload", () => {
   const interview = { messages: [] };
   const reportEntry = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };
-  const group = groupOf(buildRows([entry({ id: "question", kind: "report", report: reportEntry })]).rows);
+  const group = groupOf(mainRows([entry({ id: "question", kind: "report", report: reportEntry })]));
   assert.equal(group.reports[0]?.reportSeq, 8);
   assert.equal(group.reports[0]?.reportReceivedAt, 100);
   assert.equal(group.reports[0]?.reportInterview, interview.messages);
@@ -49,19 +52,19 @@ const reportOf = (id: string, ticketId: string, state: string, seq: number) =>
   entry({ id, kind: "report", at: 1_000 + seq, report: { state, text: `${id} body`, ticketId, seq } });
 
 test("A A A is one group, and A B A is three: only the same Ticket's consecutive Reports meet", () => {
-  const one = buildRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "progress", 2), reportOf("r3", "A", "ready", 3)]);
-  assert.equal(one.rows.length, 1);
-  const only = groupOf(one.rows);
+  const one = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "progress", 2), reportOf("r3", "A", "ready", 3)]);
+  assert.equal(one.length, 1);
+  const only = groupOf(one);
   assert.deepEqual(only.reports.map((item) => item.id), ["r1", "r2", "r3"]);
   assert.equal(only.reportState, "ready", "the head says where the run last stood");
   assert.equal(only.reportContinued, undefined, "the Ticket's first run says nothing about continuing");
   assert.equal(only.key, "r1", "the group is keyed by its first entry, so an expansion is remembered by it");
 
-  const crossed = buildRows([reportOf("a1", "A", "progress", 1), reportOf("b1", "B", "progress", 1), reportOf("a2", "A", "progress", 2)]);
-  assert.deepEqual(crossed.rows.map((row) => row.kind), ["report-group", "report-group", "report-group"], "an older group is never reopened");
-  assert.deepEqual(crossed.rows.map((row) => row.reportTicketId), ["A", "B", "A"]);
-  assert.equal(groupOf(crossed.rows, 0).reportContinued, undefined);
-  assert.equal(groupOf(crossed.rows, 2).reportContinued, true, "the second A marks the resumption");
+  const crossed = mainRows([reportOf("a1", "A", "progress", 1), reportOf("b1", "B", "progress", 1), reportOf("a2", "A", "progress", 2)]);
+  assert.deepEqual(crossed.map((row) => row.kind), ["report-group", "report-group", "report-group"], "an older group is never reopened");
+  assert.deepEqual(crossed.map((row) => row.reportTicketId), ["A", "B", "A"]);
+  assert.equal(groupOf(crossed, 0).reportContinued, undefined);
+  assert.equal(groupOf(crossed, 2).reportContinued, true, "the second A marks the resumption");
 });
 
 test("every entry that is not a Report ends the group: a person, Main, a tool, a thought, a system line", () => {
@@ -72,7 +75,7 @@ test("every entry that is not a Report ends the group: a person, Main, a tool, a
     entry({ id: "thought", kind: "thinking", text: "hmm" }),
     entry({ id: "system", kind: "system", text: "note" }),
   ]) {
-    const { rows } = buildRows([reportOf("r1", "A", "progress", 1), between, reportOf("r2", "A", "progress", 2)]);
+    const rows = mainRows([reportOf("r1", "A", "progress", 1), between, reportOf("r2", "A", "progress", 2)]);
     assert.equal(rows.filter((row) => row.kind === "report-group").length, 2, `${between.kind} splits the run`);
     assert.equal(groupOf(rows, 1).reportContinued, true, `${between.kind}: the run after it is a resumption`);
   }
@@ -80,7 +83,7 @@ test("every entry that is not a Report ends the group: a person, Main, a tool, a
 
 test("ready, failed and dropped close a run: a Report after one is a new group of the same Ticket", () => {
   for (const ended of ["ready", "failed", "dropped"]) {
-    const { rows } = buildRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", ended, 2), reportOf("r3", "A", "progress", 3)]);
+    const rows = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", ended, 2), reportOf("r3", "A", "progress", 3)]);
     assert.equal(rows.length, 2, ended);
     assert.deepEqual(groupOf(rows, 0).reports.map((item) => item.id), ["r1", "r2"]);
     assert.deepEqual(groupOf(rows, 1).reports.map((item) => item.id), ["r3"], `${ended} ended the run before it`);
@@ -90,17 +93,25 @@ test("ready, failed and dropped close a run: a Report after one is a new group o
 
 test("a Report from a core with no structured fields keeps its own row and ends any group", () => {
   const old = entry({ id: "old", kind: "report", at: 1, text: "[report ticket T1] state: ready; reply in thread discord:1\nWrite-up: done" });
-  const { rows } = buildRows([reportOf("r1", "A", "progress", 1), old, reportOf("r2", "A", "progress", 2)]);
+  const rows = mainRows([reportOf("r1", "A", "progress", 1), old, reportOf("r2", "A", "progress", 2)]);
   assert.deepEqual(rows.map((row) => row.kind), ["report-group", "report", "report-group"]);
   assert.equal(rows[1]?.reportState, "ready", "its state still comes out of Main's own header line");
   assert.match(rows[1]?.reportBody ?? "", /Write-up: done/);
 });
 
 test("a Report the core delivered twice is drawn once, and a Report with no Ticket is its own row", () => {
-  const { rows } = buildRows([reportOf("r1", "A", "progress", 1), reportOf("r1-again", "A", "progress", 1), reportOf("r2", "A", "progress", 2)]);
+  const rows = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r1-again", "A", "progress", 1), reportOf("r2", "A", "progress", 2)]);
   assert.deepEqual(groupOf(rows).reports.map((item) => item.id), ["r1", "r2"], "the same place in the count is one Report");
-  const unnamed = buildRows([reportOf("r1", "A", "progress", 1), entry({ id: "loose", kind: "report", report: { state: "progress", text: "no ticket", seq: 1 } })]);
-  assert.deepEqual(unnamed.rows.map((row) => row.kind), ["report-group", "report"], "a Report that names no Ticket cannot join one");
+  const unnamed = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "loose", kind: "report", report: { state: "progress", text: "no ticket", seq: 1 } })]);
+  assert.deepEqual(unnamed.map((row) => row.kind), ["report-group", "report"], "a Report that names no Ticket cannot join one");
+});
+
+test("a Report's own document is one row of that Report, not a card of its run", () => {
+  // `report-page.tsx` draws a single Report through the same builder; folding it would hand the page a group with no body.
+  const [row] = buildRows([reportOf("r1", "A", "ready", 1)]).rows;
+  assert.equal(row?.kind, "report");
+  assert.equal(row?.reports, undefined, "grouping is Main's option, off for everything else");
+  assert.equal(row?.reportState, "ready");
 });
 
 /** One turn: a thought, then three tool calls, the last of which failed. */

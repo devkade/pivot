@@ -310,10 +310,11 @@ const assistantRow = (entry: Entry, role: string): Row => ({
 /** `{ rows, working, runningRowId }`: every row carries what a fold needs (`role`, and on a run its `summary`), so the
  * drawing side never recomputes a count. `working` is true only while the conversation's newest step is a tool call
  * with no result yet: a run that ended is never drawn as running. `groups` says whether one Ticket's consecutive Reports
- * are folded into a run of their own: Main asks for it, a Ticket's own session and the All view draw each Report alone. */
+ * are folded into a run of their own: Main asks for it, and every other caller gets one row per Report, which is what a
+ * Report's own document draws. */
 export function buildRows(entries: readonly Entry[], options: { readonly role?: string; readonly groups?: boolean } = {}): Rows {
   const roleOf = (entry: Entry): string => entry.role ?? options.role ?? "main";
-  const fold = options.groups ?? true;
+  const fold = options.groups === true;
   const rows: Row[] = [];
   const pairing: Pairing = { open: [], byCallId: new Map() };
   let run: Entry[] = [];
