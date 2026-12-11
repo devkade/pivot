@@ -129,6 +129,89 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     }
   });
 
+  test(`${name}: each kind of Report is named on its card and drawn in its own colour`, async () => {
+    // One Report of every kind the console knows, each its own card: the palette is what a person scans Main by.
+    const KINDS = [
+      { ticket: "K1", state: "progress", kind: "progress", word: "진행" },
+      { ticket: "K2", state: "progress", note: true, kind: "note", word: "소식" },
+      { ticket: "K3", state: "blocked", asks: true, kind: "question", word: "질문" },
+      { ticket: "K4", state: "ready", kind: "ready", word: "완료" },
+      { ticket: "K5", state: "blocked", kind: "blocked", word: "승인 대기" },
+      { ticket: "K6", state: "idle", kind: "idle", word: "대기" },
+      { ticket: "K7", state: "failed", kind: "failed", word: "실패" },
+      { ticket: "K8", state: "dropped", kind: "dropped", word: "중단" },
+    ] as const;
+    const fixture = await startConsole({
+      tickets: KINDS.map((each) => ({
+        ticketId: each.ticket, title: `${each.word} 보고`, status: "working", updatedAt: AT,
+        ...("asks" in each ? { questions: [{ id: `${each.ticket}-q`, text: `${each.word} 확인이 필요합니다.`, blocking: true, askedAt: AT }] } : {}),
+      })),
+      entries: { main: KINDS.map((each, index) => ({
+        id: `k${index}`, at: AT - 60_000 + index * 1_000, kind: "report", text: `report ${index}`,
+        report: {
+          ticketId: each.ticket, seq: 1, receivedAt: AT - 60_000 + index * 1_000, state: each.state, text: `${each.word} 보고 본문입니다.`,
+          ...("note" in each ? { note: true } : {}),
+          ...("asks" in each ? { interview: interview(`${each.ticket}-q`, `${each.word} 확인이 필요합니다.`) } : {}),
+        },
+      })) },
+    });
+    try {
+      // The kinds are read in both appearances: the palette is a light and a dark set of the same roles, and a badge has
+      // to be a colour as well as a word in each of them.
+      for (const colorScheme of ["light", "dark"] as const) {
+        const shown = await openConsole(browser, `${fixture.url}#/main`, viewport, { colorScheme });
+        try {
+          const seen = shown.page;
+          if (viewport.width === PHONE.width) await seen.click(".drawer-right-toggle");
+          const chips = seen.locator('.conv[data-view="main"] .report-group-head .report-kind');
+          await chips.first().waitFor();
+          assert.deepEqual(
+            await chips.evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("data-report-kind")}:${node.textContent}`)),
+            KINDS.map((each) => `${each.kind}:${each.word}`),
+            `${colorScheme}: each card names the kind of the Report it last drew, in the console's language`,
+          );
+          // Every badge is filled with its kind's colour, so a kind is a colour as well as a word, and the word is not
+          // the only thing holding the meaning: the wash is measured against the card it sits on.
+          assert.deepEqual(
+            await chips.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor !== getComputedStyle(node.closest(".report-group") as Element).backgroundColor)),
+            KINDS.map(() => true),
+            `${colorScheme}: every kind's badge is tinted, not plain text on the card`,
+          );
+          const color = await chips.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
+          const of = (kind: (typeof KINDS)[number]["kind"]): string => color[KINDS.findIndex((each) => each.kind === kind)] as string;
+          assert.equal(new Set([of("progress"), of("note"), of("question"), of("ready"), of("failed")]).size, 5, `${colorScheme}: the kinds a person acts on are five distinct colours`);
+          assert.notEqual(of("idle"), of("dropped"), `${colorScheme}: an idle run and a cancelled one are told apart too`);
+          assert.equal(of("question"), of("blocked"), `${colorScheme}: a question and an approval share the amber of what waits on the person`);
+          await shot(seen, `main-report-kinds-${name}-${colorScheme}`);
+
+          // A wider window reads the same badges on one line: the label is the card's, not only its title's.
+          if (viewport.width === DESKTOP.width) {
+            await seen.setViewportSize({ width: 1440, height: 900 });
+            assert.equal(await chips.count(), KINDS.length, `${colorScheme}: every kind still has its badge at 1440`);
+            await shot(seen, `main-report-kinds-wide-${colorScheme}`);
+          }
+
+          // The Report inside the card says its kind as well: the card is a summary, not the only place a kind is named.
+          const note = seen.locator('.conv[data-view="main"] .report-group[data-report-ticket="K2"]');
+          await note.locator(".report-group-head").click();
+          const inside = note.locator('.report-item [data-report-kind]');
+          assert.equal(await inside.textContent(), "소식", "the note inside the card is named a note");
+          assert.equal(await inside.evaluate((node) => getComputedStyle(node).color), of("note"), "in the same colour the card used for it");
+          await shot(seen, `main-report-kinds-${name}-${colorScheme}-open`);
+          const overflow = await seen.evaluate(() => {
+            const scroller = document.querySelector<HTMLElement>('.conv[data-view="main"] .conv-scroller');
+            return scroller === null ? -1 : scroller.scrollWidth - scroller.clientWidth;
+          });
+          assert.equal(overflow, 0, "a card named by a badge still wraps at 390 instead of scrolling sideways");
+        } finally {
+          await shown.context.close();
+        }
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test(`${name}: an Inbox arrival opens the group it sits in and marks that Report`, async () => {
     const fixture = await startConsole({
       tickets: [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "completed", updatedAt: AT, latestReport: { state: "ready", text: "릴리스 준비를 마쳤습니다.", receivedAt: AT - 30_000, seq: 3 } }],
