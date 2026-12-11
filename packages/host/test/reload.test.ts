@@ -45,7 +45,7 @@ test("an Executor level of its own reaches a reload without touching Main's", as
   await setup(async ({ path, applied, lines, reload }) => {
     await writeFile(path, file({}, { main: { provider: "p", model: "a" }, executor: { provider: "p", model: "a", thinkingLevel: "xhigh" }, thinkingLevel: "low" }));
     assert.equal(await reload(), true);
-    assert.equal((applied.at(-1) as { executorThinkingLevel?: string } | undefined)?.executorThinkingLevel, "xhigh");
+    assert.equal(applied.at(-1)?.executorThinkingLevel, "xhigh");
     assert.equal(applied.at(-1)?.thinkingLevel, "low");
     assert.match(lines.join("\n"), /thinking=low/);
   });

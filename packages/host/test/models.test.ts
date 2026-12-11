@@ -92,16 +92,16 @@ test("thinkingLevel from the settings is used", async () => {
   const base = config();
   const host = await buildModels(config({ models: { ...base.models, thinkingLevel: "high" } }), (await pi({ "prov-a": { type: "api_key", key: KEY } })).models);
   assert.equal(host.thinkingLevel, "high");
-  assert.equal((host as { executorThinkingLevel?: string }).executorThinkingLevel, "high", "the Executor follows the shared level when it names none");
+  assert.equal(host.executorThinkingLevel, "high", "the Executor follows the shared level when it names none");
 });
 
 test("the Executor's own thinkingLevel is used for its Tickets and leaves Main's alone", async () => {
   const base = config();
   const host = await buildModels(
-    config({ models: { ...base.models, executor: { ...base.models.executor, ...{ thinkingLevel: "xhigh" } }, thinkingLevel: "low" } }),
+    config({ models: { ...base.models, executor: { ...base.models.executor, thinkingLevel: "xhigh" }, thinkingLevel: "low" } }),
     (await pi({ "prov-a": { type: "api_key", key: KEY } })).models,
   );
-  assert.equal((host as { executorThinkingLevel?: string }).executorThinkingLevel, "xhigh");
+  assert.equal(host.executorThinkingLevel, "xhigh");
   assert.equal(host.thinkingLevel, "low");
 });
 
