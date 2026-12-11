@@ -36,14 +36,14 @@ const interview = (questionId: string, text: string) => ({
 const MAIN: readonly FakeEntry[] = [
   { id: "p1", at: AT - 60_000, kind: "trigger", text: "0.4.0 릴리스를 준비해 줘. 배포는 하지 말고 준비까지만." },
   { id: "a1", at: AT - 55_000, kind: "assistant", text: "T-1로 진행하겠습니다. 검증과 롤백 준비까지만 하고 배포는 멈춥니다." },
-  { id: "r1", at: AT - 50_000, kind: "report", text: "report 1", report: { ticketId: "T1", seq: 1, state: "progress", text: "dev의 변경 범위와 릴리스 체크리스트를 읽고 있습니다." } },
-  { id: "r2", at: AT - 40_000, kind: "report", text: "report 2", report: { ticketId: "T1", seq: 2, state: "progress", text: "사용자가 알아야 할 변경과 내부 변경을 나눴습니다." } },
-  { id: "r3", at: AT - 30_000, kind: "report", text: "report 3", report: { ticketId: "T1", seq: 3, state: "ready", text: "릴리스 준비를 마쳤습니다.", evidence: "정적 검사와 릴리스 테스트를 통과했습니다." } },
+  { id: "r1", at: AT - 50_000, kind: "report", text: "report 1", report: { ticketId: "T1", seq: 1, receivedAt: AT - 50_000, state: "progress", text: "dev의 변경 범위와 릴리스 체크리스트를 읽고 있습니다." } },
+  { id: "r2", at: AT - 40_000, kind: "report", text: "report 2", report: { ticketId: "T1", seq: 2, receivedAt: AT - 40_000, state: "progress", text: "사용자가 알아야 할 변경과 내부 변경을 나눴습니다." } },
+  { id: "r3", at: AT - 30_000, kind: "report", text: "report 3", report: { ticketId: "T1", seq: 3, receivedAt: AT - 30_000, state: "ready", text: "릴리스 준비를 마쳤습니다.", evidence: "정적 검사와 릴리스 테스트를 통과했습니다." } },
   { id: "a2", at: AT - 25_000, kind: "assistant", text: "준비는 끝났고 배포하지 않았습니다." },
-  { id: "r4", at: AT - 20_000, kind: "report", text: "report 4", report: { ticketId: "T1", seq: 4, state: "blocked", text: "호환성 안내 문구를 확정해 주세요.", interview: interview("q1", "호환성 안내 문구를 확정해 주세요.") } },
+  { id: "r4", at: AT - 20_000, kind: "report", text: "report 4", report: { ticketId: "T1", seq: 4, receivedAt: AT - 20_000, state: "blocked", text: "호환성 안내 문구를 확정해 주세요.", interview: interview("q1", "호환성 안내 문구를 확정해 주세요.") } },
   { id: "t1", at: AT - 18_000, kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "pnpm run check:static" }) },
   { id: "t2", at: AT - 17_000, kind: "tool_result", tool: "bash", callId: "c1", text: "ok" },
-  { id: "r5", at: AT - 10_000, kind: "report", text: "report 5", report: { ticketId: "T1", seq: 5, state: "progress", text: "안내 문구를 반영했습니다.", note: true } },
+  { id: "r5", at: AT - 10_000, kind: "report", text: "report 5", report: { ticketId: "T1", seq: 5, receivedAt: AT - 10_000, state: "progress", text: "안내 문구를 반영했습니다.", note: true } },
 ];
 
 const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocked", updatedAt: AT, questions: [{ id: "q1", text: "호환성 안내 문구를 확정해 주세요.", blocking: true, askedAt: AT - 20_000 }] }];
@@ -99,7 +99,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       // A Report that arrives while the run is open joins that card, and the line being read does not move.
       // A phone's transcript is a drawer, which opening the document shut: the place is measured where it stays up.
       const anchor = viewport.width === PHONE.width ? null : await groups.first().boundingBox();
-      fixture.push("main", [{ id: "r6", at: AT + 1_000, kind: "report", text: "report 6", report: { ticketId: "T1", seq: 6, state: "progress", text: "마지막 정리를 하고 있습니다." } }]);
+      fixture.push("main", [{ id: "r6", at: AT + 1_000, kind: "report", text: "report 6", report: { ticketId: "T1", seq: 6, receivedAt: AT + 1_000, state: "progress", text: "마지막 정리를 하고 있습니다." } }]);
       await page.waitForFunction(() => document.querySelectorAll('.conv[data-view="main"] .report-group [data-report-seq="6"]').length >= 1);
       assert.equal(await groups.nth(2).locator(".report-item").count(), 2, "the new Report joined the run that was open");
       if (anchor !== null) {
