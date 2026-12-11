@@ -70,10 +70,12 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await head.getAttribute("aria-expanded"), "false", "a group starts shut");
       assert.equal(await groups.first().locator(".report-item").count(), 0, "a shut group draws none of its Reports");
       // The question is outside the fold: what is being asked, and the way into the Report that asked it.
-      const pointer = groups.first().locator(".report-pointer");
+      const questionCard = groups.filter({ has: page.locator(".report-pointer") });
+      const pointer = questionCard.locator(".report-pointer");
       assert.equal(await pointer.getAttribute("data-pointer"), "waiting", "the Ticket still lists the question open");
       assert.match((await pointer.textContent()) ?? "", /답변 대기/);
       assert.match((await pointer.textContent()) ?? "", /호환성 안내 문구/, "the question itself, not only that there is one");
+      assert.equal(await questionCard.locator(".report-item").count(), 0, "and its Report is still behind the fold");
       assert.match((await groups.nth(1).locator(".report-group-head").textContent()) ?? "", /계속/, "the run after Main's own steps is a resumption");
       await shot(page, `main-report-groups-${name}-shut`);
 
@@ -89,11 +91,10 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
 
       // The Report's own document is one click from the item, and the group stays where it was.
       await groups.first().locator(".report-ref").last().click();
-      await page.waitForSelector('.tab-label[aria-selected="true"][data-view="report:T1:3"]');
+      await page.waitForSelector('.report-page[data-report-view="report:T1:3"]');
       assert.equal(await page.locator('.conv[data-view="main"] .report-group').count(), 3, "the group is not rebuilt by opening a document");
 
       // A Report that arrives while the run is open joins that card, and the line being read does not move.
-      await page.click('.tab-label[data-view="main"]');
       const anchor = await groups.first().boundingBox();
       fixture.push("main", [{ id: "r6", at: AT + 1_000, kind: "report", text: "report 6", report: { ticketId: "T1", seq: 6, state: "progress", text: "마지막 정리를 하고 있습니다." } }]);
       await page.waitForFunction(() => document.querySelectorAll('.conv[data-view="main"] .report-group [data-report-seq="6"]').length === 1);
@@ -122,9 +123,13 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     });
     const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T1`, viewport as Viewport);
     try {
+      if (viewport.width === PHONE.width) await page.click(".drawer-left-toggle");
       await page.waitForSelector('.inbox-report[data-inbox-report="T1"]');
       await shot(page, `main-report-groups-${name}-inbox`);
       await page.click('.inbox-report[data-inbox-report="T1"]');
+      await page.waitForSelector('.report-page[data-report-view="report:T1:3"] .report-body');
+      // Main is the other way into the transcript, and the way the Inbox lands a person on the Report it named.
+      await page.click('.location-bar .report-action:has-text("Main 대화로")');
       const marked = page.locator('.conv[data-view="main"] .report-group [data-report-focus]');
       await marked.waitFor();
       assert.equal(await marked.getAttribute("data-report-seq"), "3", "the Report the Inbox named, not the run's first");
