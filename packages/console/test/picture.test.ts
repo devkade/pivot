@@ -89,9 +89,10 @@ test("a graph draws a loop for an edge that returns to its own node", () => {
 });
 
 test("a graph centers each box's label, and meets a box at the middle of the edge an arrow faces", () => {
-  // The person's report was that the drawing sits left inside its card: a box whose label or arrows are pinned to a
-  // corner draws an arrow into the left of a box, and the eye reads the whole drawing as left-aligned (its centring in
-  // the card is the page's, and `report-picture.e2e.test.ts` measures that).
+  // The person's report was that the drawing sits left inside its card, which is the page's business and is measured in
+  // `report-picture.e2e.test.ts`. This reads the drawing itself: every box's label is centred on its box, and the arrows
+  // meeting one edge are centred on that edge. The loop is what fails on the base branch, by 1 px: its two ends centred
+  // 216 where the node's middle is 215.
   const root = render({
     type: "structure",
     nodes: [

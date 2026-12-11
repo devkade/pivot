@@ -72,11 +72,13 @@ export function DiagramZoom({ label, children }: { readonly label: string; reado
     if (width <= 0 || height <= 0) return;
     const copy = svg.cloneNode(true) as SVGSVGElement;
     isolate(copy);
-    // The copy is placed by its natural size and the viewer's transform; the card's width rule must not scale it too.
+    // The copy is placed by its natural size and the viewer's transform alone: the card's width rule must not scale it,
+    // and the card's centring must not hold it away from where the viewer's fit put it.
     copy.setAttribute("width", String(width));
     copy.setAttribute("height", String(height));
     copy.style.width = `${width}px`;
     copy.style.height = `${height}px`;
+    copy.style.marginInline = "0";
     copy.style.maxWidth = "none";
     copy.style.minWidth = "0";
     setLarge({ kind: "art", node: copy, width, height });

@@ -250,8 +250,8 @@ function graphLayout(picture: GraphPicture) {
     const label = edge.label;
     if (from.id === to.id) {
       const x = from.x + from.w;
-      // The loop sits on the node's vertical middle, so the two ends straddle the same point an arrow from a neighbour
-      // would meet: the edge leaving the middle looks unlike one leaving near the top.
+      // The loop sits on the node's vertical middle, so its two ends straddle the point a neighbour's arrow would meet:
+      // a loop leaving near the top reads as a stray mark on the edge instead of an edge returning to the node.
       const top = from.y + (GRAPH_NODE_HEIGHT - GRAPH_LOOP_HEIGHT) / 2;
       edges.push({ path: `M ${x} ${top} c 26 0 26 ${GRAPH_LOOP_HEIGHT} 0 ${GRAPH_LOOP_HEIGHT}`, labelX: x + 30, labelY: top + 8, ...(label === undefined ? {} : { label }) });
       continue;
