@@ -74,12 +74,14 @@ const COLLECT_OUTPUT = `
     timedOut = true;
     process.on('SIGTERM', () => {});
     try { process.kill(-process.pid, 'SIGTERM'); } catch {}
+    // Kept referenced, unlike the deadline itself: once the command has died this timer is the only thing that still
+    // owns the group, so nothing else may let the collector exit before the kill is sent (#336).
     setTimeout(() => {
       // The forced kill reaches this collector too, which leads the group it kills. The record goes on disk first, so a
       // command that outlives the SIGTERM ends with its timeout result (124) instead of a job found gone with no code.
       finish();
       try { process.kill(-process.pid, 'SIGKILL'); } catch {}
-    }, FORCE_MS).unref();
+    }, FORCE_MS);
   }, Number(seconds) * 1000).unref();
   let code;
   let signal;
