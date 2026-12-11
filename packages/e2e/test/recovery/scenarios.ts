@@ -15,10 +15,12 @@ export const faultReplyFor = (ticketId: string): string => `fault noted for ${ti
 export const HELLO = { file: "hello.txt", content: "hi" } as const;
 export const WORLD = { file: "world.txt", content: "yo" } as const;
 
-// The core's fault note format (packages/core/src/messages.ts).
-function parseFault(text: string): { ticketId: string; thread: string } | undefined {
+// The core's fault note format (packages/core/src/messages.ts). The header names the Ticket as a person reads it, its
+// T-number alias, which is what every tool accepts back: `shown` stays that alias, as kit.ts `parseReport` says, and a
+// caller compares it with `TicketView.displayId`, never with the storage id.
+function parseFault(text: string): { shown: string; thread: string } | undefined {
   const match = /^\[fault ticket (\S+)\] reply in thread (\S+)/.exec(text);
-  return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]! } : undefined;
+  return match ? { shown: match[1]!, thread: match[2]! } : undefined;
 }
 
 // S4: the person's follow-up in the Ticket thread, the link post in another thread, and the texts Main answers with.
@@ -125,7 +127,7 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   const report = parseReport(last.text);
   if (report) return call("reply", { threadKey: report.thread, text: report.body });
   const fault = parseFault(last.text);
-  if (fault) return call("reply", { threadKey: fault.thread, text: faultReplyFor(fault.ticketId) });
+  if (fault) return call("reply", { threadKey: fault.thread, text: faultReplyFor(fault.shown) });
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
   if (!trigger) return say("");
   const ask = trigger.body.split("\n").find((line) => WRITE_ASK.test(line));
