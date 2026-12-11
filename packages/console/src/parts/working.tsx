@@ -14,19 +14,11 @@ function words(working: Working): string {
   }
 }
 
-export function Spinner() {
+function Spinner() {
   return <span aria-hidden="true" className="working-spinner inline-block size-3 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin-fast" />;
 }
 
-/** A badge observes the shared state; it never opens an extra connection for a hidden session. */
-export function BusyMarker({ view }: { readonly view: View }) {
-  const key = viewKey(view);
-  const { state } = useStore(["conversation", key]);
-  const working = state.conversations.get(key)?.working;
-  if (working === undefined) return null;
-  return <span className="session-working ml-1 inline-flex shrink-0 items-center text-mute" role="img" aria-label={words(working)} title={words(working)}>{working.kind === "error" || working.kind === "disconnected" ? <span className="text-error">!</span> : <Spinner />}</span>;
-}
-
+/** The conversation's own line for a session's work: the shell's tabs, rows and drawers never say it. */
 export function WorkingIndicator({ view }: { readonly view: View }) {
   const { state } = useStore("conversation");
   const sentTo = state.conversations.get(viewKey(view))?.sentTo;
