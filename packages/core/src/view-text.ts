@@ -177,8 +177,8 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
   return [...head, ...questions, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
 }
 
-// One drawn part of an entry, labelled when the entry has more than one part, so a turn that thinks, answers and calls a
-// tool is not read as three unrelated sentences.
+// One drawn part of an entry. A thought, a call and its result carry a label, so a turn that thinks, answers and calls a tool
+// is not read as three unrelated sentences; the words the entry itself says stay unlabelled.
 function partText(line: ConversationEntry, whole: boolean): string {
   const withText = (text: string): string => (whole ? text : clip(text, CARD_TEXT_MAX));
   if (line.kind === "thinking") return `thinking: ${withText(line.text)}`;
