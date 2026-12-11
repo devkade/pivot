@@ -86,9 +86,13 @@ const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 /** The thinking levels a settings file and a person's request may name, in Pi's own order. */
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
-export const modelChoice = obj({ provider: str({ minLength: 1 }), model: str({ minLength: 1 }) });
+const choiceFields = { provider: str({ minLength: 1 }), model: str({ minLength: 1 }) };
+export const modelChoice = obj(choiceFields);
+// The Executor's choice may name a thinking level of its own, which then replaces the shared `models.thinkingLevel` for its
+// Tickets: a Ticket's own request and an Executor's own setting (`executors.builtin.thinking`) still outrank it.
+export const executorChoice = obj({ ...choiceFields, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 // thinkingLevel is a tunable: omitted, it is "medium".
-export const modelsSchema = obj({ main: modelChoice, executor: modelChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
+export const modelsSchema = obj({ main: modelChoice, executor: executorChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
 
 export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;

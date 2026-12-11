@@ -1,5 +1,6 @@
 import { AgentDoc, configure, defineTask } from "@earendil-works/pi-durable";
 import type { AgentChange, AgentState, ConversationId, ModelRef, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { CORE_EXTENSION_NAMES, type Assignment, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf, startAssignment } from "./assignment.ts";
@@ -32,8 +33,14 @@ function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile
 // directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
 // reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
 // Main alone, so the copy is cleared.
+// The level this Ticket's Executor runs at: its own setting (`executors.builtin.thinking`), else the level the settings
+// file gives every Executor (`models.executor.thinkingLevel`), else the shared one Main runs at.
+function thinkingLevelOf(runtime: Runtime, profile: ExecutorAgentProfile): ModelThinkingLevel {
+  return profile.thinkingLevel ?? runtime.options.executorThinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
+}
+
 function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start, main: AgentState): AgentChange {
-  const thinkingLevel = profile.thinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
+  const thinkingLevel = thinkingLevelOf(runtime, profile);
   return {
     ...(main.model?.provider === model.provider && main.model.modelId === model.modelId ? {} : { model }),
     ...(main.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),

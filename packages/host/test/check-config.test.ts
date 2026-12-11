@@ -72,6 +72,7 @@ test("check-config: a valid deployment passes every check, builds no extension a
       "pi: model registry loaded (built-in providers, Pi's models.json and Pi's logins)",
       "prompts: no bot/AGENTS.md or agent/AGENTS.md found",
       "models: main and executor resolve to a provider Pi knows, a defined model and a credential",
+      "thinking: main medium; executor medium",
       "executors: 1 executor entry; new Tickets run on the built-in Executor",
       "extensions.chat.settings: valid for pkg-chat",
       "extensions.chat.settings.room: 2 characters, as expected",
@@ -146,6 +147,19 @@ test("check-config: Pivot's own auth.json from before Pi's logins is named as un
   assert.deepEqual(failed(lines), []);
   assert.ok(lines.some((line) => line.ok && line.text === `${join(paths.botDir, "auth.json")}: no longer read (model logins are Pi's); delete it`));
   assert.ok(!JSON.stringify(lines).includes(SECRET));
+});
+
+test("check-config: the levels each role runs at are printed, the Executor's own above the shared one", async () => {
+  const paths = await deployment({ config: validConfig({ models: { main: choice, executor: { ...choice, thinkingLevel: "xhigh" }, thinkingLevel: "low" } }) });
+  const texts = (await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) })).map((line) => line.text);
+  assert.ok(texts.includes("thinking: main low; executor xhigh"), texts.join("\n"));
+});
+
+test("check-config: an Executor thinking level outside Pi's set is refused at its settings path", async () => {
+  const paths = await deployment({ config: validConfig({ models: { main: choice, executor: { ...choice, thinkingLevel: "loud" } } }) });
+  const texts = failed(await checkConfig({ ...paths, importPackage: importFrom(packages(passing)) }));
+  assert.equal(texts.length, 1);
+  assert.match(texts[0]!, /models\.executor\.thinkingLevel: /);
 });
 
 test("check-config: an unknown provider and a missing credential are reported per settings path", async () => {

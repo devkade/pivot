@@ -101,7 +101,7 @@ test("the models section is loaded with its thinking level", async () => {
 test("the Executor's model may name a thinking level of its own", async () => {
   const withLevel = await write(valid({ models: { main: choice, executor: { ...choice, thinkingLevel: "xhigh" } } }));
   assert.deepEqual((await loadPivotConfig({ path: withLevel, importPackage })).models, { main: choice, executor: { ...choice, thinkingLevel: "xhigh" } });
-  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).models.executor as { thinkingLevel?: string }, undefined);
+  assert.equal(((await loadPivotConfig({ path: await write(valid()), importPackage })).models.executor as { thinkingLevel?: string }).thinkingLevel, undefined);
 });
 
 test("an Executor thinking level outside Pi's set fails with its path", async () => {

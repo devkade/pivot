@@ -23,6 +23,8 @@ export interface HostConfig {
   readonly mainModel: ModelRef;
   readonly executorModel: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
+  // `models.executor.thinkingLevel` (else the shared one): what the core gives every Executor's Tickets.
+  readonly executorThinkingLevel?: ModelThinkingLevel;
   // The one shared context: the core passes it to the Harness, so both record into it.
   readonly telemetry?: TelemetryContext;
   readonly extensions: readonly NamedFacet[];
@@ -175,6 +177,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     mainModel: config.mainModel,
     executorModel: config.executorModel,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    ...(config.executorThinkingLevel === undefined ? {} : { executorThinkingLevel: config.executorThinkingLevel }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.executors ? { executors: config.executors } : {}),
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
