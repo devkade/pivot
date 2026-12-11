@@ -15,18 +15,19 @@ for (const viewport of [DESKTOP, PHONE]) {
   test(`working feedback before text, through tools, across tabs and reduced motion at ${viewport.width}`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
     try {
-      if (viewport === DESKTOP) await page.click('[title="Main 중앙 탭 열기"]');
+      if (viewport === PHONE) await page.click(".drawer-left-toggle");
+      await page.click('[title="Main 중앙 탭 열기"]');
       server.say.hold();
       await page.fill("textarea:visible", "Check now");
       await page.click('button[aria-label="보내기"]:visible');
-      await page.waitForSelector(".conv-working");
-      assert.match((await page.locator(".conv-working").textContent()) ?? "", /보내는 중/);
+      await page.waitForSelector(".conv-working:visible");
+      assert.match((await page.locator(".conv-working:visible").textContent()) ?? "", /보내는 중/);
       assert.ok(await page.locator(".session-working:visible").count() > 0);
       server.say.release();
       await page.waitForFunction(() => document.querySelector(".conv-working")?.textContent?.includes("응답 대기 중"));
       server.activity("main", { kind: "model", id: "run-1" });
       await page.waitForFunction(() => document.querySelector(".conv-working")?.textContent?.includes("생각 중"));
-      const spinner = page.locator(".conv-working .working-spinner");
+      const spinner = page.locator(".conv-working:visible .working-spinner");
       assert.notEqual(await spinner.evaluate((el) => getComputedStyle(el).animationName), "none");
       await page.emulateMedia({ reducedMotion: "reduce" });
       assert.equal(await spinner.evaluate((el) => getComputedStyle(el).animationName), "none");
@@ -64,10 +65,12 @@ test("a failed send becomes an inline error rather than a permanent spinner", as
   const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONE);
   try {
     await page.route("**/api/say", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Unavailable" }) }));
-    await page.fill("textarea", "Try this");
-    await page.click('button[aria-label="보내기"]');
-    await page.waitForSelector('.conv-working[data-state="error"]');
-    assert.match((await page.locator(".conv-working").textContent()) ?? "", /전송 실패: Unavailable/);
+    await page.click(".drawer-left-toggle");
+    await page.click('[title="Main 중앙 탭 열기"]');
+    await page.fill("textarea:visible", "Try this");
+    await page.click('button[aria-label="보내기"]:visible');
+    await page.waitForSelector('.conv-working[data-state="error"]:visible');
+    assert.match((await page.locator(".conv-working:visible").textContent()) ?? "", /전송 실패: Unavailable/);
     assert.equal(await page.locator(".conv-working .working-spinner").count(), 0);
   } finally { await context.close(); }
 });
