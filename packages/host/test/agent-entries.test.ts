@@ -24,9 +24,9 @@ const BEFORE = {
   // feat/executor-note first added a line to prompts/executor.md and then folded the note tool into progress, which left
   // that file as main has it; this snapshot is the prompt with no agent entry installed, measured rather than fixed.
   // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
-  // reports (one table, no code).
+  // reports (one table, no code), and the line saying the person reads the Executor's Report in their own language.
   // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
-  promptSha256: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
+  promptSha256: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;
