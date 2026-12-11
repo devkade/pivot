@@ -302,7 +302,19 @@ export type StreamingEvent =
   | { readonly type: "block.close"; readonly conversation: string; readonly gen: string; readonly id: string; readonly text?: string }
   | { readonly type: "generation.end"; readonly conversation: string; readonly gen: string; readonly entryIds: readonly string[] };
 
+export type StreamingActivity =
+  | { readonly kind: "model"; readonly id: string }
+  | { readonly kind: "tool" | "waiting"; readonly id: string; readonly name: string };
+
+export type Working =
+  | { readonly kind: "sending" | "waiting" | "disconnected"; readonly since: number; readonly id?: undefined; readonly name?: undefined }
+  | (StreamingActivity & { readonly since: number })
+  | { readonly kind: "error"; readonly name: string; readonly since: number; readonly id?: undefined };
+
 export interface ConversationState {
+  working?: Working;
+  /** The last composer destination, so feedback stays visible even if its target chip changes. */
+  sentTo?: View;
   readonly entries: Map<string, Entry>;
   oldest: string | undefined;
   exhausted: boolean;

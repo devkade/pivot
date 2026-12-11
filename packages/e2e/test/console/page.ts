@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
 import type { BlockEvent } from "@pivot/extension-api";
-import { CoreError, type ConsoleCore, type PartialAnswer } from "@pivot/core";
+import { CoreError, type ConsoleCore, type ConversationActivity, type PartialAnswer } from "@pivot/core";
 import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
@@ -86,6 +86,7 @@ export interface FakeTicket {
 }
 
 export interface ConsoleFixture {
+  readonly activity?: Readonly<Record<string, ConversationActivity>>;
   /** The instance's ticket tree exposed to Main's local media reader. */
   readonly ticketFileRoot?: string;
   readonly tickets: readonly FakeTicket[];
@@ -138,6 +139,7 @@ export interface ConsoleServer {
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
   partial(conversation: string, partial: PartialAnswer | null): void;
+  activity(conversation: string, activity: ConversationActivity | undefined): void;
   /** Every follow the page has open: its conversation and whether it asked for block events. */
   readonly follows: readonly { readonly conversation: string; readonly blocks: boolean }[];
   /** Changes a Ticket as the core holds it (its status, outcome, activity), as a period starting or ending would. */
@@ -165,6 +167,7 @@ type Listener = {
   readonly listener: (entries: readonly FakeEntry[]) => void;
   readonly partial?: (partial: PartialAnswer | undefined) => void;
   readonly blocks?: (events: readonly BlockEvent[]) => void;
+  readonly activity?: (activity: ConversationActivity | undefined) => void;
   /** The generation a `partial` handed this listener, for the synthesised block events. */
   gen?: string;
   readonly end: () => void;
@@ -311,9 +314,10 @@ function fakeCore(
       return { items: all.slice(start, end), next: start > 0 ? all[start]!.id : undefined };
     },
     // A follow hears what `push` and `partial` hand it, until it stops or `dropFollows` ends it.
-    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"], blocks: Listener["blocks"]) => {
+    watchEntries: async (input: { conversation: unknown }, listener: Listener["listener"], partial: Listener["partial"], blocks: Listener["blocks"], activity: Listener["activity"]) => {
       const { promise: closed, resolve: end } = Promise.withResolvers<void>();
-      const watch: Listener = { key: keyOf(input.conversation), listener, ...(partial === undefined ? {} : { partial }), ...(blocks === undefined ? {} : { blocks }), end };
+      const watch: Listener = { key: keyOf(input.conversation), listener, ...(partial === undefined ? {} : { partial }), ...(blocks === undefined ? {} : { blocks }), ...(activity === undefined ? {} : { activity }), end };
+      activity?.(fixture.activity?.[watch.key]);
       listeners.add(watch);
       // The host buffers entries until the stream is open (stream.ts), so handing them here cannot outrun the page.
       const waiting = backlog.get(watch.key);
@@ -386,7 +390,8 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const answerFault = { next: false, lose: false, seen: new Set<string>() };
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
-  const core = fakeCore(fixture, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
+  const activities: Record<string, ConversationActivity> = { ...fixture.activity };
+  const core = fakeCore({ ...fixture, activity: activities }, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
@@ -452,6 +457,11 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     compaction: { hold: compaction.hold, release: compaction.release },
     push,
     partial,
+    activity(conversation, activity) {
+      if (activity === undefined) delete activities[conversation];
+      else activities[conversation] = activity;
+      for (const watch of listeners) if (watch.key === conversation) watch.activity?.(activity);
+    },
     get follows() {
       return [...listeners].map((each) => ({ conversation: each.key, blocks: each.blocks !== undefined }));
     },

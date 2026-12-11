@@ -4,6 +4,7 @@ import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
 import { askingReportSeq, isResult, sameReport } from "../state/inbox.ts";
+import { WorkingIndicator } from "./working.tsx";
 import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
@@ -75,6 +76,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
           {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>
           )}
+          <WorkingIndicator view={view} />
         </article>
       </div>
       <div className="report-foot docfoot center-composer flex-none bg-paper"><Composer view={view} /></div>

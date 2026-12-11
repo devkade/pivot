@@ -12,6 +12,15 @@ import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } 
 
 const RETRY_MS = 2000;
 
+function clearSendDestination(ctx: Context, view: View): void {
+  const key = viewKey(view);
+  for (const [source, conversation] of ctx.state.conversations) {
+    if (conversation.sentTo === undefined || viewKey(conversation.sentTo) !== key) continue;
+    conversation.sentTo = undefined;
+    ctx.store.emit("conversation", source);
+  }
+}
+
 export function addEntries(ctx: Context, view: View, entries: readonly Entry[], live = false): void {
   const conversation = conversationIn(ctx.state, view);
   conversation.loaded = true;
@@ -20,6 +29,11 @@ export function addEntries(ctx: Context, view: View, entries: readonly Entry[], 
   // A live answer replaces the provisional row even if the clear frame is lost with the connection. A history page may
   // sit before the answer being written, so loading older messages must not take it away.
   if (live && entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
+  const working = conversation.working;
+  if (working?.id === undefined && (working?.kind === "sending" || working?.kind === "waiting") && entries.some((entry) => entry.kind === "assistant" && (live || entry.at >= working.since))) {
+    conversation.working = undefined;
+    clearSendDestination(ctx, view);
+  }
   ctx.store.emit("conversation", viewKey(view));
 }
 
@@ -116,6 +130,7 @@ function onEntries(ctx: Context, view: View, entries: readonly Entry[]): void {
 
 async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void> {
   if (holder.closed) return;
+  const beforeOpen = conversationIn(ctx.state, view).working;
   const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
   clearPartial(ctx, view);
   if (!(await mergeHistory(ctx, view, holder, retry))) return;
@@ -123,15 +138,33 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   // continuation: a stream opened now would have no owner left to close it.
   if (holder.closed) return;
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
+  let initialActivity = true;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
     onOpen: () => setConnected(ctx, true),
     onEntries: (entries) => onEntries(ctx, view, entries),
     onPartial: (partial) => onPartial(ctx, view, partial),
+    onActivity: (activity) => {
+      const conversation = conversationIn(ctx.state, view);
+      const previous = conversation.working;
+      const initial = initialActivity;
+      initialActivity = false;
+      // Only the opening idle snapshot can predate the input we just sent.
+      const sameSend = previous === beforeOpen || (beforeOpen?.kind === "sending" && previous?.kind === "waiting" && beforeOpen.since === previous.since);
+      if (activity === undefined && previous?.id === undefined && ((initial && !sameSend && (previous?.kind === "sending" || previous?.kind === "waiting")) || previous?.kind === "error")) return;
+      conversation.working = activity === undefined ? undefined : { ...activity, since: previous?.id === activity.id ? previous.since : ctx.now() };
+      if (activity === undefined) clearSendDestination(ctx, view);
+      ctx.store.emit("conversation", viewKey(view));
+    },
     onBlock: (event) => onBlock(ctx, view, event),
     // Leaving a view closes its follow, and the browser reports that as an error: it is not a lost connection.
     onError: () => {
       if (holder.closed) return;
       clearPartial(ctx, view);
+      const conversation = conversationIn(ctx.state, view);
+      if (conversation.working !== undefined && conversation.working.kind !== "error") {
+        conversation.working = { kind: "disconnected", since: ctx.now() };
+        ctx.store.emit("conversation", viewKey(view));
+      }
       setConnected(ctx, false);
       retry();
     },
@@ -170,6 +203,12 @@ export function followOne(ctx: Context, view: View): () => void {
       if (entry.count > 0 || ctx.follows.get(key) !== entry) return;
       ctx.follows.delete(key);
       entry.holder.close();
+      const conversation = conversationIn(ctx.state, view);
+      if (conversation.working?.kind !== "error") {
+        conversation.working = undefined;
+        clearSendDestination(ctx, view);
+        ctx.store.emit("conversation", key);
+      }
     });
   };
 }

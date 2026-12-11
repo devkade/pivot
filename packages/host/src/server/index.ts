@@ -128,6 +128,7 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
   stream.start({
     entries: (entries) => void res.write(`data: ${JSON.stringify({ type: "entries", entries })}\n\n`),
     partial: (partial) => void res.write(`data: ${JSON.stringify({ type: "partial", partial: partial ?? null })}\n\n`),
+    activity: (activity) => void res.write(`data: ${JSON.stringify({ type: "activity", activity: activity ?? null })}\n\n`),
     block: (event) => void res.write(`data: ${JSON.stringify({ type: "block", block: event })}\n\n`),
     end: () => {
       cleanup();
