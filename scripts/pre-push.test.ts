@@ -54,12 +54,13 @@ function repository(t: TestContext) {
   // The commit hook reads the record this writes; copied so the commit below is the hook's real path, not a missing file.
   mkdirSync(join(work, "scripts"));
   copyFileSync(new URL("./checked-tree.ts", import.meta.url), join(work, "scripts", "checked-tree.ts"));
+  // Installed before the base commit so it is tracked: an untracked hook file is what the hook's own tree guard refuses.
+  mkdirSync(join(work, ".githooks"));
+  copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(work, ".githooks", "pre-push"));
   // Establish shared history before installing the hook.
   const base = commit("contributor@example");
   git(["remote", "add", "origin", remote]);
   git(["push", "origin", "main"]);
-  mkdirSync(join(work, ".githooks"));
-  copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(work, ".githooks", "pre-push"));
   git(["config", "core.hooksPath", ".githooks"]);
   return { base, commit, git, push, root, work, gitEnv };
 }
