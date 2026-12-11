@@ -584,7 +584,7 @@ export function withPolicy(html: string): string {
   return html.slice(0, at) + FILE_POLICY + html.slice(at);
 }
 
-const WHITESPACE = /\s/;
+const WHITESPACE = /[\t\n\f\r ]/;
 
 /**
  * Where the policy goes: right after the doctype, before every other byte. Whitespace and a comment may legally come
@@ -592,7 +592,10 @@ const WHITESPACE = /\s/;
  * this way keeps the policy as its first byte instead, which costs its standards mode but never its confinement.
  */
 function insertionPoint(html: string): number {
-  let at = 0;
+  // Only ASCII whitespace is skipped, because that is all the parser skips: any other space-like character is content, and
+  // a doctype after it is ignored, which would leave the policy in the body where its policy counts for nothing. A leading
+  // byte order mark is stripped as the stream is read, so it may stay in front of the policy too.
+  let at = html.startsWith("\ufeff") ? 1 : 0;
   for (;;) {
     while (at < html.length && WHITESPACE.test(html[at] ?? "")) at += 1;
     if (!html.startsWith("<!--", at)) break;
