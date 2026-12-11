@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:net";
+import { createServer, connect, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -119,6 +119,32 @@ test("a port another program listens on fails the run, naming it, instead of wai
   const run = slotted(env, "touch ran");
   assert.notEqual((await run.done).code, 0);
   assert.match(run.stderr(), /something other than a Pivot check listens on 127\.0\.0\.1:\d+, so the slot would never be free\. Set PIVOT_CHECK_LOCK_PORT to another port/);
+});
+
+// A release check's slot holder died mid-run on 2026-12-11 with an unhandled socket error (EPIPE/ECONNRESET) while
+// other sessions were queued, and the run under it stopped with no summary: a connection that resets while the holder is
+// serving it must not reach the holder's own process.
+test("a connection that resets while the holder serves it does not kill the run", { timeout: 60_000 }, async (t) => {
+  const { dir, env } = await scratch(t);
+  const log = join(dir, "log");
+  const gate = join(dir, "gate");
+  const holder = slotted(env, marked(log, "holder", gate));
+  await until(() => existsSync(log), "the holder to start");
+  const peer = connect({ host: "127.0.0.1", port: Number(env.PIVOT_CHECK_LOCK_PORT) });
+  peer.on("error", () => {});
+  await until(() => peer.readyState === "open", "the peer to connect");
+  try {
+    peer.resetAndDestroy();
+    // Gives the holder time to see the reset, so a crash shows its stderr here; the exit code below catches a later one.
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(holder.stderr(), "", `the reset connection must not reach the run: ${holder.stderr()}`);
+  } finally {
+    // A failed assertion must not leave the holder polling a gate that scratch cleanup removes.
+    writeFileSync(gate, "");
+  }
+  const run = await holder.done;
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["start holder", "end holder"]);
 });
 
 test("PIVOT_CHECK_LOCK=off and a nested run under the slot both run at once, without it", { timeout: 60_000 }, async (t) => {
