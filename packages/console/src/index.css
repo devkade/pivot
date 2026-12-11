@@ -191,7 +191,8 @@
 /* With reduced motion nothing moves. Otherwise motion only shows a change (a row arriving, a fold turning) or work
    under way (a running tool's spinner); a state that merely holds (working, down) is a colour, never a pulse. */
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* Entrance motion must not move a row's box: scroll anchors measure it before the animation has settled. */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 /* The status toast shows for a few seconds, then gets out of the way; its words stay in the live region. */
 @keyframes toast { 0% { opacity: 0; transform: translateY(-4px); } 4%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
