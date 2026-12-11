@@ -11,7 +11,11 @@ export interface HostModels {
   readonly models: Models;
   readonly mainModel: ModelRef;
   readonly executorModel: ModelRef;
+  // Main's thinking level (`models.thinkingLevel`, else the default).
   readonly thinkingLevel: ModelThinkingLevel;
+  // The level every Executor's Tickets run at (`models.executor.thinkingLevel`), else the shared one. It reaches the core
+  // as its own value, so a Ticket's per-Executor and per-Ticket levels sit above it without changing Main's.
+  readonly executorThinkingLevel: ModelThinkingLevel;
 }
 
 // Where Pi keeps its logins and its own providers. Unset, Pi's defaults: `~/.pi/agent/auth.json` and `models.json`
@@ -68,5 +72,6 @@ export async function buildModels(config: Pick<LoadedConfig, "path" | "models"> 
     mainModel: { provider: config.models.main.provider, modelId: config.models.main.model },
     executorModel: { provider: config.models.executor.provider, modelId: config.models.executor.model },
     thinkingLevel: config.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
+    executorThinkingLevel: config.models.executor.thinkingLevel ?? config.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
   };
 }

@@ -26,7 +26,8 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export interface RoleRow {
   readonly role: Role;
   readonly model: ModelChoice;
-  // Main's thinking level (`models.thinkingLevel`); absent for the Executor, whose level is its own entry's setting.
+  // Main's thinking level (`models.thinkingLevel`); absent for the Executor, whose level is its own setting
+  // (`models.executor.thinkingLevel`, else `executors.builtin.thinking`).
   readonly thinkingLevel?: ThinkingLevel;
   // The one place the choice lives. Named so the page can say a restart reads the same value back.
   readonly source: "settings";
@@ -90,7 +91,7 @@ function validate(role: unknown, change: unknown): void {
   }
   if (level !== undefined && level !== null && !isLevel(level)) throw new ModelChangeError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
   if (role !== "main" && level !== undefined) {
-    throw new ModelChangeError("invalid_input", "the Executor's thinking level is its own entry's setting (executors.builtin.thinking); name none here");
+    throw new ModelChangeError("invalid_input", "the Executor's thinking level is its own setting (models.executor.thinkingLevel, else executors.builtin.thinking); name none here");
   }
 }
 
@@ -134,7 +135,8 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     const root = await readRoot();
     const models = modelsOf(root);
     const current = models[role]!;
-    const nextModel: ModelChoice = request.model === undefined ? current : { provider: request.model.provider, model: request.model.model };
+    // The Executor's choice holds its own `thinkingLevel`, which the page never edits: it is kept as it is.
+    const nextModel: ModelChoice = request.model === undefined ? current : { ...current, provider: request.model.provider, model: request.model.model };
     const levelChanged = role === "main" && request.thinkingLevel !== null && request.thinkingLevel !== undefined && request.thinkingLevel !== models.thinkingLevel;
     const levelCleared = role === "main" && request.thinkingLevel === null && models.thinkingLevel !== undefined;
     if (current.provider === nextModel.provider && current.model === nextModel.model && !levelChanged && !levelCleared) {
