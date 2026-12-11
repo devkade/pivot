@@ -73,6 +73,29 @@ test("an Executor's own thinking level still wins over the configured Executor l
   );
 });
 
+// R-03: Durable applies an agent only when it creates the conversation, so a changed setting must be shown to reach the
+// conversation a Ticket starts after it.
+test("a live change of the Executor level reaches the next Ticket and leaves Main's level alone", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  const hold = deferred();
+  await withPivot({ main: quietMain(), exec: execForFollowUps({ gates: { 0: hold.promise, 1: hold.promise } }), executor: executor.extension, thinkingLevel: "low" }, async ({ core, pivot }) => {
+    try {
+      await core.receive(consoleTrigger("before", "work"));
+      const first = await core.createTicket({ source: SOURCE, triggerId: "before", brief: "work" });
+      await executor.whenStarted(1);
+      assert.equal((await core.read({ kind: "agent", conversation: { ticketId: first.ticketId } }))?.thinkingLevel, "low");
+      await pivot.reconfigure({ executorThinkingLevel: "high" });
+      await core.receive(consoleTrigger("after", "more work"));
+      const second = await core.createTicket({ source: SOURCE, triggerId: "after", brief: "more work" });
+      await executor.whenStarted(2);
+      assert.equal((await core.read({ kind: "agent", conversation: { ticketId: second.ticketId } }))?.thinkingLevel, "high", "the Ticket that starts after the change runs at the new level");
+      assert.equal((await core.read({ kind: "agent", conversation: "main" }))?.thinkingLevel, "low", "Main's level is not the Executor's");
+    } finally {
+      hold.resolve();
+    }
+  });
+});
+
 test("create_ticket passes the person's thinking level to the Executor session and Ticket detail", TEST_OPTIONS, async () => {
   const executor = profileExecutor({ submit: true });
   const hold = deferred();
