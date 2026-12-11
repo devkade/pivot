@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
 import type { EndingState } from "./docs.ts";
@@ -32,6 +33,8 @@ export type TicketInput = {
   executor?: string;
   // A model the person requested for this Ticket. Copied across periods; absent follows the configured Executor.
   model?: ModelRef;
+  // A thinking level the person requested for this Ticket. Copied across periods; absent follows the Executor's own level.
+  thinkingLevel?: ModelThinkingLevel;
   // The repository the Ticket works in, made into its own worktree when its first conversation is created. Absent: the
   // Executor starts in the Ticket's directory, as before workspaces existed.
   workspace?: TicketWorkspace;

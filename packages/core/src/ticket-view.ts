@@ -46,6 +46,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     threads: attached && attached.threads.length > 0 ? attached.threads.map((thread) => makeThreadKey(thread.threadKey)) : [makeThreadKey(input.startThread)],
     brief: input.brief,
     ...(input.model === undefined ? {} : { model: { provider: input.model.provider, model: input.model.modelId } }),
+    ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
     title: shortTitle(input.title, input.brief),
     startedAt,
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
