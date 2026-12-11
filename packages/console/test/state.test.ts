@@ -378,6 +378,47 @@ test("the write's answer replaces one mark, and an older host's whole answer sti
   assert.equal(old.store.state.inbox.asOf, 7);
 });
 
+test("two Tickets' answers that arrive in reverse order both land", async () => {
+  const pending = new Map<string, (answer: Answer) => void>();
+  const { store, actions } = harness(async (call) => {
+    if (!call.path.startsWith("/api/inbox/")) return undefined;
+    return await new Promise<Answer>((resolve) => void pending.set(decodeURIComponent(call.path.split("/")[3] ?? ""), resolve));
+  });
+  const asideMark = { seen: null, handled: null, aside: ["q1"] };
+  actions.setAside("T1", "q1", true);
+  actions.setAside("T2", "q1", true);
+  await settle();
+  assert.deepEqual([...pending.keys()].sort(), ["T1", "T2"], "both writes are out");
+
+  // The later write answers first, the way two writes on one core can: both are separate Tickets' marks (#493).
+  pending.get("T2")?.({ status: 200, body: { mark: asideMark, asOf: 10 } });
+  await settle();
+  assert.deepEqual(store.state.inbox.marks.T2?.aside, ["q1"], "the later answer lands");
+  pending.get("T1")?.({ status: 200, body: { mark: asideMark, asOf: 9 } });
+  await settle();
+  assert.deepEqual(store.state.inbox.marks.T1?.aside, ["q1"], "the earlier answer still lands after the later one");
+});
+
+test("a failed 확인함 leaves a newer answer about the same Ticket standing", async () => {
+  let release: (answer: Answer) => void = () => undefined;
+  const held = new Promise<Answer>((resolve) => void (release = resolve));
+  const { store, actions, view } = reportOpen(async (call) => (call.path.includes("/unread")
+    ? { status: 200, body: { mark: { seen: null, handled: null, aside: [] }, asOf: 20 } }
+    : await held));
+  // The Ticket already held a question set aside; the person's 확인함 is the newest mark until another answer says so.
+  store.state.inbox = { marks: { T1: { seen: { seq: 2, receivedAt: 100 }, handled: null, aside: ["q7"] } }, asOf: 0 };
+  actions.confirmReport(view);
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 2, "applied while the write is out");
+
+  actions.unreadReport("T1");
+  await settle();
+  assert.deepEqual(store.state.inbox.marks.T1?.aside, [], "a newer answer about this Ticket replaced the mark");
+  release({ status: 503, body: { message: "offline" } });
+  await settle();
+  assert.equal(store.state.inbox.marks.T1?.handled ?? null, null, "the newer answer is still what the page shows");
+  assert.deepEqual(store.state.inbox.marks.T1?.aside, [], "the failed write does not put the older mark back over it");
+});
+
 test("a cold Report send is refused without clearing its draft or claiming success", async () => {
   const { actions, store, calls } = harness();
   const view = { kind: "report", ticketId: "T1", seq: 1 } as const;
