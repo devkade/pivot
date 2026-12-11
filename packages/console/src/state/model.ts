@@ -37,13 +37,39 @@ export function reportBody(text: unknown): string {
 }
 
 /** What a Report's state is called where a person reads it: Main's card, its Reports and a Report's own document. A
- * Ticket's status keeps its own words (`stateLabel`), which name how the work stands rather than how a Report ended. */
-const REPORT_STATE_WORDS: Readonly<Record<string, string>> = {
+ * Ticket's status keeps its own words (`stateLabel`), which name how the work stands rather than how a Report ended. The
+ * keys are the states this page knows, so the words and the kinds below are one list rather than two that must agree. */
+const REPORT_STATE_WORDS = {
   progress: "진행", ready: "완료", blocked: "승인 대기", attention: "확인 필요", idle: "대기", failed: "실패", dropped: "중단", faulted: "오류",
-};
+} as const satisfies Record<string, string>;
 
 /** A Report's state in one word, in the language the rest of the console is written in; an unfamiliar state as itself. */
-export const reportStateWord = (state: string): string => REPORT_STATE_WORDS[state] ?? state;
+export const reportStateWord = (state: string): string => (REPORT_STATE_WORDS as Readonly<Record<string, string>>)[state] ?? state;
+
+/**
+ * The forms a Report takes where Main reads its run: the question it asked, the note it is, or the state it reported. A
+ * note and a question are not states (`progress` is the state of a note), which is why a Report is named by its kind and
+ * not by its state alone. `report` is a Report whose state this page does not know, drawn as itself.
+ */
+export type ReportKind = "note" | "question" | "report" | keyof typeof REPORT_STATE_WORDS;
+
+/** The kind of one Report. What the Report itself says comes first: a Report that asked a question is the one thing it
+ * wants an answer to, and a note is the news form of a progress Report, so naming its state would say less than naming the
+ * note. Everything else is the state it reported. */
+export function reportKind(facts: { readonly state?: string | undefined; readonly note?: boolean | undefined; readonly question?: boolean | undefined }): ReportKind {
+  if (facts.question === true) return "question";
+  if (facts.note === true) return "note";
+  const state = facts.state;
+  return state !== undefined && Object.hasOwn(REPORT_STATE_WORDS, state) ? (state as keyof typeof REPORT_STATE_WORDS) : "report";
+}
+
+/** A kind's word: its own for the two forms that are not states, and the state's word for the rest, so a Report is read in
+ * one vocabulary wherever it is drawn. */
+export function reportKindWord(kind: ReportKind): string {
+  if (kind === "note") return "소식";
+  if (kind === "question") return "질문";
+  return kind === "report" ? "Report" : reportStateWord(kind);
+}
 
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.

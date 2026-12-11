@@ -350,7 +350,7 @@ test("a question is drawn outside the fold, in amber while it waits and as answe
   assert.match(unknown.textContent, /질문 상태 미확인/);
 });
 
-test("a note is marked as one and a failure keeps its loud chip, inside the group", () => {
+test("a note is marked as one and a failure keeps its own kind, inside the group", () => {
   const { root } = draw([
     entry({ id: "n", kind: "report", report: { ticketId: "T1", seq: 1, state: "progress", text: "news", note: true } }),
     entry({ id: "f", kind: "report", report: { ticketId: "T1", seq: 2, state: "failed", text: "it broke" } }),
@@ -359,12 +359,44 @@ test("a note is marked as one and a failure keeps its loud chip, inside the grou
   const [note, failed, plain] = tagged(root, "report-item");
   assert.equal(classes(note?.className ?? "").includes("report-note"), true);
   assert.equal(classes(plain?.className ?? "").includes("report-note"), false, "no mark is inferred for an unmarked progress Report");
-  assert.equal(tagged(failed as Fake, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
+  // A note's state is ordinary progress: the badge is what tells a person it is news.
+  assert.deepEqual([note, failed, plain].map((item) => only(item as Fake, "report-kind").textContent), ["소식", "실패", "진행"]);
+  assert.equal(only(failed as Fake, "report-kind").getAttribute("data-report-kind"), "failed", "the badge carries the kind its colour is drawn from");
   assert.equal(tagged(note as Fake, "report-item-more").length, 0, "a note's body is not behind a second click");
   const heads = tagged(root, "report-group-head");
   assert.match(heads[0]?.textContent ?? "", /실패/, "a failed Report ended its run, so the head says so");
   assert.match(heads[1]?.textContent ?? "", /진행/, "the run after it carries on as a resumption");
   assert.match(heads[1]?.textContent ?? "", /계속/);
+});
+
+test("every kind of Report says which kind it is, and asks the person for what that kind asks", () => {
+  const of = (id: string, state: string, extra: Record<string, unknown> = {}) => entry({ id, kind: "report", report: { state, text: id, ...extra } });
+  const interview = { messages: [
+    { version: "1.0", createSurface: { surfaceId: "interview:T1:4", catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
+    { version: "1.0", updateComponents: { surfaceId: "interview:T1:4", components: [
+      { id: "root", component: "Interview", children: ["q1"] },
+      { id: "q1", component: "Question", questionId: "q1", kind: "text", text: "Which release?", blocking: true },
+    ] } },
+    { version: "1.0", updateDataModel: { surfaceId: "interview:T1:4", path: "/", value: {} } },
+  ] };
+  const { root } = draw([
+    of("p", "progress"), of("n", "progress", { note: true }), of("q", "blocked", { interview }),
+    of("r", "ready"), of("b", "blocked"), of("a", "attention"), of("i", "idle"),
+    of("f", "failed"), of("d", "dropped"), of("x", "faulted"), of("u", "wrapped"),
+    // A finished Report that asks something asks for an answer first: the run can end and its question stay open.
+    of("qr", "ready", { interview }),
+    // A Report from a core that sent no structured fields has only the state its relay line named.
+    entry({ id: "legacy", kind: "report", text: "[report ticket t1] state: dropped; reply in thread discord:1\nWrite-up: done" }),
+  ]);
+  assert.deepEqual(tagged(root, "report-kind").map((chip) => chip.getAttribute("data-report-kind")), [
+    "progress", "note", "question", "ready", "blocked", "attention", "idle", "failed", "dropped", "faulted", "report", "question", "dropped",
+  ]);
+  assert.deepEqual(tagged(root, "report-kind").map((chip) => chip.textContent), [
+    "진행", "소식", "질문", "완료", "승인 대기", "확인 필요", "대기", "실패", "중단", "오류", "Report", "질문", "중단",
+  ]);
+  assert.deepEqual([...new Set(tagged(root, "report-kind").map((chip) => chip.className))].sort(), [
+    ...["attention", "blocked", "dropped", "failed", "faulted", "idle", "note", "progress", "question", "ready", "report"].map((kind) => `report-kind flex-none rounded-sm border px-2 report-kind-${kind} font-mono text-xs leading-auto`),
+  ].sort(), "each kind names its own colour class, and only its own");
 });
 
 test("a stored question with no Interview still points at its Report from a shut card", () => {
@@ -398,20 +430,20 @@ test("a Report from a core that sent no structured fields is still its own card,
   const row = only(root, "report");
   assert.equal(tagged(root, "report-group").length, 0, "it names no Ticket this page can group");
   assert.equal(tagged(root, "report-ref").length, 0, "and no place in a count to open");
-  assert.equal(only(row, "chip").textContent, "진행", "its state is the one Main's own header line named");
+  assert.equal(only(row, "report-kind").textContent, "진행", "its state is the one Main's own header line named");
   assert.equal(only(row, "report-text").textContent, "Write-up: done", "and its body is what follows that line");
 });
 
-test("a report is never folded, and a failed one carries the error tone", () => {
+test("a report is never folded, and a failed one carries its own kind", () => {
   const ready = entry({ id: "10", kind: "report", text: "[report ticket t1] state: ready; reply in thread discord:1\nWrite-up: done" });
   const failed = entry({ id: "11", kind: "report", text: "[report ticket t1] state: failed; reply in thread discord:1\nit broke" });
   const { root } = draw([ready, failed]);
   const reports = tagged(root, "report");
   assert.equal(reports.length, 2, "a report is its own row at every level");
-  assert.equal(only(reports[0]!, "chip").textContent, "완료");
+  assert.equal(only(reports[0]!, "report-kind").textContent, "완료");
   assert.match(reports[0]!.textContent, /Write-up: done/, "the whole body, not a one-liner");
   assert.equal(classes(reports[1]!.className).includes("report-failed"), true);
-  assert.equal(tagged(reports[1]!, "chip").some((chip) => classes(chip.className).includes("chip-failed")), true);
+  assert.equal(classes(only(reports[1]!, "report-kind").className).includes("report-kind-failed"), true);
 });
 
 test("a report draws the Executor's text as Markdown and its evidence apart, with none of Main's relay lines", () => {
@@ -427,7 +459,7 @@ test("a report draws the Executor's text as Markdown and its evidence apart, wit
   const report = entry({ id: "12", kind: "report", text: relay, report: { state: "ready", text: "**Done**\n- one\n- two", evidence: "pnpm test: 3 pass" } });
   const { root } = draw([report]);
   const row = only(root, "report");
-  assert.equal(only(row, "chip").textContent, "완료");
+  assert.equal(only(row, "report-kind").textContent, "완료");
   const body = only(row, "report-text");
   assert.deepEqual(
     body.children.map((child) => child.tagName.toLowerCase()),
