@@ -153,18 +153,33 @@ function summarize(items: readonly RunItem[]): RunSummary {
 
 const resultOf = (entry: Entry): ToolResult => ({ id: entry.id, at: entry.at, text: entry.text ?? "", isError: entry.isError === true });
 
+// A call id is unique inside one conversation, and the All view mixes several (#396): the tag an entry carries names the
+// conversation it came from, so it is part of what a result matches.
+interface Waiting {
+  readonly tag: string | undefined;
+  readonly item: ToolItem;
+}
+
 interface Pairing {
-  readonly open: ToolItem[];
+  readonly open: Waiting[];
   readonly byCallId: Map<string, ToolItem>;
 }
 
+const pairingKey = (tag: string | undefined, callId: string): string => `${tag ?? ""}\u0000${callId}`;
+
 function closeCall({ open, byCallId }: Pairing, entry: Entry): boolean {
-  const found = entry.callId === undefined ? undefined : byCallId.get(entry.callId);
-  const item = found ?? open.find((candidate) => candidate.tool === (entry.tool ?? "tool"));
-  if (!item) return false;
-  open.splice(open.indexOf(item), 1);
-  item.result = resultOf(entry);
-  item.status = entry.isError === true ? "error" : "done";
+  const found = entry.callId === undefined ? undefined : byCallId.get(pairingKey(entry.tag, entry.callId));
+  const at = found === undefined
+    // A result that names no call this page knows still closes the one waiting for that tool in its own conversation.
+    ? open.findIndex((candidate) => candidate.tag === entry.tag && candidate.item.tool === (entry.tool ?? "tool"))
+    : open.findIndex((candidate) => candidate.item === found);
+  // A call this page already closed draws no row of its own: its result belongs to the card that call is in.
+  if (found !== undefined && at === -1) return true;
+  const waiting = open[at];
+  if (waiting === undefined) return false;
+  open.splice(at, 1);
+  waiting.item.result = resultOf(entry);
+  waiting.item.status = entry.isError === true ? "error" : "done";
   return true;
 }
 
@@ -183,8 +198,8 @@ function itemsOfRun(run: readonly Entry[], pairing: Pairing): RunItem[] {
       if ((entry.text ?? "").trim() !== "") items.push({ kind: "thinking", id: entry.id, key: keyOf(entry), at: entry.at, text: entry.text ?? "" });
     } else if (entry.kind === "tool_call") {
       const item = toolItem(entry);
-      if (item.callId !== undefined) pairing.byCallId.set(item.callId, item);
-      pairing.open.push(item);
+      if (item.callId !== undefined) pairing.byCallId.set(pairingKey(entry.tag, item.callId), item);
+      pairing.open.push({ tag: entry.tag, item });
       items.push(item);
     } else if (!closeCall(pairing, entry)) items.push(orphanResult(entry));
   }
