@@ -305,6 +305,22 @@ test("a command that ignores the deadline's SIGTERM still reports its timeout re
   assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
 });
 
+test("a timeout keeps its supervisor alive until the whole group is gone", { timeout: 30_000 }, async () => {
+  opened.length = 0;
+  // The grandchild ignores the deadline's SIGTERM and writes nowhere, so once the command itself has died the collector
+  // has no output pipe and no child left: the forced kill is the only thing that can still end the group, and it must
+  // not be abandoned because nothing else holds the event loop (#336).
+  // Its own name, so a run that leaks one cannot make the next run pass or fail on that one.
+  const marker = `pivot-supervised-${process.pid}`;
+  const { text } = await runBash({ role: "main", args: { command: `(trap '' TERM; exec bash -c 'trap "" TERM; sleep 30' ${marker} >/dev/null 2>&1) & echo going; sleep 3028`, timeout: 1 }, backgroundSeconds: 5 });
+  assert.match(text, /going/);
+  assert.match(text, /killed at 1 s, the timeout of the call/);
+  const remaining = () => liveProcesses().filter((process) => process.command.includes(marker)).map((process) => process.command);
+  const deadline = Date.now() + 10_000;
+  while (remaining().length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(remaining(), [], "the forced kill reached the process still ignoring SIGTERM");
+});
+
 test("a job keeps its deadline after the call lets go", { timeout: 30_000 }, async () => {
   opened.length = 0;
   const { ms } = await runBash({ role: "executor", args: { command: "sleep 60", timeout: 3 }, backgroundSeconds: 1 });

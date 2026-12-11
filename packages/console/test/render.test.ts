@@ -531,3 +531,31 @@ test("/clear's reset draws a divider where the session started over, and the row
   assert.match(root.textContent, /before the clear/, "the rows before it are still drawn");
   assert.match(root.textContent, /after the clear/);
 });
+
+test("interleaved tool activity in two Tickets pairs each result with its own Ticket's call", () => {
+  // The All view merges the conversations by time, so two Tickets' calls and results interleave. A call id is only
+  // unique inside one conversation, so pairing that ignores the Ticket hands A's result to B's call (#396).
+  const call = (tag: string, id: string, callId: string, command: string) => entry({ id, at: 1_000, kind: "tool_call", tool: "bash", callId, args: JSON.stringify({ command }), tag });
+  const result = (tag: string, id: string, callId: string, text: string) => entry({ id, at: 1_000, kind: "tool_result", tool: "bash", callId, text, tag });
+  const entries = [call("T1", "1.1", "c1", "from T1"), call("T2", "1.1", "c1", "from T2"), result("T2", "2", "c1", "T2 said ok"), result("T1", "3", "c1", "T1 said ok")];
+  const { rows } = draw(entries, { role: "executor", level: "lines" });
+  const run = rows.find((row) => row.kind === "steps");
+  const tools = run?.items?.filter((item) => item.kind === "tool") ?? [];
+  assert.deepEqual(
+    tools.map((item) => [item.key, item.status, item.result?.text]),
+    [["T1:1.1", "done", "T1 said ok"], ["T2:1.1", "done", "T2 said ok"]],
+    "each result closes its own Ticket's call, and neither Ticket's call is left running",
+  );
+  assert.equal(rows.filter((row) => row.kind === "steps").length, 1, "and no result became a row of its own");
+});
+
+test("a result whose call another Ticket shows is still its own row", () => {
+  // T1's page has the call; T2's does not, so the result is an orphan rather than T1's answer.
+  const call = entry({ id: "1.1", at: 1_000, kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "from T1" }), tag: "T1" });
+  const orphan = entry({ id: "9", at: 1_000, kind: "tool_result", tool: "bash", callId: "c1", text: "T2's own", tag: "T2" });
+  const { rows } = draw([call, orphan], { role: "executor", level: "lines" });
+  const run = rows.find((row) => row.kind === "steps");
+  const tools = run?.items?.filter((item) => item.kind === "tool") ?? [];
+  assert.deepEqual(tools.map((item) => [item.key, item.status]), [["T1:1.1", "running"], ["T2:9", "done"]], "T1's call still waits for its own result, and T2's result is its own");
+  assert.equal(tools[1]?.result?.text, "T2's own");
+});

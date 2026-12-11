@@ -82,6 +82,9 @@ test("a release, a detached checkout and a branch with no counterpart each say w
   const release = updateChip(info({ kind: "release" }), NOW);
   assert.equal(release.heading, "설치된 릴리스입니다. `pivot check`가 새 릴리스를 확인합니다");
   assert.equal(release.checked, "2분 전 확인", "a release has no fetch of its own to report");
+  assert.equal(release.state, "release", "an installed release is its own stand, not a checkout that matches its origin");
+  assert.equal(release.label, "릴리스 · 확인 안 함", "the chip names the release and says nothing compared it");
+  assert.equal(release.attention, true, "an unchecked release is not drawn as the quiet 최신");
   for (const [problem, heading] of [
     ["detached", "브랜치에 있지 않아 origin과 비교하지 않았습니다"],
     ["no-upstream", "이 브랜치의 짝이 origin에 없어 비교하지 않았습니다"],
