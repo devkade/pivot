@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
 import { CommandPalette } from "./parts/palette.tsx";
@@ -124,7 +124,9 @@ function usePageEffects({ store, actions }: Console) {
     return () => media.removeEventListener("change", apply);
   }, [store, store.state.theme]);
 
-  useEffect(() => {
+  // In the layout phase, not after paint: the shell is on screen the moment this commits, and a key pressed on the frame
+  // that first draws it must already be answered (#463).
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => handleKey(event, { store, actions });
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
