@@ -34,11 +34,18 @@ const PINNED = {
   // measured 10260 characters (+175) on its own; the combined text above is left byte for byte.
   // Generalize Main-only routing to all interim Reports without hiding questions; that text alone measured 10410
   // characters, so this pin is the two changes together, recomputed from main.md rather than either side's value.
-  main: "fa7818c5c07aff267525ed75af7ca2a4d29efbd4725739e5d53a9a67753e5a4a",
+  // The language rule now also covers every word the person reads from Main, relays included (a report's result, a
+  // note, a progress line, a question), and says code, identifiers, commands, paths and quoted text stay as they are.
+  // MAIN_PROMPT measures 10767 characters with the interim-Report routing and this language rule together.
+  main: "2d0eaa41db41eb0c4891c3cb4a42ec78051321a8e5ed2c5e734b210a752b6f7a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
-  executor: "afb4b7e2bb5f43e244c3551a482dae6efbec06e1941a043fe3db3669115f8dde",
+  // One more line right after the one that says the person reads only what `report` sends: everything the person reads
+  // from the Executor (a Report's text, its questions and its progress notes) is written in the person's language, and
+  // code, identifiers, commands, paths and quoted text stay as they are. Every earlier line is left byte for byte;
+  // executor.md grows from 1398 to 1596 characters (+198).
+  executor: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
   selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).

@@ -11,6 +11,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Main's replies and relays, and every word an Executor sends through a Report, are written in the language the person wrote in. Main's language rule now names the relays it covers (a report's result, a note, a progress line, a question) and the Executor's prompt gains the same rule for a Report's text, its questions and its progress notes. Code, identifiers, commands, paths and quoted text stay as they are (`prompt-files.test.ts`).
+
 - A person can start Main's session over with `/clear` in Main's composer (or a Thread, or `POST /api/clear`), instead of
   compaction summaries of summaries piling up. The next request carries the system prompt and the ticket-state snapshot
   and nothing else; Tickets, Reports, Threads, the Inbox, open questions and the whole transcript stay, and the console

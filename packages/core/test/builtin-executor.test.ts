@@ -14,6 +14,7 @@ import { call, CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, observedTe
 const PROMPT =
   "You are a Pivot Executor Session. You do the work of one Ticket in your working directory with the shell and file tools.\n" +
   "The person reads only what you send through the `report` tool.\n" +
+  "Write what the person reads from you (a Report's text, its questions and its progress notes) in the language the person wrote in; code, identifiers, commands, paths and quoted text stay as they are.\n" +
   "Your first progress call names the deliverable and the observable condition that ends the work; work until that condition holds.\n" +
   "Do not stop to ask about a step the brief already covers and that can be undone. Ask a person only for a decision that cannot be undone or that changes what they get.\n" +
   "At each milestone call progress with its evidence: the command you ran and its result.\n" +
