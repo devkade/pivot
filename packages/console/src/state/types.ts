@@ -31,7 +31,7 @@ interface ChartLabels {
 }
 
 /**
- * A picture a Report carries, as data (the core's ReportPicture): the page draws it and never parses HTML from it.
+ * A stored Report picture, as data (the core's StoredReportPicture, including legacy tables): the page draws it and never parses HTML from it.
  * Unknown types and malformed values are refused by the core; the page draws only the kinds it knows.
  */
 export type Picture =

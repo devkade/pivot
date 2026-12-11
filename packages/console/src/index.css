@@ -230,6 +230,12 @@
 .prose table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
 .prose th, .prose td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .prose th { background: var(--block); font-weight: 600; white-space: nowrap; }
+/* Keep Markdown tables as tables: narrow columns scroll rather than crushing prose and paths into a few letters. */
+.report-page .markdown-table :is(th, td) { min-width: 18ch; overflow-wrap: anywhere; }
+.report-page .markdown-table :is(th, td):first-child { min-width: 12ch; }
+/* A long table's hint belongs above it, where it can be seen before reading its rows. */
+.report-page .tableblock:has(.markdown-table) { display: flex; flex-direction: column; }
+.report-page .tableblock:has(.markdown-table) > .table-hint { order: -1; margin: 0 0 4px; }
 .prose tr:last-child td { border-bottom: 0; }
 .prose li.task-item { list-style: none; }
 .prose li.task-item input { margin: 0 6px 0 -18px; vertical-align: middle; }

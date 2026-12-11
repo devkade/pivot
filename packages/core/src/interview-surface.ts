@@ -10,9 +10,10 @@ import {
   type SurfaceValue,
 } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
-import { checkReportPicture } from "./report-picture.ts";
+import { checkReportPicture, refuseTablePreviews } from "./report-picture.ts";
 import { reportOptionSchema } from "./report-parts-schema.ts";
 import { checkSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
+import { isRecord } from "./type-guards.ts";
 
 // One Interview: a few questions asked together, lowered into one A2UI surface beside the Report. The questions stay
 // display data; the Ticket's attention holds the ids and the open/closed state, and answering is a later phase.
@@ -46,6 +47,9 @@ const kindOf = (question: InterviewQuestion): "choice" | "text" => question.kind
 export function checkInterviewInput(value: unknown): InterviewInput {
   const parsed = validator.validate(value);
   if (!parsed.ok) {
+    if (isRecord(value) && Array.isArray(value.questions)) {
+      for (const question of value.questions) if (isRecord(question)) refuseTablePreviews(question.options);
+    }
     const first = parsed.errors[0];
     throw invalid(first === undefined ? "is not an interview" : `${first.path === "" ? "value" : first.path} ${first.message}`);
   }

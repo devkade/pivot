@@ -1,10 +1,11 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { compile } from "@earendil-works/pi-schema";
-import { SURFACE_CATALOGS, type ReportParts, type ReportPicture, type ReportSurface, type SurfaceComponent, type SurfaceMessage, type SurfaceValue } from "@pivot/extension-api";
+import { SURFACE_CATALOGS, type ReportParts, type ReportPicture, type ReportSurface, type StoredReportPicture, type SurfaceComponent, type SurfaceMessage, type SurfaceValue } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
-import { checkReportPicture } from "./report-picture.ts";
+import { checkReportPicture, refuseTablePicture, refuseTablePreviews } from "./report-picture.ts";
 import { reportPartsSchema } from "./report-parts-schema.ts";
 import { inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
+import { isRecord } from "./type-guards.ts";
 
 const validator = compile(reportPartsSchema);
 
@@ -18,6 +19,10 @@ const MAX_PARTS_BYTES = SURFACE_LIMITS.bytes;
 export function checkReportParts(value: unknown, picture: ReportPicture | undefined): ReportParts {
   const parsed = validator.validate(value);
   if (!parsed.ok) {
+    if (isRecord(value)) {
+      refuseTablePicture(value.picture);
+      if (isRecord(value.next)) refuseTablePreviews(value.next.options);
+    }
     const first = parsed.errors[0];
     throw invalid(first === undefined ? "is not a set of parts" : `${first.path === "" ? "value" : first.path} ${first.message}`);
   }
@@ -50,7 +55,8 @@ type ReportLoweringInput = {
   readonly text: string;
   readonly evidence: string | null;
   readonly parts: ReportParts | undefined;
-  readonly picture: ReportPicture | undefined;
+  // New input is checked before lowering; stored replay alone may still carry a table.
+  readonly picture: StoredReportPicture | undefined;
   /** The kind of a stored source picture the core refused, bounded: lowered so the page names it instead of dropping it. */
   readonly pictureUnreadable?: string;
 };

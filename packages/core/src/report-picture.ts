@@ -1,11 +1,23 @@
-import type { ReportChartLabels, ReportPicture } from "@pivot/extension-api";
+import type { ReportChartLabels, ReportPicture, StoredReportPicture } from "@pivot/extension-api";
 import { compile } from "@earendil-works/pi-schema";
 import { CoreError } from "./errors.ts";
-import { reportPictureSchema } from "./report-picture-schema.ts";
+import { legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
+import { isRecord } from "./type-guards.ts";
 
 const validator = compile(reportPictureSchema);
+const legacyTableValidator = compile(legacyReportTableSchema);
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `report: picture ${message}`);
+
+/** Keep a stale Executor's table refusal actionable, including nested option previews. */
+export function refuseTablePicture(value: unknown): void {
+  if (isRecord(value) && value.type === "table") throw invalid('type "table" is not supported in new Reports or option previews; write a Markdown table in text or parts.how instead');
+}
+
+export function refuseTablePreviews(options: unknown): void {
+  if (!Array.isArray(options)) return;
+  for (const option of options) if (isRecord(option)) refuseTablePicture(option.preview);
+}
 
 function labelsOf(picture: { readonly title?: string; readonly xLabel?: string; readonly yLabel?: string; readonly xUnit?: string; readonly yUnit?: string }): ReportChartLabels {
   const { title, xLabel, yLabel, xUnit, yUnit } = picture;
@@ -28,17 +40,23 @@ function checkPath(path: string): string {
 }
 
 /** A stored picture if it still reads as one, else `undefined`: one bad entry never costs a conversation its rows. */
-export function readReportPicture(value: unknown): ReportPicture | undefined {
+export function readReportPicture(value: unknown): StoredReportPicture | undefined {
   if (value === undefined) return undefined;
   try {
+    if (isRecord(value) && value.type === "table") {
+      const parsed = legacyTableValidator.validate(value);
+      if (!parsed.ok || parsed.value.rows.some((row) => row.length !== parsed.value.columns.length)) return undefined;
+      return parsed.value;
+    }
     return checkReportPicture(value);
   } catch {
     return undefined;
   }
 }
 
-/** The picture as stored, or a thrown `invalid_input`: only the kinds the console knows, each with the data it draws. */
+/** A new picture, or a thrown `invalid_input`. Stored compatibility belongs only to readReportPicture. */
 export function checkReportPicture(value: unknown): ReportPicture {
+  refuseTablePicture(value);
   const parsed = validator.validate(value);
   if (!parsed.ok) {
     const first = parsed.errors[0];
@@ -59,11 +77,6 @@ export function checkReportPicture(value: unknown): ReportPicture {
     }
     case "structure":
       return { type: "structure", columns: picture.columns };
-    case "table":
-      for (const [at, row] of picture.rows.entries()) {
-        if (row.length !== picture.columns.length) throw invalid(`table row ${at} must have ${picture.columns.length} cells`);
-      }
-      return { type: "table", columns: picture.columns, rows: picture.rows };
     case "chart": {
       if (picture.variant === "scatter") {
         if (picture.categories !== undefined) throw invalid("a scatter chart has no categories");

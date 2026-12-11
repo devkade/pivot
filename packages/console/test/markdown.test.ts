@@ -51,7 +51,7 @@ test("a link's label is Markdown, but its destination never becomes one", () => 
 
 test("a GFM table sits in a sideways-scrolling wrapper with its header and cells", () => {
   const html = render(["| a | b | c | d | e | f | g | h |", "| --- | --- | --- | --- | --- | --- | --- | --- |", "| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |"].join("\n"));
-  assert.match(html, /<div class="tablewrap"><table>/);
+  assert.match(html, /<div class="tablewrap"><table class="markdown-table">/);
   assert.match(html, /<thead><tr><th[^>]*>a<\/th>/);
   assert.match(html, /<td>8<\/td><\/tr><\/tbody>/);
 });
