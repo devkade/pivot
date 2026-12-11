@@ -58,6 +58,28 @@ test("a graph draws a loop for an edge that returns to its own node", () => {
   assert.match(svg.textContent, /retries/);
 });
 
+test("a cyclic graph leaves no empty layer, so every node still draws", () => {
+  // The level pass pushes every node off level 0: `a` sits below `c`, and `b` and `c` below each other. The layout must
+  // skip the levels no node landed on instead of reading the hole as a layer (#480).
+  const root = render({
+    type: "structure",
+    nodes: [
+      { id: "a", label: "a" },
+      { id: "b", label: "b" },
+      { id: "c", label: "c" },
+    ],
+    edges: [
+      { from: "b", to: "c" },
+      { from: "c", to: "b" },
+      { from: "c", to: "a" },
+    ],
+  });
+  const svg = only(root, "picture-svg");
+  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
+  assert.equal(arrows.length, 3, "every edge of a cyclic graph is still drawn");
+  for (const label of ["a", "b", "c"]) assert.match(svg.textContent, new RegExp(label), `the graph still draws ${label}`);
+});
+
 test("a stored structure still draws its columns, so an old Report keeps its picture", () => {
   const root = render({ type: "structure", columns: [["web"], ["api", "worker"], ["postgres"]] });
   assert.equal(tagged(root, "structure-box").length, 4);
