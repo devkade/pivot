@@ -198,7 +198,8 @@ test("the policy leads every byte of a document, whatever it opens with", () => 
     const policy = confined.indexOf('http-equiv="Content-Security-Policy"');
     assert.ok(policy !== -1, `the policy is there: ${document}`);
     assert.ok(policy < confined.indexOf("<script"), `the policy precedes every script: ${document}`);
-    assert.ok(policy < confined.indexOf("<header"), `and every header: ${document}`);
+    const header = confined.indexOf("<header");
+    if (header !== -1) assert.ok(policy < header, `and every header: ${document}`);
     assert.ok(!/<!--[^>]*http-equiv/.test(confined.slice(0, policy)), "and is never sealed inside a comment");
   }
 });
