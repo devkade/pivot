@@ -77,9 +77,9 @@ export function createContext(deps: ActionDeps): Context {
  * otherwise put back marks the person already changed - a handled Report waiting again (#405).
  */
 export function installInbox(ctx: Context, answer: InboxMarks): void {
-  if (answer.asOf < ctx.state.inbox.asOf) return;
-  ctx.state.inbox = answer;
+  // The host answered, so the read did not fail, whatever its stamp: only the marks themselves are the older ones.
   ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
+  if (answer.asOf >= ctx.state.inbox.asOf) ctx.state.inbox = answer;
   ctx.store.emit("inbox-marks");
 }
 
