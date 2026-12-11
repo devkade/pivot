@@ -185,6 +185,9 @@ test("a reader partway through a long summary keeps that place when leaving the 
     entries: { main: answers("main", [undefined]), TR: answers("report", [0.1]) },
   });
   const { context, page } = await openConsole(browser, `${long.url}#/ticket/TR`, DESKTOP);
+  const settleSummary = () => page.locator(".ticket-summary").evaluate(async (node) => {
+    await Promise.all(node.getAnimations().map((animation) => animation.finished));
+  });
   const summaryOffset = () =>
     page.evaluate(() => {
       const conv = document.querySelector('.conv[data-view="ticket:TR"]')!;
@@ -193,6 +196,8 @@ test("a reader partway through a long summary keeps that place when leaving the 
     });
   try {
     await page.waitForSelector(".ticket-summary .ticket-outcome");
+    // An entrance transform must not be mistaken for saved geometry or mask drift after restoring it.
+    await settleSummary();
     // Read from inside the report, with its top above the screen and its rest below it.
     await page.evaluate(() => {
       const conv = document.querySelector('.conv[data-view="ticket:TR"]')!;
@@ -205,6 +210,7 @@ test("a reader partway through a long summary keeps that place when leaving the 
     await page.waitForSelector('.conv[data-view="main"]');
     await page.goto(`${long.url}#/ticket/TR`);
     await page.waitForSelector(".ticket-summary .ticket-outcome");
+    await settleSummary();
     const after = await summaryOffset();
     assert.ok(Math.abs(after - before) < 3, `the summary is where it was left (${before} → ${after})`);
   } finally {
