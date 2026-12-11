@@ -76,7 +76,9 @@ const TOOL_PINS: Record<string, string> = {
   // Description: 3,085 → 3,781 UTF-8 bytes, 504 → 603 words; inline draft was 11,915 bytes / 1,847 words.
   // The skill is 9,082 bytes across SKILL.md and five templates, read on demand (schema unchanged).
   // Existing report.md stays an exact prefix; report-templates assets are pinned in agent-skills tests.
-  report: "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9",
+  // 22: disallow option preview cards in every Report, superseding the earlier preview allowance.
+  // Description: 3,781 → 4,087 UTF-8 bytes, 603 → 648 words; skill: 9,082 → 9,428 bytes.
+  report: "b9cfcd1f8e1de4cd19a9789adc95fd91c8800eb4fdf18d8f8b417d13b84bb417",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
@@ -134,6 +136,7 @@ test("every model-facing tool description is exactly the pinned wording and come
 test("final-Report guidance preserves the measured prefix without inlining templates", () => {
   const text = readPrompt("tools/report.md");
   assert.equal(sha(text.slice(0, 3085)), "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504", "existing report guidance is unchanged");
+  assert.equal(sha(text.slice(0, 3781)), "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9", "on-demand guidance is unchanged before the preview correction");
   assert.match(text, /read the `report-templates` skill/);
   assert.doesNotMatch(text, /## (Code|Research|Prototype|Plan|Ops) Report/);
 });

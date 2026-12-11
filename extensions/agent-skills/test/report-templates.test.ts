@@ -10,7 +10,7 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { describeSkills, loadSkills, pivotExtension } from "../src/index.ts";
 
 const PINS = {
-  "SKILL.md": "9c7366c1a4727cf8988d2394ca95d75e3239dd2fff753391eabeb8297f59cde1",
+  "SKILL.md": "b065c090dda1fd1bcf4afd60b4b86a1ef6b045951e6c72ca95fb07138bb200fb",
   "code.md": "9c4b96b1ef4f5854db2ef1de6d922cf459a22526d3cbb3ab938f51fd3c8515fc",
   "research.md": "978a78ae9f153900d5d17d0296d1002fba3e1ff0301a85c600e61900b702af45",
   "prototype.md": "481f4d5f5cfbdeee9ed3c8c01e27b2c0b9f28b94830b50f1bbcdb71261145924",
