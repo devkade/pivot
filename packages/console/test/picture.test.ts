@@ -293,6 +293,7 @@ test("the policy follows the doctype, which keeps the document in standards mode
     ["<!DoCtYpE  html ><p>x</p>", "<!DoCtYpE  html >"],
     ["\ufeff<!doctype html><p>x</p>", "\ufeff<!doctype html>"],
     ["<!-- lead --><!doctype html><p>x</p>", "<!-- lead --><!doctype html>"],
+    ["<!-- seen --!><!doctype html><p>x</p>", "<!-- seen --!><!doctype html>"],
   ] as const) {
     assert.equal(lead(document), doctype, `the policy comes right after the doctype: ${JSON.stringify(document)}`);
     assert.equal(confined(document), doctype + POLICY + document.slice(doctype.length), `and the document's own bytes are untouched: ${JSON.stringify(document)}`);
@@ -320,10 +321,24 @@ test("the policy leads every byte of a document, whatever it opens with", () => 
   }
 });
 
+test("the policy comes before content a comment the browser ends early would open", () => {
+  // A browser ends a comment at `-->`, at `--!>`, and at once when it opens with `<!-->` or `<!--->`. Read as longer,
+  // the comment would swallow the doctype and put the policy after the image it already opened (#421, review).
+  for (const document of [
+    '<!--><img src="http://127.0.0.1/pixel.png">--><!doctype html>',
+    '<!---><img src="http://127.0.0.1/pixel.png">--><!doctype html>',
+    '<!-- --!><img src="http://127.0.0.1/pixel.png"><!-- --><!doctype html>',
+  ]) {
+    const page = confined(document);
+    assert.ok(page.indexOf(POLICY) < page.indexOf("<img"), `the policy precedes the image: ${JSON.stringify(document)}`);
+    assert.doesNotMatch(page.slice(0, page.indexOf(POLICY)), /[^\s]/, `and nothing but whitespace comes before it: ${JSON.stringify(document)}`);
+  }
+});
+
 test("a document's frame carries no script permission at all", () => {
   const document = '<!doctype html><html><head><title>t</title></head><body><h1>report body</h1><script>window.ran = 1</script></body></html>';
   const page = confined(document);
-  assert.doesNotMatch(POLICY, /script-src|nonce/, "the policy admits no script");
+  assert.doesNotMatch(page, /script-src|nonce|allow-scripts/, "the document admits no script");
   assert.equal(page.match(/<script/g)?.length, 1, "the document keeps its own script, unrun");
   assert.equal(page.slice(page.indexOf(POLICY) + POLICY.length), document.slice("<!doctype html>".length), "and none of its bytes were rewritten");
 });

@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Frame, Page } from "playwright-core";
 import type { PartialAnswer } from "@pivot/core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 import { DESKTOP_RULES, measureLook, PHONE_RULES } from "./look.ts";
@@ -23,8 +23,21 @@ after(async () => {
   await browser?.close();
 });
 
-const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"].map((name) => `${name}`);
-const table = { type: "table", columns, rows: [columns.map((_, index) => index === 0 ? '[PR](https://example.org/pr/1) https://example.org/bare `file.ts` **fixed** <img src=x onerror="window.__injected=1"> [unsafe](javascript:alert%281%29)' : `cell ${index + 1}`)] };
+/** What a document's image reports in its frame: an image the policy blocked is complete with no natural width. */
+const drawnIn = (frame: Frame): Promise<{ readonly complete: boolean; readonly natural: number } | null> =>
+  frame.evaluate(async () => {
+    const element = document.querySelector("img");
+    if (element === null) return null;
+    if (!element.complete) {
+      await new Promise((done) => {
+        element.addEventListener("load", done, { once: true });
+        element.addEventListener("error", done, { once: true });
+      });
+    }
+    return { complete: element.complete, natural: element.naturalWidth };
+  });
+
+const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"].map((name) => `${name}`);const table = { type: "table", columns, rows: [columns.map((_, index) => index === 0 ? '[PR](https://example.org/pr/1) https://example.org/bare `file.ts` **fixed** <img src=x onerror="window.__injected=1"> [unsafe](javascript:alert%281%29)' : `cell ${index + 1}`)] };
 const sequence = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix the build" }, { from: "executor", to: "person", label: "ready" }] };
 const chart = {
   type: "chart",
@@ -603,11 +616,20 @@ for (const { viewport, name } of viewports) {
           await shot(page, `file-frame-${name}-${colorScheme}`);
           // The document's frame is a browsing context of its own and the viewer keeps it scriptless (#421, option B), so
           // a click inside it leaves the focus there: Escape does not reach the page, and the close button is the way
-          // out. It still closes the viewer while the reader's focus is on the page.
+          // out. A later change that lets the viewer close from inside the document changes this scenario on purpose.
           await frame.click("h1");
           assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("diagram-zoom-frame") ?? false), true, "the click left the reader inside the document");
+          await page.evaluate(() => {
+            (window as unknown as { escapes: number }).escapes = 0;
+            window.addEventListener("keydown", (event) => {
+              if (event.key === "Escape") (window as unknown as { escapes: number }).escapes += 1;
+            });
+          });
           await page.keyboard.press("Escape");
-          assert.equal(await viewer.count(), 1, "Escape inside the document does not close the viewer");
+          // One frame later, so a close that only arrives after the key press cannot pass for a closed viewer.
+          await page.evaluate(() => new Promise<void>((painted) => { requestAnimationFrame(() => painted()); }));
+          assert.equal(await page.evaluate(() => (window as unknown as { escapes: number }).escapes), 0, "the key never reached the page: the document is a browsing context of its own");
+          assert.equal(await viewer.count(), 1, "so Escape inside the document does not close the viewer");
           await page.click(".diagram-zoom-close");
           await viewer.waitFor({ state: "detached" });
           await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
@@ -647,6 +669,9 @@ test("a document that opens with something that looks like its head still makes 
   const workingDir = join(root, "ticket");
   await mkdir(workingDir);
   await writeFile(join(workingDir, "report.html"), `<!doctype html><!-- <head> --><html><body><header><h1>report body</h1></header><img src="${image}" alt=""><script>window.__ran = 1</script></body></html>`);
+  // A comment a browser ends early: it closes at `<!-->`, so this document's image and doctype follow the comment, read
+  // as one comment only by an insertion that reads it longer than the parser does.
+  await writeFile(join(workingDir, "abrupt.html"), `<!--><img src="${image}" alt="">--><!doctype html><html><body><h1>abrupt</h1><script>window.__ran = 1</script></body></html>`);
   const server = await startConsole({
     tickets: [{ ticketId: "T1", title: "Confine the document", status: "working", updatedAt: AT, workingDir }],
     entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "confine the document" }] },
@@ -672,20 +697,19 @@ test("a document that opens with something that looks like its head still makes 
       assert.ok(frame !== null, "the document is in a frame");
       await frame.waitForSelector("h1");
       assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body", "the document is drawn");
-      const drawn = await frame.evaluate(async () => {
-        const element = document.querySelector("img");
-        if (element === null) return null;
-        if (!element.complete) {
-          await new Promise((done) => {
-            element.addEventListener("load", done, { once: true });
-            element.addEventListener("error", done, { once: true });
-          });
-        }
-        return { complete: element.complete, natural: element.naturalWidth };
-      });
+      const drawn = await drawnIn(frame);
       assert.deepEqual(drawn, { complete: true, natural: 0 }, "the policy blocked the document's image");
       assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "and its script never ran");
       assert.equal(hits, 1, "so the document made no request of its own");
+      server.push("T1", [{ id: "c2", at: AT + 1, kind: "report", text: "Report: abrupt.", report: { state: "ready", text: "The abrupt document:", ticketId: "T1", picture: { type: "file", path: "abrupt.html", kind: "html" } } }]);
+      const abruptElement = await page.waitForSelector(`${TICKET} .row.report[data-row-key="c2"] iframe`);
+      const abrupt = await abruptElement.contentFrame();
+      assert.ok(abrupt !== null, "the second document is in a frame");
+      // The image is real content the parser opened before the doctype, which is what makes the comment's early close a
+      // hole the policy has to lead rather than follow (#421, review).
+      await abrupt.waitForSelector("img", { state: "attached" });
+      assert.deepEqual(await drawnIn(abrupt), { complete: true, natural: 0 }, "the policy blocked the image the comment tried to open early");
+      assert.equal(hits, 1, "and that document made no request either");
     } finally {
       await context.close();
     }
