@@ -623,7 +623,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Successful slotted commands no longer intermittently leak Bash's internal job-control diagnostics to stderr. The bypass test also releases its holder on assertion failure instead of hanging the unit worker (`machine-slot.test.ts`; Linux amd64 watcher stress reproduction).
 
-- Progress Reports with questions retain their Inbox decision entry, Report link and structured answer controls while the Executor keeps working. Ordinary progress without questions stays Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
 - Returning to a long Ticket summary preserves its reading position after the entrance animation settles. The newest row still fades in, without temporary movement distorting scroll anchor measurements (`console/ended-ticket.e2e.test.ts`).
 
 - Interim Reports with questions retain their Inbox decision entry, answer document and structured answer controls while the Executor keeps working. Their Report bodies stay Main-only (`core/test/inbox.test.ts`, `console/test/fold.test.ts`, `console/report-answer.e2e.test.ts`).
