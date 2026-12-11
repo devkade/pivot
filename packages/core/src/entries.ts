@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import type { BlockEvent } from "@pivot/extension-api";
+import type { BlockEvent, ImageRef } from "@pivot/extension-api";
 import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
@@ -28,14 +28,33 @@ function userKind(text: string): EntryKind {
   return "trigger";
 }
 
+/**
+ * The images a stored entry names, if the value still reads as them. A page never fails over one entry: a record written
+ * by another version, or tampered with, draws as a message with no images.
+ */
+function imageRefsOf(value: unknown): readonly ImageRef[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const refs: ImageRef[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const { ref, mimeType, base64Length, width, height } = item as Record<string, unknown>;
+    if (typeof ref !== "string" || typeof mimeType !== "string" || typeof base64Length !== "number") return undefined;
+    if (typeof width !== "number" || typeof height !== "number") return undefined;
+    refs.push({ ref, mimeType, base64Length, width, height });
+  }
+  return refs;
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
 function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);
   if (entry.kind === "pivot.trigger") {
-    const raw = (entry.data as { text?: unknown } | undefined)?.text;
-    return [{ id, at, kind: "trigger", text: typeof raw === "string" ? raw : textOf(message) }];
+    const data = entry.data as { text?: unknown; images?: unknown } | undefined;
+    const text = typeof data?.text === "string" ? data.text : textOf(message);
+    const images = imageRefsOf(data?.images);
+    return [{ id, at, kind: "trigger", text, ...(images === undefined ? {} : { images }) }];
   }
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).

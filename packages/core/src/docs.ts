@@ -39,6 +39,10 @@ export type TriggerState = {
   // The message the Trigger replied to (`Trigger.replyTo`). Absent on a plain message and on every record written before
   // the field existed, which read as a plain message: no migration is needed.
   replyTo?: ReplyState;
+  // The images the message carried, by ref: the bytes are in the attachment family, and a routing document never holds
+  // them. Absent on a message without images, on a Trigger filed as filtered (nothing reads it, so nothing was stored),
+  // and on every record written before the field existed.
+  images?: ImageState[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
   // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
@@ -76,6 +80,45 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
 });
 
 type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
+
+/**
+ * The ref metadata a document keeps of one image, as `ImageRef` carries it. A plain object type rather than the
+ * interface: a document value must satisfy Durable's `JsonValue`, and an interface has no implicit index signature.
+ */
+export type ImageState = { ref: string; mimeType: string; base64Length: number; width: number; height: number };
+
+/**
+ * One image a person sent, kept under the hash of its prepared bytes. This is the only place the bytes live: a Trigger's
+ * record, Main's entry data and a Ticket's ledger carry the ref instead, because every routing read (`receive`,
+ * `deliver`, `create_ticket`) would otherwise load megabytes. One image sent twice is one document, and a document is
+ * immutable once written, so a later reader (an Executor's handoff, the console's thumbnail) gets the same bytes the
+ * model was given. Nothing sweeps it yet: a conversation's Entries are the truth and are never deleted, so the refs a
+ * person's history holds stay valid (the retention decision, `docs/architecture/overview.md`).
+ */
+export type AttachmentState = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  ref: string;
+  mimeType: string;
+  // Standard base64 of the prepared bytes.
+  data: string;
+  // Its length, so a reader can size a placeholder without touching the bytes.
+  base64Length: number;
+  // Pixels, read from the image's own header when it was stored.
+  width: number;
+  height: number;
+  createdAt: number;
+};
+
+export const ATTACHMENT_DOC_KIND = "pivot.attachment";
+
+export const AttachmentDoc = defineDocFamily<AttachmentState, null>({
+  kind: ATTACHMENT_DOC_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ ref: "", mimeType: "", data: "", base64Length: 0, width: 0, height: 0, createdAt: 0 }),
+  checkpointWhen,
+});
 
 export type ThreadState = {
   threadKey: string;
