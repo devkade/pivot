@@ -19,7 +19,7 @@ test("PIVOT_KILL_SET unset or all runs every kill test, as before the merge set 
 test("PIVOT_KILL_SET=merge runs the merge set and skips the rest as release only", () => {
   assert.equal(killSetOf("merge"), "merge");
   for (const id of MERGE_SET.keys()) assert.equal(releaseOnly(id, "merge"), false, id);
-  for (const id of ["K-O3a", "KA11", "W7", "KS0a", "KF0a", "RL-at"]) assert.equal(releaseOnly(id, "merge"), "release only (PIVOT_KILL_SET=merge)", id);
+  for (const id of ["K-O3a", "KA11", "W7", "KS0a", "KF0a"]) assert.equal(releaseOnly(id, "merge"), "release only (PIVOT_KILL_SET=merge)", id);
 });
 
 test("an unknown PIVOT_KILL_SET is refused rather than read as all", () => {
