@@ -4,6 +4,7 @@ import type { ReplyState, TriggerState } from "./docs.ts";
 function replyOf(state: ReplyState): ReplyTarget {
   return {
     messageId: state.messageId,
+    ...(state.entryId === undefined ? {} : { entryId: state.entryId }),
     ...(state.author === null ? {} : { author: state.author.name === null ? { id: state.author.id } : { id: state.author.id, name: state.author.name } }),
     ...(state.text === null ? {} : { text: state.text }),
     ...(state.fromPivot ? { fromPivot: true } : {}),

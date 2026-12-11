@@ -18,6 +18,11 @@ export interface Author {
 export interface ReplyTarget {
   // The platform's id of the replied-to message, in the same id space as `Trigger.triggerId`.
   readonly messageId: string;
+  // The id of the conversation entry that produced the replied-to message, when the target is one of Pivot's own messages
+  // and the sender knows it: a runtime entry id as the console draws it (`ConversationEntry.id`), never a `SourceInstance`
+  // entry key. A message the core relayed (a Report card, Main's own answer) has no `triggerId` in any Thread, so this is
+  // the only id that names what the person pointed at, and `read_entry` reads it.
+  readonly entryId?: number;
   readonly author?: Author;
   // The whole text as the platform returned it; the core cuts it for display.
   readonly text?: string;

@@ -1,8 +1,9 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
 // the same text, lists are bounded (a Ticket's own texts are not), and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
 import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
-import type { HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView } from "./api.ts";
-import { CARD_TEXT_MAX } from "./messages.ts";
+import type { ConversationEntry, HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView } from "./api.ts";
+import type { EntryWindow, WindowEntry } from "./entries.ts";
+import { CARD_TEXT_MAX, cutGrapheme } from "./messages.ts";
 
 export const TOOL_OUTPUT_MAX = 6000;
 const TOOL_THREADS_MAX = 6;
@@ -174,6 +175,48 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
     .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt, timeZone)}: ${flat(question.text)}`);
   const left = view.questions.length - questions.length;
   return [...head, ...questions, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
+}
+
+// One drawn part of an entry, labelled when the entry has more than one part, so a turn that thinks, answers and calls a
+// tool is not read as three unrelated sentences.
+function partText(line: ConversationEntry, whole: boolean): string {
+  const withText = (text: string): string => (whole ? text : clip(text, CARD_TEXT_MAX));
+  if (line.kind === "thinking") return `thinking: ${withText(line.text)}`;
+  if (line.kind === "tool_call") return `tool_call ${line.tool ?? "tool"} ${whole ? (line.args ?? "") : clip(line.args ?? "", CARD_TEXT_MAX)}`;
+  if (line.kind === "tool_result") return `tool_result ${line.tool ?? "tool"}${line.isError === true ? " (failed)" : ""}: ${withText(line.text)}`;
+  // A Report's own words, not the relay lines Main already read when it arrived.
+  if (line.report !== undefined) {
+    const evidence = line.report.evidence;
+    return [whole ? line.report.text : clip(line.report.text, CARD_TEXT_MAX), ...(evidence === undefined ? [] : [`evidence: ${withText(evidence)}`])].join("\n");
+  }
+  return withText(line.text);
+}
+
+// The kinds that name a whole entry, so a turn that opened with a thought still reads as what it is: `assistant`, not
+// `thinking`, on the header line.
+const WHOLE_ENTRY_KINDS = new Set<string>(["trigger", "assistant", "report", "system", "reset"]);
+
+function entryBlock(entry: WindowEntry, whole: boolean, timeZone: string): string {
+  const drawn = entry.lines;
+  const named = drawn.find((line) => WHOLE_ENTRY_KINDS.has(line.kind)) ?? drawn[0];
+  const at = named === undefined || named.at === 0 ? "no time" : isoOf(named.at, timeZone);
+  const head = `entry ${entry.id} ${named === undefined ? "empty" : named.kind} ${at}`;
+  const parts = drawn.map((line) => partText(line, whole)).filter((part) => part.trim() !== "");
+  // A reset draws a divider and no text: its header line alone is the whole entry.
+  return parts.length === 0 ? head : [head, ...parts].join("\n");
+}
+
+/**
+ * The text of `read_entry`: the entry asked for whole, as the console draws it, and any neighbours it was asked for with
+ * their text cut to one line each. The answer stays inside TOOL_OUTPUT_MAX characters; when the entry alone is longer, it
+ * is cut once and says how much of it a reader got.
+ */
+export function formatEntryWindow(window: EntryWindow, entryId: number, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const target = String(entryId);
+  const blocks = window.entries.map((entry) => entryBlock(entry, entry.id === target, timeZone));
+  const text = blocks.join("\n\n");
+  if (text.length <= TOOL_OUTPUT_MAX) return text;
+  return `${cutGrapheme(text, TOOL_OUTPUT_MAX - 60)}\n... (first ${TOOL_OUTPUT_MAX - 60} of ${text.length} characters)`;
 }
 
 const HEALTH_RANK = { down: 0, degraded: 1, ok: 2 } as const;
