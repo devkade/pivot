@@ -200,6 +200,8 @@ function graphLayout(picture: GraphPicture) {
   const nodes: PlacedNode[] = [];
   const groups: PlacedGroup[] = [];
   let y = GRAPH_PAD;
+  // The last row's bottom, so the drawing carries no dead space under its boxes.
+  let bottom = GRAPH_PAD;
   for (const layer of layers) {
     for (let start = 0; start < layer.length; start += GRAPH_PER_ROW) {
       const row = layer.slice(start, start + GRAPH_PER_ROW);
@@ -229,7 +231,8 @@ function graphLayout(picture: GraphPicture) {
         });
         at = end;
       }
-      y = nodeY + GRAPH_NODE_HEIGHT + (caption > 0 ? 4 : 0) + GRAPH_ROW_GAP / 2;
+      bottom = nodeY + GRAPH_NODE_HEIGHT;
+      y = bottom + (caption > 0 ? 4 : 0) + GRAPH_ROW_GAP / 2;
     }
     y += GRAPH_LAYER_GAP;
   }
@@ -268,7 +271,7 @@ function graphLayout(picture: GraphPicture) {
     edges.push({ path: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 + bend} ${y2}, ${x2} ${y2}`, labelX: (x1 + x2) / 2 + bend, labelY: (y1 + y2) / 2, ...(label === undefined ? {} : { label }) });
   }
 
-  return { nodes, edges, groups, height: Math.max(y, GRAPH_PAD * 2) };
+  return { nodes, edges, groups, height: Math.max(bottom + GRAPH_PAD, GRAPH_PAD * 2) };
 }
 
 function StructureGraph({ picture }: { readonly picture: GraphPicture }) {

@@ -15,10 +15,11 @@ const command = obj({
   output: arr(str(line), { maxItems: 200 }),
 });
 
-const changed = obj({
-  lines: arr(str(line), { maxItems: 200 }),
-  files: arr(str(file), { maxItems: 100 }),
-});
+// The two lists a change carries, shared by the parts form and a body's changed block so their caps cannot drift.
+const changedLines = arr(str(line), { maxItems: 200 });
+const changedFiles = arr(str(file), { maxItems: 100 });
+
+const changed = obj({ lines: changedLines, files: changedFiles });
 
 // A new Report's choices carry no preview picture: a choice is a label, a predicted result and a recommendation.
 const choice = obj({
@@ -63,7 +64,7 @@ export const reportBlockSchema = union(
   [
     obj({ kind: lit("markdown"), text: str(text) }),
     obj({ kind: lit("picture"), picture: reportPictureSchema }),
-    obj({ kind: lit("changed"), lines: arr(str(line), { maxItems: 200 }), files: arr(str(file), { maxItems: 100 }) }),
+    obj({ kind: lit("changed"), lines: changedLines, files: changedFiles }),
     obj({ kind: lit("commands"), items: arr(command, { minItems: 1, maxItems: 20 }) }),
     obj({ kind: lit("next"), question: str({ minLength: 1, maxLength: 2_000 }), options: arr(choice, { minItems: 2, maxItems: 5 }) }),
   ],
