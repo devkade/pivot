@@ -354,16 +354,16 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
  * Report's document, and a Report from a core that sent no structured fields (whose state and body come from Main's
  * own header line). Main draws a structured Report inside its Ticket's card instead (`ReportGroupRow`).
  */
-function ReportRow({ row, now, ...content }: RowProps & ReportContentProps) {
+function ReportRow({ row, now, openQuestions, ...content }: RowProps & ReportContentProps) {
   const tone = reportTone(row.reportState);
   return (
     <div className={cx(ROW, "report flex flex-col gap-2 rounded-sm border border-hair border-l-4 bg-page px-3 py-2", `report-${tone}`, tone === "failed" || tone === "blocked" || tone === "attention" ? "border-l-error" : "border-l-line")} data-row-key={row.key ?? row.id} title={(row.text ?? "").split("\n")[0]?.trim()}>
       <div className="report-meta flex items-center gap-2">
-        <KindChip kind={kindOf(row)} />
+        <KindChip kind={kindOf(row, openQuestions(row.reportTicketId))} />
         <Tag label={row.tag} />
         <Stamp at={row.at} now={now} />
       </div>
-      <ReportContent row={row} {...content} />
+      <ReportContent row={row} openQuestions={openQuestions} {...content} />
     </div>
   );
 }
@@ -374,8 +374,38 @@ const reportLine = (row: Row): string => reportTitle(row.reportText ?? row.text 
 /** A Report's state as the tone its card is drawn in; an unfamiliar state reads as ordinary progress. */
 const reportTone = (state: string | undefined): string => (state !== undefined && Object.hasOwn(REPORT_TONE, state) ? REPORT_TONE[state] : "progress");
 
-/** A Report's kind where Main reads it: the question it asked, the note it is, or the state it reported. */
-const kindOf = (row: Row): ReportKind => reportKind({ state: row.reportState, note: row.reportNote, question: askedQuestions(row.reportInterview).length > 0 });
+/** Whether one of these questions is still waiting for an answer: a question the page cannot see in the Ticket's open ids
+ * has been answered, and with no record of the Ticket at all nothing is known to wait. */
+const waitsForAnswer = (questions: ReturnType<typeof askedQuestions>, open: readonly string[] | undefined): boolean =>
+  questions.some((question) => open?.includes(question.id) === true);
+
+/** A Report's kind where Main reads it: the question it still waits on, the note it is, or the state it reported. A row
+ * drawn on its own (a Ticket's own session, the All view, a Report's document) knows only its own Interview: a question the
+ * Ticket holds for a Report with no surface of its own is named by Main's card, which reads the Ticket's record too. */
+const kindOf = (row: Row, open: readonly string[] | undefined): ReportKind => reportKind({ state: row.reportState, note: row.reportNote, question: waitsForAnswer(askedQuestions(row.reportInterview), open) });
+
+/**
+ * The Reports of a run that asked something, by their place in the count, from each Report's own Interview and from the
+ * Ticket's record of a question a Report from before Interviews asked: `asks` is every one of them, which is what makes a
+ * body read at once, and `waits` is the ones the Ticket still lists open, which is what makes a Report a question. The
+ * pointer under the head reads the same two lists (`GroupQuestions`), so the badge and the pointer never disagree.
+ */
+function askedSeqs(reports: readonly Row[], stored: readonly Question[], open: readonly string[] | undefined): { readonly asks: ReadonlySet<number>; readonly waits: ReadonlySet<number> } {
+  const asks = new Set<number>();
+  const waits = new Set<number>();
+  const add = (seq: number | undefined, waiting: boolean): void => {
+    if (seq === undefined) return;
+    asks.add(seq);
+    if (waiting) waits.add(seq);
+  };
+  for (const item of reports) {
+    const questions = askedQuestions(item.reportInterview);
+    if (questions.length > 0) add(item.reportSeq, waitsForAnswer(questions, open));
+  }
+  // A question the Ticket holds with no id was never given one by a core this page reads: it is still listed, so it waits.
+  for (const question of stored) add(question.reportSeq, question.id === undefined || open?.includes(question.id) === true);
+  return { asks, waits };
+}
 
 /** A Report's kind as a badge: the word says which kind it is, and its colour repeats that in the palette of what the kind
  * asks of the person (index.css, `.report-kind-*`). The word is what carries the kind, so the colour can be missed. */
@@ -388,23 +418,24 @@ interface GroupProps extends Pick<ReportContentProps, "readFile" | "openQuestion
 }
 
 /** One Report inside its group: its own kind, title and time, the body its document draws, and its own link to it. */
-function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, askingSeqs, ...content }: { readonly item: Row; readonly markdownKey: string; readonly askingSeqs: ReadonlySet<number> } & Omit<GroupProps, "ticketQuestions">) {
+function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, asked, waiting, ...content }: { readonly item: Row; readonly markdownKey: string; readonly asked: ReadonlySet<number>; readonly waiting: ReadonlySet<number> } & Omit<GroupProps, "ticketQuestions">) {
   const tone = reportTone(item.reportState);
   const ticketId = item.reportTicketId;
   const seq = item.reportSeq;
   const shown = (ticketId === undefined ? undefined : ticketNames?.get(ticketId)?.displayId) ?? "Ticket";
-  const asked = askedQuestions(item.reportInterview).length > 0 || (seq !== undefined && askingSeqs.has(seq));
+  const asks = askedQuestions(item.reportInterview).length > 0 || (seq !== undefined && asked.has(seq));
+  const waits = seq !== undefined && waiting.has(seq);
   const body = <ReportContent row={item} markdownKey={markdownKey} {...content} />;
   // A note, a question and a finished Report are the Report itself, so they are read the moment the group is open. A
   // progress line is a step of the run: its body waits one click, as an interim body did before groups existed.
-  const readAtOnce = isResult(item.reportState ?? "") || item.reportNote === true || asked;
+  const readAtOnce = isResult(item.reportState ?? "") || item.reportNote === true || asks;
   // A result keeps its way into the document that holds it. An interim Report's document only sends the person back to
   // Main, and a question already has the pointer's link, so a progress Report is read here and nowhere else.
   const linked = isResult(item.reportState ?? "");
   return (
     <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`, item.reportNote === true && "report-note")} data-report-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
       <header className="report-item-head flex min-w-0 flex-wrap items-baseline gap-2">
-        <KindChip kind={reportKind({ state: item.reportState, note: item.reportNote, question: asked })} />
+        <KindChip kind={reportKind({ state: item.reportState, note: item.reportNote, question: waits })} />
         {/* The body of a Report read at once starts with its own first line: a title above it would say it twice. */}
         {readAtOnce ? null : <span className="report-item-title min-w-0 flex-1 text-sm text-ink">{reportLine(item)}</span>}
         <span className="ml-auto flex-none"><Stamp at={item.at} now={now} footer /></span>
@@ -478,13 +509,11 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, tick
   const last = reports.at(-1) ?? row;
   const title = ticket?.title ?? reportLine(first);
   const count = `${reports.length.toLocaleString("ko-KR")}건`;
-  // The Reports of this run that asked a question, by their place in the count: the whole card is named by its last one,
-  // and its question may be the Ticket's own record of one an older Report asked (`GroupQuestions` merges the same pair).
-  const askingSeqs = new Set<number>([
-    ...reports.filter((item) => askedQuestions(item.reportInterview).length > 0).map((item) => item.reportSeq),
-    ...(ticketQuestions(ticketId) ?? []).map((question) => question.reportSeq),
-  ].filter((seq): seq is number => seq !== undefined));
-  const kind = reportKind({ state: row.reportState, note: last.reportNote, question: last.reportSeq !== undefined && askingSeqs.has(last.reportSeq) });
+  // The Reports of this run that asked something, and the ones the Ticket still lists open: the whole card is named by
+  // its last Report, and the pointer under the head reads the same two lists (`GroupQuestions`).
+  const openIds = openQuestions(ticketId);
+  const { asks, waits } = askedSeqs(reports, ticketQuestions(ticketId) ?? [], openIds);
+  const kind = reportKind({ state: row.reportState, note: last.reportNote, question: last.reportSeq !== undefined && waits.has(last.reportSeq) });
   return (
     <section className={cx("report-group flex flex-col overflow-hidden rounded-md border border-hair bg-page", accentClass(ticketId), `report-${tone}`)} data-row-key={key} data-report-ticket={ticketId} data-report-seq={row.reportSeq} data-report-at={row.reportReceivedAt} data-report-count={reports.length} data-source="executor" title={title}>
       <button
@@ -508,11 +537,11 @@ function ReportGroupRow({ row, level, onToggle, now, cacheKey, ticketNames, tick
           <span className="group-open text-faint" aria-hidden="true">{open ? "접기" : "열기"}</span>
         </span>
       </button>
-      <GroupQuestions row={row} open={openQuestions(ticketId)} ticketQuestions={ticketQuestions} onOpenReport={onOpenReport} />
+      <GroupQuestions row={row} open={openIds} ticketQuestions={ticketQuestions} onOpenReport={onOpenReport} />
       {open ? (
         <div className="report-group-body flex flex-col gap-2 border-t border-hair px-3 py-2">
           {reports.map((item) => (
-            <ReportItem key={item.key ?? item.id} item={item} now={now} markdownKey={`${cacheKey ?? ""}:${item.key ?? item.id}:${item.at}`} ticketNames={ticketNames} onOpenReport={onOpenReport} openQuestions={openQuestions} askingSeqs={askingSeqs} {...content} />
+            <ReportItem key={item.key ?? item.id} item={item} now={now} markdownKey={`${cacheKey ?? ""}:${item.key ?? item.id}:${item.at}`} ticketNames={ticketNames} onOpenReport={onOpenReport} openQuestions={openQuestions} asked={asks} waiting={waits} {...content} />
           ))}
         </div>
       ) : null}

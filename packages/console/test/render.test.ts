@@ -378,32 +378,39 @@ test("a note is marked as one and a failure keeps its own kind, inside the group
 
 test("every kind of Report says which kind it is, and asks the person for what that kind asks", () => {
   const of = (id: string, state: string, extra: Record<string, unknown> = {}) => entry({ id, kind: "report", report: { state, text: id, ...extra } });
-  const interview = { messages: [
+  const interview = (questionId: string) => ({ messages: [
     { version: "1.0", createSurface: { surfaceId: "interview:T1:4", catalogId: "https://example.org/pivot/catalogs/interview/v1" } },
     { version: "1.0", updateComponents: { surfaceId: "interview:T1:4", components: [
-      { id: "root", component: "Interview", children: ["q1"] },
-      { id: "q1", component: "Question", questionId: "q1", kind: "text", text: "Which release?", blocking: true },
+      { id: "root", component: "Interview", children: [questionId] },
+      { id: questionId, component: "Question", questionId, kind: "text", text: "Which release?", blocking: true },
     ] } },
     { version: "1.0", updateDataModel: { surfaceId: "interview:T1:4", path: "/", value: {} } },
-  ] };
+  ] });
   const { root } = draw([
-    of("p", "progress"), of("n", "progress", { note: true }), of("q", "blocked", { interview }),
+    of("p", "progress"), of("n", "progress", { note: true }), of("q", "blocked", { interview: interview("q1") }),
     of("r", "ready"), of("b", "blocked"), of("a", "attention"), of("i", "idle"),
     of("f", "failed"), of("d", "dropped"), of("x", "faulted"), of("u", "wrapped"),
     // A finished Report that asks something asks for an answer first: the run can end and its question stay open.
-    of("qr", "ready", { interview }),
+    of("qr", "ready", { interview: interview("q1") }),
+    // A question the Ticket no longer lists open has been answered: the Report is named by what it did, as the pointer
+    // under it already says 답함.
+    of("qa", "blocked", { interview: interview("q2") }),
     // A Report from a core that sent no structured fields has only the state its relay line named.
     entry({ id: "legacy", kind: "report", text: "[report ticket t1] state: dropped; reply in thread discord:1\nWrite-up: done" }),
-  ]);
-  assert.deepEqual(tagged(root, "report-kind").map((chip) => chip.getAttribute("data-report-kind")), [
-    "progress", "note", "question", "ready", "blocked", "attention", "idle", "failed", "dropped", "faulted", "report", "question", "dropped",
-  ]);
-  assert.deepEqual(tagged(root, "report-kind").map((chip) => chip.textContent), [
-    "진행", "소식", "질문", "완료", "승인 대기", "확인 필요", "대기", "실패", "중단", "오류", "Report", "질문", "중단",
-  ]);
-  assert.deepEqual([...new Set(tagged(root, "report-kind").map((chip) => chip.className))].sort(), [
-    ...["attention", "blocked", "dropped", "failed", "faulted", "idle", "note", "progress", "question", "ready", "report"].map((kind) => `report-kind flex-none rounded-sm border px-2 report-kind-${kind} font-mono text-xs leading-auto`),
-  ].sort(), "each kind names its own colour class, and only its own");
+  ], { openQuestions: () => ["q1"] });
+  const expected: readonly (readonly [string, string])[] = [
+    ["progress", "진행"], ["note", "소식"], ["question", "질문"], ["ready", "완료"], ["blocked", "승인 대기"],
+    ["attention", "확인 필요"], ["idle", "대기"], ["failed", "실패"], ["dropped", "중단"], ["faulted", "오류"],
+    ["report", "Report"], ["question", "질문"], ["blocked", "승인 대기"], ["dropped", "중단"],
+  ];
+  const chips = tagged(root, "report-kind");
+  assert.deepEqual(chips.map((chip) => [chip.getAttribute("data-report-kind"), chip.textContent]), expected.map((each) => [...each]), "the word is what says which kind it is");
+  // One colour class per badge, naming its kind: the colour itself lives in `index.css`, never in the drawing code.
+  assert.deepEqual(
+    chips.map((chip) => classes(chip.className).filter((name) => name.startsWith("report-kind-"))),
+    expected.map(([kind]) => [`report-kind-${kind}`]),
+    "each badge names its kind's colour class, and no other",
+  );
 });
 
 test("a stored question with no Interview still points at its Report from a shut card", () => {
