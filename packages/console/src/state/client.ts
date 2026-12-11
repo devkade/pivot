@@ -1,13 +1,14 @@
 // The API client and the follow stream: the only module that reaches the server. `fetch` and `EventSource` are passed
 // in, so the actions run in a test with fakes and a shell has no way to the network but through them.
 
-import type { Entry, StreamingAnswer, StreamingEvent } from "./types.ts";
+import type { StreamingActivity, Entry, StreamingAnswer, StreamingEvent } from "./types.ts";
 
 interface FollowHandlers {
   readonly onOpen: () => void;
   readonly onEntries: (entries: readonly Entry[]) => void;
   readonly onPartial: (partial: StreamingAnswer | undefined) => void;
   readonly onBlock: (event: StreamingEvent) => void;
+  readonly onActivity?: (activity: StreamingActivity | undefined) => void;
   readonly onError: () => void;
 }
 
@@ -53,7 +54,7 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
     request,
     post: (path, body) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     buildTag: () => appTag(),
-    follow(conversation, after, { onOpen, onEntries, onPartial, onBlock, onError }) {
+    follow(conversation, after, { onOpen, onEntries, onPartial, onBlock, onActivity, onError }) {
       // `blocks=1` asks a host that knows block events; an older host ignores it and keeps sending `partial` snapshots.
       const source = new EventSource(new URL(`/api/follow?conversation=${encodeURIComponent(conversation)}${after ? `&after=${encodeURIComponent(after)}` : ""}&blocks=1`, origin).href);
       source.onopen = () => onOpen();
@@ -62,6 +63,7 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
         if (payload.type === "entries") onEntries(payload.entries);
         else if (payload.type === "partial") onPartial(payload.partial ?? undefined);
         else if (payload.type === "block") onBlock(payload.block);
+        else if (payload.type === "activity") onActivity?.(payload.activity ?? undefined);
       };
       source.onerror = () => {
         source.close();

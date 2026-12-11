@@ -69,7 +69,7 @@ function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => P
     retry: (request) => guarded(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
-    watchEntries: (input, listener, partialListener, blockListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener)),
+    watchEntries: (input, listener, partialListener, blockListener, activityListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener, activityListener)),
     setAgent: (input) => guarded(() => setAgent(runtime, input)),
     abortMain: () => guarded(() => abortMain(runtime)),
     jobs: () => guarded(() => listJobs(runtime)),

@@ -620,6 +620,12 @@ export interface AgentChangeInput {
 /** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
 export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset";
 
+/** A live run's current step. A watch emits `undefined` when idle, including its initial snapshot. */
+export type ConversationActivity =
+  | { readonly kind: "model"; readonly id: string }
+  | { readonly kind: "tool"; readonly id: string; readonly name: string }
+  | { readonly kind: "waiting"; readonly id: string; readonly name: string };
+
 /**
  * One rendered line of a conversation. One stored entry can render to several (an assistant turn with text and tool calls).
  * `text` and `args` are **not** bounded by the core: a tool result can be twelve kilobytes, and the console's card is
@@ -894,6 +900,7 @@ export interface Core {
    * behaves as before. Reads only. Rejects `invalid_input`, `unknown_ticket`, and `unavailable` (retryable) for a
    * Ticket whose Executor conversation does not exist yet.
    *
+   * `activityListener` receives the initial run state and changes, independently of output, then `undefined` on idle.
    * @slice S9
    */
   watchEntries(
@@ -901,6 +908,7 @@ export interface Core {
     listener: (entries: readonly ConversationEntry[]) => void,
     partialListener?: (partial: PartialAnswer | undefined) => void,
     blockListener?: (events: readonly BlockEvent[]) => void,
+    activityListener?: (activity: ConversationActivity | undefined) => void,
   ): Promise<EntryWatch>;
 
   /**

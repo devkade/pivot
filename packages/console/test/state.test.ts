@@ -109,7 +109,7 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
 }
 
 function workingOf(state: Store["state"], view: View): { kind: string; name?: string } | undefined {
-  return (state.conversations.get(viewKey(view)) as { working?: { kind: string; name?: string } } | undefined)?.working;
+  return state.conversations.get(viewKey(view))?.working;
 }
 
 test("working starts before send resolves, follows model/tools, ends only with the run, and reports failed sends", async () => {
@@ -124,6 +124,8 @@ test("working starts before send resolves, follows model/tools, ends only with t
   assert.equal(workingOf(store.state, MAIN)?.kind, "waiting");
   const stream = FakeEventSource.streams.open[0]!;
   const activity = (value: unknown) => stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: value }) });
+  activity(null);
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting", "an initial idle snapshot cannot cancel the queued send");
   activity({ kind: "model", id: "run-1" });
   assert.equal(workingOf(store.state, MAIN)?.kind, "model");
   stream.push([{ id: "1", at: 1, kind: "tool_call", tool: "bash" }]);
@@ -133,11 +135,99 @@ test("working starts before send resolves, follows model/tools, ends only with t
   assert.equal(workingOf(store.state, MAIN)?.kind, "tool", "generation end is not run end");
   activity(null);
   assert.equal(workingOf(store.state, MAIN), undefined);
+  activity({ kind: "model", id: "run-2" });
+  stream.onerror?.();
+  assert.equal(workingOf(store.state, MAIN)?.kind, "disconnected", "a broken stream must not claim live model work");
   release();
   const failed = harness((call) => call.path === "/api/say" ? { status: 503, body: { message: "offline" } } : undefined);
   await failed.actions.send(MAIN, "hello");
   assert.equal(workingOf(failed.store.state, MAIN)?.kind, "error");
   assert.equal(workingOf(failed.store.state, MAIN)?.name, "offline");
+});
+
+test("a coalesced fast run or committed answer clears queued feedback, and a released follow clears stale activity", async () => {
+  const { store, actions } = harness();
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const stream = FakeEventSource.streams.open[0]!;
+  const idle = () => stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  idle();
+  await actions.send(MAIN, "fast failure");
+  idle();
+  assert.equal(workingOf(store.state, MAIN), undefined, "only the opening idle snapshot is ignored");
+  await actions.send(MAIN, "fast answer");
+  stream.push([{ id: "2", at: 2, kind: "assistant", text: "done" }]);
+  assert.equal(workingOf(store.state, MAIN), undefined, "an answer clears optimism even if busy was coalesced away");
+  stream.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "tool", id: "tool-1", name: "bash" } }) });
+  release();
+  await setImmediate();
+  assert.equal(workingOf(store.state, MAIN), undefined, "a closed follow must not leave a live badge");
+});
+
+test("reconnect idle clears a send acknowledged while history was reopening, and expires its origin feedback", async () => {
+  let holdHistory = false;
+  let history!: (answer: Answer) => void;
+  let acknowledge!: (answer: Answer) => void;
+  const { store, actions, timers } = harness((call) => {
+    if (call.path === "/api/say") return new Promise<Answer>((resolve) => { acknowledge = resolve; });
+    if (holdHistory && call.path.startsWith("/api/history")) return new Promise<Answer>((resolve) => { history = resolve; });
+    return undefined;
+  });
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onerror?.();
+  const view = ticket("T1");
+  store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+  actions.toggleTarget(view);
+  const sent = actions.send(view, "follow up");
+  holdHistory = true;
+  timers.shift()!();
+  acknowledge({ status: 200, body: {} });
+  await sent;
+  history({ status: 200, body: { items: [] } });
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: null }) });
+  assert.equal(workingOf(store.state, MAIN), undefined);
+  assert.equal(store.state.conversations.get(viewKey(view))?.sentTo, undefined);
+  release();
+});
+
+test("sending during a live tool preserves its status and stop eligibility until the run ends", async () => {
+  const { store, actions } = harness();
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "tool", id: "tool-1", name: "bash" } }) });
+  const sent = actions.send(MAIN, "follow-up");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "tool");
+  await sent;
+  assert.equal(store.state.conversations.get("main")?.working?.id, "tool-1");
+  release();
+});
+
+test("a late failed POST cannot overwrite a newer run or a concurrent send", async () => {
+  let fail!: (answer: Answer) => void;
+  const { store, actions } = harness((call) => call.path === "/api/say" ? new Promise<Answer>((resolve) => { fail = resolve; }) : undefined);
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const sent = actions.send(MAIN, "first");
+  FakeEventSource.streams.open[0]!.onmessage?.({ data: JSON.stringify({ type: "activity", activity: { kind: "model", id: "run-1" } }) });
+  fail({ status: 503, body: { message: "lost reply" } });
+  assert.equal(await sent, false);
+  assert.equal(workingOf(store.state, MAIN)?.kind, "model");
+  assert.equal(store.state.errors.get("main"), "lost reply");
+  release();
+});
+
+test("Ticket to Main sends retain their destination for feedback in the originating view", async () => {
+  const { store, actions } = harness();
+  const view = ticket("T1");
+  store.state.tickets = [{ ticketId: "T1", status: "working", updatedAt: 1 }];
+  actions.toggleTarget(view);
+  await actions.send(view, "ask Main");
+  assert.equal(workingOf(store.state, MAIN)?.kind, "waiting");
+  assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN);
+  actions.toggleTarget(view);
+  assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN, "flipping the chip does not move existing feedback");
 });
 
 test("composer answers one selected question, preserves retry identity, and cancel permits a normal message", async () => {
@@ -1371,7 +1461,7 @@ test("a send names where it went, even when the target chip was flipped while th
   }
 });
 
-test("the status line says what a send, a stop and a level change did, says nothing for a refused send, and clears when another view opens", async () => {
+test("the status line says what a send, a stop and a level change did, announces a refused send, and clears when another view opens", async () => {
   const { actions, store } = harness((call) => (call.path === "/api/say" && (call.body as { text: string }).text === "refused" ? { status: 409, body: { error: "busy" } } : undefined));
   const said: string[] = [];
   store.on("status", () => said.push(store.state.status));
@@ -1384,10 +1474,10 @@ test("the status line says what a send, a stop and a level change did, says noth
   await actions.applyAgentChange(ticket("T1"), { thinkingLevel: "high" });
   // The object the model picker passes (composer.js), not a string.
   await actions.applyAgentChange(ticket("T1"), { model: { provider: "anthropic", model: "opus" } });
-  assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
+  assert.deepEqual(said, ["이 Ticket의 Executor에게 보냈습니다", "Main에게 보냈습니다", "전송 실패: 요청 실패: 409", "Main의 실행을 멈췄습니다", "사고 수준을 높음(으)로 바꿨습니다", "모델을 anthropic/opus(으)로 바꿨습니다"]);
   actions.open(MAIN);
   assert.equal(store.state.status, "");
-  assert.equal(said.length, 6, "cleared once");
+  assert.equal(said.length, 7, "cleared once");
 });
 
 // ---- Main's model is the settings file's (#220) -------------------------------------------------------------------

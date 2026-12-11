@@ -28,6 +28,7 @@ let browser: Browser;
 before(async () => {
   server = await startConsole({
     tickets: [{ ticketId: "T1", title: "Fix the build", status: "working", updatedAt: NOW }],
+    activity: { main: { kind: "tool", id: "t1", name: "bash" } },
     entries: { main: [{ id: "u1", at: NOW - 90_000, kind: "user", text: "is it green?" }, answer, running], T1: [{ id: "x1", at: NOW - 5_000, kind: "tool_call", tool: "bash", args: "{}", callId: "c2" }] },
   });
   browser = await launchBrowser();

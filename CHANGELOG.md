@@ -28,6 +28,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Reports write tables as Markdown in text or how; table pictures, including option previews, are refused with guidance. Markdown tables keep safe clickable links and legible cell widths with horizontal scrolling on narrow screens. Stored table pictures still render with safe links and narrow-screen row cards; chart data tables keep their existing view (`report-table-policy.test.ts`, `report-tables.e2e.test.ts`, `picture.test.ts`).
 - Markdown file pictures are compact document cards that open their own console document tab instead of embedding the attachment in the Report (`document.test.ts`, `report-picture.e2e.test.ts`).
+- Console conversations show immediate send feedback, a working spinner for model and tool activity, and an inline error if delivery fails. Session tabs and sidebar rows carry the same busy marker; reduced-motion uses a static ring (`state.test.ts`, `working.e2e.test.ts`, `entries.test.ts`).
+
 - Report guidance now asks Executors to mix short summaries with A2UI parts for design, file changes, verification and one supporting picture, rather than long Markdown tables. Follow-up previews are not extra body pictures (`prompt-files.test.ts`; local console fixture).
 
 - Main can read earlier Discord discussion before opening a Ticket, including messages that did not mention Pivot. Each Discord entry supplies its own `discord_read_history_<entry>` tool for its watched channels and their threads, so multiple entries compose without name collisions. Results are chronological and include a cursor for older pages (`extensions/messenger/test/history.test.ts`, `packages/host/test/agent-entries.test.ts`). Live handoff behaviour is untested.

@@ -6,6 +6,7 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "rea
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { Icon, type IconName } from "../parts/icons.tsx";
+import { BusyMarker } from "../parts/working.tsx";
 import { Update } from "../parts/header.tsx";
 import { titleOf } from "../state/actions/index.ts";
 import { NEW, sameView, viewKey } from "../state/store.ts";
@@ -124,6 +125,7 @@ function TabStrip() {
               onClick={() => (view.kind === "main" ? actions.openMainTab() : actions.open(view))}
             >
               <span className="min-w-0 truncate">{title}</span>
+              <BusyMarker view={view} />
             </button>
             <button
               type="button"

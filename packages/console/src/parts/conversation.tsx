@@ -11,6 +11,7 @@ import { openTickets, type ReportRef, type State, viewKey } from "../state/store
 import type { ScrollPosition, TicketFile, View } from "../state/types.ts";
 import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
+import { WorkingIndicator } from "./working.tsx";
 import { TicketTail } from "./ticket-head.tsx";
 import { MarkdownFiles } from "./markdown.tsx";
 
@@ -244,8 +245,6 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const partials = partialsOfView(state, view);
   const echoes = placeEchoes(view, state.echoes.get(key), built.rows.map((row) => row.key));
   const ticket = view.kind === "ticket" ? state.tickets.find((item) => item.ticketId === view.id) : undefined;
-  // Only a tool call with no result is work in progress, and the model says which run that is.
-  const working = built.working || ticket?.status === "working";
   const hideOlder = view.kind === "all" || state.conversations.get(key)?.exhausted === true;
   // Who answers here, as each turn's head names it (v29p): Main, or the Ticket's Executor.
   const speaker = view.kind === "main" ? "Main" : view.kind === "ticket" ? `${ticket?.displayId ?? "Ticket"} Executor` : "Executor";
@@ -263,10 +262,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
             {echoes.tail}
             {view.kind === "ticket" ? <TicketTail view={view} /> : null}
           </div>
-          <div className={cx("conv-working flex items-center gap-2 text-mute", MONO)} hidden={!working}>
-            <span className="dot size-2 rounded-full bg-ink" />
-            <span>{built.working ? "진행 중…" : "Ticket 진행 중…"}</span>
-          </div>
+          <WorkingIndicator view={view} />
         </div>
       </div>
       <button type="button" className="conv-bottom absolute bottom-3 left-1/2 size-8 rounded-full border border-soft bg-paper text-ink [transform:translateX(-50%)]" title="최신 기록으로 이동" aria-label="최신 기록으로 이동" ref={bottomRef} hidden onClick={jumpToBottom}>{"\u2193"}</button>

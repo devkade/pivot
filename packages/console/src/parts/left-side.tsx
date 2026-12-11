@@ -4,6 +4,8 @@
 // connection, the Health board and the address are the drawer foot's on the phone; the desktop keeps them in the frame's
 // status bar along its bottom, once, not in both (the owner's footer, kept from before v29p).
 
+import { BusyMarker } from "./working.tsx";
+import { MAIN } from "../state/store.ts";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
 import { inboxSections } from "../state/inbox.ts";
@@ -46,6 +48,7 @@ export function LeftSide({
             column of marks from the Main row down to the Ticket list. */}
         <span className="flex size-5 flex-none items-center justify-center text-brand"><Icon name="message" size={16} /></span>
         <span className="min-w-0 truncate">Main</span>
+        <BusyMarker view={MAIN} />
         <span className="flex-1" />
         <MainUnread />
         <span aria-hidden="true" className="lnav-hint flex-none font-mono text-xs text-faint">↗</span>

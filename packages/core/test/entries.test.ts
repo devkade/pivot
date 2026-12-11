@@ -196,13 +196,15 @@ test("watchEntries sends the answer being written and clears it when the entry c
     const firstText = deferred();
     const cleared = deferred();
     let seen = false;
+    const activity: (string | undefined)[] = [];
     const watch = await core.watchEntries({ conversation: "main" }, () => {}, (partial) => {
       partials.push(partial);
       if (partial?.blocks.some((block) => block.kind === "text" && block.text.length > 0)) {
+        assert.ok(activity.includes("model"), "busy arrives before the first text");
         seen = true;
         firstText.resolve();
       } else if (seen && partial === undefined) cleared.resolve();
-    });
+    }, undefined, (value) => activity.push(value?.kind));
     await core.receive(consoleTrigger("stream-1", "go"));
     await withTimeout(firstText.promise, "the first partial text");
     await probe.mainIdle();
@@ -211,6 +213,8 @@ test("watchEntries sends the answer being written and clears it when the entry c
     const text = shown.at(-1)?.blocks.find((block) => block.kind === "text")?.text ?? "";
     assert.ok(text.length > 0 && answer.startsWith(text), `a prefix of the answer arrived first: ${JSON.stringify(text)}`);
     assert.equal(partials.at(-1), undefined, "the committed entry replaced the provisional answer");
+    assert.equal(activity[0], undefined, "a new follow receives the idle snapshot");
+    assert.equal(activity.at(-1), undefined, "the run ending clears busy independently of the partial clear");
     await watch.stop();
   });
 });

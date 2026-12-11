@@ -60,6 +60,7 @@ export type {
   TicketSummary,
   TicketsWhere,
   TicketActivity,
+  ConversationActivity,
   TicketView,
   ThreadView,
   WatchEntriesInput,
