@@ -117,6 +117,8 @@ export interface CreateTicketInput {
   readonly executor?: string;
   /** Only when the person requests a model for this work. Validated against Pi's registry and credentials before creation; retained on resume. An Executor without an agent profile is refused because it manages its own model. Omitted: the Executor's configured model, unchanged. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** Only when the person requests a thinking level for this work, as one of Pi's levels. Retained on resume and retry. An Executor without an agent profile is refused because it manages its own session. Omitted: the Executor's configured level, unchanged. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /**
    * The git repository the work is in. The Ticket gets its own worktree of it on `branch` (default
    * `pivot/<slug>-<ticketId>`) from `base` (default: the remote's default branch, fetched first), and the Executor starts
@@ -383,6 +385,8 @@ export interface TicketView {
   readonly workingDir?: string;
   /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's requested thinking level for this Ticket; absent when it follows the Executor's configured level. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /** The newest Report the Ticket took. `seq` is its place in the Ticket's report count (absent on a record from before it). */
   readonly latestReport?: Omit<Report, "picture"> & { readonly picture?: StoredReportPicture; readonly receivedAt: number; readonly seq?: number; readonly heartbeat?: boolean };
   /** The newest delivery of the open period on which Main added context or a pointer: what it told the Executor. */
@@ -415,6 +419,8 @@ export interface TicketSummary {
   readonly assignments: number;
   /** The person's model override, as in TicketView. */
   readonly model?: { readonly provider: string; readonly model: string };
+  /** The person's thinking level override, as in TicketView. */
+  readonly thinkingLevel?: ModelThinkingLevel;
   /** `<state>: <text>` of the newest Report (the outcome for an ended Ticket), clipped. */
   readonly latest?: string;
   /**

@@ -33,14 +33,15 @@ function extensionsFor(registry: RegistrySnapshot, profile: ExecutorAgentProfile
 // directory and the turn limit are the Executor's own. Main's compaction override is the one Main value that must not
 // reach an Executor, which follows the Harness's common policy: nothing in Durable scopes a conversation's override to
 // Main alone, so the copy is cleared.
-// The level this Ticket's Executor runs at: its own setting (`executors.builtin.thinking`), else the level the settings
-// file gives every Executor (`models.executor.thinkingLevel`), else the shared one Main runs at.
-function thinkingLevelOf(runtime: Runtime, profile: ExecutorAgentProfile): ModelThinkingLevel {
-  return profile.thinkingLevel ?? runtime.options.executorThinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
+// The level this Ticket's Executor runs at: the level the person asked for on this Ticket, else the Executor's own setting
+// (`executors.builtin.thinking`), else the level the settings file gives every Executor (`models.executor.thinkingLevel`),
+// else the shared one Main runs at.
+function thinkingLevelOf(runtime: Runtime, profile: ExecutorAgentProfile, input: TicketInput): ModelThinkingLevel {
+  return input.thinkingLevel ?? profile.thinkingLevel ?? runtime.options.executorThinkingLevel ?? runtime.options.thinkingLevel ?? "medium";
 }
 
-function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, start: Start, main: AgentState): AgentChange {
-  const thinkingLevel = thinkingLevelOf(runtime, profile);
+function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: ExecutorAgentProfile, model: ModelRef, input: TicketInput, start: Start, main: AgentState): AgentChange {
+  const thinkingLevel = thinkingLevelOf(runtime, profile, input);
   return {
     ...(main.model?.provider === model.provider && main.model.modelId === model.modelId ? {} : { model }),
     ...(main.thinkingLevel === thinkingLevel ? {} : { thinkingLevel }),
@@ -113,7 +114,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             const conversation = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
             made.lane = conversation.id;
             const main = await tx.doc(AgentDoc, runtime.root.id);
-            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, place?.start ?? { cwd: profile.workDir }, main));
+            await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, input, place?.start ?? { cwd: profile.workDir }, main));
           }
           // The heartbeat clock (S10): how long this Assignment has run when it speaks.
           state.assignmentStartedAt = rt.now();

@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { TaskId, Tx } from "@earendil-works/pi-durable";
 import type { ChannelAPI, Trigger, TriggerAPI } from "@pivot/extension-api";
 import type { QuestionView, TicketStatus } from "./api.ts";
@@ -19,6 +20,7 @@ export interface Candidate {
   readonly stage: CandidateStage;
   readonly title: string;
   readonly model?: { readonly provider: string; readonly modelId: string };
+  readonly thinkingLevel?: ModelThinkingLevel;
   readonly latest?: string;
   readonly delivery: DeliveryHint;
   readonly status: TicketStatus;
@@ -61,7 +63,15 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
 
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
-  const card = { ...(input.model === undefined ? {} : { model: input.model }), ticketId: input.ticketId, displayId: await shownIn(tx, input.ticketId), vias: linked.vias, title: shortTitle(input.title, input.brief), at: linked.at };
+  const card = {
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
+    ticketId: input.ticketId,
+    displayId: await shownIn(tx, input.ticketId),
+    vias: linked.vias,
+    title: shortTitle(input.title, input.brief),
+    at: linked.at,
+  };
   const ended = endedOf(record);
   if (ended === undefined) {
     const state = await tx.doc(TicketStateDoc, record.id as TaskId);
@@ -117,6 +127,7 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
   for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
     lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
     if (card.model !== undefined) lines.push(`  model: ${card.model.provider}/${card.model.modelId}`);
+    if (card.thinkingLevel !== undefined) lines.push(`  thinking: ${card.thinkingLevel}`);
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);
     lines.push(`  delivery: ${card.delivery}`);
     if (card.vias.includes("reference")) lines.push(`  attach: ${options.canAttach ? "possible" : "not-possible"}`);

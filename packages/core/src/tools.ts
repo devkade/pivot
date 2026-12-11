@@ -7,6 +7,7 @@ import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, threadChannelOf } from "./docs.ts";
+import { THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
@@ -133,6 +134,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         provider: str({ description: "Pi provider id for the model the person requested" }),
         model: str({ description: "Model id in that provider" }),
       }, { description: "Set only when the person explicitly asked for a model for this work; never choose one on your own judgement. Omit to use the configured Executor model" })),
+      thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Set only when the person explicitly asked for a thinking level for this work; never choose one on your own judgement. Omit to use the Executor's configured level" })),
       workspace: opt(
         obj({
           path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
@@ -156,6 +158,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.index === undefined ? {} : { index: args.index }),
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.model === undefined ? {} : { model: args.model }),
+          ...(args.thinkingLevel === undefined ? {} : { thinkingLevel: args.thinkingLevel }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));

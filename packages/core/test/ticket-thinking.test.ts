@@ -150,8 +150,8 @@ test("createTicket refuses an unknown thinking level before making a Ticket or o
     await core.receive(consoleTrigger("bad", "work"));
     for (const level of ["extreme", "", 3, null]) {
       await assert.rejects(
-        core.createTicket({ source: SOURCE, triggerId: "bad", brief: "work", ...{ thinkingLevel: level } }),
-        (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /thinking level/.test(error.message),
+        core.createTicket({ source: SOURCE, triggerId: "bad", brief: "work", ...{ thinkingLevel: level as never } }),
+        (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /thinkingLevel must be one of/.test(error.message),
       );
       assert.equal(await core.read({ kind: "ticket", ticketId: ticketIdOf(SOURCE, "bad", 0) }), undefined);
       assert.equal(messenger.openedThreads.length, 0);
