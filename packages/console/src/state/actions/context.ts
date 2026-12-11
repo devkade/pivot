@@ -4,7 +4,7 @@
 import { buildOfModuleUrl } from "./running-build.ts";
 import type { Client } from "../client.ts";
 import { type State, type Store, viewKey } from "../store.ts";
-import type { View } from "../types.ts";
+import type { InboxMarks, View } from "../types.ts";
 
 export interface ActionDeps {
   readonly store: Store;
@@ -69,6 +69,18 @@ export function createContext(deps: ActionDeps): Context {
     follows: new Map(),
     listReads: { count: 0 },
   };
+}
+
+/**
+ * Installs one answer about the Inbox's marks. The host stamps every answer with its own clock (`asOf`), and the marks
+ * live in one core, so a later stamp is later state: an answer that took longer to arrive than a newer one would
+ * otherwise put back marks the person already changed - a handled Report waiting again (#405).
+ */
+export function installInbox(ctx: Context, answer: InboxMarks): void {
+  // The host answered, so the read did not fail, whatever its stamp: only the marks themselves are the older ones.
+  ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
+  if (answer.asOf >= ctx.state.inbox.asOf) ctx.state.inbox = answer;
+  ctx.store.emit("inbox-marks");
 }
 
 export const message = (error: unknown): string =>

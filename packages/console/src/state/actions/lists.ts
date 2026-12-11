@@ -2,7 +2,7 @@
 
 import { collectPages, joinReads, SECTION_STATUSES } from "../model.ts";
 import type { Access, HealthRow, InboxMarks, Page, Ticket, TicketRead, UpdateInfo, View } from "../types.ts";
-import { message, type Context } from "./context.ts";
+import { installInbox, message, type Context } from "./context.ts";
 
 // The list reads: the in-flight section whole, in pages of the most the host allows; the finished one a page at a time.
 const IN_FLIGHT_PAGE = 25;
@@ -51,12 +51,11 @@ export async function refreshInbox(ctx: Context): Promise<void> {
     const answer = await ctx.client.request<InboxMarks>("/api/inbox");
     // An older host answers a route it does not know; only an answer carrying marks is one this page can draw.
     if (typeof answer !== "object" || answer === null || typeof answer.marks !== "object" || answer.marks === null) throw new Error("no Inbox marks");
-    state.inbox = answer;
-    state.inboxRead = { failed: false, readAt: ctx.now() };
+    installInbox(ctx, answer);
   } catch {
     state.inboxRead = { ...state.inboxRead, failed: true };
+    store.emit("inbox-marks");
   }
-  store.emit("inbox-marks");
 }
 
 /** "더 보기" under the finished section: one more page of it, read with the rest of the list. */

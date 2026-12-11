@@ -2294,3 +2294,62 @@ test("/clear is Main's only: in a Ticket's composer it says so and asks the host
   assert.match(store.state.errors.get("ticket:T1") ?? "", /\/clear는 Main 보기에서만/);
   assert.equal(store.state.status, "", "no confirmation for something that did not happen");
 });
+
+test("an Inbox snapshot the page asked for first cannot put back the marks a newer one installed", async () => {
+  // Two reads in flight: the host answered the second one from newer state. Whichever answer lands last, the marks the
+  // page draws are the newest the host produced, so a handled Report never reappears as waiting (#405).
+  const pending: ((answer: Answer) => void)[] = [];
+  const route: Route = (call) => {
+    if (call.path !== "/api/inbox") return undefined;
+    return new Promise<Answer>((resolve) => pending.push(resolve));
+  };
+  const { actions, store } = harness(route);
+  const older = actions.refreshInbox();
+  const newer = actions.refreshInbox();
+  assert.equal(pending.length, 2, "both reads are on the wire");
+  pending[1]!({ status: 200, body: { marks: { T1: { seen: null, handled: { seq: 7, receivedAt: 500, state: "ready", text: "done", at: 501, how: "read" }, aside: [] } }, asOf: 2_000 } });
+  await newer;
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 7, "the newer answer is installed");
+  pending[0]!({ status: 200, body: { marks: {}, asOf: 1_000 } });
+  await older;
+  assert.equal(store.state.inbox.marks.T1?.handled?.seq, 7, "the older answer arriving late changes nothing");
+  assert.equal(store.state.inbox.asOf, 2_000, "and it does not roll the snapshot's own clock back");
+});
+
+test("a write's answer and a read's answer keep the newest snapshot, whichever lands last", async () => {
+  const pending: ((answer: Answer) => void)[] = [];
+  const route: Route = (call) => {
+    if (!call.path.startsWith("/api/inbox")) return undefined;
+    return new Promise<Answer>((resolve) => pending.push(resolve));
+  };
+  const { actions, store } = harness(route);
+  // The read went out first, so the host produced it before the write it will be answered after.
+  const read = actions.refreshInbox();
+  actions.unreadReport("T1");
+  assert.equal(pending.length, 2, "the read and the write are both on the wire");
+  pending[1]!({ status: 200, body: { marks: { T1: { seen: null, handled: null, aside: [] } }, asOf: 3_000 } });
+  await settle();
+  pending[0]!({ status: 200, body: { marks: {}, asOf: 1_000 } });
+  await read;
+  assert.deepEqual(Object.keys(store.state.inbox.marks), ["T1"], "the older read does not erase the write's mark");
+});
+
+test("an answer that is older than the marks still clears a failed Inbox read", async () => {
+  const pending: ((answer: Answer) => void)[] = [];
+  let fail = true;
+  const route: Route = (call) => {
+    if (call.path !== "/api/inbox") return undefined;
+    return fail ? { status: 500, body: {} } : new Promise<Answer>((resolve) => pending.push(resolve));
+  };
+  const { actions, store } = harness(route);
+  await actions.refreshInbox();
+  assert.equal(store.state.inboxRead.failed, true, "a refused read says so");
+  // The marks the page holds came from a later moment on the host than the answer now arriving.
+  store.state.inbox = { marks: { T1: { seen: null, handled: null, aside: [] } }, asOf: 2_000 };
+  fail = false;
+  const read = actions.refreshInbox();
+  pending[0]!({ status: 200, body: { marks: {}, asOf: 1_000 } });
+  await read;
+  assert.equal(store.state.inboxRead.failed, false, "the host answered, so the read did not fail");
+  assert.deepEqual(Object.keys(store.state.inbox.marks), ["T1"], "and the older answer still does not roll the marks back");
+});

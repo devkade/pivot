@@ -6,7 +6,7 @@
 import type { InboxMarks, InboxReportRef, View } from "../types.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
-import { message, setError } from "./context.ts";
+import { installInbox, message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
 import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
@@ -21,9 +21,7 @@ function reportBody(report: { readonly receivedAt: number; readonly seq?: number
 
 async function writeInbox(ctx: Context, ticketId: string, action: string, body: unknown): Promise<boolean> {
   try {
-    ctx.state.inbox = await ctx.client.post<InboxMarks>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}`, body);
-    ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
-    ctx.store.emit("inbox-marks");
+    installInbox(ctx, await ctx.client.post<InboxMarks>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}`, body));
     return true;
   } catch (error) {
     // A write that failed leaves the marks as they were; the row stays where it is and the status line says why.

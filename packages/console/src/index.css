@@ -399,8 +399,15 @@
 .left-layout-menu summary { cursor: pointer; list-style: none; padding: 4px 8px; }
 .left-layout-options { position: absolute; right: 0; top: 100%; z-index: 30; width: max-content; padding: 8px; border: 1px solid var(--hair); background: var(--chrome); box-shadow: 0 4px 12px rgb(0 0 0 / 20%); }
 .left-layout-options button { padding: 4px; }
-.left-split-gutter { flex: none; height: 9px; cursor: row-resize; touch-action: none; border-block: 1px solid var(--hair); }
-.left-split-gutter:hover, .left-split-gutter:focus-visible { background: var(--selection); outline: 1px solid var(--brand); }
+/* The divider is one hairline: it takes a single pixel of the column's height, and the rest of its full target sits over
+   the panes' facing edges as an invisible grab area, above them, so a person sees a line and the two panes are a pixel
+   apart. The console's target-size rule keeps the separator 24px tall (it is focusable); the negative margin keeps that
+   height out of the layout. */
+.left-split-gutter { position: relative; z-index: 2; flex: none; height: var(--target); margin-block: calc((1px - var(--target)) / 2); cursor: row-resize; touch-action: none; background: linear-gradient(var(--hair), var(--hair)) center / 100% 1px no-repeat; }
+/* Pointing at or focusing the line lights it in the brand colour, the way a pane boundary does, so neither state grows
+   into a filled band; keyboard focus also keeps the console's own 2 px ring around the grab area and thickens the line. */
+.left-split-gutter:hover, .left-split-gutter:focus-visible { background-image: linear-gradient(var(--brand), var(--brand)); }
+.left-split-gutter:focus-visible { background-size: 100% 2px; }
 .left-split-drop { position: absolute; inset: 50% 6px 6px; z-index: 10; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink); background: var(--chrome); border: 2px dashed var(--brand); border-radius: 4px; }
 .left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
 
