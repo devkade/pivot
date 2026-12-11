@@ -16,7 +16,7 @@ test("every command has a lower-case name of its own, a one-line summary, and a 
     assert.ok(command.summary.length > 0 && !command.summary.includes("\n"), `${command.name}: one line`);
     assert.equal(typeof command.run, "function");
   }
-  assert.deepEqual([...seen].sort(), ["compact", "copy", "help", "model", "session", "thinking"]);
+  assert.deepEqual([...seen].sort(), ["clear", "compact", "copy", "help", "model", "session", "thinking"]);
 });
 
 test("a draft that starts with a known command's name parses to it, with what follows as its words", () => {
@@ -37,18 +37,18 @@ test("an unknown name is refused by name, and anything else stays a message", ()
 });
 
 test("the menu lists name matches before description matches, in registry order within each", () => {
-  assert.deepEqual(names(matchCommands("")), ["compact", "model", "thinking", "copy", "session", "help"]);
+  assert.deepEqual(names(matchCommands("")), ["compact", "clear", "model", "thinking", "copy", "session", "help"]);
   assert.deepEqual(names(matchCommands("comp")), ["compact"]);
   assert.deepEqual(names(matchCommands("co")), ["compact", "copy"]);
   assert.deepEqual(names(matchCommands("HE")), ["help"]);
-  assert.deepEqual(names(matchCommands("in")), ["thinking"], "a name that holds it");
+  assert.deepEqual(names(matchCommands("hink")), ["thinking"], "a name that holds it");
   assert.deepEqual(names(matchCommands("클립보드")), ["copy"], "a word of the summary finds it");
   assert.deepEqual(names(matchCommands("zzz")), []);
 });
 
 test("the menu opens only while the draft is a slash and a name, and closes once a space or a line follows", () => {
   const at = (text: string) => names(menuOptions(typedMenu(closedMenu, text)));
-  assert.deepEqual(at("/"), ["compact", "model", "thinking", "copy", "session", "help"]);
+  assert.deepEqual(at("/"), ["compact", "clear", "model", "thinking", "copy", "session", "help"]);
   assert.deepEqual(at("/comp"), ["compact"]);
   assert.deepEqual(at("/zzz"), [], "open, saying nothing matches");
   assert.equal(at(""), undefined);

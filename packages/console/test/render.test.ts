@@ -497,3 +497,23 @@ test("a refused picture without a surface draws the unreadable picture beside it
   assert.match(root.textContent, /picture summary/);
   assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
 });
+
+test("/clear's reset draws a divider where the session started over, and the rows above it stay as history", () => {
+  const entries = [
+    entry({ id: "1", kind: "trigger", text: "before the clear" }),
+    entry({ id: "2", kind: "assistant", text: "an answer" }),
+    entry({ id: "3", kind: "reset", text: "" }),
+    entry({ id: "4", kind: "trigger", text: "after the clear" }),
+  ];
+  const { rows, root } = draw(entries);
+  assert.deepEqual(
+    rows.map((row) => row.kind),
+    ["user", "assistant", "divider", "user"],
+    "the divider sits where the reset was written",
+  );
+  const divider = only(root, "divider");
+  assert.equal(divider.getAttribute("data-row-key"), "3");
+  assert.match(divider.textContent, /세션 초기화/, "the divider says what it is");
+  assert.match(root.textContent, /before the clear/, "the rows before it are still drawn");
+  assert.match(root.textContent, /after the clear/);
+});

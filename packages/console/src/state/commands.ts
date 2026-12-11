@@ -4,6 +4,7 @@
 
 import { matchesShortcut } from "./shortcuts.ts";
 import { pickModel, pickThinking } from "./actions/agent.ts";
+import { clearSession } from "./actions/clear.ts";
 import { compact } from "./actions/compaction.ts";
 import type { Context } from "./actions/context.ts";
 import { addEcho } from "./actions/echo.ts";
@@ -19,6 +20,8 @@ export interface Command {
   readonly summary: string;
   /** More the menu shows under the highlighted row, for the conversation open (what it costs). */
   readonly note?: (view: View) => string;
+  /** The only view it can act on; anywhere else it is refused as an unknown name is, and the draft stays. */
+  readonly onlyIn?: "main";
   /** Runs it in the conversation `view` shows; `args` is what followed the name, `start` places its lines. */
   readonly run: (ctx: Context, view: View, args: string, start: EchoStart) => unknown;
 }
@@ -32,6 +35,7 @@ export function costWords(view: View): string {
 
 export const COMMANDS: readonly Command[] = [
   { name: "compact", args: "[남길 내용]", summary: "이 대화를 지금 요약해 줄입니다", note: costWords, run: (ctx, view, args, start) => compact(ctx, view, args, start) },
+  { name: "clear", onlyIn: "main", summary: "Main의 세션을 처음처럼 비웁니다. 대화 기록과 Ticket은 남습니다", run: (ctx, view) => clearSession(ctx, view) },
   { name: "model", args: "[provider/model]", summary: "모델을 고릅니다. 이름을 붙이면 바로 바꿉니다", run: (ctx, view, args) => pickModel(ctx, view, args) },
   { name: "thinking", args: "[수준]", summary: "사고 수준을 고릅니다. 수준을 붙이면 바로 바꿉니다", run: (ctx, view, args) => pickThinking(ctx, view, args) },
   { name: "copy", summary: "마지막 답을 클립보드에 복사합니다", run: (ctx, view) => copyLast(ctx, view) },

@@ -102,6 +102,26 @@ test("a running /compact stops on its Stop, and its line says so", async () => {
   }
 });
 
+test("/clear asks the host for a new Main session, sends nothing, and the reset the core writes draws a divider", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    const before = server.sent.length;
+    await page.fill(FIELD, "/clear");
+    await page.press(FIELD, "Enter");
+    await page.waitForSelector(".status-line >> text=Main이 작업 중이라 다음 단계에서 세션을 초기화합니다");
+    assert.equal(server.cleared.length, 1, "one request to the host");
+    assert.deepEqual(server.sent.slice(before), [], "the command never reaches Main as a message");
+    assert.equal(await page.locator(ECHO).count(), 0, "no command line of its own: the divider is the transcript's");
+
+    // What the core writes when the reset lands, as the follow hands it over: the divider, with the history before it kept.
+    server.push("main", [{ id: "r1", at: 3_000_000, kind: "reset", text: "" }]);
+    await page.waitForSelector('.conv[data-view="main"] .row.divider >> text=세션 초기화');
+    assert.match((await page.textContent('.conv[data-view="main"]')) ?? "", /how much\?/, "the rows before the divider stay");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a message that starts with text, or with a path, is sent as before and opens no menu", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
@@ -154,7 +174,7 @@ for (const [viewport, rules, colorScheme] of [
       await page.click(FIELD);
       await page.keyboard.type("/");
       await page.waitForSelector(MENU);
-      assert.deepEqual(await options(page), ["/compact", "/model", "/thinking", "/copy", "/session", "/help"]);
+      assert.deepEqual(await options(page), ["/compact", "/clear", "/model", "/thinking", "/copy", "/session", "/help"]);
       const box = await page.locator(MENU).boundingBox();
       assert.ok(box !== null && box.x >= 0 && box.x + box.width <= viewport.width, "the menu fits the width");
       const broken = await lookBroken(page, rules);
