@@ -63,6 +63,9 @@ export interface LoadedConfig {
   // The zone every time in text a person or a model reads is rendered on (read tools, `status`, Watchdog notices).
   // Machine-readable times (state documents, logs, the person's JSON) stay UTC. Default: UTC, unchanged text.
   readonly timeZone: string;
+  // `reportLanguage`: the language every Report, question and progress note is written in, as a language tag such as `ko`.
+  // Absent: each Ticket reads it off the message that opened it (core language.ts), which is the default a person expects.
+  readonly reportLanguage?: string;
 }
 
 // Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
@@ -236,6 +239,14 @@ const timeZoneSchema = str({
   description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
 });
 
+// The language a person's Reports are written in. A language tag such as "ko" or "en-US"; a code the name table does not
+// know still names the language, as itself (core language.ts).
+const reportLanguageSchema = str({
+  minLength: 2,
+  description:
+    "Language every Report, question and progress note is written in, as a language tag such as ko. Default: the language of the message that opened each Ticket.",
+});
+
 const extensionEntrySchema = obj({
   package: str({ minLength: 1 }),
   settings: unknown(),
@@ -261,6 +272,7 @@ export const rootSchema = obj({
   logs: opt(logsSchema),
   telemetry: opt(telemetrySchema),
   timeZone: opt(timeZoneSchema),
+  reportLanguage: opt(reportLanguageSchema),
   extensions: map(extensionEntrySchema),
 });
 const validateRoot = compile(rootSchema);
@@ -436,6 +448,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,
+    ...(root.reportLanguage === undefined ? {} : { reportLanguage: root.reportLanguage }),
   };
 }
 

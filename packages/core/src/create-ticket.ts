@@ -14,6 +14,7 @@ import type { ChannelAPI } from "@pivot/extension-api";
 import { isThinkingLevel, THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { languageOf } from "./language.ts";
 import { openingText } from "./messages.ts";
 import { numberIn, shortTitle, shownIn } from "./ticket-names.ts";
 import { openingBoundary, threadSendLock } from "./outbox.ts";
@@ -201,6 +202,10 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     // Both are stored on the input and carried across periods by deliver and retry.
     const title = shortTitle(input.title, input.brief);
     const slug = slugFor(title, input.slug);
+    // The language is the person's, read off the message they actually wrote; the brief is Main's writing and may be in
+    // another one. A settings `reportLanguage` names it for every Ticket instead of reading it; an empty one names nothing.
+    const named = rt.options.reportLanguage;
+    const reportLanguage = named === undefined || named === "" ? languageOf(stored.text) : named;
     // Checked before a thread opens, so a workspace Main got wrong costs nothing and Main can ask the person.
     const workspace = input.workspace === undefined ? undefined : await resolveWorkspace(rt, input.workspace, `pivot/${displayIdOf(ticketId, slug)}`);
 
@@ -228,6 +233,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           brief: input.brief,
           title,
           slug,
+          ...(reportLanguage === undefined ? {} : { reportLanguage }),
           executor,
           ...(model === undefined ? {} : { model: { provider: model.provider, modelId: model.model } }),
           ...(thinkingLevel === undefined ? {} : { thinkingLevel }),

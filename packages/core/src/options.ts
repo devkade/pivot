@@ -71,6 +71,10 @@ export interface PivotCoreOptions {
   mainModel: ModelRef;
   // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;
+  // `reportLanguage`: the language every Report, question and progress note is written in, as a code such as `ko`. Set,
+  // every new Ticket is named in it and detection is skipped (language.ts). Absent: the message that opens each Ticket
+  // decides, by its script.
+  reportLanguage?: string;
   // Main's thinking level, and the level every Executor falls back to.
   thinkingLevel?: ModelThinkingLevel;
   // The level every Executor's Tickets run at, when the settings file gives the Executor one of its own

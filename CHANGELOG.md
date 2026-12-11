@@ -12,6 +12,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both
   show however their answers arrive, and a 확인함 that fails no longer puts its captured mark back over a newer answer
   (`server-http.test.ts`, `state.test.ts`, #493).
+- A Ticket's Reports, questions and progress notes are written in the language the person wrote the request in, read off
+  their own message rather than the brief Main writes: a Korean request answered in English now comes back in Korean. Code,
+  identifiers, commands, paths and quoted output stay as they are (`report-language.test.ts`).
 - E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
   Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
   status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),
@@ -25,6 +28,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console: the conversation's working line is the only thing that says a session is busy. A tab, a Ticket row and the sidebar's Main row keep their title and its state dot, and no longer carry a spinning marker beside them, and the tab strip stops subscribing to each open session's activity (`working.e2e.test.ts`).
 ### Added
 
+- `reportLanguage` in the settings file names the language every Report, question and progress note is written in, as a tag
+  such as `ko`; without it each Ticket reads the language off the message that opened it (`config.test.ts`,
+  `report-language.test.ts`).
 - Main draws one Ticket's consecutive Reports as one card instead of a line per Report: a single monospace head naming the Ticket in its own accent, its title, the state its run last reached, and how many Reports it holds, shut by default and opened to the Reports themselves in order, each with the body its document draws and a link to it. Only consecutive Reports of the same Ticket meet (`A A A` is one card, `A B A` is three, the later `A` marked `계속`); any other entry, and a ready, failed or dropped Report, ends the run, and no time window is used. A question the run asked is drawn under the head whether or not the card is open, in amber while the Ticket still lists it open and as `답함` after, including a question a Report asked before Interviews existed (that one comes from the Ticket's own record of it). A Report's state is named in the console's language there and in its own document: `진행`, `완료`, `승인 대기`, `확인 필요`, `대기`, `실패`, `중단`, `오류`. A person's turns and Main's now open with a speaker mark and name in their own colour. An older Report, one naming no Ticket, and a Ticket's own session or the All view keep the rows they had, and a stored `note` is now served so a news Report is not mistaken for ordinary progress (`report-entry.test.ts`, `fold.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`, `report-answer.e2e.test.ts`, `main-report-groups.e2e.test.ts`).
 
 ## 0.4.1 — 2026-12-11

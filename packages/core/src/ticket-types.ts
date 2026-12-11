@@ -24,6 +24,10 @@ export type TicketInput = {
   openingTask?: number;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // The language the person writes in, as a code such as `ko` (language.ts): the instance's `reportLanguage` when it names
+  // one, else the language of the message that opened the Ticket. Absent in older records and for a message too short to
+  // tell, when the Executor's own prompt decides. Copied across periods, so a resumed period reports in the same language.
+  reportLanguage?: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot
   // rename the Ticket. "" when the title had no ASCII letters: the Ticket is then shown by its id alone. Absent on
   // records written before slugs existed; readers derive one from `brief` (`slugOfTicket` in slug.ts).

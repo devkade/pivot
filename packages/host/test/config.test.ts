@@ -125,6 +125,13 @@ test("a settings file that still defines providers says they moved to Pi's model
   }
 });
 
+// The instance may name the language every Report is written in; a file that names none loads exactly as before.
+test("reportLanguage is carried, and absent when the file names none", async () => {
+  const named = await loadPivotConfig({ path: await write(valid({ reportLanguage: "ko" })), importPackage });
+  assert.equal(named.reportLanguage, "ko");
+  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).reportLanguage, undefined);
+});
+
 test("a wrong model choice fails with its path", async () => {
   const badChoice = await write(valid({ models: { main: { provider: 5, model: "m" }, executor: choice, thinkingLevel: "loud" } }));
   const error = await rejection(loadPivotConfig({ path: badChoice, importPackage }));

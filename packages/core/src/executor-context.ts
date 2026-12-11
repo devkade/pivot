@@ -175,7 +175,7 @@ export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: Conve
         }),
       ),
   };
-  const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir) };
+  const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir), ...(ticket.reportLanguage === undefined ? {} : { reportLanguage: ticket.reportLanguage }) };
   if (lane === undefined) return base;
   return {
     ...base,
