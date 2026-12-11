@@ -2,8 +2,15 @@ import { createFakeExecutorConversation, createMemoryClaimStore, type ReportDraf
 import type { ExecutorAPI, ExecutorContext, ExecutorCore, RunOutcome } from "@pivot/extension-api";
 import { createBuiltinExecutor, type BuiltinExecutor } from "../src/builtin-executor.ts";
 
-function fakeContext(core: ExecutorCore, ticketId: string, conversation?: ExecutorContext["conversation"]): ExecutorContext {
-  return { core, workDir: `/tmp/pivot-work/${ticketId}`, ticketId, claim: createMemoryClaimStore(), ...(conversation === undefined ? {} : { conversation }) };
+function fakeContext(core: ExecutorCore, ticketId: string, conversation?: ExecutorContext["conversation"], reportLanguage?: string): ExecutorContext {
+  return {
+    core,
+    workDir: `/tmp/pivot-work/${ticketId}`,
+    ticketId,
+    claim: createMemoryClaimStore(),
+    ...(conversation === undefined ? {} : { conversation }),
+    ...(reportLanguage === undefined ? {} : { reportLanguage }),
+  };
 }
 
 interface Script {
@@ -69,7 +76,10 @@ export function makeBuiltinAdapter(options: { readonly jobRunning?: boolean; rea
     return conversations.get(ticketId)!;
   }
 
-  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext => fakeContext(base.core, ticketId, conversationFor(ticketId));
+  // The Ticket's facts ride along: the language a Ticket was opened with is the core's, and every call about that Ticket
+  // gets it again (executor-context.ts `executorContextFor`).
+  const contextFor = (ticketId: string, base: ExecutorContext): ExecutorContext =>
+    fakeContext(base.core, ticketId, conversationFor(ticketId), base.reportLanguage);
   const wrap = (executor: BuiltinExecutor): ExecutorAPI => ({
     kind: "executor",
     name: executor.name,
@@ -94,9 +104,9 @@ export function makeBuiltinAdapter(options: { readonly jobRunning?: boolean; rea
       return wrap(next);
     },
     conversationFor,
-    contextFor: (c: ExecutorCore, ticketId = "t1"): ExecutorContext => {
+    contextFor: (c: ExecutorCore, ticketId = "t1", reportLanguage?: string): ExecutorContext => {
       core = c;
-      return fakeContext(c, ticketId);
+      return fakeContext(c, ticketId, undefined, reportLanguage);
     },
     driver: {
       script(ticketId: string, reports: readonly ReportDraft[], options?: ScriptOptions & { readonly end?: Script["end"] }) {

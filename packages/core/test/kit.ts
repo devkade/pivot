@@ -350,6 +350,8 @@ export interface StartConfig {
   readonly mainCodemodeInlineBudget?: number;
   // The zone the read tools render times in; absent: UTC, the text every test asserted before the setting existed.
   readonly timeZone?: string;
+  // `config.json` `reportLanguage`; absent: each Ticket reads its language off the message that opened it.
+  readonly reportLanguage?: string;
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
@@ -453,6 +455,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),

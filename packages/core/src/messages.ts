@@ -1,5 +1,6 @@
 import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
+import { languageName } from "./language.ts";
 import { readPrompt, readSections } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
@@ -236,6 +237,20 @@ export function retryText(report: { readonly text: string } | null | undefined):
 // what this Assignment adds (builtin-executor.ts).
 export function briefAgainText(firstBrief: string, brief: string): string {
   return [card("brief-again-head"), "", firstBrief, "", card("brief-again-tail"), brief].join("\n");
+}
+
+// The language the Executor writes a person's Reports, questions and notes in, stated as a fact of the Ticket (language.ts).
+// It is a line of its own because the brief beside it is Main's writing: a brief in English about a request written in
+// Korean left the Executor answering in English, since "the language the person wrote in" was the brief it could see.
+// The wording matches the Executor's prompt (prompts/executor.md), and nothing under it is translated.
+export function reportLanguageText(language: string): string {
+  const name = languageName(language);
+  // A code no table knows is named as the tag it is, and the sentence then points back at it: "write in cs" reads as if `cs`
+  // were a language's name, and the model has to guess what it means.
+  const tagged = name === language;
+  const label = tagged ? `${language} (a BCP 47 language tag)` : `${name} (${language})`;
+  const into = tagged ? "in that language" : `in ${name}`;
+  return `Report language: ${label}. Write what the person reads from you (a Report's text, its evidence, its questions and its progress notes) ${into}, and keep code, identifiers, commands, paths, quoted text and raw command output as they are.`;
 }
 
 // The Ticket's own worktree of the repository Main named (ticket-task.ts `startOf`), and the line that replaces it when

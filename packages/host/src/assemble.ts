@@ -65,6 +65,9 @@ export interface HostConfig {
   readonly mainLoopRounds?: number;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
+  // `config.json` `reportLanguage`: the language every Report, question and progress note is written in. Absent: each
+  // Ticket reads it off the message that opened it.
+  readonly reportLanguage?: string;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
   // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -200,6 +203,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }), ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });
