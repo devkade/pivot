@@ -97,6 +97,18 @@ test("the models section is loaded with its thinking level", async () => {
   assert.deepEqual(loaded.models, { main: choice, executor: choice, thinkingLevel: "high" });
 });
 
+// The Executor's own level replaces the shared one for its Tickets; a file that names none loads exactly as before.
+test("the Executor's model may name a thinking level of its own", async () => {
+  const withLevel = await write(valid({ models: { main: choice, executor: { ...choice, thinkingLevel: "xhigh" } } }));
+  assert.deepEqual((await loadPivotConfig({ path: withLevel, importPackage })).models, { main: choice, executor: { ...choice, thinkingLevel: "xhigh" } });
+  assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).models.executor as { thinkingLevel?: string }, undefined);
+});
+
+test("an Executor thinking level outside Pi's set fails with its path", async () => {
+  const path = await write(valid({ models: { main: choice, executor: { ...choice, thinkingLevel: "loud" } } }));
+  assert.match((await rejection(loadPivotConfig({ path, importPackage }))).message, /models\.executor\.thinkingLevel: /);
+});
+
 test("models is required", async () => {
   const noModels = valid() as Record<string, unknown>;
   delete noModels.models;

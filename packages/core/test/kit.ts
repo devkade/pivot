@@ -358,6 +358,8 @@ export interface StartConfig {
   readonly mainModel?: { readonly provider: string; readonly modelId: string };
   readonly executorModel?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: "low" | "medium" | "high";
+  // `models.executor.thinkingLevel`: the Executor's own level, above the shared one.
+  readonly executorThinkingLevel?: "low" | "medium" | "high";
   // The host's resolved map a stored package name now reads as (03's identity migration, migrate-identity.ts).
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
   // The deployment name, which decides where a background shell job's files live. Default "test".
@@ -433,6 +435,7 @@ export async function startPivot(config: StartConfig) {
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: config.executorModel ?? { provider: "faux-exec", modelId: "exec-1" },
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    ...(config.executorThinkingLevel ? { executorThinkingLevel: config.executorThinkingLevel } : {}),
     ...(Object.keys(entries).length === 0 ? {} : { executors: Object.fromEntries(Object.entries(entries).map(([id, extension]) => [id, { extension: extension.name }])) }),
     ...(config.defaultExecutor !== undefined ? { defaultExecutor: config.defaultExecutor } : config.executor ? { defaultExecutor: TEST_EXECUTOR_ID } : {}),
     // The `bash` tool is an agent entry now, so the kit wires it exactly as a deployment does: the host hands the
