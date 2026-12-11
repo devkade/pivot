@@ -196,13 +196,15 @@ function graphLayout(picture: GraphPicture) {
     const at = level.get(node.id) ?? 0;
     layers[at] = [...(layers[at] ?? []), node.id];
   }
+  // A cycle can push every node off the lowest level, so the list has holes; a hole is not a row and draws nothing.
+  const rows = layers.filter((layer) => layer !== undefined);
 
   const nodes: PlacedNode[] = [];
   const groups: PlacedGroup[] = [];
   let y = GRAPH_PAD;
   // The last row's bottom, so the drawing carries no dead space under its boxes.
   let bottom = GRAPH_PAD;
-  for (const layer of layers) {
+  for (const layer of rows) {
     for (let start = 0; start < layer.length; start += GRAPH_PER_ROW) {
       const row = layer.slice(start, start + GRAPH_PER_ROW);
       const caption = row.some((id) => byId.get(id)?.group !== undefined) ? GRAPH_CAPTION : 0;
