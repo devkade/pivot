@@ -148,9 +148,9 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
       const previous = conversation.working;
       const initial = initialActivity;
       initialActivity = false;
-      // Only the opening idle snapshot can predate the input we just sent.
+      // Idle cannot settle a pending POST. For accepted input, only an opening snapshot can predate the send.
       const sameSend = previous === beforeOpen || (beforeOpen?.kind === "sending" && previous?.kind === "waiting" && beforeOpen.since === previous.since);
-      if (activity === undefined && previous?.id === undefined && ((initial && !sameSend && (previous?.kind === "sending" || previous?.kind === "waiting")) || previous?.kind === "error")) return;
+      if (activity === undefined && previous?.id === undefined && (previous?.kind === "sending" || (initial && !sameSend && previous?.kind === "waiting") || previous?.kind === "error")) return;
       conversation.working = activity === undefined ? undefined : { ...activity, since: previous?.id === activity.id ? previous.since : ctx.now() };
       if (activity === undefined) clearSendDestination(ctx, view);
       ctx.store.emit("conversation", viewKey(view));

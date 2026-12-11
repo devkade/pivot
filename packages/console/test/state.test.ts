@@ -164,6 +164,7 @@ test("a coalesced fast run or committed answer clears queued feedback, and a rel
   assert.equal(workingOf(store.state, MAIN), undefined, "a closed follow must not leave a live badge");
 });
 
+// #470: opening idle cannot settle a delivery whose POST is still unresolved.
 for (const status of [200, 503]) {
   test(`opening idle preserves an unresolved send and its later ${status === 200 ? "acknowledgement" : "delivery error"}`, async () => {
     let acknowledge!: (answer: Answer) => void;
