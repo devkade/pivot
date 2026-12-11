@@ -580,10 +580,43 @@ const FILE_POLICY = `<meta http-equiv="Content-Security-Policy" content="default
  * parser reads a leading `<meta>` into the head it makes for it, which is what makes the policy apply at all.
  */
 export function withPolicy(html: string): string {
-  // A comment before the doctype is legal and is not content, so it stays in front and the policy follows the doctype.
-  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
-  const at = doctype === null ? 0 : doctype[0].length;
+  const at = insertionPoint(html);
   return html.slice(0, at) + FILE_POLICY + html.slice(at);
+}
+
+const WHITESPACE = /\s/;
+
+/**
+ * Where the policy goes: right after the doctype, before every other byte. Whitespace and a comment may legally come
+ * before a doctype and neither is content, so they stay in front of the policy; a document whose doctype cannot be placed
+ * this way keeps the policy as its first byte instead, which costs its standards mode but never its confinement.
+ */
+function insertionPoint(html: string): number {
+  let at = 0;
+  for (;;) {
+    while (at < html.length && WHITESPACE.test(html[at] ?? "")) at += 1;
+    if (!html.startsWith("<!--", at)) break;
+    const end = commentEnd(html, at + 4);
+    if (end === -1) return 0;
+    at = end;
+  }
+  const doctype = /^<!doctype[^>]*>/i.exec(html.slice(at));
+  return doctype === null ? 0 : at + doctype[0].length;
+}
+
+/**
+ * The index after a comment's close, read as a browser reads one: `-->`, then `--!>`, and at once for `<!-->` and
+ * `<!--->`. A comment read as longer than the parser read it would leave the policy behind content the parser had already
+ * opened, so each of those ends the comment here too.
+ */
+function commentEnd(html: string, from: number): number {
+  if (html.startsWith(">", from)) return from + 1;
+  if (html.startsWith("->", from)) return from + 2;
+  const dash = html.indexOf("-->", from);
+  const bang = html.indexOf("--!>", from);
+  if (dash === -1) return bang === -1 ? -1 : bang + 4;
+  if (bang === -1 || dash < bang) return dash + 3;
+  return bang + 4;
 }
 
 type FileState = { readonly state: "loading" } | { readonly state: "error"; readonly message: string } | { readonly state: "ready"; readonly file: TicketFile };
