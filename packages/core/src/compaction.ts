@@ -42,12 +42,14 @@ interface SummaryInput {
 interface Detail {
   readonly digest: number;
   readonly ended: number;
+  // How many of the open Tickets are written: the rest are counted on `open-overflow`, which names `read_tickets`.
+  readonly open: number;
   readonly latest: boolean;
   readonly questionMax: number;
 }
 
 function render(input: SummaryInput, detail: Detail, cleared = false): string {
-  const open = input.open.slice(0, SUMMARY_OPEN_MAX);
+  const open = input.open.slice(0, Math.min(detail.open, SUMMARY_OPEN_MAX));
   const openTotal = Math.max(input.openTotal, input.open.length);
   const ended = input.ended.slice(0, detail.ended);
   const endedTotal = Math.max(input.endedTotal, input.ended.length);
@@ -81,8 +83,9 @@ function render(input: SummaryInput, detail: Detail, cleared = false): string {
 
 /**
  * The summary text, at most `SUMMARY_MAX_CHARS`. When over, in this order: digest lines (oldest first), ended Tickets (oldest
- * first), `latest:` and `outcome:` lines, question text to 80 characters. The `ticket` line of each of the first
- * `SUMMARY_OPEN_MAX` open Tickets is never dropped; only a text still too long after all of that is cut. A person's
+ * first), `latest:` and `outcome:` lines, question text to 80 characters, then whole open-Ticket blocks (oldest first, from
+ * the end of what `SUMMARY_OPEN_MAX` shows). Because only whole blocks go, the text always ends on a complete line: the
+ * footer that sends Main to `read_tickets`, and the `open-overflow` line above it, count what was left out. A person's
  * `requested` instructions end it as one `kept on request:` line, and the snapshot above shrinks by that line's length.
  */
 export function renderSummary(input: SummaryInput): string {
@@ -116,18 +119,28 @@ function renderBounded(input: SummaryInput, max: number, cleared = false): strin
   const bounded: SummaryInput = { ...input, digest };
   let digestShown = Math.min(digest.length, DIGEST_MAX);
   let endedShown = Math.min(input.ended.length, SUMMARY_ENDED_MAX);
-  let text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 }, cleared);
+  // Every open Ticket dropable but one: the header, the counts and the footer alone fit what `requested` can leave, so
+  // the loop below always ends inside `max` and nothing is ever cut at a character offset.
+  let openShown = Math.min(input.open.length, SUMMARY_OPEN_MAX);
+  const draw = (latest: boolean, questionMax: number): string => render(bounded, { digest: digestShown, ended: endedShown, open: openShown, latest, questionMax }, cleared);
+  let text = draw(true, 400);
   while (text.length > max && digestShown > 0) {
     digestShown -= 1;
-    text = render(bounded, { digest: digestShown, ended: endedShown, latest: true, questionMax: 400 }, cleared);
+    text = draw(true, 400);
   }
   while (text.length > max && endedShown > 0) {
     endedShown -= 1;
-    text = render(bounded, { digest: 0, ended: endedShown, latest: true, questionMax: 400 }, cleared);
+    text = draw(true, 400);
   }
-  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: 400 }, cleared);
-  if (text.length > max) text = render(bounded, { digest: 0, ended: 0, latest: false, questionMax: QUESTION_TRIM }, cleared);
-  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
+  if (text.length > max) text = draw(false, 400);
+  if (text.length > max) text = draw(false, QUESTION_TRIM);
+  // Whole Ticket blocks last, oldest first, so what stays reads whole and `open-overflow` tells Main how many Tickets
+  // and which tool still has them.
+  while (text.length > max && openShown > 0) {
+    openShown -= 1;
+    text = draw(false, QUESTION_TRIM);
+  }
+  return text;
 }
 
 function textOf(message: Message): string {
