@@ -191,6 +191,9 @@ importers:
       marked:
         specifier: 18.0.11
         version: 18.0.11
+      pele:
+        specifier: 1.13.0
+        version: 1.13.0
     devDependencies:
       '@pivot/coding-tools':
         specifier: workspace:*

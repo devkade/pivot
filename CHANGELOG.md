@@ -60,6 +60,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A Report's diagram is now checked where the Report is written: a `pele` source, or a closed `mermaid` fence in its
+  prose, that the console's renderer cannot parse (an unquoted `(` in an edge label, or text that names no diagram
+  type) is refused with the line and the fix, in a picture, an option preview and the prose alike, instead of being
+  accepted and reaching a person as its own text under `다이어그램을 그릴 수 없어 원문을 보여줍니다.` Reports already stored with
+  such a source keep it, and the console still draws every diagram it can (`report-pele.test.ts`, `report.test.ts`).
+
 - Retrying an image message the host already accepted with the same id answers `duplicate`, as a text message retry
   does, instead of `invalid_input`: the images were prepared again before the core's duplicate check, so a limit or
   image setting tightened in between refused a message that was already stored (`server-images.test.ts`, #530).

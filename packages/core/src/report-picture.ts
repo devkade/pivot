@@ -1,5 +1,6 @@
 import type { ReportChartLabels, ReportPicture, StoredReportPicture } from "@pivot/extension-api";
 import { compile } from "@earendil-works/pi-schema";
+import { diagramSourceProblem } from "./diagram-source.ts";
 import { CoreError } from "./errors.ts";
 import { legacyReportColumnsSchema, legacyReportGraphSchema, legacyReportMermaidSchema, legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
 import { isRecord } from "./type-guards.ts";
@@ -74,14 +75,16 @@ export function readReportPicture(value: unknown): StoredReportPicture | undefin
       const parsed = legacyMermaidValidator.validate(value);
       return parsed.ok ? parsed.value : undefined;
     }
-    return checkReportPicture(value);
+    // A stored diagram keeps the source it was written with even when the renderer cannot parse it: the console draws
+    // the source and says the diagram could not be, and a Report that lost its diagram would say nothing at all.
+    return pictureValue(value);
   } catch {
     return undefined;
   }
 }
 
-/** A new picture, or a thrown `invalid_input`. Stored compatibility belongs only to readReportPicture. */
-export function checkReportPicture(value: unknown): ReportPicture {
+/** The picture as a value, or a thrown `invalid_input`. Stored compatibility belongs only to readReportPicture. */
+function pictureValue(value: unknown): ReportPicture {
   refuseOldPictureShape(value);
   const parsed = validator.validate(value);
   if (!parsed.ok) {
@@ -133,4 +136,18 @@ export function checkReportPicture(value: unknown): ReportPicture {
     case "file":
       return { type: "file", path: checkPath(picture.path), kind: picture.kind };
   }
+}
+
+/**
+ * A new picture, or a thrown `invalid_input`: everything `pictureValue` checks, plus the one thing only a drawn diagram
+ * can fail. A source the reader's renderer cannot parse would reach a person as its own text and a note that the
+ * diagram could not be drawn, so it is refused here, where the model that wrote it reads the reason and fixes it.
+ */
+export function checkReportPicture(value: unknown): ReportPicture {
+  const picture = pictureValue(value);
+  if (picture.type === "pele") {
+    const problem = diagramSourceProblem(picture.source);
+    if (problem !== undefined) throw invalid(problem);
+  }
+  return picture;
 }
