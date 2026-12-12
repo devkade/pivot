@@ -244,10 +244,11 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     let frame: number | undefined;
     let waited = 0;
     const place = () => {
-      // A column that cannot hold even one row yet cannot take a place: the saved position would clamp to the top and be
-      // given up. A shell that has just mounted can be one — the phone fits its frame after its children — so the place
-      // waits for a frame with room, and gives up waiting after two seconds rather than spin.
-      if (scroller.clientHeight < ROW_MIN_HEIGHT && waited < 120) {
+      // A column that cannot hold a row, or holds nothing to scroll yet, cannot take a place: the saved position would
+      // clamp to the top and be given up. A shell that has just mounted can be one — the phone fits its frame after its
+      // children draw — so the place waits for a frame with room to scroll in, and gives up after two seconds.
+      const room = scroller.clientHeight >= ROW_MIN_HEIGHT && scroller.scrollHeight > scroller.clientHeight;
+      if (!room && waited < 120) {
         waited += 1;
         frame = requestAnimationFrame(place);
         return;
