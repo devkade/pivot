@@ -71,6 +71,16 @@ export function reportKindWord(kind: ReportKind): string {
   return kind === "report" ? "Report" : reportStateWord(kind);
 }
 
+/**
+ * A Report's kind as a surface names it: the chip on Main's card, the head of its own document and the Inbox's row all read
+ * this, so one Report is never two words in one page. A note and a question are what they are; everything else is the
+ * Report its state ended as.
+ */
+export function reportKindLabel(kind: ReportKind): string {
+  const word = reportKindWord(kind);
+  return kind === "note" || kind === "question" ? word : `${word} 보고`;
+}
+
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> = {

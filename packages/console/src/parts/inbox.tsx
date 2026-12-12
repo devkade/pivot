@@ -7,9 +7,9 @@ import { useStore, useTick } from "../lib/hooks.ts";
 import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { cx } from "../lib/cx.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
-import { askingReportSeq, inboxGroups, isResult, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
+import { askingReportSeq, inboxGroups, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
 import { MAIN, sameView } from "../state/store.ts";
-import { stateLabel } from "../state/tools.ts";
+import { reportKind, reportKindLabel } from "../state/model.ts";
 import { clock } from "../state/time.ts";
 import type { InboxHow, View } from "../state/types.ts";
 
@@ -114,12 +114,12 @@ export function InboxList() {
         <button
           type="button"
           className={OPEN}
-          aria-label={`${row.read ? "읽은 " : "읽지 않은 "}보고, ${stateLabel(row.state)}, ${nameOf(row.ticket.ticketId)}`}
+          aria-label={`${row.read ? "읽은 " : "읽지 않은 "}보고, ${reportKindLabel(reportKind({ state: row.state }))}, ${nameOf(row.ticket.ticketId)}`}
           onClick={() => actions.openReport(row.ticket.ticketId, { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) })}
         >
           <Dot tone={tone} />
           <span className="inbox-line flex min-w-0 flex-1 flex-col">
-            <span className={cx(TITLE, row.read ? "text-mute" : "font-medium text-ink")}>{`${isResult(row.state) ? "완료" : "중간"} 보고 · ${stateLabel(row.state)}`}</span>
+            <span className={cx(TITLE, row.read ? "text-mute" : "font-medium text-ink")} data-report-kind={reportKind({ state: row.state })}>{reportKindLabel(reportKind({ state: row.state }))}</span>
             <span className={META}>
               {clock(row.receivedAt, now)}
               {row.read ? " \u00b7 읽음" : ""}
@@ -135,13 +135,13 @@ export function InboxList() {
       <button
         type="button"
         className={OPEN}
-        aria-label={`처리한 ${isResult(row.state) ? "완료" : "중간"} 보고, ${nameOf(row.ticketId)}, ${HOW[row.how]}`}
+        aria-label={`처리한 ${reportKindLabel(reportKind({ state: row.state }))}, ${nameOf(row.ticketId)}, ${HOW[row.how]}`}
         title={`${HOW[row.how]} · ${clock(row.handledAt, now)}`}
         onClick={() => actions.openReport(row.ticketId, { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) })}
       >
         <Dot tone="bg-faint" />
         <span className="inbox-line flex min-w-0 flex-1 flex-col">
-          <span className={cx(TITLE, "text-mute")}>{`${isResult(row.state) ? "완료" : "중간"} 보고`}</span>
+          <span className={cx(TITLE, "text-mute")} data-report-kind={reportKind({ state: row.state })}>{reportKindLabel(reportKind({ state: row.state }))}</span>
           <span className={META}>
             {`${clock(row.receivedAt, now)} \u00b7 ${HOW[row.how]}`}
             {row.superseded ? <span className="inbox-superseded">{" \u00b7 새 보고로 대체"}</span> : null}

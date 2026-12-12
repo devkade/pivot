@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Fixed
+
+- Console: one Report is named with one word wherever it is read. The Inbox's row for a Report used to say its state twice — once
+  as 완료/중간 보고 and once as the state's own English name (`Ready`) — while Main's card and the Report's document said 완료.
+  All three now take the word from the same place (`완료 보고` on the surfaces that name a Report, `완료` on its chip), and the
+  chip carries `data-report-kind` on each of them (`render.test.ts`, `report-kind.e2e.test.ts`).
+
 ### Added
 
 - Console: a picture pasted into a composer becomes a label in the message where the person was writing (`[Image #1]`), with
