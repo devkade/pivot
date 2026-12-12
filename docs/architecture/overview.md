@@ -49,6 +49,13 @@ The model input is inline in the conversation entry that names the image: Main r
 A role difference must be written down with the reason the role needs it; a new attach point or contract follows
 [extension points and contracts](extension-points.md).
 
+A Source extension is handed three things by the core: `report`, `cursors` (where the core last recorded each Thread of
+it) and `store`. The store is the core's durable home for an extension's own state: one JSON value per key the entry
+owns, written atomically by `commit` and read back after a restart, up to 1 MiB per key and with no scan, so an extension
+that must find its records keeps their keys in one of them (`packages/core/src/extension-state.ts`). The key is the entry
+the core gave the context to, so one entry never reaches another's value, and the core never reads inside a value: an
+extension changes its own shape without the core changing.
+
 ## Operations
 
 - **Host:** an always-on Mac; launchd keeps the supervisor running; sleep and automatic updates must not stop it.

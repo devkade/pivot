@@ -237,6 +237,33 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   checkpointWhen,
 });
 
+/** The document kind of one extension entry's stored value (C1). */
+export const EXTENSION_STATE_DOC_KIND = "pivot.extension-state";
+
+/**
+ * One extension entry's durable value under one of its own keys (C1). The core never reads inside `value`: it is the
+ * extension's JSON, written back as it was committed, so a field the extension adds needs no change here (the extension's
+ * own `version` inside its value carries its migration rules).
+ */
+export type ExtensionStateValueDoc = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  entry: EntryId;
+  key: string;
+  // Absent until the first commit under this key.
+  value?: JsonObject;
+  updatedAt: number;
+};
+
+/** One extension entry's state under one of its keys: the core writes it back unread (C1). */
+export const ExtensionStateDoc = defineDocFamily<ExtensionStateValueDoc, null>({
+  kind: EXTENSION_STATE_DOC_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ entry: "" as EntryId, key: "", updatedAt: 0 }),
+  checkpointWhen,
+});
+
 export type TicketThreadsState = {
   threads: { threadKey: string; kind: "start" | "attached"; at: number }[];
   // Set only for Tickets that opened with an answer channel, using the start subscription's timestamp.

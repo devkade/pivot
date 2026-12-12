@@ -40,6 +40,8 @@ export type {
   ExecutorCore,
   ExtensionContext,
   ExtensionCore,
+  ExtensionStateValue,
+  ExtensionStore,
   SourceContext,
   SourceCursors,
   ThreadCursor,

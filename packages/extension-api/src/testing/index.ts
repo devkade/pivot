@@ -1,8 +1,8 @@
 export { makeAssignment, makeTrigger } from "./builders.ts";
 export { createFakeHostServices } from "./fake-services.ts";
 export type { FakeHostServicesOptions } from "./fake-services.ts";
-export { createMemoryCursors, deferred, registerContract } from "./contract.ts";
-export type { ContractCase, Deferred, MemoryCursors } from "./contract.ts";
+export { createMemoryCursors, createMemoryStore, deferred, registerContract } from "./contract.ts";
+export type { ContractCase, Deferred, MemoryCursors, MemoryStore } from "./contract.ts";
 export {
   createFakeExecutor,
   createFakeExecutorAdapter,
