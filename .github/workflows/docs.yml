@@ -35,8 +35,8 @@ jobs:
         with:
           node-version: 24
       - name: no plan, archive or unlisted document, and every instruction file within its budget
-        run: node scripts/check-doc-guards.ts
+        run: node scripts/checks/check-doc-guards.ts
       - name: no document names a removed path
-        run: node scripts/check-stale-paths.ts
+        run: node scripts/checks/check-stale-paths.ts
       - name: no machine-local configuration in the text
-        run: node scripts/check-internal-config.ts
+        run: node scripts/checks/check-internal-config.ts

@@ -24,7 +24,7 @@ a pull request into `dev` and reaches `main` with the next release. A release ru
 
 Each step that moves `main` or `dev` needs the owner's go, like the tag.
 
-The checks `scripts/check-release.ts` and `scripts/check-changelog.ts` run on Node 24 with no install.
+The checks `scripts/checks/check-release.ts` and `scripts/checks/check-changelog.ts` run on Node 24 with no install.
 
 ## The version is raised with the release
 
@@ -35,7 +35,7 @@ Use `.agents/skills/release-tag/scripts/release-bump.sh <version>`. Use `--root-
 
 ## Release commit and CHANGELOG heading
 
-Use the commit subject `Release v<version>`. `scripts/check-changelog.ts` owns the CHANGELOG heading form. Pivot keeps the em dash because a released section is exactly what the gate holds fixed.
+Use the commit subject `Release v<version>`. `scripts/checks/check-changelog.ts` owns the CHANGELOG heading form. Pivot keeps the em dash because a released section is exactly what the gate holds fixed.
 
 
 ## What the bump should be
@@ -89,8 +89,8 @@ For host, core, messenger or Executor changes, also run the matching live `verif
 
 ```bash
 git tag -a "$tag" "$verified_commit" -m "$tag" &&
-  node scripts/check-release.ts --tag "$tag" &&
-  node scripts/check-changelog.ts --tag "$tag" &&
+  node scripts/checks/check-release.ts --tag "$tag" &&
+  node scripts/checks/check-changelog.ts --tag "$tag" &&
   node scripts/release-notes.ts --tag "$tag" --body --out "$notes" &&
   node scripts/build-release.mjs "$tag" "$out" &&
   git push origin "refs/tags/$tag" &&

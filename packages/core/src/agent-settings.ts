@@ -12,7 +12,7 @@ import type { Runtime } from "./runtime-context.ts";
 
 /**
  * The thinking levels a conversation or a Ticket may name, in Pi's own order. The settings file's list is the host's
- * (config.ts); the core does not import the host, so the same levels are named here once (`scripts/check-deps.ts` records
+ * (config.ts); the core does not import the host, so the same levels are named here once (`scripts/checks/check-deps.ts` records
  * the copy).
  */
 export const THINKING_LEVELS: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

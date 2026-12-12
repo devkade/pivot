@@ -1,6 +1,6 @@
 name: pr-body
 
-# The reviewer reads a pull request's Why, Behaviour and Design first (scripts/check-pr-body.ts). The body is edited on
+# The reviewer reads a pull request's Why, Behaviour and Design first (scripts/checks/check-pr-body.ts). The body is edited on
 # GitHub, not in a commit, so the check runs on the body's own events and reads it from the event, never from the tree.
 on:
   pull_request:
@@ -23,7 +23,7 @@ jobs:
       - name: Why, Behaviour and Design are filled in
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/check-pr-body.ts
+        run: node scripts/checks/check-pr-body.ts
       - name: Commit messages and regression tests
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -31,5 +31,5 @@ jobs:
         run: |
           git rev-list --reverse --no-merges "$PR_BASE..$PR_HEAD" > "$RUNNER_TEMP/pr-commits"
           while IFS= read -r sha; do
-            node scripts/check-commit-msg.ts --commit "$sha"
+            node scripts/checks/check-commit-msg.ts --commit "$sha"
           done < "$RUNNER_TEMP/pr-commits"

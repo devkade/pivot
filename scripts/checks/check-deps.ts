@@ -2,9 +2,9 @@ import { existsSync, type Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { cycleOffenders, type ImportGraph, lowerCycleBaseline } from "./import-cycles.ts";
+import { cycleOffenders, type ImportGraph, lowerCycleBaseline } from "../import-cycles.ts";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export type Rule = "B1" | "B2" | "B3" | "B3'" | "B4" | "B5" | "B6" | "B7" | "B9" | "B10" | "B11" | "B12" | "B13" | "B14" | "B16" | "B17" | "B18";
 export interface Offender {

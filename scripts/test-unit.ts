@@ -75,16 +75,28 @@ export function workspaceDirs(root = ROOT): readonly string[] {
   return dirs.sort();
 }
 
+/** Every test beside a repository script, at any depth under `scripts/`. */
+function scriptTestFiles(root: string): readonly string[] {
+  const out: string[] = [];
+  const walk = (relative: string): void => {
+    for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
+      const path = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") walk(path);
+      } else if (entry.name.endsWith(".test.ts")) out.push(path);
+    }
+  };
+  if (existsSync(join(root, "scripts"))) walk("scripts");
+  return out.sort();
+}
+
 export function unitAreas(root = ROOT): readonly UnitArea[] {
   const dirs = workspaceDirs(root);
   const areas: UnitArea[] = [];
   // The repository's own scripts are a unit area too: they are not a workspace, but their tests are cheap and global.
-  const scriptFiles = existsSync(join(root, "scripts"))
-    ? readdirSync(join(root, "scripts"))
-        .filter((name) => name.endsWith(".test.ts"))
-        .map((name) => `scripts/${name}`)
-        .sort()
-    : [];
+  // A script keeps its test beside it, at any depth (`scripts/checks/`), so this walks the directory flat-listings miss:
+  // a check moved into a folder of its own would otherwise drop out of the selection without failing anywhere.
+  const scriptFiles = scriptTestFiles(root);
   if (scriptFiles.length > 0) areas.push({ dir: "scripts", files: scriptFiles });
   for (const dir of dirs) {
     if (SKIP.has(dir)) continue;

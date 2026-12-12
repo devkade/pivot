@@ -3,8 +3,8 @@
 //   ## Unreleased                  work that has no tag yet; never compared
 //   ## 0.3.0 — 2026-12-01          one released version, newest first (em dash, U+2014, one space either side)
 //
-// The shape is one shape because a machine reads it: `scripts/check-changelog.ts` compares a released section with the
-// same section in the newest release tag, `scripts/check-release.ts` requires the tag's own section, and
+// The shape is one shape because a machine reads it: `scripts/checks/check-changelog.ts` compares a released section with the
+// same section in the newest release tag, `scripts/checks/check-release.ts` requires the tag's own section, and
 // `scripts/release-notes.ts` prints one to announce a release. A second dash character, a bracket, or a different
 // separator is a heading no gate can see, so the checks quote this line back when a document uses another one.
 //
@@ -191,7 +191,7 @@ export function changedLines(before: string, after: string, version: string, lim
 /**
  * Every `## ` heading that is neither `## Unreleased` nor the release form. A heading a gate cannot read is a section no
  * gate protects and no release-notes extraction finds, so it is an error as soon as it is written rather than at the
- * next release, when `scripts/check-release.ts` would find the tag's section missing.
+ * next release, when `scripts/checks/check-release.ts` would find the tag's section missing.
  */
 export function headingProblems(text: string): readonly string[] {
   const problems: string[] = [];

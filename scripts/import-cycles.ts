@@ -19,7 +19,7 @@ interface CycleOffender {
   readonly reason: string;
 }
 
-const CYCLE_BASELINE = join("scripts", "check-deps.baseline.json");
+const CYCLE_BASELINE = join("scripts", "checks", "check-deps.baseline.json");
 const GROUP = "import-cycles";
 
 // Tarjan's strongly connected components: every component of two or more modules is one cycle.
@@ -105,7 +105,7 @@ export async function cycleOffenders(root: string, graph: ImportGraph): Promise<
     });
   }
   for (const c of slack(baseline, current)) {
-    offenders.push({ file: c.key, line: 1, reason: `its import cycle shrank to ${c.now} (baseline ${c.was}); run \`node scripts/check-deps.ts --update\` to lower ${CYCLE_BASELINE}` });
+    offenders.push({ file: c.key, line: 1, reason: `its import cycle shrank to ${c.now} (baseline ${c.was}); run \`node scripts/checks/check-deps.ts --update\` to lower ${CYCLE_BASELINE}` });
   }
   return offenders;
 }

@@ -22,11 +22,11 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { trackedFiles } from "./check-doc-guards.ts";
-import { type Counts, runRatchet } from "./ratchet.ts";
-import { isIdent, isPunct, tokenize } from "./tokens.ts";
+import { type Counts, runRatchet } from "../ratchet.ts";
+import { isIdent, isPunct, tokenize } from "../tokens.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BASELINE = join("scripts", "check-conventions.baseline.json");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const BASELINE = join("scripts", "checks", "check-conventions.baseline.json");
 
 /** A rule every file holds, with no baseline. */
 export type StrictRule = "inline-import" | "ts-directive" | "emoji" | "regression-name" | "test-location" | "exact-pin";
@@ -126,7 +126,7 @@ export function inScope(path: string): boolean {
 
 /** Whether a path's ratcheted rules apply: production sources and the repository's scripts, not tests or fixtures. */
 export function ratcheted(path: string): boolean {
-  return (PRODUCTION.test(path) || /^scripts\/[^/]+$/.test(path)) && !TEST_FILE.test(path);
+  return (PRODUCTION.test(path) || /^scripts\/(?:[^/]+|checks\/[^/]+)$/.test(path)) && !TEST_FILE.test(path);
 }
 
 /** The strict hits and the ratcheted counts of a set of files. */

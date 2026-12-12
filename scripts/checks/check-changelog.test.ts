@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkChangelog } from "./check-changelog.ts";
-import { changelog, fixtureRepo, rootManifest, type Fixture } from "./release-fixture.ts";
+import { changelog, fixtureRepo, rootManifest, type Fixture } from "../release-fixture.ts";
 
 // The gate is a git read, so these run against a real repository with real tags: a mocked `git show` would only test
 // the mock. Each test builds its own, and every one is removed afterwards.

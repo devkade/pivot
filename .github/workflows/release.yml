@@ -31,9 +31,9 @@ jobs:
           node-version: 24
       # No install: the two scripts below read git and files, and run on the Node the setup step installs.
       - name: the tag names the version every package.json carries
-        run: node scripts/check-release.ts --tag "$GITHUB_REF_NAME"
+        run: node scripts/checks/check-release.ts --tag "$GITHUB_REF_NAME"
       - name: the released CHANGELOG sections are unchanged
-        run: node scripts/check-changelog.ts --tag "$GITHUB_REF_NAME"
+        run: node scripts/checks/check-changelog.ts --tag "$GITHUB_REF_NAME"
 
   # Run the full release test set only after the tag passes the quick checks.
   check:

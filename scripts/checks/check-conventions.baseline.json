@@ -275,11 +275,6 @@
     "packages/host/src/workspace.ts": 1,
     "scripts/affected.ts": 11,
     "scripts/changelog.ts": 1,
-    "scripts/check-changelog.ts": 1,
-    "scripts/check-deps.ts": 5,
-    "scripts/check-doc-guards.ts": 4,
-    "scripts/check-release.ts": 1,
-    "scripts/check-stale-paths.ts": 5,
     "scripts/dev-flow.ts": 5,
     "scripts/e2e-affected.ts": 9,
     "scripts/hook-fixture.ts": 1,
@@ -292,7 +287,12 @@
     "scripts/release-notes.ts": 1,
     "scripts/split-test-args.ts": 3,
     "scripts/test-unit.ts": 1,
-    "scripts/typecheck.ts": 2
+    "scripts/typecheck.ts": 2,
+    "scripts/checks/check-changelog.ts": 1,
+    "scripts/checks/check-deps.ts": 5,
+    "scripts/checks/check-doc-guards.ts": 4,
+    "scripts/checks/check-release.ts": 1,
+    "scripts/checks/check-stale-paths.ts": 5
   },
   "purpose-comment": {
     "extensions/agent-skills/src/skills.ts": 1,
@@ -463,11 +463,11 @@
     "packages/host/src/telemetry-daily.ts": 1,
     "packages/host/src/telemetry.ts": 1,
     "packages/host/src/usage.ts": 1,
-    "scripts/check-deps.ts": 1,
-    "scripts/check-stale-paths.ts": 1,
     "scripts/dev-flow.ts": 1,
     "scripts/e2e-affected.ts": 1,
     "scripts/issues.ts": 1,
-    "scripts/split-test-args.ts": 1
+    "scripts/split-test-args.ts": 1,
+    "scripts/checks/check-deps.ts": 1,
+    "scripts/checks/check-stale-paths.ts": 1
   }
 }

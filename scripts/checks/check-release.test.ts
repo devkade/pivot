@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { previousRelease } from "./check-release.ts";
 import { checkRelease, isLinkedPin } from "./check-release.ts";
-import { changelog, fixtureRepo, rootManifest, workspaceManifest, type Fixture } from "./release-fixture.ts";
-import { versionOfTag } from "./release-git.ts";
+import { changelog, fixtureRepo, rootManifest, workspaceManifest, type Fixture } from "../release-fixture.ts";
+import { versionOfTag } from "../release-git.ts";
 
 // A real repository per test: the check reads the tag's own files, so a mocked `git show` would only test the mock.
 

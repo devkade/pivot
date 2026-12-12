@@ -21,10 +21,10 @@
 // Exit codes: 0 the tag is a release, 1 it is not, 2 the tag is not in this checkout (fetch it).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_HEADING_FORM, compareVersions, headingProblems, notAReleaseTag, releasedProblems, releasedSections } from "./changelog.ts";
-import { changelogAt, fileAt, manifestsAt, releaseTags, tryGit, versionAt, versionOfTag } from "./release-git.ts";
+import { RELEASE_HEADING_FORM, compareVersions, headingProblems, notAReleaseTag, releasedProblems, releasedSections } from "../changelog.ts";
+import { changelogAt, fileAt, manifestsAt, releaseTags, tryGit, versionAt, versionOfTag } from "../release-git.ts";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 interface ReleaseCheck {
   readonly tag?: string;

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 // scripts were found by hand weeks later (`.scratch/layout`, the verify skills). The check is a gate on the present, not a
 // migration tool: the files that are *about* the old layout are listed below with the reason they are allowed.
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 interface StaleRule {
   readonly name: string;
@@ -45,7 +45,7 @@ export const RULES: readonly StaleRule[] = [
 // A file under docs/adr/ is an offender by its path alone, so a decision record cannot come back unnoticed.
 const RECORD_DIR = "docs/adr/";
 // ALLOWED is about the old layout (S1-S3). S4 has its own, shorter list: only the rule's own fixtures may cite a decision record.
-const S4_ALLOWED = ["scripts/check-stale-paths.test.ts"];
+const S4_ALLOWED = ["scripts/checks/check-stale-paths.test.ts"];
 
 // Paths that name the old layout on purpose, each with the reason. A prefix is a directory (ending with a separator) or a file (matched from its start).
 // This script itself is exempt: its rules and reasons spell the tokens out.
@@ -62,7 +62,7 @@ export const ALLOWED: readonly { readonly prefix: string; readonly reason: strin
   { prefix: ".agents/skills/verify-pivot/scripts/stop.sh", reason: "it copies a legacy agent/work if a run has one" },
   { prefix: ".agents/skills/verify-environments/features/pivot-home.md", reason: "describes the old-layout guard" },
   { prefix: ".agents/skills/verify-environments/scripts/check-isolation.sh", reason: "builds an old home to assert the guard" },
-  { prefix: "scripts/check-stale-paths.test.ts", reason: "the fixtures the rules are tested on" },
+  { prefix: "scripts/checks/check-stale-paths.test.ts", reason: "the fixtures the rules are tested on" },
 ];
 
 const TEXT_FILE = /\.(?:md|ts|sh|json)$/;
@@ -82,7 +82,7 @@ interface StaleResult {
   readonly scanned: number;
 }
 
-const allowed = (path: string): boolean => path === "scripts/check-stale-paths.ts" || ALLOWED.some((entry) => path.startsWith(entry.prefix));
+const allowed = (path: string): boolean => path === "scripts/checks/check-stale-paths.ts" || ALLOWED.some((entry) => path.startsWith(entry.prefix));
 
 // Pure enough to test: takes a list of {path, text} rather than walking the disk.
 export function scan(files: readonly { readonly path: string; readonly text: string }[]): StaleResult {
@@ -93,7 +93,7 @@ export function scan(files: readonly { readonly path: string; readonly text: str
       continue;
     }
     const layoutAllowed = allowed(file.path);
-    const recordsAllowed = file.path === "scripts/check-stale-paths.ts" || S4_ALLOWED.some((prefix) => file.path.startsWith(prefix));
+    const recordsAllowed = file.path === "scripts/checks/check-stale-paths.ts" || S4_ALLOWED.some((prefix) => file.path.startsWith(prefix));
     if (layoutAllowed && recordsAllowed) continue;
     const lines = file.text.split("\n");
     for (const [index, line] of lines.entries()) {
