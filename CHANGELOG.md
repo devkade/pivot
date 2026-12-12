@@ -67,6 +67,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   older page asked for before the drop lands afterwards. The late page no longer moves that cursor below the gap, nor
   calls the conversation whole, so the entries no read reached stay reachable (`connection.test.ts`, #523).
 
+- Console: the close shortcut follows keyboard focus between the desktop's two tab areas: Tab to the right area's
+  selected tab and `Ctrl+W` closes that area's tab, where it used to close the tab of the area the mouse last entered. A
+  close that starts outside both areas still uses the last area entered, and focus that only comes back — the window
+  regaining focus, a palette handing focus back to the control that opened it — changes nothing. As on a click, the area
+  a person is in also tells the URL, the title and the palette's "current area", so moving focus across the boundary adds
+  a browser history entry (`desktop.e2e.test.ts`).
 - Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
   and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
   waited for room to scroll in before looking for the card, so the focus was dropped for good on exactly the short

@@ -5,7 +5,7 @@
 // them runs the frame's status bar, the owner's footer kept from before v29p: the one connection, Health board and tailnet
 // address, as wide as the window.
 
-import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { ViewBody } from "../parts/center.tsx";
@@ -88,6 +88,22 @@ export function Desktop() {
   const maxOf = (pane: ResizablePane) => maxWidthFor(pane, { sidebar: fitted.sidebar, right: rightPixels }, shown, room);
   const resizeTo = (pane: ResizablePane) => (width: number) => actions.setPaneWidth(pane, width);
   const reset = (pane: ResizablePane) => () => actions.resetPaneWidth(pane);
+  // Which area a person is in, for the shortcuts and the palette that act on "the current area": a click says it, and so
+  // does keyboard focus crossing into the area (#565). Each area's selected tab is in the tab order, so Tab carries focus
+  // from one area to the other, and leaving the shortcut to read the area the mouse last entered closed a tab in the area
+  // the person had left.
+  // Only a crossing counts. A browser re-firing focus on the element it kept while the window was away, or a palette
+  // handing focus back to the control that opened it, is not a person moving into an area: an overlay may have opened a
+  // view in the other area meanwhile, and that area is still the one the last act left.
+  const crossing = useCallback((event: FocusEvent<HTMLElement>) => event.relatedTarget instanceof Node && frame.current?.contains(event.relatedTarget) === true, []);
+  const enterCenter = useCallback(() => actions.focusArea("center"), [actions]);
+  const enterRight = useCallback(() => actions.focusArea("right"), [actions]);
+  const focusedInto = useCallback(
+    (event: FocusEvent<HTMLElement>, enter: () => void) => {
+      if (crossing(event)) enter();
+    },
+    [crossing],
+  );
 
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
   const rememberFocus = useCallback(() => {
@@ -211,7 +227,7 @@ export function Desktop() {
         >
           <LeftSide onFold={() => setSidebarShown(false)} statusInFoot={false} />
         </aside>
-        <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper" onMouseDownCapture={() => actions.focusArea("center")}>
+        <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper" onFocusCapture={(event) => focusedInto(event, enterCenter)} onMouseDownCapture={enterCenter}>
           <TabBar area="center" chip start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />} end={rightShown ? undefined : <SideToggle side="right" onClick={() => actions.setRightCollapsed(false)} />} />
           <LocationBar view={centre} />
           <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={centre === undefined ? undefined : tabId("center", centre)}>
@@ -219,7 +235,7 @@ export function Desktop() {
           </div>
         </main>
         {rightShown ? (
-          <aside aria-label="오른쪽 탭" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} onMouseDownCapture={() => actions.focusArea("right")}>
+          <aside aria-label="오른쪽 탭" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} onFocusCapture={(event) => focusedInto(event, enterRight)} onMouseDownCapture={enterRight}>
             <RightSide onFold={() => actions.setRightCollapsed(true)} />
           </aside>
         ) : null}
