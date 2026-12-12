@@ -1,5 +1,6 @@
 import type { Console } from "./lib/console.tsx";
 import { firstScreen } from "./state/frame.ts";
+import { place } from "./state/overlay-history.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
@@ -37,7 +38,9 @@ export async function boot({ store, actions }: Console): Promise<void> {
     if (!push) history.replaceState({ visit: state.visit.at }, "", hash);
     else {
       const at = state.visit.at + 1;
-      history.pushState({ visit: at }, "", hash);
+      // A view opened from an overlay takes the overlay's own entry, so Back returns to the view before instead of
+      // spending a press on an entry that shows the view just left (overlay-history.ts).
+      if (!place.claim(at, hash)) history.pushState({ visit: at }, "", hash);
       actions.setVisit(at, at);
     }
   }
@@ -48,8 +51,11 @@ export async function boot({ store, actions }: Console): Promise<void> {
     return typeof entry === "object" && entry !== null && "visit" in entry && typeof entry.visit === "number" ? entry.visit : undefined;
   }
 
-  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off.
+  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off. An entry an overlay
+  // pushed does not survive the reload — the reload opens it — so it is stepped out of before the page reads its own
+  // address, and the boot's own writes land on the entry the page is on.
   const reloadedAt = visitOf() ?? 0;
+  await place.reloaded();
   history.replaceState({ visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);
 

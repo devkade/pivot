@@ -1,11 +1,14 @@
 // The phone frame (v29p): the centre alone, its tab bar holding the two drawer buttons at either end, then the location
 // bar and the open document. The left drawer is the desktop's left sidebar (Inbox and Tickets), the right drawer is
-// Main; either lies over the centre under the tab bar, with a scrim that closes it.
+// Main; either lies over the centre under the tab bar, with a scrim that closes it, and either goes on Back or on a pull
+// at its grip.
 
 import { useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
+import { usePullToDismiss } from "../lib/dismiss.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { Center } from "../parts/center.tsx";
+import { Grip } from "../parts/grip.tsx";
 import { ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
@@ -66,6 +69,12 @@ export function Phone() {
   const drawer = state.drawer;
   const view = shownTab(state.tabs, state.view);
   const toggle = (side: Exclude<Drawer, undefined>) => actions.setDrawer(store.state.drawer === side ? undefined : side);
+  // Each drawer is pulled down by its own grip to the same end the scrim and Escape reach.
+  const leftDrawer = useRef<HTMLElement>(null);
+  const rightDrawer = useRef<HTMLElement>(null);
+  const close = () => actions.setDrawer(undefined);
+  const leftPull = usePullToDismiss(leftDrawer, close);
+  const rightPull = usePullToDismiss(rightDrawer, close);
 
   // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut — or while
   // it shows the job list — counts on Main's buttons until it is opened on Main.
@@ -115,10 +124,12 @@ export function Phone() {
       {drawer === undefined ? null : (
         <button type="button" tabIndex={-1} className="scrim fixed inset-x-0 bottom-0 top-[calc(44px+env(safe-area-inset-top))] z-44 bg-[oklch(0_0_0/0.45)]" aria-label="서랍 닫기" onClick={() => actions.setDrawer(undefined)} />
       )}
-      <aside id={LEFT_ID} className={cx("sidebar lside drawer-left left-0", DRAWER)} aria-label="Inbox와 Ticket" hidden={drawer !== "left"}>
+      <aside ref={leftDrawer} id={LEFT_ID} className={cx("sidebar lside drawer-left left-0", DRAWER)} aria-label="Inbox와 Ticket" hidden={drawer !== "left"}>
+        <Grip {...leftPull} />
         <LeftSide heading="p" />
       </aside>
-      <aside id={RIGHT_ID} className={cx("mainbar rside drawer-right right-0", DRAWER)} aria-label="Main" hidden={drawer !== "right"}>
+      <aside ref={rightDrawer} id={RIGHT_ID} className={cx("mainbar rside drawer-right right-0", DRAWER)} aria-label="Main" hidden={drawer !== "right"}>
+        <Grip {...rightPull} />
         <RightSide />
       </aside>
     </div>
