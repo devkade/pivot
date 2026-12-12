@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { BASELINE, brokenReferences, instructionContents, instructionCounts, missingSelectors, pathOffenders, runInstructionBudget, TEMPLATE_FILE, templateOffenders, trackedFiles, unroutedDocs } from "./check-doc-guards.ts";
+import { BASELINE, brokenReferences, instructionContents, instructionCounts, missingSelectors, pathOffenders, routedDocs, runInstructionBudget, TEMPLATE_FILE, templateOffenders, trackedFiles, unroutedDocs } from "./check-doc-guards.ts";
 
 describe("the plan and archive guard", () => {
   it("refuses a plan, an archive and a capture under docs by their path alone, a renamed plan included", () => {
@@ -140,11 +140,40 @@ describe("the routing guards", () => {
   });
 
   it("finds a routed document no document reachable from AGENTS.md names", () => {
-    const docs = { "AGENTS.md": "Terms: `GLOSSARY.md`.\n", "GLOSSARY.md": "See docs/architecture/names.md.\n", "docs/architecture/names.md": "", "docs/orphan.md": "" };
+    const docs = { "AGENTS.md": "Terms: `GLOSSARY.md`.\n", "GLOSSARY.md": "See `docs/architecture/names.md`.\n", "docs/architecture/names.md": "", "docs/orphan.md": "" };
     assert.deepEqual(unroutedDocs(docs, ["GLOSSARY.md", "docs/architecture/names.md", "docs/orphan.md"]), ["docs/orphan.md"]);
   });
 
   it("names a console selector the page's source does not use", () => {
     assert.deepEqual(missingSelectors("| Rail | `.lnav-count` | `.gone-bar` |", 'className="lnav-count"'), ["gone-bar"]);
+  });
+
+  it("resolves relative markdown links and verifies GitHub heading fragments", () => {
+    const docs = {
+      "docs/a.md": "[valid](b.md#hello-world) [duplicate](b.md#hello-world-1) [missing](gone.md) [fragment](b.md#nope)",
+      "docs/b.md": "# Hello, World!\n\n# Hello, World!\n",
+    };
+    assert.deepEqual(brokenReferences(docs, (path) => path in docs), [
+      { doc: "docs/a.md", line: 1, path: "gone.md" },
+      { doc: "docs/a.md", line: 1, path: "b.md#nope" },
+    ]);
+  });
+
+  it("routes transitively through linked documents, ignores comments and starts only at AGENTS", () => {
+    const docs = {
+      "AGENTS.md": "[bridge](docs/bridge.md)\n<!-- `docs/hidden.md` -->",
+      "docs/bridge.md": "[target](target.md)",
+      "docs/target.md": "",
+      "docs/hidden.md": "",
+      ".github/PULL_REQUEST_TEMPLATE.md": "`docs/hidden.md`",
+    };
+    assert.deepEqual(unroutedDocs(docs, ["docs/target.md", "docs/hidden.md"]), ["docs/hidden.md"]);
+    assert.deepEqual(routedDocs(["AGENTS.md", ".agents/skills/s/SKILL.md", ".agents/skills/s/features/a.md"]), [".agents/skills/s/SKILL.md"]);
+    assert.deepEqual(unroutedDocs({ "AGENTS.md": "`docs/visible.md`", "docs/visible.md": "<!--\n`docs/hidden.md`\n-->" }, ["docs/visible.md", "docs/hidden.md"]), ["docs/hidden.md"]);
+  });
+
+  it("checks each compound class and id as a whole token", () => {
+    assert.deepEqual(missingSelectors("`.frame.desk` `.lnav` `#body-panel`", '.frame { } .lnav-count { } #body-panel-extra { }'), ["#body-panel", "desk", "lnav"]);
+    assert.deepEqual(missingSelectors("`.frame.desk` `#body-panel`", '<div className="frame desk" id="body-panel"/>'), []);
   });
 });
