@@ -15,6 +15,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
   note Reports alike, with the same grouping and folding; questions and outcome reports keep their behaviour
   (`progress.test.ts`, `progress-report.test.ts`, `progress-kind.test.ts`, Watchdog `pure.test.ts`,
   `main-report-groups.e2e.test.ts`).
+- A progress or idle Report that changes no question and has no messaging channel to answer in stays in the history and
+  usage without waking Main: the console already shows it, so no Main turn is spent relaying it. A Report that asks or
+  escalates a question, an interview, and every Report on a Ticket with a channel still reach the Main Session as before,
+  and `read_tickets` and the Watchdog read the same activity either way (`report.test.ts`, `inbox.test.ts`,
+  `attention-tools.test.ts`).
+- Console: a ready Report's header names where its evidence came from (`작업자 제공 · 아래 보고에서 확인`, or `제공되지
+  않음`) and says `독립 검증 확인되지 않음`, so a worker's own claim is never read as a check nobody made; Main's relay
+  carries the same line (`report.test.ts`, `next-actions.e2e.test.ts`).
 - Console: the centre and the right column are now two equal tab areas. Any tab — Main, a Ticket, All, a Report, a
   document, the job list, a new tab — opens, pins, closes and moves between them, an unlimited number of them per side,
   and each area shows the one it has selected. The right area folds itself away when its last tab leaves, and a person who
@@ -40,6 +48,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
   before anything is stored (`prepare-image.test.ts`, `server-images.test.ts`).
+- Console: the new tab shows the next decision and result with enough to act on them before opening anything — the
+  question's own words clamped to three lines, the Ticket, and where the row goes, then the newest result's summary the
+  same way — instead of three buttons that name neither. At 320 px the clamped question still leaves the row below
+  reachable, and opening it shows the whole text (`next-actions.e2e.test.ts`, `desktop.e2e.test.ts`).
 - A Report's `file` picture accepts `kind: "video"`: play and seek an `.mp4` or `.webm` of up to 4 MiB from the Ticket's
   working folder, with controls and no autoplay. The host refuses mismatched containers and unsupported video formats;
   a clip the browser cannot play shows an error in its own card. Like image pictures, clips last only as long as the
@@ -47,6 +59,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   `report-video.e2e.test.ts`).
 
 ### Fixed
+
+- Console: opening a waiting question from a new tab now takes you to the same answer form as the Inbox, even for plain questions, and the Inbox and the new tab route a question through one function (`report-answer.e2e.test.ts`, `next-actions.e2e.test.ts`).
 
 - Console: Models settings now offer an Executor thinking-level selector, showing the inherited shared default and any
   built-in override. Level-only saves preserve newer model choices and refuse concurrent file edits

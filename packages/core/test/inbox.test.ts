@@ -20,8 +20,8 @@ test("interim Reports stay in Main and history without Inbox marks, even when th
       const { ticketId } = await ticket();
       await exec.whenCalls(1);
       await pivot.core.report({ ticketId, state, text: `${state} interim update` });
-      await main.whenRelays(1);
-      assert.match(main.relays()[0]!.body, new RegExp(`${state} interim update`));
+      await pivot.probe.mainIdle();
+      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [`${state} interim update`]);
       const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
       assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
       for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
@@ -114,7 +114,7 @@ test("IN1: an idle Report cannot be marked, handled or made unread in the Inbox"
   await withAttention({ exec }, async (world) => {
     const { pivot, telemetry } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
+    await waitStatus(pivot, telemetry, ticketId, "idle");
     assert.deepEqual((await pivot.core.read({ kind: "inbox" })).marks[ticketId], undefined, "a Report nobody opened has no mark");
 
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
@@ -210,8 +210,8 @@ test("IN4: reading a Main-only Report creates no Inbox marks and wakes nobody", 
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry, main } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
-    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    await waitStatus(pivot, telemetry, ticketId, "idle");
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
     const mainCalls = main.calls.length;
     const execCalls = exec.calls.length;
 
@@ -243,14 +243,14 @@ test("IN5: a stale explicit 처리 for an interim Report cannot wake Main or the
   await withAttention({ exec }, async (world) => {
     const { pivot, executor, telemetry } = world;
     const { ticketId } = await world.ticket();
-    await telemetry.waitFor(async () => (await latestOf(pivot, ticketId)) !== undefined, "the idle Report to be accepted");
+    await waitStatus(pivot, telemetry, ticketId, "idle");
     // Put the reading aside so the decision to handle it is the person's own, on a Report whose period is still open.
     await pivot.core.inbox({ kind: "seen", ticketId });
     await pivot.core.inbox({ kind: "unhandle", ticketId });
 
     const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "explicit" });
     assert.equal(handled.marks[ticketId], undefined);
-    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
     assert.equal(executor.deliveries.length, 0);
     const messages = await pivot.probe.mainMessages();
     assert.equal(messages.some((message) => message.role === "user" && message.text.includes("[inbox]")), false);
@@ -263,7 +263,7 @@ test("IN5b: 확인함 handles a result Report quietly: nothing goes to Main or t
     const { pivot, executor, telemetry, main } = world;
     const { ticketId } = await world.ticket();
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the Ticket to complete");
-    await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the Report");
+    await withTimeout(pivot.probe.mainIdle(), "Main to settle");
     const mainCalls = main.calls.length;
 
     const handled = await pivot.core.inbox({ kind: "handle", ticketId, how: "read" });

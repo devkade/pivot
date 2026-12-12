@@ -258,7 +258,8 @@ const reportLanguageSchema = str({
     "Language tag for Reports, questions and progress notes, leaving code, identifiers, commands and quoted output unchanged; applies by automatic swap. Default: the language of the message that opened each Ticket.",
 });
 
-const extensionEntrySchema = obj({
+/** The loader's shape of one settings entry, which the editor schema reuses instead of a copy. */
+export const extensionEntrySchema = obj({
   package: str({ minLength: 1, description: "Extension package to load; applies by automatic swap. Default: none (required)." }),
   settings: unknown({ description: "Settings validated by the extension's own settings schema; applies by automatic swap. Default: none (required)." }),
   description: opt(str({ minLength: 1, description: "Description of an Executor entry shown to Main; applies by automatic swap. Default: none." })),
@@ -362,17 +363,18 @@ async function readRoot(path: string): Promise<unknown> {
     // The parser's message can quote the file's content, so it is dropped.
     throw new ConfigError("malformed", `Settings file ${path} is not valid JSON`);
   }
+  if (typeof root !== "object" || root === null || Array.isArray(root)) return root;
   // A settings file written before providers moved to Pi still defines its providers; say where they went instead of "unknown field".
-  if (typeof root === "object" && root !== null && !Array.isArray(root) && "providers" in root) {
+  if ("providers" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nproviders: model providers now come from Pi's models.json; delete this section`);
   }
   // A settings file written before extensions were called that; the same shape under a new key, so the migration rewrites it.
-  if (typeof root === "object" && root !== null && !Array.isArray(root) && "plugins" in root) {
+  if ("plugins" in root) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\nplugins: renamed to "extensions"; run \`pnpm --filter @pivot/host run migrate\` to rewrite it`);
   }
   // `prompts.projects` (once `instructions.projects`) quoted the same checkouts' AGENTS.md into every Executor; a Ticket
   // names its repository as a workspace now and gets that repository's files, so the migration deletes the key.
-  if (typeof root === "object" && root !== null && !Array.isArray(root) && ("prompts" in root || "instructions" in root)) {
+  if ("prompts" in root || "instructions" in root) {
     throw new ConfigError(
       "invalid",
       `Settings file ${path} is invalid:\n${"prompts" in root ? "prompts" : "instructions"}: removed; a ticket names its repository as a workspace and gets that repository's AGENTS.md; run \`${MIGRATE_COMMAND} --settings-only\` to delete the key`,

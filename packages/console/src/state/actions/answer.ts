@@ -9,7 +9,7 @@ import { type State, viewKey } from "../store.ts";
 import type { View } from "../types.ts";
 import { draftKey } from "./saved.ts";
 import { inboxActions } from "./inbox.ts";
-import { askingReportSeq } from "../inbox.ts";
+import { belongsToReport } from "../inbox.ts";
 
 export const answerChoiceKey = (ticketId: string, questionId: string): string => JSON.stringify([ticketId, questionId]);
 
@@ -36,7 +36,7 @@ export function answeringQuestion(state: State, view: View) {
   if (selected === null) return undefined;
   const entry = view.kind === "report" ? reportEntry(state, view) : undefined;
   // Ticket selections can outlive a tab switch. A Report may only answer its own questions, even when one is staged.
-  const questions = (ticket.questions ?? []).filter((question) => view.kind !== "report" || (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], ticket.ticketId, question.id))) === view.seq);
+  const questions = (ticket.questions ?? []).filter((question) => view.kind !== "report" || belongsToReport(question, view, entry));
   return questions.find((question) => question.id === selected) ?? questions.findLast((question) => question.id !== undefined);
 }
 
@@ -66,7 +66,7 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
   try {
     if (view.kind === "report") {
       const entry = reportEntry(ctx.state, view);
-      const remaining = (ticket.questions ?? []).flatMap((item) => item.id && item.id !== question.id && (item.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], ticket.ticketId, item.id))) === view.seq ? [item.id] : []);
+      const remaining = (ticket.questions ?? []).flatMap((item) => item.id && item.id !== question.id && belongsToReport(item, view, entry) ? [item.id] : []);
       await inboxActions(ctx).answerReport(view, answers, id, remaining);
     } else {
       await answerInterview(ctx, ticket.ticketId, answers, id);

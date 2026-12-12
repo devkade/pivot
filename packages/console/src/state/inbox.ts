@@ -4,7 +4,7 @@
 // plain one.
 
 import type { ReportRef } from "./store.ts";
-import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket } from "./types.ts";
+import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket, View } from "./types.ts";
 
 /** Only the states that end a period enter Report lists; interim bodies stay in Main, questions stay independent. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
@@ -96,7 +96,7 @@ export function reportEntryOf(entries: readonly Entry[], ref: ReportRef): Entry 
  * The place in its Ticket's count of the newest Report the entries hold that asked `questionId`: its Interview surface
  * names the question. `undefined` when none of the entries read so far asked it; the question then opens its Ticket.
  */
-export function askingReportSeq(entries: readonly Entry[], ticketId: string, questionId: string | undefined): number | undefined {
+function askingReportSeq(entries: readonly Entry[], ticketId: string, questionId: string | undefined): number | undefined {
   if (questionId === undefined) return undefined;
   let found: number | undefined;
   for (const entry of entries) {
@@ -106,6 +106,18 @@ export function askingReportSeq(entries: readonly Entry[], ticketId: string, que
     if (asks === true) found = report.seq;
   }
   return found;
+}
+
+/** The document a waiting question opens: the Report that asked it, or its Ticket when no Report names it. */
+export function questionView({ ticket, question }: InboxQuestionRow, entries: readonly Entry[]): View {
+  const ticketId = ticket.ticketId;
+  const seq = question.reportSeq ?? askingReportSeq(entries, ticketId, question.id);
+  return seq === undefined ? { kind: "ticket", id: ticketId } : { kind: "report", ticketId, seq };
+}
+
+/** Whether a question belongs to that Report: by its own sequence, or the one the Report's entry names. */
+export function belongsToReport(question: Question, ref: Extract<View, { kind: "report" }>, entry: Entry | undefined): boolean {
+  return (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], ref.ticketId, question.id))) === ref.seq;
 }
 
 const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({

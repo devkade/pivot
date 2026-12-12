@@ -253,7 +253,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const attachments = filtered || resetHeader !== undefined ? [] : await attachmentDrafts(tx, prepared);
           const images = attachments.map((attachment) => attachment.image);
           let candidates: Candidate[] = [];
-          if (deliverTo === undefined && !filtered) {
+          if (deliverTo === undefined && !filtered && resetHeader === undefined) {
             const found: Found[] = [];
             for (const thread of threads) {
               for (const { ticketId, kind, at } of thread.subscriptions) {
@@ -303,8 +303,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo } };
           }
 
-          const candidateIds = candidates.map((candidate) => candidate.ticketId);
-          doc.disposition = { kind: "main-session", candidates: candidateIds, started: [], delivered: [] };
+          const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
+          doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           await rt.root.admit(tx, {
             type: "input",
@@ -321,7 +321,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           });
-          return { result: "accepted", disposition: { kind: "main-session", candidates: candidateIds, started: [], delivered: [] } };
+          return { result: "accepted", disposition: toDisposition(disposition) };
         });
       }, CTX);
 

@@ -138,7 +138,8 @@ for (const viewport of [WIDE, LAPTOP]) {
       assert.equal(new URL(page.url()).hash, "#/new");
       assert.equal(await selectedTab(page), "새 탭");
       assert.ok(await page.isVisible(".new-tab"));
-      assert.deepEqual(await page.locator(".new-tab .new-tab-action").allTextContents(), ["새 도착 보고 열기", "정할 것 열기", "Main"]);
+      // The new tab's third way in is Main itself, and it opens Main's own tab.
+      assert.deepEqual(await page.locator(".new-tab .new-tab-action").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent)), ["정할 것 열기", "새 도착 보고 열기", "Main"]);
       await page.click('.new-tab .new-tab-action:has-text("Main")');
       assert.equal(new URL(page.url()).hash, "#/main");
       assert.equal(await page.locator("aside.mainbar .right-tabs [role=tab][aria-selected=true]").textContent(), "Main", "Main comes forward in the right area, where it was, and does not move");

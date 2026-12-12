@@ -372,7 +372,7 @@ export async function readUsage(storage: Storage, options: { readonly since?: nu
       const data = (entry.data ?? {}) as Json;
       if (entry.kind === "pi.assistant") collected.assistant(role, conversationId, ticketId, message);
       else if (entry.kind === "pi.tool-result") collected.tool(role, ticketId, message);
-      else if (entry.kind === "pivot.report" && role === "main") collected.report(data, num(message.timestamp));
+      else if ((entry.kind === "pivot.report" || entry.kind === "pivot.status") && role === "main") collected.report(data, num(message.timestamp));
       else if (entry.kind === "pivot.trigger" && role === "main") collected.trigger(data, num(message.timestamp));
     }
   }

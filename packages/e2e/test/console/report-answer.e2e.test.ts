@@ -165,8 +165,12 @@ test("a legacy interim question without an Interview keeps its question text and
       questions: [{ id: "q1", text: "Which date range?", blocking: true, askedAt: AT, reportSeq: 3 }] }],
     entries: { main: [{ id: "legacy", kind: "report", at: AT, report: { ...ASK, ticketId: "T1", text: "Interim summary stays in Main" } }] },
   });
-  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${server.url}#/new`, DESKTOP);
   try {
+    await page.getByRole("button", { name: "정할 것 열기" }).click();
+    await page.waitForSelector(`${DOC} .report-gate`);
+    assert.equal(new URL(page.url()).hash, "#/report/T1/3");
+    await page.goBack();
     await page.click('.inbox-question-row .inbox-open');
     await page.waitForSelector(`${DOC} .report-gate`);
     assert.match((await page.textContent(`${DOC} .report-body`)) ?? "", /Which date range\?/);

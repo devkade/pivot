@@ -11,7 +11,7 @@ import { imageDimensions } from "@pivot/extension-api";
 import { profileExecutor, shield } from "./recovery-kit.ts";
 import { assignmentInput } from "../src/builtin-executor.ts";
 import { SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, ctx, observedTelemetry, say, scripted, startPivot, withPivot } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, ctx, observedTelemetry, say, scripted, startPivot, waitIdleReport, withPivot, withTimeout } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 // A real, decodable 32×24 red PNG, not just an image-shaped header.
@@ -23,7 +23,7 @@ const words = (message: Message | undefined): string => typeof message?.content 
 
 function watching() {
   const contexts: Message[][] = [];
-  const base = scripted(() => call("report", { state: "idle", text: "waiting for more" }));
+  const base = scripted((last) => last.role === "toolResult" ? say("waiting") : call("report", { state: "idle", text: "waiting for more" }));
   return {
     contexts,
     script: { ...base, factory: async (...args: Parameters<typeof base.factory>) => { contexts.push([...args[0].messages]); return base.factory(...args); } },
@@ -64,15 +64,15 @@ test("a Ticket automatically sees its Trigger image, and deliverTo carries anoth
     await withPivot({ main: scripted(() => say("ok")), exec: exec.script, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home") }, messengerless: true, telemetry, storage: stored.storage }, async ({ core, probe }) => {
       await core.receive({ ...consoleTrigger("first", "inspect the picture"), images: [image] });
       const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: "first", brief: "Describe the image." });
-      await telemetry.waitFor(async () => exec.contexts.length > 0, "the first Executor request");
+      await withTimeout(exec.script.whenCalls(1), "the first Executor request");
       const first = exec.contexts[0]?.find((message) => message.role === "user");
       assert.deepEqual(pictures(first), [{ type: "image", data: PNG, mimeType: "image/png" }]);
       assert.ok(words(first).includes(`(1 image attached, ref ${ref})`), words(first));
-      await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "the Executor idle report");
+      await waitIdleReport(core, ticketId);
       await probe.mainIdle();
       const result = await core.receive({ ...consoleTrigger("next", "and this one"), images: [image] }, { deliverTo: ticketId });
       assert.equal(result.delivery, "delivered");
-      await telemetry.waitFor(async () => exec.contexts.some((messages) => messages.some((message) => message.role === "user" && words(message).includes("and this one"))), "the delivered Executor request");
+      await withTimeout(exec.script.whenCalls(3), "the delivered Executor request");
       const follow = exec.contexts.flat().find((message) => message.role === "user" && words(message).includes("and this one"));
       assert.deepEqual(pictures(follow), [{ type: "image", data: PNG, mimeType: "image/png" }]);
       assert.ok(words(follow).includes("and this one"));
@@ -89,11 +89,11 @@ test("a resumed Ticket receives only the new Trigger's images", OPTIONS, async (
   const nextRef = imageRefOf(Buffer.from(next.data, "base64"));
   const executor = profileExecutor({ submit: true });
   const telemetry = observedTelemetry();
-  await withPivot({ main: scripted(() => say("ok")), exec: scripted(() => call("report", { state: "idle", text: "waiting" })), executor: executor.extension, messengerless: true, telemetry }, async ({ core, probe }) => {
+  await withPivot({ main: scripted(() => say("ok")), exec: scripted((last) => last.role === "toolResult" ? say("waiting") : call("report", { state: "idle", text: "waiting" })), executor: executor.extension, messengerless: true, telemetry }, async ({ core, probe }) => {
     await core.receive({ ...consoleTrigger("first", "first picture"), images: [image] });
     const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: "first", brief: "inspect" });
     await executor.whenStarted(1);
-    await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "the first image to be submitted");
+    await waitIdleReport(core, ticketId);
     await core.report({ ticketId, state: "ready", text: "done" });
     await telemetry.waitFor(async () => (await probe.periods(ticketId))[0]?.status === "completed", "the first period to settle");
     await core.receive({ ...consoleTrigger("resume", "new picture"), images: [next, next] }, { deliverTo: ticketId });
@@ -135,16 +135,16 @@ for (const admitted of [false, true]) {
     const executor = profileExecutor({ submit: admitted });
     const telemetry = observedTelemetry();
     const stored = records();
-    await withPivot({ main: scripted(() => say("ok")), exec: scripted(() => call("report", { state: "idle", text: "waiting" })), executor: executor.extension, messengerless: true, telemetry, storage: stored.storage }, async ({ core, probe }) => {
+    await withPivot({ main: scripted(() => say("ok")), exec: scripted((last) => last.role === "toolResult" ? say("waiting") : call("report", { state: "idle", text: "waiting" })), executor: executor.extension, messengerless: true, telemetry, storage: stored.storage }, async ({ core, probe }) => {
       await core.receive(consoleTrigger("resume-retry-opening", "text only"));
       const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: "resume-retry-opening", brief: "inspect" });
       await executor.whenStarted(1);
-      if (admitted) await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "opening admission");
+      if (admitted) await waitIdleReport(core, ticketId);
       await core.report({ ticketId, state: "ready", text: "done" });
       await telemetry.waitFor(async () => (await probe.periods(ticketId))[0]?.status === "completed", "opening completion");
       await core.receive({ ...consoleTrigger("resume-retry-image", "followup detail 7319"), images: [image] }, { deliverTo: ticketId });
       await executor.whenStarted(2);
-      if (admitted) await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "Resume admission");
+      if (admitted) await waitIdleReport(core, ticketId);
       await core.report({ ticketId, state: "failed", text: "Resume failed" });
       await telemetry.waitFor(async () => (await probe.periods(ticketId))[1]?.status === "failed", "failed Resume");
       await core.retry({ ticketId });
@@ -160,7 +160,7 @@ for (const admitted of [false, true]) {
         assert.ok(restored?.images?.length);
         assert.ok(restored.brief.includes("followup detail 7319"));
         await executor.conversations[3]?.submit([{ type: "text", text: restored.brief }, ...restored.images], `assign:${restored.number}`);
-        await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "restored Resume admission");
+        await waitIdleReport(core, ticketId);
         await core.report({ ticketId, state: "failed", text: "failed after admission" });
         await telemetry.waitFor(async () => (await probe.periods(ticketId))[3]?.status === "failed", "admitted retry failure");
         await core.retry({ ticketId });
