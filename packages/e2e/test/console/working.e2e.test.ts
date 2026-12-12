@@ -71,6 +71,41 @@ for (const viewport of [DESKTOP, PHONE]) {
   });
 }
 
+// The button a person presses holds its arrow while the message is out: dimmed and disabled, never turned. The
+// conversation's own line says the work, and a second Enter while the first message is still out sends nothing.
+for (const [view, key, route] of [["main", "main", "say"], ["a Ticket", "ticket:T1", "deliver"]] as const) {
+  test(`${view}: Send holds its arrow while the message is out, and one message goes`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/${key === "main" ? "main" : "ticket/T1"}`, DESKTOP);
+    const composer = `.composer[data-view="${key}"]`;
+    const send = `${composer} .composer-send`;
+    // What the page actually asked the host to send: counted as each request leaves, so a second one cannot hide behind
+    // the gate the way a request the core never answers does.
+    const posted: string[] = [];
+    page.on("request", (each) => {
+      if (each.method() === "POST" && each.url().endsWith(`/api/${route}`)) posted.push(each.url());
+    });
+    try {
+      await page.waitForSelector(`${composer} .composer-input:visible`);
+      server.say.hold();
+      await page.fill(`${composer} .composer-input:visible`, "Check now");
+      const before = server.sent.length;
+      const request = page.waitForRequest((each) => each.url().endsWith(`/api/${route}`) && each.method() === "POST");
+      await page.click(`${send}:visible`);
+      await request;
+      await page.waitForFunction((selector) => (document.querySelector<HTMLButtonElement>(selector) as HTMLButtonElement | null)?.disabled === true, send);
+      assert.equal(await page.locator(`${send}:visible`).evaluate((el) => getComputedStyle(el).animationName), "none", "the send never turns while the message is out");
+      assert.equal(await page.locator(`${composer} .composer-input:visible`).evaluate((el) => (el as HTMLTextAreaElement).readOnly), true, "the field holds the message it sent");
+      // Enter on the field it still holds is the way a person would send twice; the busy state refuses it.
+      await page.press(`${composer} .composer-input:visible`, "Enter");
+      server.say.release();
+      await page.waitForFunction((selector) => (document.querySelector<HTMLButtonElement>(selector) as HTMLButtonElement | null)?.disabled === false, send);
+      assert.deepEqual(posted, [`${server.url}api/${route}`], "a second Enter while the message is out sends nothing");
+      assert.equal(server.sent.length, before + 1, "the host took one message");
+      assert.equal(await page.locator(`${send}:visible`).evaluate((el) => getComputedStyle(el).animationName), "none", "nor when the send is done");
+    } finally { server.say.release(); await context.close(); }
+  });
+}
+
 test("a failed send becomes an inline error rather than a permanent spinner", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONE);
   try {
