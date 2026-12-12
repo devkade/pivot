@@ -41,6 +41,9 @@ export function scheduleEventLogger(sink: LogSink = console, now: () => number =
       case "store-failed":
         failure(`pivot: schedule store-failed (${event.error instanceof Error ? event.error.name : "non-Error value"})`);
         return;
+      case "fire-failed":
+        failure(`pivot: schedule fire-failed ${event.id} (${event.error instanceof Error ? event.error.name : "non-Error value"})`);
+        return;
       case "notice-failed":
         failure(`pivot: schedule notice-failed ${event.id} (${event.error instanceof Error ? event.error.name : "non-Error value"})`);
         return;
