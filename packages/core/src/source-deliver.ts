@@ -6,6 +6,7 @@ import type { EntryId, SourceDelivery, Trigger } from "@pivot/extension-api";
 import type { CoreErrorCode } from "./api.ts";
 import { CoreError } from "./errors.ts";
 import { receive } from "./receive.ts";
+import { resolveTicketId } from "./ticket-names.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /**
@@ -31,9 +32,12 @@ export async function deliverFromSource(rt: Runtime, entry: EntryId, ticketId: s
     throw new CoreError("invalid_input", "deliver: the Trigger's source must be the entry this context belongs to");
   }
   if (typeof ticketId !== "string" || ticketId === "") throw new CoreError("invalid_input", "deliver: a ticketId is required");
+  // The id a person and Main read is `T-<number>` (or a `<slug>-<id>` form), and that is what a Source is handed: Main sets
+  // a schedule from what it read, not from an id it was never shown. Every core tool resolves it the same way.
+  const resolved = await resolveTicketId(rt.harness, ticketId);
   try {
     const result = await receive(rt, trigger, {
-      deliverTo: ticketId,
+      deliverTo: resolved,
       sourceDelivery: { entry, max: SOURCE_DELIVERY_MAX },
       refuseWhenWaiting: true,
       noticeReason: "a Source handed it to this Ticket",

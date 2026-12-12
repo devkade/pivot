@@ -106,6 +106,23 @@ test("deliver: a Ticket the person stopped is refused and the Trigger is not rec
   }
 });
 
+test("deliver: the id a person reads is accepted, not only the core's own", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  const source = sourceHandingOver();
+  const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: executor.extension, sources: [source.extension] });
+  try {
+    const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
+    // What a person and Main read: `T-<number>`, which is what Main passes when it sets a schedule from a Ticket it saw.
+    const shown = (await pivot.core.read({ kind: "ticket", ticketId }))?.displayId;
+    assert.ok(shown, "the Ticket has a display id");
+    assert.deepEqual(await source.context().deliver(shown as string, tick("s8:1")), { kind: "delivered" });
+    await withTimeout(executor.whenDelivered(1), "the hand-over to reach the Executor");
+    assert.equal(executor.deliveries[0]!.ticketId, ticketId, "the Ticket the alias names took it");
+  } finally {
+    await pivot.stop();
+  }
+});
+
 test("deliver: a ticketId that names no Ticket is refused", TEST_OPTIONS, async () => {
   const source = sourceHandingOver();
   const pivot = await startPivot({ main: mainForFollowUps(), exec: execForFollowUps(), executor: profileExecutor({ submit: true }).extension, sources: [source.extension] });
