@@ -2505,3 +2505,35 @@ test("an answer that is older than the marks still clears a failed Inbox read", 
   assert.equal(store.state.inboxRead.failed, false, "the host answered, so the read did not fail");
   assert.deepEqual(Object.keys(store.state.inbox.marks), ["T1"], "and the older answer still does not roll the marks back");
 });
+
+// ---- the reconnect fills what it missed, not only the newest page -------------------------------------------
+
+test("a reconnect after more than one history page of new entries fills the gap instead of hiding it", async () => {
+  const page = (high: number, low: number, next?: string) => ({
+    status: 200,
+    body: { items: Array.from({ length: high - low + 1 }, (_, index) => ({ id: String(high - index), at: high - index, kind: "system", text: `entry ${high - index}` })), ...(next === undefined ? {} : { next }) },
+  });
+  // Before the disconnect the page holds 100..81; Main then acquires 40 entries, so the newest page on the way back is
+  // 140..121 and the one below it 120..101, which is the range no cursor of the page pointed at.
+  let reconnected = false;
+  const { store, actions, timers } = harness((call) => {
+    if (!call.path.startsWith("/api/history")) return undefined;
+    const before = /[?&]before=(\d+)/.exec(call.path)?.[1];
+    if (!reconnected) return page(100, 81, "81");
+    if (before === undefined) return page(140, 121, "121");
+    if (before === "121") return page(120, 101, "101");
+    return page(100, 81, "81");
+  });
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const ids = () => [...(store.state.conversations.get("main")?.entries.keys() ?? [])].map(Number).sort((a, b) => a - b);
+  assert.deepEqual(ids(), Array.from({ length: 20 }, (_, index) => 81 + index));
+
+  reconnected = true;
+  FakeEventSource.streams.open[0]!.onerror?.();
+  timers.shift()!();
+  await setImmediate();
+  assert.deepEqual(ids(), Array.from({ length: 60 }, (_, index) => 81 + index), "every entry from 101 to 140 is in the page");
+  assert.equal(store.state.conversations.get("main")?.oldest, "81", "Load older still walks below what the page already held");
+  release();
+});
