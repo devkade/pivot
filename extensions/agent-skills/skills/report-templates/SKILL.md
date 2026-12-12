@@ -11,11 +11,11 @@ Each template is a six-section content checklist: conclusion → request/scope �
 
 ## Verification
 
-Tests, lint, typecheck and CI are a precondition, not verification. They get one line in `text`: `checks:` with the result (pass, fail or not run) and the CI link when one exists. The label stays in English; nothing else about the line does.
+Tests, lint, typecheck and CI are a precondition, not verification. They get one line in `text`: `checks:` with the result (pass, fail or not run) and the CI link when one exists. Keep the label and its result in English; the rest of the Report is in the person's language. A Report whose work has no tests, lint, typecheck or CI omits the line.
 
 Verification is evidence from the real surface the change affects, not from fixtures. A `picture` of type `file` carries a screenshot or GIF; a video goes by path or link in `evidence`.
 
-- UI: before/after screenshots at 1440 px and 390 px wide, and in both appearances when the colours changed and the UI has both, taken from the running product — Pivot's own dev console at 127.0.0.1:4781, or the app's real stack. Interaction (click, drag, paste, keyboard, animation) also gets a short recording.
+- UI: before/after screenshots at 1440 px and 390 px wide, and in both appearances when the colours changed and the UI has both, taken from the running product — Pivot's own console on a non-production Pivot instance, or the app's real stack. Interaction (click, drag, paste, keyboard, animation) also gets a short recording.
 - Bug fix: the bug on the real surface before the fix, and its absence after.
 - Prompt, tool or routing behaviour: a real end-to-end run, what was sent and what came back.
 - Security: the actual attack input shown blocked.
@@ -23,7 +23,7 @@ Verification is evidence from the real surface the change affects, not from fixt
 - CLI or ops: the command with its real output, or a terminal recording.
 - Research or plan: sources and the facts checked.
 
-Attach the pictures to the Report, and post them on the pull request when the work has one and the brief allows writing to it. When no real surface was used, say so in `text` in the person's language rather than presenting a check as verification. Verify against a non-production environment unless the brief authorizes the target.
+Attach the pictures to the Report, and post them on the pull request when the work has one and the brief allows writing to it. When no real surface was used, `text` says so in the person's language, and `evidence` holds whatever detail the claim needs, rather than presenting a check as verification. Verify against a non-production environment unless the brief authorizes the target.
 
 ## Pull requests
 

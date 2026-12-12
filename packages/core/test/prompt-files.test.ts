@@ -49,12 +49,12 @@ const PINNED = {
   // from the Executor (a Report's text, its questions and its progress notes) is written in the person's language, and
   // code, identifiers, commands, paths and quoted text stay as they are. Every earlier line is left byte for byte;
   // executor.md grows from 1398 to 1596 characters (+198).
-  // One appended line in self-check.md keeps a passing test, lint or CI run in the one `checks:` line and says the
-  // line supersedes the earlier "commands run and their results" the self-check asked for as `evidence`.
-  // self-check.md grows from 1125 to 1293 characters (+168) and the composed prompt reaches 2,890 characters;
+  // One appended line in self-check.md keeps a passing test, lint or CI run in the one `checks:` line, says it stands
+  // in place of the earlier "commands run and their results", and puts "none was used" in `text` rather than `evidence`.
+  // self-check.md grows from 1125 to 1347 characters (+222) and the composed prompt reaches 2,944 characters;
   // every earlier line of both files is left byte for byte.
-  executor: "e6ce0238eded5638c78621d6aafb63c98dc97936b672bc7f65eb9d6f6740a0ea",
-  selfCheck: "f00f71f4f3fdae78f6d714c35c23ad5c67992d3949eea6f875600aff4dbc10a8",
+  executor: "e359f57fbbe6a4ab17f5d87763b621e3e8749e1ddf1cf1ef44dcb86be8c2becb",
+  selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
@@ -103,11 +103,11 @@ const TOOL_PINS: Record<string, string> = {
   // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
   // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
   // earlier prefixes are untouched and the guidance is appended.
-  // 24: a passing test, lint or CI run is one `checks:` line, not verification; verification is evidence from the real
-  // surface, listed per deliverable in the `report-templates` skill, and the line says it supersedes the earlier wording
-  // that called check results evidence. Description: 4,921 → 5,367 UTF-8 bytes (+72 words), appended after 23's text,
-  // so both earlier prefixes still hold.
-  report: "baa5e861476bd46183247add22585c686c63035d8a7868a6dcffdc0bf7997a91",
+  // 24: a passing test, lint, typecheck or CI run is one `checks:` line, not verification; verification is evidence
+  // from the real surface, listed per deliverable in the `report-templates` skill, and the line names the earlier
+  // sentences here it supersedes, so `commands` and `evidence` get their new jobs. Description: 4,921 → 5,585 UTF-8
+  // bytes (+105 words), appended after 23's text, so both earlier prefixes still hold.
+  report: "6f3c03845c3b4cbc4d7d90cc69a1ba8e553ca2a2ff0b8fbfa9133667f9e9cef1",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
