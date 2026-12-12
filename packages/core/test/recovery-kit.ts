@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { threadKey, type Assignment, type ExecutorAgentProfile, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
+import { inputText, threadKey, type Assignment, type ExecutorAgentProfile, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, PivotTestHooks } from "../src/index.ts";
 import { ticketIdOf } from "../src/ids.ts";
@@ -169,12 +169,12 @@ export function profileExecutor(options: { readonly submit: boolean; readonly ex
       starts.push(assignment);
       order.push(`start:${assignment.number}`);
       for (const waiter of waiters) if (conversations.length >= waiter.count) waiter.resolve();
-      if (options.submit) await conversation.submit(assignment.brief, `assign:${assignment.number}`);
+      if (options.submit) await conversation.submit(assignment.images?.length ? [{ type: "text", text: assignment.brief }, ...assignment.images] : assignment.brief, `assign:${assignment.number}`);
     },
     async deliver(ticketId, input, context, delivery) {
       const failure = failures.shift();
       if (failure) throw failure;
-      deliveries.push({ ticketId, input, key: delivery.key });
+      deliveries.push({ ticketId, input: inputText(input), key: delivery.key });
       order.push(`deliver:${delivery.key}`);
       for (const waiter of deliveryWaiters) if (deliveries.length >= waiter.count) waiter.resolve();
       if (options.submit) {

@@ -4,6 +4,16 @@ import { isAbsolute, normalize, sep } from "node:path";
 // owns the conversation (owned by the Ticket's task, sealed after the Ticket ends, only the core submits to it),
 // so the extension never sees Durable's Conversation, task ids, or storage.
 
+/** A model input with inline base64 image parts, structurally compatible with Durable without a harness dependency. */
+export type ExecutorInput = string | (ExecutorText | ExecutorImage)[];
+export interface ExecutorText { readonly type: "text"; readonly text: string }
+export interface ExecutorImage { readonly type: "image"; readonly data: string; readonly mimeType: string }
+
+/** Deliberately drops image parts for text-only adapters; preserves text, attachment traces, order and spacing. */
+export function inputText(input: ExecutorInput): string {
+  return typeof input === "string" ? input : input.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+}
+
 export type RunStatus = "answered" | "unanswered" | "aborted";
 
 export interface RunOutcome {
@@ -34,7 +44,7 @@ export interface ExecutorConversation {
   // ends. `submissionKey` names the input within this Ticket: the core derives the fixed Durable request id from it, so
   // submitting the same key again after Recovery runs nothing twice and returns the original run.
   // `whenBusy`: when a run is going, "steer" joins it at its next request, "followUp" (default) runs after it.
-  submit(input: string, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
+  submit(input: ExecutorInput, submissionKey: string, options?: { readonly whenBusy?: "steer" | "followUp" }): Promise<ExecutorRun>;
   // Whether the messages the model reads at its next request still hold `text`: false once a compaction has folded the
   // message that carried it into a summary, and for a text never there.
   reads(text: string): Promise<boolean>;

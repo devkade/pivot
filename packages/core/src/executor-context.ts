@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
+import type { AssignmentProgress, ExecutorContext, ExecutorInput, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
@@ -123,7 +123,7 @@ export async function submitToExecutor(
   rt: Runtime,
   ticketId: string,
   lane: ConversationId,
-  input: string,
+  input: ExecutorInput,
   key: string,
   options?: { readonly whenBusy?: "steer" | "followUp" },
 ): Promise<ExecutorRun> {

@@ -24,6 +24,19 @@ test("deliver submits under deliver:<key> with whenBusy steer", async () => {
   ]);
 });
 
+test("deliver preserves image parts and appends the language as text, never stringifying the input", async () => {
+  const { adapter, base } = harness();
+  adapter.driver.script("t1", [{ state: "idle", text: "noted" }]);
+  const input = [{ type: "text" as const, text: "look" }, { type: "image" as const, data: "AA==", mimeType: "image/png" }];
+  await adapter.extension.deliver("t1", input, { ...base, reportLanguage: "ko" }, { key: "picture" });
+  await adapter.driver.settle();
+  const content = adapter.conversationFor("t1").submissions[0]?.input;
+  assert.ok(Array.isArray(content));
+  assert.deepEqual(content.slice(0, 2), input);
+  assert.ok(content[2]?.type === "text" && content[2].text.startsWith("\n\nReport language: Korean (ko)."));
+  assert.equal(input.length, 2, "the caller's parts were not mutated");
+});
+
 test("identical text under different keys runs twice; the same key twice runs once", async () => {
   const { adapter, reports, base } = harness();
   // `idle` rather than `progress`: a run that only sent progress has not reported, so the loop would nudge it, and this

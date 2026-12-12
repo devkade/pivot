@@ -8,6 +8,7 @@ import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, Tri
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { executorInput } from "./executor-images.ts";
 import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
@@ -130,7 +131,8 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
       try {
         if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
         const lane = (open.lane ?? undefined) as ConversationId | undefined;
-        await executor.extension.deliver(ticketId, entry.text, executorContextFor(rt, open.input, lane), { key: entry.key });
+        const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
+        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), { key: entry.key });
       } catch (error) {
         rt.reportExtension(error);
         await noticeHandoffFailure(rt, ticketId, entry);
@@ -293,6 +295,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               key: `trigger:${triggerKey}`,
               threadKey: primary,
               text: entryText,
+              ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
               ...record,
@@ -310,6 +313,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
                 triggerId: trigger.triggerId,
                 threadKey: primary,
                 text: resumeText(text, after, extra),
+                ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
                 after,
                 ...record,
               },

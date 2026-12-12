@@ -80,6 +80,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console: the composer's Send button keeps its arrow still while the message is out, for Main and for a Ticket's Executor alike. It dims through `disabled` and says it is busy with `aria-busy`, the field stays read-only, and a second Enter sends nothing; only the conversation's own working line turns now (`working.e2e.test.ts`).
 ### Added
 
+- Images on a Ticket's opening Trigger now accompany its first Executor Assignment automatically, and image follow-ups
+  reach both running and resumed Tickets. Ticket state keeps refs, not image bytes; missing attachments leave an explicit
+  text-only note, and narrower Executor image limits re-fit the handoff without replacing the stored original
+  (`image-handoff.test.ts`, `builtin-deliver.test.ts`).
 - `reportLanguage` in the settings file names the language every Report, question and progress note is written in, as a tag
   such as `ko`; without it each Ticket reads the language off the message that opened it (`config.test.ts`,
   `report-language.test.ts`).

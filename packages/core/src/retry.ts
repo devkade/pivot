@@ -7,7 +7,7 @@ import { settled } from "./deliver.ts";
 import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
-import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
+import { retryFaultText, retrySwitchText, retryText, withImageTrace } from "./messages.ts";
 import { isOverflow } from "./overflow.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
@@ -56,7 +56,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
             const overflowed = lane === null ? false : isOverflow((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail);
             const result = resultOf(latest);
-            const text = switching ? retrySwitchText(previous.brief, result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
+            const text = switching ? retrySwitchText(withImageTrace(previous.brief, previous.images), result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
               latestTaskId: latest.id,
               previous,
