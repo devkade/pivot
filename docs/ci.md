@@ -1,7 +1,8 @@
 # CI
 
-Three workflows. `check.yml` is the per-commit gate, `changelog.yml` is the released-CHANGELOG gate
-(`check.yml` skips a markdown-only change), and `release.yml` verifies a release tag. There is no scheduled run.
+Four workflows. `check.yml` is the per-commit gate, `changelog.yml` is the released-CHANGELOG gate
+(`check.yml` skips a markdown-only change), `docs.yml` runs the doc guards on a change `check.yml` skips that way, and
+`release.yml` verifies a release tag. There is no scheduled run.
 
 Pull requests merge into `dev`; a release merges `dev` into `main`, makes the release commit there, and merges the tag
 back into `dev`. `main` takes nothing else.
@@ -12,7 +13,7 @@ Triggers: `push` to `dev` (where pull requests merge) and `main` only, plus `pul
 fire both events and run the full suite twice; now a PR branch only fires `pull_request`.
 
 `paths-ignore` skips the workflow entirely when a change touches only `docs/**`,
-`**/*.md`, or `.github/ISSUE_TEMPLATE/**`. `concurrency` with `cancel-in-progress: true`, keyed by
+`**/*.md`, or `.github/ISSUE_TEMPLATE/**`; `docs.yml` runs the doc guards on exactly that set. `concurrency` with `cancel-in-progress: true`, keyed by
 ref, cancels a stale run when a new commit lands before the old one finishes.
 
 Two jobs, run in parallel (no `needs:` dependency between them):
@@ -42,6 +43,20 @@ the machine install with the same one.
 ### Required-status-check caveat
 
 On docs-only changes, `paths-ignore` skips the workflow, so requiring `unit` or `e2e` would leave those checks pending and block merges. If these jobs become required, move the skip condition into the jobs so they still report a status.
+
+## docs.yml: the doc guards
+
+Triggers: `push` to `dev` or `main` and `pull_request`, both narrowed to `paths: ["docs/**", "**/*.md",
+".github/ISSUE_TEMPLATE/**"]`, the set `check.yml` ignores. It exists for the reason `changelog.yml` does: the checks
+that read documents are the ones a markdown-only change never reaches.
+
+One job, no install: three scripts on the Node the setup step installs, each reading git and files alone.
+`node scripts/check-doc-guards.ts` (locally `pnpm run check:docs`, and part of `check:static`) refuses a tracked plan,
+archive or capture path and a markdown file under `docs/` whose path `DOC_ALLOW` does not name, and holds
+`AGENTS.md`, `REVIEW.md` and `CODING_STANDARD.md` to the budget in `scripts/instructions.baseline.json`: growth fails
+unless the same pull request raises the number, and so does a file that shrank without its budget following it down.
+`node scripts/check-stale-paths.ts` and `node scripts/check-internal-config.ts` are the two whole-tree checks that read
+prose, so a document naming a removed path or a machine-local detail fails here instead of passing unseen.
 
 ## changelog.yml: the released sections of CHANGELOG.md
 
@@ -94,7 +109,7 @@ two sets (defined in [`packages/e2e/test/kill-set.ts`](../packages/e2e/test/kill
   `release only (PIVOT_KILL_SET=merge)`. `pnpm run check`, `scripts/e2e-affected.ts` and `check.yml` use the merge set by default.
 - `PIVOT_KILL_SET=all` (also the default when unset): every kill test. A release candidate (`PIVOT_KILL_SET=all pnpm run check`) and `release.yml` use it.
 
-When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the same static checks on each push (the pre-push hook); the unit tests and the e2e the pull request reaches in GitHub CI, on the head merged with its base as the run started, which is the verification a pull request needs — a base that moves during or after the run means a rebase, a fresh push and a fresh green; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. Locally a session runs `check:static` and the test files that cover what it changed (`node --test <file>`) while it works, not a branch-wide selection: `pnpm run check:changed --base origin/dev` (the static checks plus the unit tests `scripts/affected.ts` selects, following the imports from the changed files; `--list` shows why, `--packages` selects by package instead) and `pnpm run check:dev --base origin/dev` (that plus the e2e it reaches, with `--with-console` for the console browser suite) both run the selection CI runs, in the machine's one slot, so they are for when CI cannot run or the answer is needed before the push. Two gaps CI does not cover: `check.yml` ignores `docs/**`, `**/*.md` and `.github/ISSUE_TEMPLATE/**`, so a change that touches only those runs no CI at all, and its `e2e` job starts the console browser suite only when the change edits the console e2e directory, so a change to the console's sources still asks for `pnpm run check:dev --base origin/dev --with-console` locally. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
+When to run what: `pnpm run check:static` on each commit (the pre-commit hook; no tests, so a failing-test-first commit passes); the same static checks on each push (the pre-push hook); the unit tests and the e2e the pull request reaches in GitHub CI, on the head merged with its base as the run started, which is the verification a pull request needs — a base that moves during or after the run means a rebase, a fresh push and a fresh green; `pnpm run check` once on `dev` after a batch of merges; every kill test before tagging a release. Locally a session runs `check:static` and the test files that cover what it changed (`node --test <file>`) while it works, not a branch-wide selection: `pnpm run check:changed --base origin/dev` (the static checks plus the unit tests `scripts/affected.ts` selects, following the imports from the changed files; `--list` shows why, `--packages` selects by package instead) and `pnpm run check:dev --base origin/dev` (that plus the e2e it reaches, with `--with-console` for the console browser suite) both run the selection CI runs, in the machine's one slot, so they are for when CI cannot run or the answer is needed before the push. Two gaps CI does not cover: `check.yml` ignores `docs/**`, `**/*.md` and `.github/ISSUE_TEMPLATE/**`, so a change that touches only those runs no `unit` job and no `e2e` job (`docs.yml` runs the doc guards on it), and its `e2e` job starts the console browser suite only when the change edits the console e2e directory, so a change to the console's sources still asks for `pnpm run check:dev --base origin/dev --with-console` locally. Each of these takes its flags the way it did under npm: after the script name (`pnpm run check:changed --base origin/dev`), or after a `--` (`pnpm run check:changed -- --base origin/dev`). pnpm hands a script what you write, separator included, where npm ate it, and the machine slot drops that `--` before the command it runs.
 
 Each kill test runs once by default. Raise `PIVOT_KILL_REPEATS` when you suspect a race outside the kill point.
 
