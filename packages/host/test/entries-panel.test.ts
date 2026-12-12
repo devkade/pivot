@@ -10,6 +10,7 @@ import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { createEntriesPanel, EntryChangeError, type Applied } from "../src/entries-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
+import { deferred } from "./kit.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pivot-entries-panel-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -33,7 +34,7 @@ const FILE = {
 };
 
 let counter = 0;
-async function setup(content: string = JSON.stringify(FILE)) {
+async function setup(content: string = JSON.stringify(FILE), options: { readonly validate?: (candidate: string) => Promise<void> } = {}) {
   const dir = join(root, `d${counter++}`);
   await mkdir(dir, { recursive: true });
   const path = join(dir, "config.json");
@@ -43,8 +44,8 @@ async function setup(content: string = JSON.stringify(FILE)) {
     settings: createSettingsFile({ path, backupDir: join(dir, "backups"), now: () => new Date("2026-11-13T01:02:03.000Z") }),
     importPackage,
     // The boot's own check, as main.ts wires it.
-    validate: async (candidate) =>
-      void agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate, importPackage }), agentDir: join(dir, "agent") }).agents),
+    validate: options.validate ?? (async (candidate) =>
+      void agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate, importPackage }), agentDir: join(dir, "agent") }).agents)),
     apply: (reason): Exclude<Applied, "unchanged"> => {
       reasons.push(reason);
       return "swapping";
@@ -164,4 +165,31 @@ test("a settings path that is a link: the file it names is changed, and the link
   await panel.set("room", { enabled: false });
   assert.ok((await lstat(link)).isSymbolicLink());
   assert.equal(JSON.parse(await readFile(path, "utf8")).extensions.room.enabled, false);
+});
+
+test("an entry change refuses its own stale read when an editor saved the file meanwhile, and a retry keeps both", async () => {
+  const validating = deferred();
+  const release = deferred();
+  const boot = async (candidate: string) =>
+    void agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate, importPackage }), agentDir: join(root, "agent") }).agents);
+  const { path, panel } = await setup(JSON.stringify(FILE), {
+    validate: async (candidate) => {
+      validating.resolve();
+      await release.promise;
+      await boot(candidate);
+    },
+  });
+  const pending = panel.set("tool-codemode", { scope: "executor" });
+  await validating.promise;
+  const edited = JSON.stringify({ ...FILE, instance: "renamed-by-hand" });
+  await writeFile(path, edited, { mode: 0o600 });
+  release.resolve();
+  await assert.rejects(pending, (error: unknown) => error instanceof EntryChangeError && /changed before saving/.test(error.message));
+  assert.equal(await readFile(path, "utf8"), edited, "the editor's change is still there, and nothing was written over it");
+
+  const saved = await panel.set("tool-codemode", { scope: "executor" });
+  assert.equal(saved.applied, "swapping");
+  const written = JSON.parse(await readFile(path, "utf8"));
+  assert.equal(written.instance, "renamed-by-hand", "the retry keeps the edit the first attempt was refused for");
+  assert.deepEqual(written.extensions["tool-codemode"], { package: "@pivot/coding-tools", settings: { scope: "executor" } });
 });
