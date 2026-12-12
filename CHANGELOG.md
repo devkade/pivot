@@ -7,6 +7,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Console: a picture pasted into a composer becomes a label in the message where the person was writing (`[Image #1]`), with
+  the picture waiting beside the field as a tile and a control to take it back out. The message carries the pictures as
+  bytes — up to four in one message, numbered on rather than renumbered when one is removed — and the labels travel in the
+  text, so what Main reads is what the person wrote. A composer that writes to a Ticket's Executor says pictures go to Main,
+  whose route takes them; nothing is dropped in silence (`attachments.test.ts`, `composer-images.e2e.test.ts`).
+
 - Console: a folded run's line says what the turn did, not only how many steps it took. It carries the files the run edited
   (`파일 2개 편집`, each file once however many edits went into it, and never an edit that failed), the shell commands it ran
   (`명령 3개`) and, once the run has finished, what it took from its first step to its last (`소요 3분 12초`). A narrow screen
