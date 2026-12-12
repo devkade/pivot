@@ -43,7 +43,7 @@ describe("the sample settings file", () => {
 });
 
 describe("the generated editor schema", () => {
-  it("describes every root and installed extension setting", () => {
+  it("describes every leaf delivered to the editor, including extension entry fields", () => {
     const check = (value: unknown, path: string): void => {
       assert.ok(value !== null && typeof value === "object", `${path} must be a schema`);
       const schema = value as { properties?: Record<string, unknown>; description?: unknown; additionalProperties?: unknown };
@@ -59,8 +59,7 @@ describe("the generated editor schema", () => {
         check(schema.additionalProperties, `${path}.*`);
       }
     };
-    check(rootSchema, "config");
-    for (const entry of loaded.entries) check(entry.definition.settingsSchema, entry.packageName);
+    check(configJsonSchema(loaded.entries), "config");
   });
 
   it("validates the sample settings file", () => {
