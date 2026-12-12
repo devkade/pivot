@@ -14,7 +14,7 @@ import {
 import { registryReader } from "@earendil-works/pi-durable";
 import type { Extension, HarnessOptions } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { CompactionSettings, Storage } from "@earendil-works/pi-durable";
+import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
@@ -329,13 +329,14 @@ export interface StartConfig {
   readonly restartLimit?: number;
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
-  // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session. @slice S8
+  // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session, a percent of
+  // its window included. @slice S8
   readonly mainContextWindow?: number;
   // How fast the faux Main streams its answer, in tokens per second; absent: as fast as a microtask can go.
   readonly mainTokensPerSecond?: number;
   // The faux Executor model's context window (default 128000).
   readonly execContextWindow?: number;
-  readonly compaction?: CompactionSettings;
+  readonly compaction?: PivotCoreOptions["compaction"];
   readonly outboxSweepMs?: number;
   // How long a new Ticket's thread may stay silent before the core's held opening line goes out (outbox.ts).
   readonly openNoticeDelayMs?: number;

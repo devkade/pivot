@@ -1,11 +1,12 @@
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { CompactionSettings, HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
+import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { Facet, Principal } from "@earendil-works/chord";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import type { ConsoleCore } from "./api.ts";
 import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
+import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
 
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
@@ -139,8 +140,9 @@ export interface PivotCoreOptions {
   mainLoopRounds?: number;
   restartLimit?: number;
   // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
-  // fields and Executor conversations take the common policy. @slice S8
-  compaction?: CompactionSettings;
+  // fields and Executor conversations take the common policy. `backgroundPercent` is where background compaction starts as a
+  // percent of the window of the model that reads Main, resolved by `mainCompactionOf` so it follows a change of model. @slice S8
+  compaction?: MainCompactionPolicy;
   outboxSweepMs?: number;
   // How long a newly created Ticket's Thread may stay silent before the core writes the held opening line (outbox.ts
   // OPEN_NOTICE_DELAY_MS, default 60000). Main's own reply is what a person should see; this only bounds the silence.
