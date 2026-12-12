@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
-import { createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
+import { createMemoryCursors, createMemoryStore, type MemoryCursors } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
 
@@ -19,7 +19,7 @@ async function startOn(transport: FakeTransport, cursors: MemoryCursors, receive
       await receive(t);
       cursors.record(t);
     },
-    { core: { report: async () => {} }, cursors },
+    { core: { report: async () => {} }, cursors, store: createMemoryStore() },
   )) as ExtensionHandle;
   await extension.whenIdle();
   return { extension, handle };

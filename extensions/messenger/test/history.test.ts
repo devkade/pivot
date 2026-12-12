@@ -7,7 +7,7 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { entryId, type ExtensionHandle } from "@pivot/extension-api";
-import { createMemoryCursors } from "@pivot/extension-api/testing";
+import { createMemoryCursors, createMemoryStore } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, type DiscordMessenger } from "../src/index.ts";
 import { CHANNEL_ID, createFakeTransport, testConfig } from "./fake-transport.ts";
 
@@ -48,7 +48,7 @@ test("Main reads unmentioned discussion in order and pages backward without post
   const second = await transport.post(CHANNEL_ID, { content: "Dev: reuse the REST transport", author: { id: "dev", name: "Dev" }, reference: { messageId: first.id } });
   const handoff = await transport.post(CHANNEL_ID, { content: "Pivot, take this on", mentions: ["bot-1"] });
   const cursors = createMemoryCursors();
-  const handle = await messenger.start(async () => {}, { core: { report: async () => {} }, cursors }) as ExtensionHandle;
+  const handle = await messenger.start(async () => {}, { core: { report: async () => {} }, cursors, store: createMemoryStore() }) as ExtensionHandle;
   t.after(() => handle.stop());
   const source = { entry: entryId("test") };
   const before = await cursors.list(source);

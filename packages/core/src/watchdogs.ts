@@ -51,7 +51,8 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
   };
 }
 
-// What a Watchdog gets as its SourceContext: it observes and may raise a Trigger, but may not report or keep cursors.
+// What a Watchdog gets as its SourceContext: it observes and may raise a Trigger, but may not report, keep cursors or
+// store anything.
 export function readOnlySourceContext(): SourceContext {
   return {
     core: {
@@ -62,6 +63,14 @@ export function readOnlySourceContext(): SourceContext {
     cursors: {
       list: async () => [],
       seed: async () => {},
+    },
+    store: {
+      read: async () => {
+        throw new Error("the Watchdog has no store");
+      },
+      commit: async () => {
+        throw new Error("the Watchdog has no store");
+      },
     },
   };
 }
