@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { threadKey } from "@pivot/extension-api";
 import type { TicketSummary } from "../src/api.ts";
-import { digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
+import { CLEARED_NOTE, digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderClearHeader, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
 import { faultText, NOTE_MARK, noteText } from "../src/messages.ts";
 import { clip } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, resultFor } from "./attention-kit.ts";
@@ -159,6 +159,30 @@ test("CP4: renderSummary keeps the bounds, the counts and the drop order", TEST_
 
   const huge = renderSummary({ asOf: ITEM_TIME, open: [item(1, { startThread: threadKey("x".repeat(1_000_000)) })], openTotal: 1, ended: [], endedTotal: 0, digest: [] });
   assert.ok(huge.length <= SUMMARY_MAX_CHARS, "even a text that cannot be trimmed stays bounded");
+});
+
+test("CP4b: too long for its budget, a snapshot gives up whole Ticket blocks and counts what it left out", TEST_OPTIONS, () => {
+  // 40 open Tickets whose fixed headers and question lines alone pass 8,000 characters (#507).
+  const open = Array.from({ length: 40 }, (_, index) =>
+    item(index, {
+      title: `Ticket ${index} with a title of about fifty characters`,
+      questions: [{ id: "q1", text: `Is it done yet? ${"w".repeat(100)}`, blocking: true, askedAt: ITEM_TIME }],
+    }),
+  );
+  const note = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
+  const paths = [
+    ["the summary", renderSummary({ asOf: ITEM_TIME, open, openTotal: 40, ended: [], endedTotal: 0, digest: [] }), note],
+    ["the /clear header", renderClearHeader({ asOf: ITEM_TIME, open, openTotal: 40, ended: [], endedTotal: 0 }), CLEARED_NOTE],
+  ] as const;
+  for (const [label, text, footer] of paths) {
+    assert.ok(text.length <= SUMMARY_MAX_CHARS, `${label} stays in budget`);
+    assert.ok(text.endsWith(`\n${footer}`), `${label} ends on a complete footer that sends Main to read_tickets`);
+    const parsed = parseSummary(text);
+    assert.ok(parsed.open.length > 0 && parsed.open.length < 40, `${label} keeps the blocks that fit`);
+    assert.equal(parsed.open.length + (parsed.overflow ?? 0), 40, `${label} counts what it left out`);
+    assert.match(text, /^open-overflow: \d+ more open tickets; call read_tickets$/m, `${label} says which tool reads the rest`);
+    for (const entry of parsed.open) assert.ok(text.includes(headerOf(entry.ticketId)), `${label} writes each kept Ticket whole`);
+  }
 });
 
 const userMessage = (text: string): Message => ({ role: "user", content: text, timestamp: 0 });
