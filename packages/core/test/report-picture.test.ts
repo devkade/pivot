@@ -35,6 +35,16 @@ test("every kind a Report may draw round-trips", () => {
   );
 });
 
+test("video evidence is a relative file reference, including when a stored Report reopens", () => {
+  for (const path of [".scratch/clip.mp4", "evidence/clip.webm"]) {
+    const picture = { type: "file", path, kind: "video" };
+    assert.deepEqual(accepts(picture), picture);
+    assert.deepEqual(readReportPicture(picture), picture);
+  }
+  assert.match(refuses({ type: "file", path: "../clip.mp4", kind: "video" }), /inside/);
+  assert.match(refuses({ type: "file", path: "/clip.mp4", kind: "video" }), /relative/);
+});
+
 test("a structure is a graph: its edges name nodes it lists, exactly once each", () => {
   const nodes = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
   assert.match(refuses({ type: "structure", nodes, edges: [{ from: "a", to: "c" }] }), /names a node the graph does not list/);
