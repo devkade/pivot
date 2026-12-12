@@ -6,8 +6,8 @@ import { after, describe, it } from "node:test";
 import { BASELINE, instructionContents, instructionCounts, pathOffenders, runInstructionBudget, trackedFiles } from "./check-doc-guards.ts";
 
 describe("the plan and archive guard", () => {
-  it("refuses a plan, an archive and a capture under docs by their path alone", () => {
-    const offenders = pathOffenders(["docs/plans/pr-a.md", "docs/archive/audit.md", "docs/plan.md", "docs/notes/agent-capture.md"]);
+  it("refuses a plan, an archive and a capture under docs by their path alone, a renamed plan included", () => {
+    const offenders = pathOffenders(["docs/plans/pr-a.md", "docs/archive/audit.md", "docs/plan.md", "docs/rollout-plan.md", "docs/notes/agent-capture.md"]);
     assert.deepEqual(
       offenders.map((offender) => [offender.path, offender.rule]),
       [
@@ -15,7 +15,9 @@ describe("the plan and archive guard", () => {
         ["docs/notes/agent-capture.md", "P3"],
         ["docs/plan.md", "P2"],
         ["docs/plans/pr-a.md", "P1"],
+        ["docs/rollout-plan.md", "P2"],
       ],
+      "a plan renamed is still a plan: the rule matches any name ending in plan",
     );
   });
 

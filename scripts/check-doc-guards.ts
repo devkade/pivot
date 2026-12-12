@@ -60,7 +60,9 @@ export const PATH_RULES: readonly PathRule[] = [
   },
   {
     name: "P2",
-    matches: (path) => /(?:^|\/)plan\.md$/.test(path),
+    // Any markdown whose name ends in `plan`: `plan.md`, `rollout-plan.md`, `my_plan.md`. A rule that only matched the
+    // bare name would be one rename away from useless.
+    matches: (path) => /(?:^|\/)(?:[^/]*[-_.])?plan\.md$/.test(path),
     reason: "a plan file in the tree is a second tracker, and the one people forget to close",
   },
   {
