@@ -68,6 +68,9 @@ function restore(scroller: HTMLElement, rows: HTMLElement, saved: ScrollPosition
   scroller.scrollTop = scroller.scrollHeight;
 }
 
+/** The least height a column needs before a saved reading place means anything: one row, short of a whole one. */
+const ROW_MIN_HEIGHT = 8;
+
 const rowSelector = (key: string): string => `[data-row-key="${CSS.escape(key)}"]`;
 /** A Report inside its Ticket's group: the group carries its first Report's row key, so the item says its own. */
 const reportSelector = (key: string): string => `[data-report-key="${CSS.escape(key)}"]`;
@@ -210,7 +213,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     // the first time it is laid out. A scroll made just before it was hidden was never measured, so it stands as it is.
     // A new width rewraps the rows above, so the line being read is put back in place.
     const observer = new ResizeObserver(() => {
-      if (scroller.clientHeight === 0) return;
+      if (scroller.clientHeight < ROW_MIN_HEIGHT) return;
       const { position, scrollTop, width } = reading.current;
       const unmeasured = scroller.clientWidth === width && scroller.scrollTop !== scrollTop;
       if (!restored.current) {
@@ -239,11 +242,13 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     const rows = rowsRef.current;
     if (!scroller || !rows) return;
     let frame: number | undefined;
+    let waited = 0;
     const place = () => {
-      // A column with no height yet cannot take a place: nothing to scroll, and the saved position would clamp to the
-      // top and be given up. A shell that has just mounted can be one — the phone fits its frame after its children —
-      // so the place waits for the first frame that has room for it.
-      if (scroller.clientHeight === 0) {
+      // A column that cannot hold even one row yet cannot take a place: the saved position would clamp to the top and be
+      // given up. A shell that has just mounted can be one — the phone fits its frame after its children — so the place
+      // waits for a frame with room, and gives up waiting after two seconds rather than spin.
+      if (scroller.clientHeight < ROW_MIN_HEIGHT && waited < 120) {
+        waited += 1;
         frame = requestAnimationFrame(place);
         return;
       }
