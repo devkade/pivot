@@ -8,9 +8,9 @@ import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
 import { installInbox, installMark, markStamp, message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
-import { closeTab, open, openMainTab, replaceReadProgressTabs, showMain } from "./frame.ts";
+import { closeTab, focusMain, open, replaceReadProgressTabs } from "./frame.ts";
 import { sameReport } from "../inbox.ts";
-import { MAIN, viewKey } from "../store.ts";
+import { viewKey } from "../store.ts";
 import { isOrdinaryProgress, reportRefOf, ticketOf } from "./selectors.ts";
 
 type ReportView = View & { kind: "report" };
@@ -68,7 +68,7 @@ export function replyHandled(ctx: Context, target: { readonly ticketId: string; 
 function showReportInMain(ctx: Context, ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void {
   ctx.state.reportFocus = report.seq === undefined ? undefined : { ticketId, receivedAt: report.receivedAt, seq: report.seq };
   ctx.state.replyTarget = { ticketId, report: reportBody(report) };
-  showMain(ctx);
+  focusMain(ctx);
   ctx.store.emit("report-focus");
 }
 
@@ -81,21 +81,20 @@ export function inboxActions(ctx: Context) {
      */
     openReport(ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void {
       if (report.seq !== undefined) {
-        open(ctx, { kind: "report", ticketId, seq: report.seq });
+        open(ctx, { kind: "report", ticketId, seq: report.seq }, "center");
         return;
       }
       showReportInMain(ctx, ticketId, report);
-      open(ctx, MAIN);
     },
 
     /** A row from before the count, and the reply tests: Main shows the Report the core admitted, beside the body. */
     showReportInMain: (ticketId: string, report: { readonly receivedAt: number; readonly seq?: number }): void => showReportInMain(ctx, ticketId, report),
 
-    /** The document's `Main 대화로`: Main opens in the centre too, on the Report's arrival. */
+    /** The document's `Main 대화로`: Main comes forward where it is, on the Report's arrival. It does not move. */
     openReportInMain(view: ReportView): void {
       const ref = reportRefOf(state, view);
       state.reportFocus = ref === undefined ? undefined : { ticketId: view.ticketId, receivedAt: ref.receivedAt, seq: view.seq };
-      openMainTab(ctx);
+      focusMain(ctx);
       ctx.store.emit("report-focus");
     },
 
@@ -135,7 +134,7 @@ export function inboxActions(ctx: Context) {
       const asOf = markStamp(ctx, view.ticketId);
       installMark(ctx, view.ticketId, optimistic, asOf);
       closeTab(ctx, view);
-      openMainTab(ctx);
+      focusMain(ctx);
       announce(ctx, "확인함 · Main에 보내지 않았습니다");
       void writeInbox(ctx, view.ticketId, "handle", { how: "read", report: ref }).then((ok) => {
         // A newer answer about this Ticket is what the page shows now, so a captured older mark must not land over it.

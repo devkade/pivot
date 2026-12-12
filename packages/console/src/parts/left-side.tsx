@@ -30,7 +30,7 @@ export function LeftSide({
   const dark = useMedia("(prefers-color-scheme: dark)");
   const sections = inboxSections(state.tickets, state.inbox);
   const pending = sections.stop.length + sections.decide.length + sections.report.length;
-  const mainTab = state.view.kind === "main" && state.tabs.some((tab) => tab.kind === "main");
+  const mainTab = state.view.kind === "main";
   const themeLabel = state.theme === "system" ? `테마: 시스템 (${dark ? "다크" : "라이트"}) · 누르면 라이트` : state.theme === "light" ? "테마: 라이트 · 누르면 다크" : "테마: 다크 · 누르면 시스템";
   return (
     <>
@@ -38,9 +38,9 @@ export function LeftSide({
       <button
         type="button"
         className={cx("lnav ws-item mx-2 mt-1 flex min-w-0 flex-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-ink", mainTab ? "bg-[var(--selection)]" : "hover:bg-block")}
-        title="Main 중앙 탭 열기"
+        title="Main으로 (있는 영역으로, Alt+M)"
         aria-current={mainTab ? "page" : undefined}
-        onClick={() => actions.openMainTab()}
+        onClick={() => actions.openMain()}
       >
         {/* The same 20 px icon column and 8 px gap every row under it puts its state dot in, so the sidebar has one
             column of marks from the Main row down to the Ticket list. */}

@@ -1,48 +1,87 @@
-// What a person does to the frame: open a view, close a tab, show or hide a region, open the panel or the sheet. Each
-// writes the store and emits the topic that changed.
+// What a person does to the frame: open a view in an area, close a tab, move one, fold the right area, open the panel or
+// the sheet. Each writes the store and emits the topic that changed. The two tab areas are one model (state/tab-areas.ts),
+// and the state's `view` is only ever its projection: `applyLayout` is the one writer.
 
+import { type AreaId, areaView, areaTransition, layoutView, ownerOf, type TabLayout } from "../tab-areas.ts";
+import { saveTabLayout } from "../tab-layout.ts";
 import { type LeftLayout, leftLayout } from "../left-layout.ts";
-import { formatRoute } from "../route.ts";
-import { type Drawer, type LeftView, MAIN, type RightView, sameView, viewKey } from "../store.ts";
-import { closeTab as closeTabIn, toggleTabPin, withTab } from "../tabs.ts";
+import { type Drawer, JOBS, type LeftView, MAIN, NEW, sameView, viewKey } from "../store.ts";
+import { stepTab } from "../tabs.ts";
 import type { Tab, Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
 import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
-import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, MAIN_HIDDEN_KEY, MAIN_WIDTH_KEY, RIGHT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, TABS_KEY, THEME_KEY } from "./saved.ts";
+import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY } from "./saved.ts";
 
-function setTabs({ state, storage, store }: Context, tabs: readonly Tab[], emit = true): void {
-  if (tabs === state.tabs) return;
-  state.tabs = tabs;
-  storage.setItem(TABS_KEY, JSON.stringify(tabs.map((tab) => tab.pinned ? { route: formatRoute(tab), pinned: true } : formatRoute(tab))));
-  if (emit) store.emit("tabs");
+/** How the page says one area: the tab bar, its panel and the palette name it with this. */
+const AREA_LABEL: Readonly<Record<AreaId, string>> = { center: "가운데", right: "오른쪽" };
+export const areaLabel = (area: AreaId): string => AREA_LABEL[area];
+
+/**
+ * Writes the layout and everything that follows from it: the page's open view (the focused area's shown tab, else the
+ * other area's), the saved layout, and the topics a shell draws from. The only writer of `state.view`, so no second
+ * selection can disagree with the areas.
+ */
+export function applyLayout(ctx: Context, next: TabLayout): void {
+  const { state, store } = ctx;
+  if (next === state.layout) return;
+  const before = viewKey(state.view);
+  state.layout = next;
+  const view = layoutView(next) ?? state.view;
+  state.view = view;
+  saveLayout(ctx);
+  if (viewKey(view) !== before) store.emit("view");
+  store.emit("tabs");
 }
 
-/** Moving to Main or a new ordinary progress document retires only progress tabs already read. */
+/** Keeps the layout for the next visit: one key, with the damaged originals backed up before it is replaced. */
+function saveLayout(ctx: Context): void {
+  const { state, storage } = ctx;
+  const written = saveTabLayout(storage, {
+    layout: state.layout,
+    source: "saved",
+    writable: state.layoutWritable,
+    recovery: state.layoutRecovery,
+    warnings: state.layoutWarnings,
+  });
+  if (written.saved) {
+    if (Object.keys(state.layoutRecovery).length > 0) state.layoutRecovery = {};
+    return;
+  }
+  // Said once, and only once a person has done something: a page that cannot keep its layout says so.
+  if (state.status !== "" || written.warning === undefined) return;
+  announce(ctx, written.warning);
+}
+
+/**
+ * Runs one command over the two areas. A right area left with no tabs folds itself away, and its empty opening with it; a
+ * hand-opened empty right area otherwise stays until it is folded or a tab opens in it.
+ */
+function transition(ctx: Context, action: Parameters<typeof areaTransition>[1]): void {
+  applyLayout(ctx, areaTransition(ctx.state.layout, action));
+}
+
+/** Moving to Main or a new ordinary progress document retires only progress tabs already read, in both areas. */
 export function replaceReadProgressTabs(ctx: Context, view: View): void {
   if (view.kind !== "main" && !isOrdinaryProgress(ctx.state, view)) return;
-  const tabs = ctx.state.tabs.filter((tab) => {
-    if (tab.pinned || sameView(tab, view) || tab.kind !== "report" || !isOrdinaryProgress(ctx.state, tab)) return true;
-    const mark = ctx.state.inbox.marks[tab.ticketId];
-    const read = ctx.state.readProgressTabs.has(viewKey(tab)) || mark?.seen?.seq === tab.seq || mark?.handled?.seq === tab.seq;
-    return !read;
-  });
-  if (tabs.length !== ctx.state.tabs.length) setTabs(ctx, tabs);
+  const { state } = ctx;
+  const read = (tab: Tab & { kind: "report" }): boolean => {
+    const mark = state.inbox.marks[tab.ticketId];
+    return state.readProgressTabs.has(viewKey(tab)) || mark?.seen?.seq === tab.seq || mark?.handled?.seq === tab.seq;
+  };
+  const retired = (["center", "right"] as const).flatMap((area) => state.layout.areas[area].tabs.filter((tab) => !tab.pinned && !sameView(tab, view) && tab.kind === "report" && isOrdinaryProgress(state, tab) && read(tab)));
+  if (retired.length === 0) return;
+  let next = state.layout;
+  for (const tab of retired) next = areaTransition(next, { type: "close", key: viewKey(tab), explicit: true });
+  applyLayout(ctx, next);
 }
 
-// One of the desktop frame's on/off choices, kept for the next visit.
-function setFrame({ state, storage, store }: Context, field: "mainHidden" | "sidebarHidden", key: string, on: boolean): void {
-  if (state[field] === on) return;
-  state[field] = on;
-  storage.setItem(key, on ? "1" : "0");
-  store.emit("frame");
-}
-
-// Main's sidebar widened (넓게): a choice for this visit only, as v29p's is.
-function setWide({ state, store }: Context, on: boolean): void {
-  if (state.mainWide === on) return;
-  state.mainWide = on;
+// The left sidebar's fold, kept for the next visit.
+function setFrame({ state, storage, store }: Context, on: boolean): void {
+  if (state.sidebarHidden === on) return;
+  state.sidebarHidden = on;
+  storage.setItem(SIDEBAR_HIDDEN_KEY, on ? "1" : "0");
   store.emit("frame");
 }
 
@@ -51,9 +90,9 @@ function setDrawer(ctx: Context, drawer: Drawer): void {
   const { state, store } = ctx;
   if (state.drawer === drawer) return;
   state.drawer = drawer;
-  // Main's drawer on Main's own tab is Main in sight: what came while it was shut has been looked at. The same drawer on
-  // its job tab shows no conversation, so Main's answers are still unread.
-  if (drawer === "right" && state.rightView === "main") clearMainUnread(ctx);
+  // The right drawer on Main is Main in sight: what came while it was shut has been looked at. The same drawer on
+  // another tab shows no conversation, so Main's answers are still unread.
+  if (drawer === "right" && areaView(state.layout, "right")?.kind === "main") clearMainUnread(ctx);
   store.emit("frame");
 }
 
@@ -65,167 +104,144 @@ export function clearMainUnread({ state, store }: Context): void {
   store.emit("main-news");
 }
 
-const WIDTH_FIELD = { sidebar: "sidebarWidth", main: "mainWidth" } as const;
-const WIDTH_KEY = { sidebar: SIDEBAR_WIDTH_KEY, main: MAIN_WIDTH_KEY } as const;
-
-// How wide one of the desktop's adjustable columns is: kept between the pane's bounds (widths.ts) and saved, so the next
-// visit opens the way this one was left.
+// How wide an adjustable column is: kept between the pane's bounds (widths.ts) and saved, so the next visit opens the way
+// this one was left. The right area's width lives in the layout; the sidebar's is its own choice.
 function setPaneWidth(ctx: Context, pane: ResizablePane, width: number): void {
-  const field = WIDTH_FIELD[pane];
   const next = clampWidth(pane, width);
-  if (ctx.state[field] === next) return;
-  ctx.state[field] = next;
-  ctx.storage.setItem(WIDTH_KEY[pane], String(next));
+  if (pane === "sidebar") {
+    if (ctx.state.sidebarWidth === next) return;
+    ctx.state.sidebarWidth = next;
+    ctx.storage.setItem(SIDEBAR_WIDTH_KEY, String(next));
+    ctx.store.emit("frame");
+    return;
+  }
+  if (ctx.state.layout.rightWidth === next) return;
+  applyLayout(ctx, { ...ctx.state.layout, rightWidth: next });
   ctx.store.emit("frame");
 }
 
-/**
- * Puts a column back the way a first visit has it: the sidebar at its default width, and Main on the body's own width
- * again, so a drag, an arrow key or a double-click can always come back to the two columns matching.
- */
+/** Puts a column back the way a first visit has it: the sidebar at its default width, the right area on the body's own. */
 function resetPaneWidth(ctx: Context, pane: ResizablePane): void {
   if (pane === "sidebar") {
     setPaneWidth(ctx, pane, PANE_DEFAULT.sidebar);
     return;
   }
-  if (ctx.state.mainWidth === undefined) return;
-  ctx.state.mainWidth = undefined;
-  ctx.storage.removeItem(WIDTH_KEY.main);
+  if (ctx.state.layout.rightWidth === undefined) return;
+  applyLayout(ctx, { ...ctx.state.layout, rightWidth: undefined });
   ctx.store.emit("frame");
 }
 
-// What the right sidebar shows: Main's conversation (its first tab) or the job list. Kept between visits.
-function setRightView({ state, storage, store }: Context, view: RightView): void {
-  if (state.rightView === view) return;
-  state.rightView = view;
-  storage.setItem(RIGHT_VIEW_KEY, view);
-  store.emit("frame");
-}
-
-/** Brings Main's sidebar into sight (the desktop; the phone shows Main by opening it), and leaves the body as it was. */
-export function showMain(ctx: Context): void {
-  setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-  clearMainUnread(ctx);
-}
-
 /**
- * Opens `view`: the one thing both shells show as open, and what the URL names. A Ticket, All, a Report, the job list
- * or a new tab also opens as a body tab (or focuses the tab it has); Main opens in its own sidebar, which opening it
- * shows, and in the centre only when its linked tab is open (`openMainTab`).
+ * Opens `view`: the one thing both shells show as open, and what the URL names. A view already open anywhere is shown
+ * where it is — one tab never has two homes. A new one opens in `area` when the caller names one (the left sidebar's
+ * Inbox and Tickets name the centre), else in the focused area.
  */
-export function open(ctx: Context, view: View): void {
+export function open(ctx: Context, view: View, area?: AreaId): void {
   const { state, store } = ctx;
+  const key = viewKey(view);
+  const shown = layoutView(state.layout);
+  const alreadyShown = area === undefined && shown !== undefined && viewKey(shown) === key && state.layout.areas[state.layout.focusedArea].activeKey === key;
   // A focus names one Ticket's one Report in Main; opening anything else ends it, so a later visit cannot be scrolled.
   if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
   // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
   if (view.kind !== "main") state.replyTarget = undefined;
-  // Main's tab and Main's column hold one conversation, so the column gives way while the centre shows Main and comes
-  // forward when there is no tab. This settles where Main lands, nothing more: a person who opens the column again
-  // (Alt+M, the palette, the tab bar's toggle) keeps it open. Opening Main at all is looking at it.
-  if (view.kind === "main" && !sameView(view, state.view)) {
-    setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, state.tabs.some((tab) => tab.kind === "main"));
-    clearMainUnread(ctx);
-  }
   // Opening anything on the phone closes the drawer over it, so what was opened is what shows.
   setDrawer(ctx, undefined);
-  // The job tab is a detour: remember what it covers, so closing it returns there rather than to a neighbour.
-  if (view.kind === "jobs" && state.view.kind !== "jobs") state.jobsReturnTo = state.view;
   replaceReadProgressTabs(ctx, view);
-  if (sameView(view, state.view)) {
-    if (view.kind === "main") store.emit("view", "main");
-    return;
-  }
-  state.view = view;
-  // The Inbox remembers what it had open, whichever way the view changed; the job list is not the Inbox's.
+  if (!alreadyShown) transition(ctx, { type: "open", view, ...(area === undefined ? {} : { area }) });
+  // The Inbox remembers what it had open, whichever way the view changed; the job list and a new tab are not the Inbox's.
   if (view.kind !== "main" && view.kind !== "jobs" && view.kind !== "new") state.inboxView = view;
-  setTabs(ctx, withTab(state.tabs, view));
   // A view opens as it did the first time: its composer sends to its default, with no error left from before.
-  state.targets.delete(viewKey(view));
-  state.errors.delete(viewKey(view));
+  state.targets.delete(key);
+  state.errors.delete(key);
   const picker = state.openPicker !== undefined;
   state.openPicker = undefined;
-  store.emit("view", view.kind === "main" ? "main" : undefined);
+  if (view.kind === "main") {
+    clearMainUnread(ctx);
+    store.emit("view", "main");
+  }
   if (picker) store.emit("picker");
   // The status line never speaks of a view that is no longer in front.
   if (state.status !== "") announce(ctx, "");
 }
 
 /**
- * Opens Main in the centre too (v29p's linked Main tab: the left sidebar's Main row, Main's ⤢, a Report's
- * `Main 대화로`). The same conversation stays in Main's sidebar.
+ * Brings Main forward where it is — Alt+M and every entry point that means Main. Its own area is focused and shown, a
+ * folded right area unfolds, and its composer takes focus (the page hears `view:main`). Nothing moves: no area, order or
+ * pin changes. A page with Main open nowhere opens it in the centre, its default home.
  */
-export function openMainTab(ctx: Context): void {
-  const { state, store } = ctx;
+export function focusMain(ctx: Context): void {
   setDrawer(ctx, undefined);
-  const created = !state.tabs.some((tab) => tab.kind === "main");
-  if (created) setTabs(ctx, [...state.tabs, MAIN]);
-  // Main's tab takes Main's place: the column folds so the same conversation is not twice on screen. The person opens
-  // it again by hand and it stays open; this is only where Main lands the first time.
-  if (created || state.view.kind !== "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, true);
   replaceReadProgressTabs(ctx, MAIN);
+  transition(ctx, { type: "focus-main" });
   clearMainUnread(ctx);
-  if (state.view.kind === "main") store.emit("view", "main");
-  else open(ctx, MAIN);
+  ctx.store.emit("view", "main");
+  if (ctx.state.status !== "") announce(ctx, "");
+}
+
+/** Closes `view`'s tab. Closing the shown tab shows its right neighbour, else its left one, else nothing. */
+export function closeTab(ctx: Context, view: View, explicit = false): void {
+  transition(ctx, { type: "close", key: viewKey(view), explicit });
 }
 
 /**
- * Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job tab
- * returns to the view it covered when that view is still open. The actions that end a document (확인함) close it too.
+ * Moves `view`'s tab into `area` at `index`; the destination shows it and takes the focus. Within one area it reorders.
+ * `index` counts the destination's tabs after the old position is given up, and stays inside the tab's pin group.
  */
-export function closeTab(ctx: Context, view: View, explicit = false): void {
-  const { state, store } = ctx;
-  if (!explicit && state.tabs.some((tab) => sameView(tab, view) && tab.pinned)) return;
-  const covered = view.kind === "jobs" && sameView(state.view, view) ? state.jobsReturnTo : undefined;
-  const back = covered !== undefined && (covered.kind === "main" || state.tabs.some((tab) => sameView(tab, covered))) ? covered : undefined;
-  const shown = state.tabs.some((tab) => sameView(tab, state.view)) ? state.view : undefined;
-  const next = back === undefined ? closeTabIn(state.tabs, shown, view, explicit) : { tabs: state.tabs.filter((tab) => !sameView(tab, view)), active: back };
-  if (next.tabs === state.tabs) return;
-  if (view.kind === "jobs") state.jobsReturnTo = undefined;
-  // Closing Main's tab gives Main back to its column: the conversation is still there, in its own place.
-  if (view.kind === "main") setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-  // The shown view moves first, so nothing is ever drawn showing a tab that is already gone.
-  setTabs(ctx, next.tabs, false);
-  if (!sameView(next.active ?? MAIN, state.view)) open(ctx, next.active ?? MAIN);
-  // Closing the linked Main tab while Main is the open view leaves Main in its sidebar and the centre empty.
-  else store.emit("view");
-  store.emit("tabs");
+export function moveTab(ctx: Context, view: View, area: AreaId, index: number): void {
+  transition(ctx, { type: "move", key: viewKey(view), area, index });
 }
 
 export function frameActions(ctx: Context) {
   const { state, store } = ctx;
   return {
-    open: (view: View) => open(ctx, view),
+    /** Opens `view` in `area` (the left sidebar's Inbox and Tickets name the centre), else in the focused area. */
+    open: (view: View, area?: AreaId) => open(ctx, view, area),
     /** Where the page now stands in the visits it pushed, as the router reads it from the browser's history. */
     setVisit(at: number, last: number): void {
       if (state.visit.at === at && state.visit.last === last) return;
       state.visit = { at, last };
       store.emit("visit");
     },
-    /** Closes `view`'s body tab; closing the open one opens its neighbour, or Main when it was the last. A closed job
-     * tab returns to the view it covered when that view is still open. */
+    /** Closes `view`'s tab; closing the shown one shows its right neighbour, else its left one, else nothing. */
     closeTab: (view: View) => closeTab(ctx, view),
     closeTabFromButton: (view: View) => closeTab(ctx, view, true),
-    toggleTabPin: (view: View): void => setTabs(ctx, toggleTabPin(state.tabs, view)),
-    openMainTab: () => openMainTab(ctx),
-    /** Widens Main's sidebar (넓게) or puts it back (기본). Not kept between visits. */
-    setMainWide: (wide: boolean): void => {
-      if (wide) setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-      setWide(ctx, wide);
+    toggleTabPin: (view: View) => {
+      const area = ownerOf(state.layout, viewKey(view));
+      const tab = area === undefined ? undefined : state.layout.areas[area].tabs.find((item) => sameView(item, view));
+      if (tab === undefined) return;
+      transition(ctx, { type: "pin", key: viewKey(view), pinned: tab.pinned !== true });
     },
-    /** What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits. */
-    /** What the right sidebar shows: Main's conversation or the job list. Kept between visits. */
-    setRightView: (view: RightView) => setRightView(ctx, view),
-    /**
-     * The job list, from the sidebar foot or the palette: the right sidebar shows its 작업 tab and comes into sight.
-     */
-    openJobs: (): void => {
-      setRightView(ctx, "jobs");
-      // The sidebar comes into sight, but Main itself is not what it shows: what waited in Main is still unread.
-      setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, false);
-      // Emitted every time, as `openInbox` does: the phone lays the right drawer over the centre, which the desktop's
-      // frame toggle cannot say.
-      store.emit("jobs");
+    /** Moves a tab to the other area, keeping its pin and its place in that group; the destination shows it. */
+    moveTabToOtherArea: (view: View) => {
+      const from = ownerOf(state.layout, viewKey(view));
+      if (from === undefined) return;
+      const to: AreaId = from === "center" ? "right" : "center";
+      moveTab(ctx, view, to, state.layout.areas[to].tabs.length);
     },
+    moveTab,
+    /** Within one area: `step` places along, inside the tab's own pin group. */
+    reorderTab: (view: View, step: number) => {
+      const area = ownerOf(state.layout, viewKey(view));
+      if (area === undefined) return;
+      const tabs = state.layout.areas[area].tabs;
+      const index = tabs.findIndex((tab) => sameView(tab, view));
+      const next = stepTab(tabs, view, step);
+      if (index === -1 || next === undefined) return;
+      moveTab(ctx, next, area, index);
+    },
+    /** Alt+M and every "Main" entry point: focus Main where it is, and open it in the centre when it is nowhere. */
+    focusMain: () => focusMain(ctx),
+    /** What the left sidebar's Main row, the palette and a Report's `Main 대화로` do. */
+    openMain: () => focusMain(ctx),
+    /** The area a person last worked in: where a new tab opens, and what close, pin and the palette act on. */
+    focusArea: (area: AreaId) => transition(ctx, { type: "focus", area }),
+    /** Folds the right area away, or opens it; opening it empty says so instead of inventing a tab. */
+    setRightCollapsed: (collapsed: boolean) => transition(ctx, { type: "collapse-right", collapsed }),
+    /** An area's own `+`. */
+    openNewTab: (area: AreaId) => open(ctx, NEW, area),
+    /** The job list: a tab like any other, in the centre unless it is open somewhere already. */
+    openJobs: () => open(ctx, JOBS, "center"),
     setLeftLayout: (layout: LeftLayout): void => {
       state.leftLayout = leftLayout(layout);
       ctx.storage.setItem(LEFT_LAYOUT_KEY, JSON.stringify(state.leftLayout));
@@ -262,11 +278,7 @@ export function frameActions(ctx: Context) {
       }
       store.emit("inbox");
     },
-    /** Hides or shows Main's sidebar (the title bar's toggle, Alt+M). Its draft and reading position stay as they were. */
-    setMainHidden(hidden: boolean) {
-      setFrame(ctx, "mainHidden", MAIN_HIDDEN_KEY, hidden);
-    },
-    /** The mounted shell reports whether Main is in sight: the desktop's Main column, the phone's right drawer. */
+    /** The mounted shell reports whether Main is in sight: the desktop's right area, the phone's right drawer. */
     setMainShown(shown: boolean): void {
       if (state.mainShown === shown) return;
       state.mainShown = shown;
@@ -274,12 +286,12 @@ export function frameActions(ctx: Context) {
       if (shown) clearMainUnread(ctx);
       store.emit("main-news");
     },
-    /** The phone: lays the left drawer (Inbox and Tickets) or the right one (Main) over the open view, or closes it. */
+    /** The phone: lays the left drawer (Inbox and Tickets) or the right one (the right tab area) over the open view. */
     setDrawer: (drawer: Drawer) => setDrawer(ctx, drawer),
-    setSidebarHidden: (hidden: boolean) => setFrame(ctx, "sidebarHidden", SIDEBAR_HIDDEN_KEY, hidden),
+    setSidebarHidden: (hidden: boolean) => setFrame(ctx, hidden),
     /** Sets a column's width from its boundary: a drag or the arrow keys. */
     setPaneWidth: (pane: ResizablePane, width: number) => setPaneWidth(ctx, pane, width),
-    /** The width a first visit has: the sidebar's default, Main on the body's own width. A double-click or Enter asks for it. */
+    /** The width a first visit has: the sidebar's default, the right area on the body's own. A double-click or Enter asks for it. */
     resetPaneWidth: (pane: ResizablePane) => resetPaneWidth(ctx, pane),
   };
 }

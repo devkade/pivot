@@ -1,9 +1,9 @@
 // What a person chose is kept in storage under these keys, and read back for the next visit's first state.
 
 import { readLeftLayout } from "../left-layout.ts";
-import { parseRoute } from "../route.ts";
-import { type SavedChoices, sameView, viewKey } from "../store.ts";
-import type { Tab, View } from "../types.ts";
+import { parseTabLayout, TAB_LAYOUT_KEY } from "../tab-layout.ts";
+import { type SavedChoices, viewKey } from "../store.ts";
+import type { View } from "../types.ts";
 
 export const THEME_KEY = "pivot.theme";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
@@ -27,39 +27,43 @@ function readWidth(storage: Pick<Storage, "getItem">, key: string): number | und
   return Number.isFinite(width) ? width : undefined;
 }
 
-// The tabs as the routes that name them; anything stored that names no view is dropped.
-function readTabs(raw: string | null): readonly Tab[] {
-  try {
-    const routes: unknown = JSON.parse(raw ?? "[]");
-    // Legacy route strings and pin records coexist; an invalid entry never discards its neighbours.
-    const tabs: Tab[] = [];
-    for (const entry of Array.isArray(routes) ? routes : []) {
-      const route: unknown = typeof entry === "string" ? entry : entry?.route;
-      const view = typeof route === "string" ? parseRoute(route) : undefined;
-      if (view === undefined || tabs.some((tab) => sameView(tab, view))) continue;
-      tabs.push(typeof entry === "object" && entry?.pinned === true ? { ...view, pinned: true } : view);
-    }
-    return [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)];
-  } catch {
-    return [];
-  }
+/**
+ * The two tab areas as they were left. A stored layout is read as it stands; older keys (`pivot.tabs` and Main's
+ * sidebar) are migrated once by `parseTabLayout`, and never deleted or written again by this page.
+ */
+function readLayout(storage: Pick<Storage, "getItem">, location?: SavedLocation): ReturnType<typeof parseTabLayout> {
+  const stored = {
+    [TAB_LAYOUT_KEY]: storage.getItem(TAB_LAYOUT_KEY),
+    [TABS_KEY]: storage.getItem(TABS_KEY),
+    [RIGHT_VIEW_KEY]: storage.getItem(RIGHT_VIEW_KEY),
+    [MAIN_HIDDEN_KEY]: storage.getItem(MAIN_HIDDEN_KEY),
+    [MAIN_WIDTH_KEY]: storage.getItem(MAIN_WIDTH_KEY),
+  };
+  return parseTabLayout(stored, location ?? {});
+}
+
+/** The page's own place, as the layout reader needs it: the URL's fragment and whether it was emptied on purpose. */
+export interface SavedLocation {
+  readonly hash?: string;
+  readonly emptyWorkspace?: boolean;
 }
 
 /** What an earlier visit chose, read from `storage` (a `localStorage`), for `initialState`. */
-export function savedChoices(storage: Pick<Storage, "getItem">): SavedChoices {
+export function savedChoices(storage: Pick<Storage, "getItem">, location?: SavedLocation): SavedChoices {
   const theme = storage.getItem(THEME_KEY);
+  const parsed = readLayout(storage, location);
   return {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
     handledOpen: storage.getItem(HANDLED_OPEN_KEY) === "1",
     inboxGroupsCollapsed: storage.getItem(INBOX_GROUPS_COLLAPSED_KEY) === "1",
-    tabs: readTabs(storage.getItem(TABS_KEY)),
-    mainHidden: storage.getItem(MAIN_HIDDEN_KEY) === "1",
+    layout: parsed.layout,
+    layoutWritable: parsed.writable,
+    layoutRecovery: parsed.recovery,
+    layoutWarnings: parsed.warnings,
     leftLayout: readLeftLayout(storage.getItem(LEFT_LAYOUT_KEY)),
     leftView: storage.getItem(LEFT_VIEW_KEY) === "tickets" ? "tickets" : "inbox",
-    rightView: storage.getItem(RIGHT_VIEW_KEY) === "jobs" ? "jobs" : "main",
     sidebarHidden: storage.getItem(SIDEBAR_HIDDEN_KEY) === "1",
     sidebarWidth: readWidth(storage, SIDEBAR_WIDTH_KEY),
-    mainWidth: readWidth(storage, MAIN_WIDTH_KEY),
   };
 }

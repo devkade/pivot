@@ -12,7 +12,8 @@ import { Phone } from "./shells/phone.tsx";
 import { titleOf } from "./state/actions/index.ts";
 import { canConfirmReport } from "./state/actions/selectors.ts";
 import { pageTitle } from "./state/route.ts";
-import { sameView, type State, viewOfKey } from "./state/store.ts";
+import { areaView } from "./state/tab-areas.ts";
+import { type State, viewOfKey } from "./state/store.ts";
 import { applyTheme, darkMediaQuery } from "./state/theme.ts";
 
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
@@ -45,12 +46,14 @@ function handleKey(event: KeyboardEvent, console: Console) {
       : undefined
     : state.view;
   const report = canConfirmReport(state, candidate) ? candidate : undefined;
+  // The tab a close, a pin or the palette acts on: the one the focused area shows.
+  const tabbed = areaView(state.layout, state.layout.focusedArea);
   const id = pageShortcut(event, {
     overlay,
     editable: target?.closest(editableSelector) != null,
     composer: target?.matches(".composer textarea") ?? false,
     dedicated: target?.closest('[role="menu"], [role="listbox"], [role="separator"]') != null,
-    hasTab: state.tabs.some((tab) => sameView(tab, state.view)),
+    hasTab: tabbed !== undefined,
     hasReport: report !== undefined,
   });
   if (!id) return;
@@ -77,10 +80,10 @@ function handleKey(event: KeyboardEvent, console: Console) {
   }
   event.preventDefault();
   if (id === "handle-report" && report !== undefined) actions.confirmReport(report);
-  else if (id === "close-tab") actions.closeTab(state.view);
+  else if (id === "close-tab" && tabbed !== undefined) actions.closeTab(tabbed);
   else if (id === "fold-inbox") actions.toggleInboxList();
   else if (id === "palette") actions.setPaletteOpen(true);
-  else if (id === "fold-main") actions.setMainHidden(!state.mainHidden);
+  else if (id === "focus-main") actions.focusMain();
   else if (id === "settings") actions.setSettingsOpen(true);
 }
 

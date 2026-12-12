@@ -1,18 +1,20 @@
 // The phone frame (v29p): the centre alone, its tab bar holding the two drawer buttons at either end, then the location
-// bar and the open document. The left drawer is the desktop's left sidebar (Inbox and Tickets), the right drawer is
-// Main; either lies over the centre under the tab bar, with a scrim that closes it.
+// bar and the open document. The left drawer is the desktop's left sidebar (Inbox and Tickets), the right drawer is the
+// desktop's right tab area, tabs and all; either lies over the centre under the tab bar, with a scrim that closes it.
 
 import { useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
-import { Center } from "../parts/center.tsx";
+import { ViewBody } from "../parts/center.tsx";
 import { ViewTitle } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { RightSide } from "../parts/right-side.tsx";
+import { areaView, layoutView } from "../state/tab-areas.ts";
 import type { Drawer } from "../state/store.ts";
-import { BODY_PANEL_ID, shownTab, TabBar, tabId } from "./desktop-tabs.tsx";
+import { shownIn } from "../state/store.ts";
+import { BODY_PANEL_ID, TabBar, tabId } from "../parts/tab-bar.tsx";
 
 const LEFT_ID = "phone-left";
 const RIGHT_ID = "phone-right";
@@ -48,8 +50,8 @@ function DrawerButton({ side, open, onClick }: { readonly side: "left" | "right"
     <button
       type="button"
       className={cx(RAIL_BUTTON, "relative self-center aria-expanded:bg-block aria-expanded:text-ink", left ? "drawer-left-toggle" : "drawer-right-toggle")}
-      aria-label={left ? "Inbox 열기" : "Main 열기"}
-      title={left ? "Inbox와 Ticket" : "Main"}
+      aria-label={left ? "Inbox 열기" : "오른쪽 탭 열기"}
+      title={left ? "Inbox와 Ticket" : "오른쪽 탭"}
       aria-controls={left ? LEFT_ID : RIGHT_ID}
       aria-expanded={open}
       onClick={onClick}
@@ -64,12 +66,12 @@ export function Phone() {
   const { actions, store, state } = useStore("frame", "view", "tabs");
   const frame = useVisualViewport();
   const drawer = state.drawer;
-  const view = shownTab(state.tabs, state.view);
+  const centre = shownIn(state, "center");
   const toggle = (side: Exclude<Drawer, undefined>) => actions.setDrawer(store.state.drawer === side ? undefined : side);
 
   // The shell tells the store whether Main is in sight: an answer that arrives while the right drawer is shut — or while
-  // it shows the job list — counts on Main's buttons until it is opened on Main.
-  const mainShown = drawer === "right" && state.rightView === "main";
+  // it shows another tab — counts on Main's buttons until the drawer is opened on Main.
+  const mainShown = drawer === "right" && areaView(state.layout, "right")?.kind === "main";
   useLayoutEffect(() => {
     actions.setMainShown(mainShown);
   }, [mainShown, actions]);
@@ -84,8 +86,11 @@ export function Phone() {
     if (drawer === undefined && before !== undefined && lost) frame.current?.querySelector<HTMLElement>(before === "left" ? ".drawer-left-toggle" : ".drawer-right-toggle")?.focus();
   }, [drawer, frame]);
 
-  // The job list, from the left drawer's foot or the palette, is the right drawer's second tab.
-  useStoreEvent("jobs", () => actions.setDrawer("right"));
+  // Main, from Alt+M or the palette, is the right drawer: it opens on it rather than leaving it shut behind the centre.
+  useStoreEvent("view", (detail) => {
+    if (detail !== "main") return;
+    if (areaView(store.state.layout, "right")?.kind === "main") actions.setDrawer("right");
+  });
   // The palette's Inbox ends in the left drawer, on the Inbox.
   useStoreEvent("inbox", () => actions.setDrawer("left"));
   // `]` and the palette's row: the drawer on the Inbox closes, anything else opens it there.
@@ -98,18 +103,20 @@ export function Phone() {
     actions.setInboxListShown(inboxListShown);
   }, [inboxListShown, actions]);
 
+  // The right drawer shows the right area, which folds itself away when its last tab goes: the drawer closes with it.
+  useLayoutEffect(() => {
+    if (drawer === "right" && layoutView(state.layout) !== undefined && areaView(state.layout, "right") === undefined) actions.setDrawer(undefined);
+  }, [drawer, state.layout, actions]);
+
   return (
     <div ref={frame} className="frame phone fixed inset-x-0 top-0 flex h-full flex-col bg-paper" data-drawer={drawer}>
       {/* The page's one heading names the open view; the tab bar shows the same title as its selected tab. */}
       <h1 className="phone-heading sr-only"><ViewTitle /></h1>
-      <TabBar
-        start={<DrawerButton side="left" open={drawer === "left"} onClick={() => toggle("left")} />}
-        end={<DrawerButton side="right" open={drawer === "right"} onClick={() => toggle("right")} />}
-      />
+      <TabBar area="center" chip start={<DrawerButton side="left" open={drawer === "left"} onClick={() => toggle("left")} />} end={<DrawerButton side="right" open={drawer === "right"} onClick={() => toggle("right")} />} />
       <section className="phone-item body flex min-h-0 flex-1 flex-col" aria-label="열린 대화" inert={drawer !== undefined}>
-        <LocationBar view={view} />
-        <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
-          <Center view={view} />
+        <LocationBar view={centre} />
+        <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={centre === undefined ? undefined : tabId("center", centre)}>
+          <ViewBody view={centre} area="center" />
         </div>
       </section>
       {drawer === undefined ? null : (
@@ -118,7 +125,7 @@ export function Phone() {
       <aside id={LEFT_ID} className={cx("sidebar lside drawer-left left-0", DRAWER)} aria-label="Inbox와 Ticket" hidden={drawer !== "left"}>
         <LeftSide heading="p" />
       </aside>
-      <aside id={RIGHT_ID} className={cx("mainbar rside drawer-right right-0", DRAWER)} aria-label="Main" hidden={drawer !== "right"}>
+      <aside id={RIGHT_ID} className={cx("mainbar rside drawer-right right-0", DRAWER)} aria-label="오른쪽 탭" hidden={drawer !== "right"}>
         <RightSide />
       </aside>
     </div>
