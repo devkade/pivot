@@ -15,6 +15,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- Console: the Models panel's Main thinking-level picker sends only the level, so a tab still drawing an older model can no
+  longer write that model back over one saved from another tab (`models-panel.test.ts`, #506).
 - A retry that names another Executor while a retry on the first one is still running is refused instead of answering
   `retried` with that Assignment's number, so a caller can no longer believe it switched Executors when nothing moved;
   repeating the same call stays idempotent (`executor-per-ticket.test.ts`, #510).
