@@ -260,23 +260,25 @@ describe("discord messenger catch-up", () => {
       assert.ok(catchUpHealth(extension).detail?.includes(`not seeded: ${CHANNEL_ID}`), catchUpHealth(extension).detail);
       assert.equal(pending.length, 1);
 
-      // A live message waits for the baseline: taken now, the newest-message baseline written after it would skip it.
-      const held = await transport.post(CHANNEL_ID, { content: "while the baseline is missing" });
-      assert.deepEqual(seen, ["b0"]);
+      // A live message while the baseline is missing becomes that baseline: it is taken now, and the history from
+      // before it stays out.
+      const adopted = await transport.post(CHANNEL_ID, { content: "while the baseline is missing" });
+      assert.deepEqual(seen, ["b0", "while the baseline is missing"]);
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), adopted.id);
+      assert.equal(catchUpHealth(extension).status, "ok");
 
+      // The retry still fires, finds the baseline recorded, and writes nothing over it.
       pending.shift()!();
       await extension.whenIdle();
-      // The retried baseline lands at the newest message: the history from before Pivot watched stays out, and the
-      // message that waited is part of that history.
-      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), held.id);
-      assert.deepEqual(seen, ["b0"]);
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), adopted.id);
+      assert.deepEqual(seen, ["b0", "while the baseline is missing"]);
       assert.equal(catchUpHealth(extension).status, "ok");
       assert.equal(catchUpHealth(extension).detail, "caught up");
       assert.equal(pending.length, 0);
 
       // With a baseline in hand the channel takes its live messages like any other.
       await transport.post(CHANNEL_ID, { content: "after the baseline" });
-      assert.deepEqual(seen, ["b0", "after the baseline"]);
+      assert.deepEqual(seen, ["b0", "while the baseline is missing", "after the baseline"]);
     } finally {
       await handle.stop();
     }
@@ -302,6 +304,7 @@ describe("discord messenger catch-up", () => {
     }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
     try {
       assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
+      assert.equal(pending.length, 1);
       pending.shift()!();
       await extension.whenIdle();
       assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), old.id);
@@ -371,6 +374,36 @@ describe("discord messenger catch-up", () => {
       assert.deepEqual(pending, []);
     } finally {
       await handle.stop();
+    }
+  });
+
+  // A cursor that exists is a baseline, whoever wrote it: a channel left waiting by a seed whose write landed anyway
+  // must not keep waiting, or it would stay out of catch-up.
+  it("pin: a stored cursor clears a channel left waiting for its baseline", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    failNextNewestRead(transport, CHANNEL_ID);
+    const extension = createDiscordMessenger(config, transport);
+    const first = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    assert.equal(catchUpHealth(extension).status, "degraded");
+    await first.stop();
+
+    // The write landed although the call reported an error, and the retry the first start scheduled runs against a
+    // stopped receiver.
+    await cursors.seed(SOURCE, discordThreadKey(CHANNEL_ID), "0");
+    for (const retry of pending.splice(0)) retry();
+
+    const seen: string[] = [];
+    const second = (await extension.start(async (trigger) => void seen.push(trigger.text), { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    try {
+      assert.equal(catchUpHealth(extension).status, "ok");
+      await transport.post(CHANNEL_ID, { content: "m1" });
+      assert.deepEqual(seen, ["m1"]);
+    } finally {
+      await second.stop();
     }
   });
 
