@@ -26,7 +26,9 @@ const BEFORE = {
   // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
   // reports (one table, no code), and the line saying the person reads the Executor's Report in their own language.
   // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
-  promptSha256: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
+  // Then the self-check's last line moved a passing test, lint, typecheck or CI run into the Report's one `checks:`
+  // line, so it is a precondition rather than verification.
+  promptSha256: "e359f57fbbe6a4ab17f5d87763b621e3e8749e1ddf1cf1ef44dcb86be8c2becb",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;
