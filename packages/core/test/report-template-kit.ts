@@ -2,7 +2,7 @@
 // body in the order its template asks for: prose, the picture that carries the claim, and the verification.
 export const reportTemplateExamples = {
   code: {
-    text: "Example: added export validation so empty archives fail early. Unit checks pass. [PR #42](https://example.org/pull/42) is open; merge approval remains.",
+    text: "Example: added export validation so empty archives fail early. The real run refuses an empty archive. checks: pass, CI green. [PR #42](https://example.org/pull/42) is open; merge approval remains.",
     body: [
       { kind: "markdown", text: "Scope: archive exports only. Validate at the boundary; the writer receives plain values." },
       {
@@ -22,9 +22,9 @@ export const reportTemplateExamples = {
       },
       { kind: "markdown", text: "The request is checked before anything reaches the writer, so an empty archive stops at the boundary." },
       { kind: "changed", lines: ["+ Validate exports to prevent empty archives"], files: ["src/export.ts", "test/export.test.ts"] },
-      { kind: "commands", items: [{ command: "pnpm test export", output: ["Example result: 8 passed"] }] },
+      { kind: "commands", items: [{ command: "pivot export archive.zip", output: ["Example result: refused, archive has no entries"] }] },
     ],
-    evidence: "Synthetic command output for layout review. Live export not tested.",
+    evidence: "Synthetic run output for layout review; the refusal is this fixture's, not a live export.",
   },
   research: {
     text: "For this illustrative comparison, prefer the queue for burst handling. Durability is unverified; benchmark before adoption.",
@@ -61,10 +61,10 @@ export const reportTemplateExamples = {
       },
       { kind: "markdown", text: "One step forward, one step back: the review screen is where a person changes the selection before anything is written." },
       { kind: "changed", lines: ["+ Add selection and confirmation screens"], files: ["prototype/export.tsx"] },
-      { kind: "commands", items: [{ command: "pnpm build", output: ["Example result: build passed"] }] },
+      { kind: "commands", items: [{ command: "pnpm playwright test --headed export", output: ["Example result: select, review, confirm, archive downloaded"] }] },
       { kind: "markdown", text: "Synthetic records; download service not built. No browser interaction claim is made by this fixture." },
     ],
-    evidence: "Synthetic build result for layout review. Entry link is illustrative, not a deployed prototype.",
+    evidence: "Synthetic interaction result for layout review. Entry link is illustrative, not a deployed prototype.",
   },
   plan: {
     text: "Example: recommend two PRs: define validation first, then connect export. This is a proposal only; implementation and approval remain.",
