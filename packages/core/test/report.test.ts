@@ -68,6 +68,29 @@ test("question views link to their answer Report, updating when a later Intervie
   });
 });
 
+test("a diagram the page could not draw is refused at the Report, with its line and its fix", { timeout: 30_000 }, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const trigger = await pivot.messenger.emit({ text: "diagram", addressed: false });
+    const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "diagram" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const source = 'flowchart LR\n  hot -->|watch (new, optional)| observe["observe.ts"]';
+    await assert.rejects(
+      pivot.core.report({ ticketId, state: "progress", text: "with a diagram", picture: { type: "pele", source } }),
+      /picture does not parse \(line 2\)[\s\S]*quote an edge label/,
+    );
+    await assert.rejects(
+      pivot.core.report({ ticketId, state: "progress", text: "prose\n\n```mermaid\nflowchart LR\n  a -->|x (y)| b\n```" }),
+      /a mermaid fence does not parse \(line 2\)[\s\S]*quote an edge label/,
+    );
+    assert.deepEqual(
+      await pivot.core.report({ ticketId, state: "progress", text: "with a diagram", picture: { type: "pele", source: source.replace("|watch (new, optional)|", '|"watch (new, optional)"|') } }),
+      { result: "accepted", stage: "open" },
+      "the same drawing with the label quoted is accepted",
+    );
+  });
+});
+
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();

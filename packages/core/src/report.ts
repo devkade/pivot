@@ -1,10 +1,11 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportState } from "@pivot/extension-api";
+import type { Report, ReportBlock, ReportParts, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { diagramFenceProblem } from "./diagram-source.ts";
 import { answerHow } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
@@ -35,6 +36,15 @@ const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "co
 
 type ReportInput = Report;
 
+/** Every Markdown surface of a Report that the page draws: its summary, its evidence, the parts' prose and its prose blocks. */
+function reportProse(text: string, evidence: string | undefined, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
+  const prose = [text, ...(evidence === undefined ? [] : [evidence])];
+  if (parts?.how !== undefined) prose.push(parts.how);
+  if (parts?.differences !== undefined) prose.push(parts.differences);
+  for (const block of body ?? []) if (block.kind === "markdown") prose.push(block.text);
+  return prose;
+}
+
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
     typeof input?.ticketId !== "string" ||
@@ -54,6 +64,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const body = input.body === undefined ? undefined : checkReportBody(input.body);
   if (body !== undefined && (parts !== undefined || normalized !== undefined)) {
     throw new CoreError("invalid_input", "report: send body or parts, never both; a Report's body is the blocks in the order it is read");
+  }
+  // The page draws a closed `mermaid` fence in a Report's prose as a diagram too, so a fence nothing could draw is
+  // refused for the same reason a picture's source is: the reader would otherwise get the same note and the same text.
+  for (const prose of reportProse(input.text, input.evidence, parts, body)) {
+    const problem = diagramFenceProblem(prose);
+    if (problem !== undefined) throw new CoreError("invalid_input", `report: ${problem}`);
   }
   // Trimmed text and a resolved choice/text kind: the attention reducer and the surface both read this value, never the
   // model's raw input.
