@@ -10,6 +10,19 @@ import type { PivotStatus } from "@pivot/core";
 const get = (path: string, query = ""): ReturnType<typeof parseRequest> => parseRequest({ method: "GET", path, query: new URLSearchParams(query) });
 const post = (path: string, body: unknown): ReturnType<typeof parseRequest> => parseRequest({ method: "POST", path, query: new URLSearchParams(), body });
 
+test("say accepts image-only messages and bounds image fields before preparing", () => {
+  const image = { data: "YWJj", mimeType: "image/png" };
+  assert.deepEqual(post("/api/say", { images: [image], clientMessageId: "image-only" }), {
+    ok: true,
+    request: { kind: "say", text: "", images: [image], clientMessageId: "image-only" },
+  });
+  for (const images of [[], [image, image, image, image, image], [{}], [{ data: 1 }], "image"]) {
+    assert.equal(post("/api/say", { images, clientMessageId: "bad" }).ok, false);
+  }
+  assert.equal(post("/api/say", { text: "x", images: [{}], clientMessageId: "bad" }).ok, false);
+  assert.equal(post("/api/say", { text: "", clientMessageId: "empty" }).ok, false);
+});
+
 test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(get("/api/health"), { ok: true, request: { kind: "health" } });
   assert.deepEqual(get("/api/update"), { ok: true, request: { kind: "update" } }, "the checkout's stand against its origin is a read");
