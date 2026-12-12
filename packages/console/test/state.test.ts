@@ -1262,6 +1262,26 @@ test("the layout and the frame's choices are read back on the next visit; junk i
   assert.deepEqual([state.sidebarHidden, state.leftView, state.layout.focusedArea], [true, "tickets", "right"]);
 });
 
+test("one key keeps both areas: the older keys are read once and never written again", () => {
+  const { actions, stored } = harness();
+  actions.open(ticket("T1"));
+  actions.moveTabToOtherArea(ticket("T1"));
+  actions.setRightCollapsed(true);
+  for (const legacy of ["pivot.tabs", "pivot.main.hidden", "pivot.right.view", "pivot.main.width"]) assert.equal(stored.has(legacy), false, `${legacy} is not written by this page`);
+  const saved = JSON.parse(stored.get("pivot.tab-layout") ?? "{}");
+  assert.deepEqual([saved.version, saved.areas.center.tabs, saved.areas.right.tabs, saved.rightCollapsed], [1, ["#/main"], ["#/ticket/T1"], true]);
+});
+
+test("opening a tab that is already open shows it where it is, whatever area the caller named", () => {
+  const { actions, store } = harness();
+  actions.open(ticket("T1"), "right");
+  actions.open(MAIN, "center");
+  assert.deepEqual([store.state.layout.focusedArea, store.state.view], ["center", MAIN], "Main's own tab, in the centre");
+  actions.open(ticket("T1"), "center");
+  assert.deepEqual([store.state.layout.focusedArea, store.state.view], ["right", ticket("T1")], "the copy the right area holds, not a second one");
+  assert.deepEqual(tabsOf(store.state, "center"), [MAIN]);
+});
+
 test("a legacy layout migrates once: Main lands in the centre unpinned, jobs keeps its rail, and the old width follows", () => {
   const storage = (stored: Record<string, string>) => ({ getItem: (key: string) => stored[key] ?? null });
   const legacy = initialState(savedChoices(storage({ "pivot.tabs": JSON.stringify(["#/ticket/T1", { route: "#/all", pinned: true }]), "pivot.main.hidden": "1", "pivot.main.width": "480" })));

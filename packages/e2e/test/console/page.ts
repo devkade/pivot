@@ -516,14 +516,32 @@ const DRAW_TIMEOUT_MS = 10_000;
  * A fresh page (its own storage) at `viewport`, opened on `url`, with the shell drawn. A script error fails it. `media`
  * sets the appearance and the motion preference the page reads from the system.
  */
+export interface ConsoleOptions {
+  readonly colorScheme?: "light" | "dark";
+  readonly reducedMotion?: "reduce" | "no-preference";
+  /**
+   * What the browser already had stored when the page first loads (a saved tab layout, a width). It is written once,
+   * before the page's own scripts run, and never again after a reload, so a test can start from an earlier visit.
+   */
+  readonly storage?: Readonly<Record<string, string>>;
+}
+
 export async function openConsole(
   browser: Browser,
   url: string,
   viewport: Viewport,
-  media: { colorScheme?: "light" | "dark"; reducedMotion?: "reduce" | "no-preference" } = {},
+  options: ConsoleOptions = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
+  const { storage, ...media } = options;
   const context = await browser.newContext({ viewport, ...media });
   context.setDefaultTimeout(DRAW_TIMEOUT_MS);
+  if (storage !== undefined) {
+    await context.addInitScript((entries: Record<string, string>) => {
+      if (sessionStorage.getItem("pivot-test-seeded") === "1") return;
+      sessionStorage.setItem("pivot-test-seeded", "1");
+      for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+    }, { ...storage });
+  }
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -533,7 +551,9 @@ export async function openConsole(
   });
   await page.goto(url);
   try {
-    await page.waitForSelector("#app[data-shell] .conv-rows", { state: "attached" });
+    // The shell's tab bar is the one thing every state draws: a page can open on a new tab, or on a window whose
+    // centre holds nothing, and still be ready.
+    await page.waitForSelector("#app[data-shell] .tabbar", { state: "attached" });
   } catch (error) {
     await context.close();
     throw new Error(`the page did not draw a shell${errors.length > 0 ? `: ${errors.join("; ")}` : ""}`, { cause: error });
@@ -544,3 +564,24 @@ export async function openConsole(
   }
   return { context, page };
 }
+
+/**
+ * Moves an open tab into the other area through the tab's own menu, which is the keyboard path a person has: the tray of
+ * commands (pin, place, the other area, close) that replaced the one fixed right sidebar.
+ */
+export async function moveTabToArea(page: Page, key: string, area: "center" | "right"): Promise<void> {
+  const tab = page.locator(`.tab:has(> .tab-label[data-view="${key}"])`);
+  await tab.locator("summary.tab-more").click();
+  await tab.locator('[role="menuitem"]', { hasText: area === "right" ? "오른쪽으로 이동" : "가운데로 이동" }).click();
+  await tab.locator("summary.tab-more").evaluate((node) => (node.parentElement as HTMLDetailsElement).removeAttribute("open"));
+}
+
+/** A saved layout that keeps Main in the right area, as a visit that moved it there leaves it. */
+export const MAIN_IN_RIGHT: Readonly<Record<string, string>> = {
+  "pivot.tab-layout": JSON.stringify({
+    version: 1,
+    areas: { center: { tabs: [], activeKey: undefined }, right: { tabs: ["#/main"], activeKey: "main" } },
+    focusedArea: "center",
+    rightCollapsed: false,
+  }),
+};
