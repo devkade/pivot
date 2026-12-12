@@ -97,3 +97,46 @@ for (const enabled of [true, false]) test(`say image intake prepares before Main
     }
   } finally { await host.close(); await rm(dir, { recursive: true, force: true }); }
 });
+
+// #530: a retry carries the same id as the accepted message, so the recorded disposition answers it. Only a new id has
+// to survive the settings in effect now.
+test("an image message retried after its settings narrowed is still a duplicate, and a new id is still refused", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-image-retry-"));
+  const main = scripted(() => say("ok"));
+  const processor = await createNodePhotonImages();
+  const storage = new IntakeStorage();
+  let liveLimits = DEFAULT_IMAGE_LIMITS;
+  const host = await startPivotHost({
+    ...fauxModels(main),
+    openStorage: async () => storage,
+    extensions: [], messengers: [],
+    builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
+    server: {
+      identity: { instance: "test", home: "~", defaultHome: true }, door: { kind: "loopback", port: 0 },
+      images: processor,
+      imageLimits: () => liveLimits,
+    },
+  });
+  try {
+    const port = host.serverPort!;
+    const headers = loopback({ port }, { "content-type": "application/json", origin: `http://127.0.0.1:${port}` });
+    const post = (path: string, body: unknown) => send(port, path, { method: "POST", headers, body: JSON.stringify(body) });
+    const triggers = async () => (await host.current()!.core.entries({ conversation: "main", limit: 50 })).items.filter((entry) => entry.kind === "trigger").length;
+    const accepted = await post("/api/say", { text: "two hundred pixels", images: [{ data: TINY }], clientMessageId: "retried-as-accepted" });
+    assert.equal(accepted.status, 200, accepted.text);
+    await main.whenCalls(1);
+    const stored = storage.attachments;
+    const before = await triggers();
+    // The stored message does not change with the limits, so nothing about it is prepared again.
+    liveLimits = { ...DEFAULT_IMAGE_LIMITS, maxWidth: 199 };
+    const retry = await post("/api/say", { text: "two hundred pixels", images: [{ data: TINY }], clientMessageId: "retried-as-accepted" });
+    assert.equal(retry.status, 200, retry.text);
+    assert.equal((retry.json() as { result: string }).result, "duplicate");
+    assert.equal(await triggers(), before, "the retry stores no second message");
+    assert.equal(storage.attachments, stored, "the retry stores no second attachment");
+    const fresh = await post("/api/say", { text: "two hundred pixels", images: [{ data: TINY }], clientMessageId: "new-under-narrowed" });
+    assert.equal(fresh.status, 400, "a new message is held to the limits in effect now");
+    assert.equal((fresh.json() as { error: string }).error, "invalid_input");
+    assert.equal(main.calls.length, 1, "neither the retry nor the refusal starts a Main turn");
+  } finally { await host.close(); await rm(dir, { recursive: true, force: true }); }
+});
