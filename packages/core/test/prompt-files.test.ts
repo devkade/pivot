@@ -79,10 +79,12 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  // 26: the done-when paragraph says when to set `doneWhen` (only when the person's own words name a check, never an
-  // invented command) and what the core does with it. Appended after the workspace paragraph, so every earlier line is
-  // byte for byte; the description grows 2,455 → 3,032 bytes and all 532 words are now measured here, not in a report.
-  create_ticket: "b91ef9bca871cd28a5e611369b59cee6a2fc35f0f4b54c9705042394a6d1d9ae",
+  // 26: one appended line says when to set `doneWhen` (only when the person's own words name a check, never an invented
+  // command) and that it must pass before a ready report counts; the rest of its behaviour is in the parameter's own
+  // description, so Main's prompt grows by one line. Every earlier line is byte for byte; the description measures
+  // 2,455 → 2,625 bytes and 430 → 458 words. A first draft of this paragraph was 577 bytes longer and moved
+  // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
+  create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
@@ -119,9 +121,10 @@ const TOOL_PINS: Record<string, string> = {
   // readPrompt's description measures 5,584 → 6,037 UTF-8 bytes and 885 → 958 whitespace-separated words.
   // 26: replace the on-demand tool's obsolete structure/Mermaid authoring guidance with Pele source pictures.
   // Description: 6,037 → 6,332 UTF-8 bytes, 958 → 998 words. The core prompt texts above remain unchanged.
-  // 27: append what a ticket's done-when check does to a ready report (a refusal returns the command's output, five
-  // rounds, then the failure is attached). Appended, so every earlier prefix still holds.
-  report: "19f4bf94cb1276a76b03b1ae535218dac69ed4a224cbb08b841d10f3292dbad8",
+  // 27: append one line: a ticket's done-when check is run before a ready report is recorded, and a refusal returns the
+  // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
+  // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
+  report: "cf72d5953145fb6ae452480f5f47e7704c36930328edee8183927683dfdba983",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
