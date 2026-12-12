@@ -8,7 +8,7 @@ import { WorkingIndicator } from "./working.tsx";
 import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
-import { reportStateWord } from "../state/model.ts";
+import { reportKind, reportKindLabel, reportStateWord } from "../state/model.ts";
 import type { View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
@@ -57,7 +57,9 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>
     : report === undefined ? null
-    : <span className={TONE[report.state] ?? QUIET_CHIP}>{report.state === "ready" ? "작업자 완료 보고" : reportStateWord(report.state)}</span>;
+    // The document says whose report it is as well as how it ended (`작업자 완료 보고`); the word itself is built from the
+    // same place the chip and the Inbox row read, so the three cannot drift apart (#556, `reportKindLabel`).
+    : <span className={TONE[report.state] ?? QUIET_CHIP} data-report-kind={reportKind({ state: report.state })}>{report.state === "ready" ? `작업자 ${reportKindLabel(reportKind({ state: report.state }))}` : reportStateWord(report.state)}</span>;
   const gate = asking ? (
     <div className="report-gate gate-banner mt-1 flex items-start gap-3 rounded-sm bg-page py-2 pr-3 pl-4 text-sm [box-shadow:inset_0_0_0_1px_var(--soft),inset_3px_0_0_color-mix(in_oklch,var(--warn)_60%,transparent)]" role="note">
       <span className="mt-0.5 flex-none text-warn"><Icon name="warn" size={18} /></span>

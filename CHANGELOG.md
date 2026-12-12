@@ -35,6 +35,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   이동/오른쪽으로 이동, 닫기. The phone's right drawer is that same right area, its tabs and all, rather than Main alone
   (`state.test.ts`, `tab-areas.test.ts`, `tab-layout.test.ts`, `tab-bar.test.ts`, `widths.test.ts`, `desktop.e2e.test.ts`,
   `phone.e2e.test.ts`, `tab-pin.e2e.test.ts`, `resize.e2e.test.ts`, `inbox-handling.e2e.test.ts`).
+### Fixed
+
+- Console: one Report is named with one word wherever it is read. The Inbox's row for a Report used to say its state twice — once
+  as 완료/중간 보고 and once as the state's own English name (`Ready`) — while Main's card and the Report's document said 완료.
+  All three now take the word from the same place (`완료 보고` on the surfaces that name a Report, `완료` on its chip), and the
+  chip carries `data-report-kind` on each of them (`render.test.ts`, `report-kind.e2e.test.ts`).
 
 ### Added
 

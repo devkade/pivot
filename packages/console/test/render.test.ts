@@ -12,6 +12,7 @@ import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold, workedTurn } from "./kit.ts";
+import { reportKind, reportKindLabel, reportKindWord } from "../src/state/model.ts";
 import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
@@ -750,4 +751,17 @@ test("a result whose call another Ticket shows is still its own row", () => {
   const tools = run?.items?.filter((item) => item.kind === "tool") ?? [];
   assert.deepEqual(tools.map((item) => [item.key, item.status]), [["T1:1.1", "running"], ["T2:9", "done"]], "T1's call still waits for its own result, and T2's result is its own");
   assert.equal(tools[1]?.result?.text, "T2's own");
+});
+
+test("one Report's kind is one word: the chip says it, and a surface that names a Report builds from the same word", () => {
+  // One Report at a time: a Ticket's consecutive Reports fold into one group, which would give one chip for eight.
+  for (const state of ["progress", "ready", "failed", "blocked", "attention", "idle", "dropped", "faulted"] as const) {
+    const { root } = draw([entry({ id: "r1", kind: "report", text: `Report ${state}`, report: { state, text: `Report ${state}`, receivedAt: 1_000, seq: 1, ticketId: "t1" } })], { role: "main" });
+    const chip = only(root, "report-kind");
+    assert.equal(chip.getAttribute("data-report-kind"), state, `${state}: the badge carries the kind its colour is drawn from`);
+    assert.equal(chip.textContent, reportKindWord(state), `${state}: the chip says the kind's own word`);
+    assert.equal(reportKindLabel(state), `${reportKindWord(state)} 보고`, `${state}: and a surface that names a Report builds its words from the same one`);
+  }
+  assert.equal(reportKindLabel("question"), "질문", "a question is not a Report that ended: it is the question");
+  assert.equal(reportKindLabel(reportKind({ note: true })), "진행 보고", "and a stored note Report is the progress Report it always was, in the same words");
 });
