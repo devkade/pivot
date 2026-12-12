@@ -92,6 +92,37 @@ export function shortcutKeys(id: string, mac = isMac()): readonly string[] {
   return shortcutById(id).keys.map((key) => key === "mod" ? modKey(mac) : key === "alt" ? mac ? "⌥" : "Alt" : key);
 }
 export type Overlay = "picture" | "settings" | "workspace" | "palette" | "sheet" | "picker" | "drawer";
+/** What the page's overlays are, as far as which one is on top: the store's own fields, read structurally. */
+export interface OverlayState {
+  readonly pictureOpen: boolean;
+  readonly workspaceOpen: boolean;
+  readonly paletteOpen: boolean;
+  readonly sheetOpen: boolean;
+  readonly settingsOpen: boolean;
+  readonly openPicker?: unknown;
+  readonly drawer: "left" | "right" | undefined;
+}
+/**
+ * The one surface over the page, in the order a press closes them: the topmost dialog, else the phone's drawer (the
+ * desktop shows the same sidebars as columns, which no press closes).
+ */
+export function overlayOf(state: OverlayState, shell: "phone" | "desktop"): Overlay | undefined {
+  if (state.pictureOpen) return "picture";
+  if (state.workspaceOpen) return "workspace";
+  if (state.paletteOpen) return "palette";
+  if (state.sheetOpen) return "sheet";
+  if (state.settingsOpen) return "settings";
+  if (state.openPicker !== undefined) return "picker";
+  return state.drawer !== undefined && shell === "phone" ? "drawer" : undefined;
+}
+/**
+ * The surfaces that take a place in the page's history, so Back closes them and leaves the view behind them where it
+ * was: the phone's drawer and the sheet. A dialog a press dismisses anyway (`Escape`, the scrim) keeps no entry, since a
+ * Back spent on one would replace a Back through the views.
+ */
+export function takesBack(overlay: Overlay | undefined): boolean {
+  return overlay === "drawer" || overlay === "sheet";
+}
 export interface ShortcutContext {
   readonly overlay?: Overlay;
   readonly editable: boolean;

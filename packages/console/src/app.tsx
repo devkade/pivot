@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Console } from "./lib/console.tsx";
 import { useMedia, useStore } from "./lib/hooks.ts";
+import { place } from "./state/overlay-history.ts";
 import { CommandPalette } from "./parts/palette.tsx";
 import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
-import { editableSelector, pageShortcut, type Overlay } from "./state/shortcuts.ts";
+import { editableSelector, type Overlay, overlayOf, pageShortcut, takesBack } from "./state/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
@@ -18,25 +19,29 @@ import { applyTheme, darkMediaQuery } from "./state/theme.ts";
 // Read the viewport, not the user agent; swapping the frame leaves the store in place.
 const PHONE_QUERY = "(max-width: 720px)";
 
-function closeOverlay(event: KeyboardEvent, { store, actions }: Console) {
+/** Closes the one surface over the page that is open now, as Escape and Back both do. */
+function closeOverlay({ store, actions }: Console, overlay: Overlay): void {
   const { state } = store;
-  if (state.openPicker !== undefined) {
-    event.preventDefault();
+  if (overlay === "picture") actions.setPictureOpen(false);
+  else if (overlay === "workspace") actions.setWorkspaceOpen(false);
+  else if (overlay === "palette") actions.setPaletteOpen(false);
+  else if (overlay === "sheet") actions.setSheetOpen(false);
+  else if (overlay === "settings") actions.setSettingsOpen(false);
+  else if (overlay === "drawer") actions.setDrawer(undefined);
+  else if (state.openPicker !== undefined) {
+    // The popover is the composer's own, so the control that opened it takes focus back.
     const popover = document.querySelector<HTMLElement>("#app .agent-popover:not([hidden])");
     const toggle = popover && document.querySelector<HTMLElement>(`#app [aria-controls="${CSS.escape(popover.id)}"]`);
     actions.setPicker(state.view, undefined);
     toggle?.focus();
-  } else if (state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone") {
-    event.preventDefault();
-    actions.setDrawer(undefined);
   }
 }
 
-function handleKey(event: KeyboardEvent, console: Console) {
+function handleKey(event: KeyboardEvent, console: Console, shell: "phone" | "desktop") {
   const { store, actions } = console;
   const { state } = store;
   const target = event.target instanceof Element ? event.target : null;
-  const overlay: Overlay | undefined = state.pictureOpen ? "picture" : state.workspaceOpen ? "workspace" : state.paletteOpen ? "palette" : state.sheetOpen ? "sheet" : state.settingsOpen ? "settings" : state.openPicker !== undefined ? "picker" : state.drawer !== undefined && document.getElementById("app")?.dataset.shell === "phone" ? "drawer" : undefined;
+  const overlay = overlayOf(state, shell);
   const row = target?.closest<HTMLElement>("[data-inbox-report]");
   // Focus inside the Inbox owns the target, including questions and group controls that have no handle action.
   const candidate = target?.closest(".inbox-rows")
@@ -57,11 +62,7 @@ function handleKey(event: KeyboardEvent, console: Console) {
   // Only the topmost surface may receive this event. Local controls have already had first refusal.
   if (id === "escape") {
     event.preventDefault();
-    if (overlay === "workspace") actions.setWorkspaceOpen(false);
-    else if (overlay === "palette") actions.setPaletteOpen(false);
-    else if (overlay === "sheet") actions.setSheetOpen(false);
-    else if (overlay === "settings") actions.setSettingsOpen(false);
-    else closeOverlay(event, console);
+    if (overlay !== undefined) closeOverlay(console, overlay);
     return;
   }
   if (id === "sheet") {
@@ -98,7 +99,7 @@ function fallbackFocus(kind: "desktop" | "phone", state: State): HTMLElement | n
   return focusable(control) ? control : null;
 }
 
-function usePageEffects({ store, actions }: Console) {
+function usePageEffects({ store, actions }: Console, shell: "phone" | "desktop") {
   useLayoutEffect(() => {
     const writeTitle = () => {
       const { state } = store;
@@ -127,10 +128,42 @@ function usePageEffects({ store, actions }: Console) {
   // In the layout phase, not after paint: the shell is on screen the moment this commits, and a key pressed on the frame
   // that first draws it must already be answered (#463).
   useLayoutEffect(() => {
-    const onKey = (event: KeyboardEvent) => handleKey(event, { store, actions });
+    const onKey = (event: KeyboardEvent) => handleKey(event, { store, actions }, shell);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [store, actions]);
+  }, [store, actions, shell]);
+}
+
+/**
+ * An overlay that takes Back holds one entry in the page's history, so Back closes it and leaves the view behind it where
+ * it was (overlay-history.ts). The entry goes away when the page closes the overlay itself, so a drawer shut by its scrim
+ * still costs one press to leave the view, not two. Rendered for its effects only.
+ */
+function OverlayHistory({ shell }: { readonly shell: "phone" | "desktop" }) {
+  // Every topic `overlayOf` reads, so which surface is on top is answered by this component and not by App's re-renders.
+  const { actions, store, state } = useStore("frame", "sheet", "workspace", "palette", "settings", "picture", "picker", "visit");
+  const open = takesBack(overlayOf(state, shell));
+  useLayoutEffect(() => {
+    if (!open) {
+      place.close();
+      return;
+    }
+    place.open();
+    // The entry an overlay pushes is where the page's own run of visits ends: what lay ahead of the page is gone.
+    actions.setVisit(state.visit.at, state.visit.at);
+  }, [open, actions, state.visit.at]);
+  useLayoutEffect(() => {
+    const onPop = () => {
+      const person = place.popped();
+      const overlay = overlayOf(store.state, shell);
+      if (person && overlay !== undefined && takesBack(overlay)) closeOverlay({ store, actions }, overlay);
+      // What is still open over the page takes its place in the history back, so the next Back closes it and not the view.
+      if (takesBack(overlayOf(store.state, shell))) place.open();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [store, actions, shell]);
+  return null;
 }
 
 // A selection of Main is distinct from an unrelated redraw of the current view. Run after its composer has mounted
@@ -151,11 +184,12 @@ function useMainSelectionFocus(kind: "desktop" | "phone") {
 export function App() {
   const { store, actions, state } = useStore("status", "main-news", "palette", "workspace", "settings", "theme", "picture");
   const kind = useMedia(PHONE_QUERY) ? "phone" : "desktop";
-  usePageEffects({ store, actions });
+  usePageEffects({ store, actions }, kind);
   useMainSelectionFocus(kind);
 
   return (
     <>
+      <OverlayHistory shell={kind} />
       {/* biome-ignore lint/a11y/useValidAnchor: The skip link navigates within the page without overwriting the route fragment. */}
       <a
         className="skip-link fixed top-2 left-2 z-100 inline-flex min-h-(--target) min-w-(--target) items-center rounded-sm border border-line bg-paper px-3 text-sm text-ink no-underline [transform:translateY(-200%)] focus:transform-none"
@@ -194,7 +228,7 @@ export function App() {
         shell={kind}
         fallbackFocus={() => fallbackFocus(kind, store.state)}
       />
-      <ShortcutsSheet fallbackFocus={() => fallbackFocus(kind, store.state)} />
+      <ShortcutsSheet shell={kind} fallbackFocus={() => fallbackFocus(kind, store.state)} />
     </>
   );
 }
