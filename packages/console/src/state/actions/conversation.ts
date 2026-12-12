@@ -144,10 +144,16 @@ async function loadOlder(ctx: Context, view: View): Promise<void> {
   if (view.kind === "all" || view.kind === "report" || view.kind === "jobs" || view.kind === "new") return;
   const conversation = conversationIn(ctx.state, view);
   if (conversation.exhausted) return;
-  const before = conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : "";
-  const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before}`);
-  conversation.oldest = page.next;
-  if (page.next === undefined) conversation.exhausted = true;
+  const before = conversation.oldest;
+  const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
+  // Only the answer that still owns the range it left from moves the cursor. A reconnect that backs off more entries than
+  // it walks puts the cursor of that gap here meanwhile (follow.ts), and this page then lies below the gap: its cursor
+  // would skip the entries no read reached, and at the beginning it would call a gapped conversation whole and hide Load
+  // older for good. What the page did bring is history the page did not hold, so it is merged either way.
+  if (conversation.oldest === before && !conversation.exhausted) {
+    conversation.oldest = page.next;
+    if (page.next === undefined) conversation.exhausted = true;
+  }
   addEntries(ctx, view, page.items);
 }
 
