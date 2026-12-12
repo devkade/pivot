@@ -19,7 +19,7 @@ import { shortTitle } from "./ticket-names.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
-import { INTERIM_MAX } from "./progress.ts";
+import { PROGRESS_TEXT_MAX } from "./progress.ts";
 import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
@@ -411,7 +411,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "progress",
     description: readPrompt("tools/progress.md"),
     parameters: obj({
-      text: str({ maxLength: INTERIM_MAX, description: "One batch of meaningful findings, decisions, scope changes or milestones since the last interim report, and what they change. Not a liveness update." }),
+      text: str({ maxLength: PROGRESS_TEXT_MAX, description: "The findings, decisions, scope changes or milestones since your last progress report, and what they change. Not a step or liveness update." }),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -423,10 +423,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ticketId,
           text: args.text,
         });
-        if (result.result === "relayed") return text("interim report relayed to Main; keep working and collect meaningful changes for the next batch, never report just because time passed");
-        if (result.result === "repeat") return text("interim report not relayed: the same batch was already sent; keep working");
-        if (result.result === "capped") return text(`interim report not relayed: this period already sent ${result.cap} batches; questions and outcome reports remain available`);
-        return text("interim report not relayed: the ticket ended or its stop was decided");
+        if (result.result === "relayed") return text("progress report relayed to Main; keep working and collect meaningful changes for the next one, never report just because a step or time passed");
+        if (result.result === "repeat") return text("progress report not relayed: the same report was already sent; keep working");
+        if (result.result === "capped") return text(`progress report not relayed: this period already sent ${result.cap} of them; questions and outcome reports remain available`);
+        return text("progress report not relayed: the ticket ended or its stop was decided");
       } catch (error) {
         return failure(error);
       }

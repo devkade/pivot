@@ -133,8 +133,8 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     // One Report of every kind the console knows, each its own card: the palette is what a person scans Main by. The title
     // is the Ticket's own, so the line reads what a Report is, whose it is, and what it is called.
     const KINDS = [
-      { ticket: "K1", state: "progress", kind: "progress", word: "중간 보고", title: "릴리스 준비 점검" },
-      { ticket: "K2", state: "progress", note: true, kind: "progress", word: "중간 보고", title: "캐시 만료 조사" },
+      { ticket: "K1", state: "progress", kind: "progress", word: "진행", title: "릴리스 준비 점검" },
+      { ticket: "K2", state: "progress", note: true, kind: "progress", word: "진행", title: "캐시 만료 조사" },
       { ticket: "K3", state: "blocked", asks: true, kind: "question", word: "질문", title: "마이그레이션 승인" },
       { ticket: "K4", state: "ready", kind: "ready", word: "완료", title: "회귀 테스트 정리" },
       { ticket: "K5", state: "blocked", kind: "blocked", word: "승인 대기", title: "배포 순서 확정" },
@@ -211,7 +211,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
           const note = seen.locator('.conv[data-view="main"] .report-group[data-report-ticket="K2"]');
           await note.locator(".report-group-head").click();
           const inside = note.locator('.report-item [data-report-kind]');
-          assert.equal(await inside.textContent(), "중간 보고", "the stored note inside the card is an interim report");
+          assert.equal(await inside.textContent(), "진행", "the stored note inside the card is a progress report");
           assert.equal(await inside.evaluate((node) => getComputedStyle(node).color), of("progress"), "in the same colour the card used for it");
           await shot(seen, `main-report-kinds-${name}-${colorScheme}-open`);
           const overflow = await seen.evaluate(() => {

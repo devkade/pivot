@@ -54,9 +54,9 @@ const PRODUCT_RULES: readonly { readonly rule: string; readonly prompt: string; 
     anchor: "a test, lint or CI run appears only in the `checks:` line",
   },
   {
-    rule: "the Executor batches meaningful changes rather than reporting each step",
+    rule: "the Executor sends progress only as a meaningful report, never as a step update",
     prompt: "executor.md",
-    anchor: "Send a meaningful interim batch through progress only",
+    anchor: "A progress report is a meaningful report, not a step or stage update",
   },
 ];
 

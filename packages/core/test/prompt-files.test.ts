@@ -41,8 +41,9 @@ const PINNED = {
   // person replies to one of Main's own messages or a relayed report; those have no triggerId in any Thread. The bullet is
   // conditional, because no source sends an entry id yet, and it allows the neighbours the tool offers. Appended after the
   // last bullet, so every earlier line of main.md is left byte for byte (11395 characters).
-  // Replace heartbeat/news relay instructions in place: Main now measures 11,057 characters.
-  main: "544e1d0b4dc30b53ec9b9e7e2c3ddf19f8e8d060adf6dc7fb2f53b7270da364b",
+  // Replace heartbeat/news relay instructions in place, then name the merged kind progress again: Main measures 11,075
+  // characters.
+  main: "f32234f9534a479b3f7b3e3ef7a7bc0d4d8fb424e6104d1ed40e3e522b1f3e1e",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -54,8 +55,9 @@ const PINNED = {
   // in place of the earlier "commands run and their results", and puts "none was used" in `text` rather than `evidence`.
   // self-check.md grows from 1125 to 1347 characters (+222) and the composed prompt reaches 2,944 characters;
   // every earlier line of both files is left byte for byte.
-  // Replace start/step heartbeats and separate notes with meaningful batches: composed prompt is 3,081 characters.
-  executor: "076b8adc97766ae44e5a38b102e7d7406d14937a23949c6add5009c28c91b40a",
+  // Replace start/step heartbeats and separate notes with one meaningful progress report: composed prompt is 3,113
+  // characters.
+  executor: "bad04b3ab2a954cb9ba6b6eaca33f9e0b20b02d1fd69497f61cdb87b1f316a5b",
   selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -116,7 +118,7 @@ const TOOL_PINS: Record<string, string> = {
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
   // One 1,275-character interim tool description replaces the heartbeat/news split; never scheduled.
-  progress: "b72251750d40ecf1cbaaa443ecba36f1cc59d261c6f6fff97b8e9b85e7f3bd26",
+  progress: "e45acf66435f4b953847a4d5a0fbb829a2b9220270ec48cc487c30a67e363e02",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

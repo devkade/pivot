@@ -40,14 +40,14 @@ export function reportBody(text: unknown): string {
  * Ticket's status keeps its own words (`stateLabel`), which name how the work stands rather than how a Report ended. The
  * keys are the states this page knows, so the words and the kinds below are one list rather than two that must agree. */
 const REPORT_STATE_WORDS = {
-  progress: "중간 보고", ready: "완료", blocked: "승인 대기", attention: "확인 필요", idle: "대기", failed: "실패", dropped: "중단", faulted: "오류",
+  progress: "진행", ready: "완료", blocked: "승인 대기", attention: "확인 필요", idle: "대기", failed: "실패", dropped: "중단", faulted: "오류",
 } as const satisfies Record<string, string>;
 
 /** A Report's state in one word, in the language the rest of the console is written in; an unfamiliar state as itself. */
 export const reportStateWord = (state: string): string => (REPORT_STATE_WORDS as Readonly<Record<string, string>>)[state] ?? state;
 
 /**
- * A question takes priority over its Report's state. Stored note and progress Reports share one interim kind.
+ * A question takes priority over its Report's state. Stored note Reports are progress Reports, so both share one kind.
  * `report` is a Report whose state this page does not know, drawn as itself.
  */
 export type ReportKind = "question" | "report" | keyof typeof REPORT_STATE_WORDS;

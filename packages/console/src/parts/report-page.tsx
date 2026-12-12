@@ -51,7 +51,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   // Question links keep their answer document, but an interim Report's body belongs only in Main.
   const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
     ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages,
-      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "중간 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
+      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "진행 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
     : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>
