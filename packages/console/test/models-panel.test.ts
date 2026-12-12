@@ -95,3 +95,27 @@ test("97e305f5: both roles offer the models returned by the main agents route", 
     }
   }), { seed: 97, examples: [[[[0, 0]], undefined, 0]] });
 });
+
+test("a level-only change from a stale row sends the level alone, so the saved model stands (506)", async () => {
+  // Main's row as a tab that has not refreshed draws it: model A, while the file already holds B, saved elsewhere.
+  const sent: { role: string; change: unknown }[] = [];
+  const box = draw(createElement(models.ModelsView, {
+    roles: ROLES,
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })),
+    note: "",
+    error: "",
+    busy: false,
+    send: async (role: string, change: unknown) => {
+      sent.push({ role, change });
+    },
+  }));
+  const level = walk(box).find((node) => node.tagName === "select" && node.getAttribute("aria-label") === "Main 사고 수준");
+  assert.ok(level !== undefined, "Main's level picker is drawn");
+  const change = level.props.onChange as (event: { currentTarget: { value: string } }) => void;
+  change({ currentTarget: { value: "high" } });
+  change({ currentTarget: { value: "" } });
+  assert.deepEqual(sent, [
+    { role: "main", change: { thinkingLevel: "high" } },
+    { role: "main", change: { thinkingLevel: null } },
+  ], "no model travels with a level change: the host keeps the model the file holds");
+});
