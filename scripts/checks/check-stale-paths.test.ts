@@ -44,7 +44,7 @@ test("the files that are about the old layout are allowed: the migration, the te
     "packages/host/src/home-layout.ts",
     "packages/host/test/migrate.test.ts",
     ".agents/skills/verify-pivot/fixtures/prompts/bot/AGENTS.md",
-    "scripts/check-stale-paths.ts",
+    "scripts/checks/check-stale-paths.ts",
   ];
   const files = paths.map((path) => ({ path, text: "bot/pivot.sqlite, agent/work, SOUL.md, MAIN.md, EXECUTOR.md" }));
   assert.deepEqual(scan(files).offenders, []);
