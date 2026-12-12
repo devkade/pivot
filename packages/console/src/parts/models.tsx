@@ -27,7 +27,8 @@ interface Option {
 }
 
 interface ModelChange {
-  readonly model: ModelRef;
+  // Left out when only the level changes: the host keeps the model the file holds, so a stale row cannot write one back.
+  readonly model?: ModelRef;
   readonly thinkingLevel?: string | null;
 }
 
@@ -104,7 +105,10 @@ function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; reado
             aria-label="Main 사고 수준"
             disabled={busy}
             value={levels.value}
-            onChange={(event) => void send("main", { model: row.model, thinkingLevel: event.currentTarget.value || null })}
+            onChange={(event) => {
+              const level = event.currentTarget.value;
+              void send("main", { thinkingLevel: level === "" ? null : level });
+            }}
           >
             {levels.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
