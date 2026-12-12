@@ -249,6 +249,9 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       // children draw — so the place waits for a frame with room to scroll in, and gives up after two seconds.
       const room = scroller.clientHeight >= ROW_MIN_HEIGHT && scroller.scrollHeight > scroller.clientHeight;
       if (!room && waited < 120) {
+        // A column with nothing to scroll cannot take a place, but a Report the person asked to see still comes into
+        // view: a transcript shorter than its column never gets that room, so waiting for it dropped the focus for good.
+        focusReport(rows);
         waited += 1;
         frame = requestAnimationFrame(place);
         return;
