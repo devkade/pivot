@@ -272,6 +272,10 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
     return undefined;
   }
   if (spec === "fast-check" && relative(pkgDir, file).startsWith(`test${sep}`) && file.endsWith(".test.ts")) return undefined;
+  // Intake preparation is shared by Sources; Durable's Photon processor only shrinks, so this helper also enlarges
+  // tiny images. Keep the direct WASM dependency confined to that boundary and its regression test.
+  if (pkgDir.endsWith(join("packages", "extension-api")) && spec === "@silvia-odwyer/photon/photon_rs.js" &&
+    [join("src", "prepare-image.ts"), join("test", "prepare-image.test.ts")].includes(relative(pkgDir, file))) return undefined;
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";

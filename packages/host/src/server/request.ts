@@ -5,7 +5,7 @@ import type { ModelChoice } from "../config.ts";
 import { SCOPES, type Scope } from "../entries-panel.ts";
 import { ROLES, type Role } from "../models-panel.ts";
 import { compactionRoute, type CompactionRequest } from "./compaction-route.ts";
-import { BOUNDS, conversationOfString, optionalTextField, RequestError, textField, type ApiError, type Args } from "./request-fields.ts";
+import { BOUNDS, conversationOfString, imageFields, optionalTextField, RequestError, sayTextField, textField, type ApiError, type Args } from "./request-fields.ts";
 
 export { BOUNDS, RequestError, statusOf, type ApiError } from "./request-fields.ts";
 
@@ -53,7 +53,7 @@ export type Request =
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
   // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
-  | { readonly kind: "say"; readonly text: string; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
+  | { readonly kind: "say"; readonly text: string; readonly images?: readonly { readonly data: string; readonly mimeType: string }[]; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
   | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
@@ -409,12 +409,14 @@ export function parseRequest(raw: RawRequest): Parsed {
       }
       if (path === "/api/clear") return { kind: "clear", requestId: textField(body, "requestId", BOUNDS.id) };
       if (path === "/api/say") {
+        const images = imageFields(body);
         const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
         const report = reportRefField(body);
         if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
         return {
           kind: "say",
-          text: textField(body, "text", BOUNDS.text),
+          text: sayTextField(body, images !== undefined),
+          ...(images === undefined ? {} : { images }),
           clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
           ...(ticketId === undefined ? {} : { ticketId }),
           ...(report === undefined ? {} : { report }),

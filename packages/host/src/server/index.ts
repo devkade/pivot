@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
+import type { ImageLimits, ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
-import { WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
+import { IMAGE_REQUEST_MAX_BYTES, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
 import { assetOf, assetReply, buildIdOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
@@ -23,6 +24,8 @@ const HEARTBEAT_MS = 15_000;
 const MAX_STREAMS_DEFAULT = 32;
 
 export interface HostServerOptions {
+  readonly images?: ImageProcessor;
+  readonly imageLimits?: () => ImageLimits;
   // Main's absolute file references are confined to this instance's ticket tree. Absent: unavailable.
   readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
@@ -89,10 +92,12 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
+      if (size > maxBytes) return;
       size += chunk.length;
       if (size > maxBytes) {
+        chunks.length = 0;
+        // Drain without retaining bytes: destroying the socket here would hide the caller's invalid_input response.
         reject(new BodyTooLarge("request body too large"));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -146,6 +151,8 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.ticketFileRoot === undefined ? {} : { ticketFileRoot: options.ticketFileRoot }),
     core: options.core,
     models: options.models,
+    ...(options.images === undefined ? {} : { images: options.images }),
+    ...(options.imageLimits === undefined ? {} : { imageLimits: options.imageLimits }),
     identity: options.identity,
     access: options.access ?? ((): unknown => ({ state: "off" })),
     ...(options.emit === undefined ? {} : { emit: options.emit }),
@@ -216,7 +223,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
       for (const [name, value] of url.searchParams) query[name] ??= value;
       return webhookRequest(matched, { method, query, headers, raw: new Uint8Array(raw) });
     }
-    const body = method === "POST" ? await readBody(req, BOUNDS.body) : undefined;
+    const body = method === "POST" ? await readBody(req, url.pathname === "/api/say" ? IMAGE_REQUEST_MAX_BYTES : BOUNDS.body) : undefined;
     let json: unknown;
     if (body !== undefined) {
       try {
@@ -265,7 +272,11 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         sendJson(res, reply.status, reply.body);
       } catch (error) {
         if (res.headersSent) return void res.end();
-        if (error instanceof BodyTooLarge) return void sendError(res, { code: "invalid_input", message: "request body too large" });
+        if (error instanceof BodyTooLarge) {
+          res.setHeader("connection", "close");
+          res.once("finish", () => req.destroy());
+          return void sendError(res, { code: "invalid_input", message: "request body too large" });
+        }
         sendError(res, faultOf(error));
       } finally {
         answered();

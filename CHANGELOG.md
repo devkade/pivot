@@ -5,6 +5,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
+  decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
+  1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
+  before anything is stored (`prepare-image.test.ts`, `server-images.test.ts`).
+
 ### Fixed
 
 - The sidebar's split divider no longer takes a press meant for the rail under it. The 24 px grab band still lies over

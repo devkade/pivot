@@ -1,4 +1,5 @@
 import type { ConversationRef, CoreErrorCode } from "@pivot/core";
+import { IMAGE_UPLOAD_MAX_BYTES, IMAGES_PER_MESSAGE_MAX } from "@pivot/extension-api";
 
 // The bounds, the error and the field readers of the request boundary, apart from the parser (request.ts) so a route
 // module beside it (compaction-route.ts) reads its fields the same way without importing the parser that imports it.
@@ -51,6 +52,23 @@ export function textField(args: Args, name: string, max: number): string {
     throw new RequestError("invalid_input", `${name} must be a non-empty string of at most ${max} characters`);
   }
   return value;
+}
+
+export function imageFields(args: Args): readonly { readonly data: string; readonly mimeType: string }[] | undefined {
+  if (args.images === undefined) return undefined;
+  if (!Array.isArray(args.images) || args.images.length === 0 || args.images.length > IMAGES_PER_MESSAGE_MAX) {
+    throw new RequestError("invalid_input", `images must contain 1 to ${IMAGES_PER_MESSAGE_MAX} images`);
+  }
+  return args.images.map((value: unknown) => {
+    if (typeof value !== "object" || value === null) throw new RequestError("invalid_input", "each image needs base64 data");
+    const fields = value as Args;
+    return { data: textField(fields, "data", 4 * Math.ceil(IMAGE_UPLOAD_MAX_BYTES / 3)), mimeType: optionalTextField(fields, "mimeType", BOUNDS.id) ?? "application/octet-stream" };
+  });
+}
+
+export function sayTextField(args: Args, hasImages: boolean): string {
+  if (hasImages && (args.text === undefined || args.text === "")) return "";
+  return textField(args, "text", BOUNDS.text);
 }
 
 export function optionalTextField(args: Args, name: string, max: number): string | undefined {

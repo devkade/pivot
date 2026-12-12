@@ -25,6 +25,7 @@ export {
   sniffImageMimeType,
 } from "./image.ts";
 export type { ImageMimeType, ImageRef, TriggerImage } from "./image.ts";
+export { prepareImage } from "./prepare-image.ts";
 export type { TextLimit, TextUnit } from "./text.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
 export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
