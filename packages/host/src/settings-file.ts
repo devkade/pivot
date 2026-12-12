@@ -31,11 +31,21 @@ export async function readSettingsSnapshot(path: string): Promise<SettingsSnapsh
 export interface SettingsFile {
   readonly path: string;
   read(): Promise<SettingsRoot>;
+  /** `read` plus the text and target it read, to hand back to `replace` as `expected`. */
+  readSnapshot(): Promise<{ readonly root: SettingsRoot; readonly snapshot: SettingsSnapshot }>;
   // Queues edits in this writer and refuses if another process is editing the same target.
   exclusive<T>(edit: () => Promise<T>): Promise<T>;
-  // Stage and check `root`, then run `ready` before backing up and publishing it. Call inside `exclusive`.
-  // Throws `SettingsRefused` when `check` throws; the original is not touched before publication.
-  replace(root: SettingsRoot, check: (path: string) => Promise<void>, ready?: () => Promise<void>): Promise<void>;
+  // Stage and check `root`, then publish it. Call inside `exclusive`.
+  // `ready` runs before the backup and the publish; `expected` is what the caller read, so a file an editor changed
+  // meanwhile is refused instead of replaced (the guard holds Pivot's writers, not an editor's).
+  // Throws `SettingsRefused` when `check` throws or the file moved on; the original is not touched before publication.
+  replace(root: SettingsRoot, check: (path: string) => Promise<void>, publish?: PublishOptions): Promise<void>;
+}
+
+/** What a publish does around the write: before the backup, and what the caller expects to still be there. */
+export interface PublishOptions {
+  readonly ready?: () => Promise<void>;
+  readonly expected?: SettingsSnapshot;
 }
 
 interface SettingsFileOptions {
@@ -54,6 +64,11 @@ export function createSettingsFile(options: SettingsFileOptions): SettingsFile {
   return {
     path: options.path,
     read: async () => JSON.parse(await readFile(writeTarget ?? options.path, "utf8")) as SettingsRoot,
+    readSnapshot: async () => {
+      const target = await realpath(writeTarget ?? options.path);
+      const text = await readFile(target, "utf8");
+      return { root: JSON.parse(text) as SettingsRoot, snapshot: { target, text } };
+    },
     exclusive(edit) {
       const run = queue.then(async () => {
         if (options.intent === "create") return edit();
@@ -69,7 +84,7 @@ export function createSettingsFile(options: SettingsFileOptions): SettingsFile {
       queue = run.catch(() => undefined);
       return run;
     },
-    replace: (root, check, ready) => replaceSettings(options, writeTarget, root, check, ready),
+    replace: (root, check, publish) => replaceSettings(options, writeTarget, root, check, publish),
   };
 }
 
@@ -115,11 +130,13 @@ async function replaceSettings(
   writeTarget: string | undefined,
   root: SettingsRoot,
   check: (path: string) => Promise<void>,
-  ready?: () => Promise<void>,
+  publish?: PublishOptions,
 ): Promise<void> {
   // Rename the file itself, not a symlink to it. First-time setup must still find the path empty when it publishes.
   const target = writeTarget ?? options.path;
-  if (options.expected !== undefined) await confirmSnapshot(options.path, target, options.expected);
+  // What this write expects to find: the caller's read of the file for a panel, else the snapshot the CLI passed in.
+  const expected = publish?.expected ?? options.expected;
+  if (expected !== undefined) await confirmSnapshot(options.path, target, expected);
   const original = options.intent === "create" ? undefined : await stat(target);
   const id = randomUUID();
   const candidate = join(dirname(target), `.${basename(target)}.${id}.tmp`);
@@ -132,14 +149,14 @@ async function replaceSettings(
       const detail = error instanceof Error ? error.message.replaceAll(candidate, options.path) : "the settings would not load";
       throw new SettingsRefused(detail);
     }
-    await ready?.();
+    await publish?.ready?.();
     if (original === undefined) {
       // Publish a first config without replacing a file or symlink created after the existence check.
       await link(candidate, target);
     } else {
       await backupSettings(options, target, id);
       // Also catch an editor (which does not take Pivot's guard) saving during staging or backup.
-      await confirmSnapshot(options.path, target, options.expected);
+      await confirmSnapshot(options.path, target, expected);
       await rename(candidate, target);
     }
   } finally {

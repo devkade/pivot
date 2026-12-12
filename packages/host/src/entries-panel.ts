@@ -94,7 +94,10 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
   }
 
   async function change(id: string, request: EntryChange): Promise<{ entry: EntryRow; applied: Applied }> {
-    const root = await readRoot();
+    // Read with the text and target this write expects to find again when it publishes: an editor saving the file while
+    // the candidate is checked must cost the request, not its setting.
+    const { root: raw, snapshot } = await file.readSnapshot();
+    const root = raw as RawRoot;
     const before = (await rows(root)).find((row) => row.id === id);
     if (before === undefined) throw new EntryChangeError("not_found", `no extension entry ${id}`);
     if (request.scope !== undefined && !before.scopes.includes(request.scope)) {
@@ -111,8 +114,13 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     let entry: EntryRow | undefined;
     // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
     // new process.
-    await file.replace(nextRoot, deps.validate, async () => {
-      entry = (await rows(nextRoot)).find((row) => row.id === id)!;
+    await file.replace(nextRoot, deps.validate, {
+      expected: snapshot,
+      // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
+      // new process.
+      ready: async () => {
+        entry = (await rows(nextRoot)).find((row) => row.id === id)!;
+      },
     });
     const what = [request.enabled === undefined ? undefined : request.enabled ? "on" : "off", request.scope === undefined ? undefined : `scope ${request.scope}`]
       .filter(Boolean)
