@@ -8,13 +8,13 @@ import { call, observedTelemetry, openedIn, parseReport, parseTrigger, say, scri
 import type { ExecutorExtension } from "@pivot/extension-api";
 
 const executor: ExecutorExtension = {
-  kind: "executor", name: "interim-test", description: "An interim-report test executor.",
-  agentProfile: () => ({ extensions: [], prompt: "Do the work and report.", workDir: "/tmp/pivot-interim-test" }),
+  kind: "executor", name: "progress-report-test", description: "A progress-report test executor.",
+  agentProfile: () => ({ extensions: [], prompt: "Do the work and report.", workDir: "/tmp/pivot-progress-report-test" }),
   async start(assignment, context) { await context.conversation!.submit(assignment.brief, "assign:1"); },
   async deliver() {}, async stop() {},
 };
 
-test("interim reports batch findings, have one identity and never become an outcome", { timeout: 30_000 }, async () => {
+test("progress reports batch findings, have one identity and never become an outcome", { timeout: 30_000 }, async () => {
   const main = scripted((last) => {
     const opened = openedIn(last);
     if (opened) return call("reply", { threadKey: opened.thread, text: "started" });
@@ -41,10 +41,10 @@ test("interim reports batch findings, have one identity and never become an outc
     await telemetry.waitEnded("pivot.ticket");
     await telemetry.waitEnded("pivot.outbox.send", 4);
     const reports = (await core.entries({ conversation: "main", limit: 30 })).items.filter((item) => item.report !== undefined);
-    const interim = reports.filter((item) => item.report?.state === "progress");
-    assert.equal(interim.length, 2, "only two distinct batches reach Main, with no fifteen-minute heartbeat window");
-    assert.ok(interim.every((item) => item.report?.note !== true && item.report?.heartbeat !== true), "new reports have no legacy kind flags");
-    assert.ok(interim.some((item) => item.report?.text === batch), "the full batch reaches Main without a note prefix");
+    const progress = reports.filter((item) => item.report?.state === "progress");
+    assert.equal(progress.length, 2, "only two distinct reports reach Main, with no fifteen-minute heartbeat window");
+    assert.ok(progress.every((item) => item.report?.note !== true && item.report?.heartbeat !== true), "new reports have no legacy kind flags");
+    assert.ok(progress.some((item) => item.report?.text === batch), "the full text reaches Main without a note prefix");
     assert.ok(main.calls.every((item) => !item.text.includes("a note from the executor")), "Main reads one identity");
     assert.equal(reports.filter((item) => item.report?.state === "ready").length, 1);
     const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text);
@@ -52,7 +52,7 @@ test("interim reports batch findings, have one identity and never become an outc
   });
 });
 
-test("an interim-only run is continued by the built-in self-check, never mistaken for an outcome", { timeout: 30_000 }, async () => {
+test("a progress-only run is continued by the built-in self-check, never mistaken for an outcome", { timeout: 30_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-interim-"));
   let turn = 0;
   const exec = scripted(() => {
@@ -72,7 +72,7 @@ test("an interim-only run is continued by the built-in self-check, never mistake
     await withPivot({ main, exec, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home"), maxTurns: 1 }, telemetry }, async ({ core, messenger }) => {
       await messenger.emit({ text: "inspect compatibility" });
       await telemetry.waitEnded("pivot.ticket");
-      assert.ok(exec.calls.some((item) => item.text.includes("The run was cut off before you finished")), "an interim-only run still needs its outcome");
+      assert.ok(exec.calls.some((item) => item.text.includes("The run was cut off before you finished")), "a progress-only run still needs its outcome");
       const reports = (await core.entries({ conversation: "main", limit: 30 })).items.filter((item) => item.report !== undefined);
       assert.equal(reports.filter((item) => item.report?.state === "progress").length, 1);
       assert.equal(reports.filter((item) => item.report?.text === "done after continuation").length, 1);
@@ -82,14 +82,16 @@ test("an interim-only run is continued by the built-in self-check, never mistake
   }
 });
 
-test("interim guidance replaces timer-driven heartbeat and separate news instructions", () => {
+test("progress guidance replaces timer-driven heartbeat and separate news instructions", () => {
   const tool = readPrompt("tools/progress.md");
   const executorPrompt = readPrompt("executor.md");
   const main = readPrompt("main.md");
   assert.match(tool, /batch/i);
   assert.match(tool, /never on a timer/i);
   assert.match(tool, /pull request/i);
+  assert.match(tool, /not a step or stage update/i, "progress means a meaningful report, not a change of step");
   assert.match(executorPrompt, /meaningful/i);
-  assert.doesNotMatch(tool, /fifteen-minute|Add note|when a run starts/);
-  assert.doesNotMatch(main, /a note from the executor|progress is a heartbeat/);
+  assert.doesNotMatch(tool, /fifteen-minute|Add note|when a run starts|interim/);
+  assert.doesNotMatch(executorPrompt, /interim/);
+  assert.doesNotMatch(main, /a note from the executor|progress is a heartbeat|interim report/);
 });

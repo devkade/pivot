@@ -31,7 +31,7 @@ export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
 }
 
-// Outcome/question Reports plus explicit meaningful interim batches. Liveness is read from conversation activity.
+// Outcome/question Reports plus meaningful progress reports. Liveness is read from conversation activity.
 export interface ExecutorCore extends ExtensionCore {
   progress(signal: AssignmentProgress): Promise<ProgressOutcome>;
 }

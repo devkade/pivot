@@ -257,7 +257,7 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
   const running = row.id === runningRowId;
   const open = level !== "folded";
   const key = row.key ?? row.id;
-  // Pin the newest interim batch under the run's own line, rather than burying it in step order.
+  // Pin the newest progress report under the run's own line, rather than burying it in step order.
   const progress = open ? items.findLast((item): item is ToolItem => item.kind === "tool" && item.tool === "progress") : undefined;
   return (
     <div className={cx("steps", `level-${level}`, COLUMN)} data-row-key={key}>
@@ -273,10 +273,10 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
           {items.map((item) => item === progress ? null : item.kind === "thinking" ? <ThoughtLine key={item.key} item={item} {...cardProps} /> : <ToolCard key={item.key} item={item} {...cardProps} />)}
         </div>
       ) : summary.lastProgress && (
-        // The folded batch is the last interim report, not a claim of current work.
+        // The folded line is the last progress report, not a claim of current work.
         <div className={cx("step-progress flex min-w-0 items-baseline gap-2 pl-4 text-mute phone:pl-2", MONO)}>
           <span className="step-dot flex-none text-ink">{"\u25cf"}</span>
-          <span className="thought-excerpt min-w-0 flex-1 line-clamp-2 text-mute italic">{`마지막 중간 보고: \u201c${summary.lastProgress}\u201d`}</span>
+          <span className="thought-excerpt min-w-0 flex-1 line-clamp-2 text-mute italic">{`마지막 진행: \u201c${summary.lastProgress}\u201d`}</span>
         </div>
       )}
     </div>

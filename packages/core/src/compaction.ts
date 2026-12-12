@@ -149,7 +149,7 @@ function textOf(message: Message): string {
 
 const firstLine = (text: string): string => clip(text.split("\n", 1)[0] ?? "", DIGEST_TEXT_MAX);
 
-// Accept the old note marker when compacting stored history; new interim relays have no separate kind.
+// Accept the old note marker when compacting stored history; new progress relays have no separate kind.
 const NOTE_MARK = " (a note from the executor, not a heartbeat)";
 const REPORT_HEAD = new RegExp(
   `^\\[report ticket (\\S+)\\] state: (\\w+)(?:${RegExp.escape(NOTE_MARK)})?; (?:reply in thread \\S+|answer in plain text in this conversation)\\n?`,

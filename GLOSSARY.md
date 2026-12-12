@@ -150,8 +150,8 @@ _Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재�
 ## Reports and endings
 
 **Report**:
-A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped. Only ready, dropped and failed end a Ticket period; these final Reports appear in the Inbox and Report tabs as Reports. Progress, idle and blocked are interim Reports. Their bodies stay in Main and Ticket history, outside Report lists and unread counts. Open questions from an interim Report still appear in the Inbox and keep their answer documents (`inbox.test.ts` in core and console).
-_Avoid_: 중간 보고 (when used without this format)
+A status notice an Executor Session sends to the Main Session. Its state is one of progress, idle, ready, blocked, failed, or dropped. Only ready, dropped and failed end a Ticket period; these final Reports appear in the Inbox and Report tabs as Reports. Progress, idle and blocked Reports are not results. Their bodies stay in Main and Ticket history, outside Report lists and unread counts. Open questions from such a Report still appear in the Inbox and keep their answer documents (`inbox.test.ts` in core and console).
+_Avoid_: 중간 보고 (this product does not use the name), status notice (when it means the tool)
 
 **Report surface**:
 The A2UI messages a Report carries: its summary, evidence and optional show-me parts, lowered by the core at commit
@@ -160,8 +160,8 @@ whole summary and evidence. An older `picture` is lowered on read.
 _Avoid_: A2UI card (when it means the whole Report), widget
 
 **Progress**:
-An explicit interim report an Executor Session sends through `progress({ text })`: one batch of meaningful findings, decisions, scope changes or milestones since the previous report, with their consequence for the person. It is never a start-of-run, still-working or timer-driven heartbeat. The tool accepts at most 600 characters and twelve batches per period; its shared three-minute anti-flood interval is a refusal limit, not a schedule. It rides the Report relay with state `progress`, stays in Main and Ticket history, and is relayed concisely in the Ticket's Thread. Stored notes and heartbeats render as the same `중간 보고` kind. It answers nothing, ends nothing, and never counts as the result. `read_tickets` reads model/tool activity independently of Reports (`interim.test.ts`, `progress-rate.test.ts`, `ticket-activity.test.ts`, `main-report-groups.e2e.test.ts`).
-_Avoid_: 중간 보고 (when it means a Report that decides something), status update, memo (when it means a file the Ticket writes)
+The Report an Executor Session sends through `progress({ text })` when it has something meaningful to present: the findings, decisions, scope changes or milestones since its last one, with their consequence for the person. It is not a step or stage update, and never a start-of-run, still-working or timer-driven report; whether work is still running is read from Ticket activity instead. The tool accepts at most 600 characters and twelve reports per period, and its shared three-minute interval is an anti-flood refusal limit, not a schedule. It rides the Report relay with state `progress`, stays in Main and Ticket history, is relayed concisely in the Ticket's Thread, and the console draws it as `진행`. A stored note or heartbeat is the same kind. It answers nothing, ends nothing, and never counts as the result (`progress.test.ts`, `progress-report.test.ts`, `progress-rate.test.ts`, `ticket-activity.test.ts`, `main-report-groups.e2e.test.ts`).
+_Avoid_: 중간 보고, status update, heartbeat, memo (when it means a file the Ticket writes)
 
 **Ready**:
 The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.

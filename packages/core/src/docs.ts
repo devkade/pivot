@@ -280,9 +280,9 @@ export type StoredReport = {
   body?: JsonObject;
   // The interview as the Executor sent it, kept for the same repeat check as `parts`.
   interview?: JsonObject;
-  // Legacy heartbeat mark, retained for stored history. New interim Reports set neither kind flag.
+  // Legacy heartbeat mark, retained for stored history. New progress Reports set neither kind flag.
   heartbeat?: boolean;
-  // Legacy news mark. Readers normalize it to the same interim kind as unmarked progress Reports.
+  // Legacy news mark. Readers normalize it to the same kind as an unmarked progress Report.
   note?: boolean;
 };
 
@@ -324,7 +324,7 @@ export type TicketStateValue = {
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
   // Absent before S6, read as false.
   stopping?: boolean;
-  // How many interim batches this period relayed. The old storage name retains the allowance across an upgrade; the cap
+  // How many progress reports this period relayed. The old storage name keeps the allowance across an upgrade; the cap
   // keeps a chatty session from turning the Ticket's thread into a log. Absent until the first batch.
   notes?: number;
   // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct

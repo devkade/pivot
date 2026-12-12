@@ -71,7 +71,7 @@ function endsRun(report: StoredReport): boolean {
 // `reported` used to be "any Report since the submission", so a `report(state: progress)` counted as the run having done
 // its job: a session that reported progress and was then cut off at `maxTurns` left the Ticket in `settle` with no run
 // left, no nudge and no `failed` Report, and a restart could not revive it (ticket 4d1a98966bb7e16e). A progress Report
-// is an interim batch about the work, never a claim about the run's outcome, so only a Report in one of the states above
+// is a progress report about the work, never a claim about the run's outcome, so only a Report in one of the states above
 // answers a run. Durable keeps no per-run turn boundary (`pi.live.run` holds only the newest run), so "a Report that
 // arrived after the run's last turn began" cannot be observed here; a run cut off at the turn limit is continued by the
 // self-check instead (builtin-self-check.ts), which is the answer a cut-off run actually needs.

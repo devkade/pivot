@@ -12,7 +12,7 @@ test("pinned Reports and Main survive reload, cleanup and delivered Ctrl+W; unpi
   const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, { width: 1440, height: 900 });
   try {
     await page.locator(".report-body").waitFor();
-    assert.match((await page.locator(".report-body").textContent()) ?? "", /중간 보고는 Main 대화에서/);
+    assert.match((await page.locator(".report-body").textContent()) ?? "", /진행 보고는 Main 대화에서/);
     assert.doesNotMatch((await page.locator(".report-body").textContent()) ?? "", /Progress worth keeping/, "a saved interim tab redirects to Main without duplicating its body");
     const reportTab = page.locator('.tab:has([data-view="report:T1:1"])');
     await reportTab.hover();

@@ -237,7 +237,7 @@ export type ReportResult =
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
-/** An explicit batch of meaningful changes since the previous interim report. @slice S10 */
+/** A meaningful report of findings, decisions, scope changes or milestones since the last one. @slice S10 */
 export interface ProgressInput {
   readonly ticketId: TicketId;
   /** Findings, decisions, scope changes or milestones and their consequence. At most 600 characters, never trimmed. */
@@ -246,11 +246,11 @@ export interface ProgressInput {
 
 /** @slice S10 */
 export type ProgressResult =
-  /** The interim report was recorded and relayed to the Main Session. */
+  /** The progress report was recorded and relayed to the Main Session. */
   | { readonly result: "relayed"; readonly at: number }
-  /** The batch repeats the latest interim report: nothing was written or relayed. */
+  /** The report repeats the latest one: nothing was written or relayed. */
   | { readonly result: "repeat" }
-  /** This period already relayed its interim-report cap. */
+  /** This period already relayed its progress-report cap. */
   | { readonly result: "capped"; readonly cap: number }
   /** The Ticket ended, or a stop was decided: nothing reaches the Main Session. */
   | { readonly result: "ignored" };
