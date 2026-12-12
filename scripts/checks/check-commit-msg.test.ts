@@ -78,10 +78,11 @@ describe("commit validation through Git", () => {
       writeFileSync(join(root, "packages/x/test/a.test.ts"), "original test\n");
       git("add", ".");
       git("commit", "-qm", "chore: initial");
-      mkdirSync(join(root, "scripts"));
+      mkdirSync(join(root, "scripts/checks"), { recursive: true });
       mkdirSync(join(root, ".githooks"));
-      copyFileSync(join(source, "check-commit-msg.ts"), join(root, "scripts/check-commit-msg.ts"));
-      copyFileSync(join(source, "../.githooks/commit-msg"), join(root, ".githooks/commit-msg"));
+      copyFileSync(join(source, "check-commit-msg.ts"), join(root, "scripts/checks/check-commit-msg.ts"));
+      // The hook lives at the repository root; this test sits one directory deeper than `scripts/`.
+      copyFileSync(join(source, "../../.githooks/commit-msg"), join(root, ".githooks/commit-msg"));
       chmodSync(join(root, ".githooks/commit-msg"), 0o755);
       run(root, git);
     } finally {
