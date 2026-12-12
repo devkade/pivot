@@ -32,6 +32,21 @@ test("every file the console build writes is served, at its path below the outpu
   }
 });
 
+test("an already-running three-file publisher cannot stage the four-file console", async () => {
+  const out = await mkdtemp(join(tmpdir(), "pivot-old-publisher-"));
+  const env = { ...process.env };
+  delete env.PIVOT_CONSOLE_PUBLISH_FILES;
+  try {
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [VITE, "build", CONSOLE, "--outDir", join(out, ".dist-next-old-publisher"), "--emptyOutDir", "--bypass-lock"], { env }),
+      /Restart the Pivot supervisor/,
+    );
+    assert.deepEqual(await readdir(out), [], "an incompatible gate publishes nothing, leaving the old page intact");
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
 test("only the four built files are served: a source path, a parent path and a manifest are not", () => {
   assert.equal(assetOf("diagram.js")?.contentType, "text/javascript; charset=utf-8");
   for (const name of ["server.ts", "../package.json", "src/main.tsx", "app.js.map", "diagram.js.map", "../diagram.js", "chunks/diagram.js", ".gitkeep", "state/store.js"]) assert.equal(assetOf(name), undefined, name);
