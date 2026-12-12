@@ -106,12 +106,14 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
   let fired = 0;
   let failed = 0;
   for (const item of due) {
-    const slots = slotsDue(item.rule, item.nextDueMs, now);
+    const slots = slotsDue(item.rule, item.zone, item.nextDueMs, now);
     if (slots === undefined) continue;
     const missed = Math.max(0, slots.count - 1);
     const lateMs = Math.max(0, now - slots.nominal);
     const oneShot = item.rule.kind === "once";
-    const nextDueMs = oneShot ? undefined : nextDueAfter(item.rule, slots.nominal);
+    // A rule with no slot left (a window that closed, a day set nothing matches) stops the schedule rather than keeping a
+    // schedule that can never fire again.
+    const nextDueMs = oneShot ? undefined : nextDueAfter(item.rule, item.zone, slots.nominal);
     // Fire first: a commit that lands without a fire loses the slot, a fire that lands without a commit repeats it.
     let outcome: FireOutcome;
     try {
@@ -133,7 +135,10 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
       missed,
       lateMs,
     });
-    const endReason = outcome.kind === "refused" ? ENDING_REFUSALS[outcome.why] : undefined;
+    // A repeated rule with no slot left cannot fire again: it ends with the reason, so nobody waits for a fire that is
+    // never coming.
+    const exhausted = !oneShot && nextDueMs === undefined ? ("expired" as const) : undefined;
+    const endReason = outcome.kind === "refused" ? ENDING_REFUSALS[outcome.why] : exhausted;
     const record: ScheduleItem = {
       ...item,
       lastDueMs: slots.nominal,
@@ -141,11 +146,9 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
       lastResult: { atMs: now, kind: outcome.kind, ...(outcome.kind === "refused" ? { why: outcome.why } : {}), missed, lateMs },
       failures: outcome.kind === "refused" ? item.failures + 1 : 0,
       updatedAt: now,
-      ...(oneShot
-        ? { state: "ended" as const }
-        : endReason === undefined
-          ? { state: item.state, nextDueMs: nextDueMs ?? item.nextDueMs }
-          : { state: "ended" as const, endReason }),
+      ...(oneShot || endReason !== undefined
+        ? { state: "ended" as const, ...(endReason === undefined ? {} : { endReason }) }
+        : { state: item.state, nextDueMs: nextDueMs ?? item.nextDueMs }),
     };
     transitions.push(record);
     if (endReason !== undefined) endings.push({ item: record, reason: endReason });

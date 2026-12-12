@@ -8,12 +8,25 @@ export const SCHEDULE_STORE_KEY = "schedules";
 /** The shape this version writes. A newer number is a newer Pivot's state and is refused by the store itself. */
 export const SCHEDULE_STORE_VERSION = 1;
 
+/** The part of a day an interval rule is allowed to fire in, by local weekday and minutes from midnight. */
+export type ScheduleWindow = {
+  // Local weekdays (0 = Sunday … 6 = Saturday).
+  readonly days: readonly number[];
+  // Minutes since local midnight, `from` included and `to` excluded.
+  readonly fromMin: number;
+  readonly toMin: number;
+};
+
 /** When a schedule fires. Every rule is arithmetic on a wall clock the item's zone names. */
 export type ScheduleRule =
   // Once, at an instant. Firing ends the schedule.
   | { readonly kind: "once"; readonly atMs: number }
-  // Every `everyMs` from a fixed anchor (when it was created), so a late fire never shifts the rhythm.
-  | { readonly kind: "interval"; readonly everyMs: number; readonly anchorMs: number };
+  // Every `everyMs` from a fixed anchor (when it was created), so a late fire never shifts the rhythm. A window keeps it
+  // to part of a day: outside it the slots wait for the window to open.
+  | { readonly kind: "interval"; readonly everyMs: number; readonly anchorMs: number; readonly window?: ScheduleWindow }
+  // A wall-clock reading on a set of local weekdays: "every weekday at 08:00". Its slots are calendar arithmetic in the
+  // item's zone, so a month of them is not a division.
+  | { readonly kind: "wall"; readonly days: readonly number[]; readonly hour: number; readonly minute: number };
 
 /** Who works when a schedule fires: one Ticket, or Main. */
 export type ScheduleTarget = { readonly kind: "ticket"; readonly ticketId: string } | { readonly kind: "main" };
@@ -81,11 +94,34 @@ export function emptyScheduleState(): ScheduleState {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+function daysOf(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  if (!value.every((day) => typeof day === "number" && Number.isInteger(day) && day >= 0 && day <= 6)) return undefined;
+  return [...new Set(value as number[])].sort((left, right) => left - right);
+}
+
+function windowOf(value: unknown): ScheduleWindow | undefined {
+  if (!isObject(value)) return undefined;
+  const days = daysOf(value.days);
+  const { fromMin, toMin } = value;
+  if (days === undefined || typeof fromMin !== "number" || typeof toMin !== "number") return undefined;
+  if (!Number.isInteger(fromMin) || !Number.isInteger(toMin) || fromMin < 0 || toMin > 1440 || fromMin >= toMin) return undefined;
+  return { days, fromMin, toMin };
+}
+
 function ruleOf(value: unknown): ScheduleRule | undefined {
   if (!isObject(value)) return undefined;
   if (value.kind === "once" && typeof value.atMs === "number" && Number.isFinite(value.atMs)) return { kind: "once", atMs: value.atMs };
   if (value.kind === "interval" && typeof value.everyMs === "number" && Number.isFinite(value.everyMs) && typeof value.anchorMs === "number") {
-    return { kind: "interval", everyMs: value.everyMs, anchorMs: value.anchorMs };
+    const window = windowOf(value.window);
+    return { kind: "interval", everyMs: value.everyMs, anchorMs: value.anchorMs, ...(window === undefined ? {} : { window }) };
+  }
+  if (value.kind === "wall") {
+    const days = daysOf(value.days);
+    const { hour, minute } = value;
+    if (days !== undefined && typeof hour === "number" && typeof minute === "number" && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      return { kind: "wall", days, hour, minute };
+    }
   }
   return undefined;
 }
