@@ -13,6 +13,7 @@
 import type { LiveSettings } from "@pivot/core";
 import { compile } from "@earendil-works/pi-schema";
 import { modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "./config.ts";
+import { DEFAULT_THINKING_LEVEL } from "./models.ts";
 import { liveOf } from "./reload.ts";
 import { SettingsRefused, type SettingsFile } from "./settings-file.ts";
 
@@ -26,8 +27,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export interface RoleRow {
   readonly role: Role;
   readonly model: ModelChoice;
-  // Main's thinking level (`models.thinkingLevel`); absent for the Executor, whose level is its own setting
-  // (`models.executor.thinkingLevel`, else `executors.builtin.thinking`).
+  // Explicit role default. The Executor inherits the shared level when its own key is absent.
   readonly thinkingLevel?: ThinkingLevel;
   readonly inheritedThinkingLevel?: ThinkingLevel;
   readonly builtinThinkingLevel?: ThinkingLevel;
@@ -38,10 +38,10 @@ export interface RoleRow {
 }
 
 export interface ModelChange {
-  // A model of Pi's registry. The settings file requires one for each role, so it is never cleared here. Left out, Main
+  // A model of Pi's registry. The settings file requires one for each role, so it is never cleared here. Left out, either role
   // keeps the model the file holds when the change takes the lock: a level-only change cannot write back a stale one.
   readonly model?: ModelChoice;
-  // Main only. `null` drops the key, and the host's own default level applies again.
+  // `null` drops the role's key so its inherited default applies again.
   readonly thinkingLevel?: ThinkingLevel | null;
 }
 
@@ -75,7 +75,7 @@ interface ModelsPanelDeps {
   readonly effective?: () => LiveSettings | undefined;
 }
 
-type RawModels = { main?: ModelChoice; executor?: ModelChoice; thinkingLevel?: ThinkingLevel } & Record<string, unknown>;
+type RawModels = { main?: ModelChoice; executor?: ModelChoice & { thinkingLevel?: ThinkingLevel }; thinkingLevel?: ThinkingLevel } & Record<string, unknown>;
 type RawRoot = { models?: RawModels } & Record<string, unknown>;
 
 const isRole = (value: unknown): value is Role => typeof value === "string" && (ROLES as readonly string[]).includes(value);
@@ -87,14 +87,11 @@ function validate(role: unknown, change: unknown): void {
   if (!isRole(role)) throw new ModelChangeError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
   const model = (change as { model?: unknown } | null | undefined)?.model;
   const level = (change as { thinkingLevel?: unknown } | null | undefined)?.thinkingLevel;
-  const levelOnly = model === undefined && role === "main" && level !== undefined;
+  const levelOnly = model === undefined && level !== undefined;
   if (!levelOnly && (typeof model !== "object" || model === null || !nonEmpty((model as ModelChoice).provider) || !nonEmpty((model as ModelChoice).model))) {
     throw new ModelChangeError("invalid_input", "model must name {provider, model}");
   }
   if (level !== undefined && level !== null && !isLevel(level)) throw new ModelChangeError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
-  if (role !== "main" && level !== undefined) {
-    throw new ModelChangeError("invalid_input", "the Executor's thinking level is its own setting (models.executor.thinkingLevel, else executors.builtin.thinking); name none here");
-  }
 }
 
 export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
@@ -119,12 +116,15 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       const running = role === "main" ? live?.mainModel : live?.executorModel;
       return running !== undefined && running.provider === model.provider && running.modelId === model.model;
     };
+    const builtinThinking = (root.executors as { builtin?: { thinking?: ThinkingLevel } } | undefined)?.builtin?.thinking;
     return ROLES.map((role) => {
       const model = models[role]!;
+      const thinkingLevel = role === "main" ? models.thinkingLevel : models.executor?.thinkingLevel;
       return {
         role,
         model: { provider: model.provider, model: model.model },
-        ...(role === "main" && models.thinkingLevel !== undefined ? { thinkingLevel: models.thinkingLevel } : {}),
+        ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+        ...(role === "executor" ? { inheritedThinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL, ...(builtinThinking === undefined ? {} : { builtinThinkingLevel: builtinThinking }) } : {}),
         source: "settings" as const,
         path: file.path,
         inEffect: inEffect(role, model),
@@ -139,19 +139,21 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     const { root, snapshot } = await file.readSnapshot();
     const models = modelsOf(root as RawRoot);
     const current = models[role]!;
-    // The Executor's choice holds its own `thinkingLevel`, which the page never edits: it is kept as it is.
-    const nextModel: ModelChoice = request.model === undefined ? current : { ...current, provider: request.model.provider, model: request.model.model };
-    const levelChanged = role === "main" && request.thinkingLevel !== null && request.thinkingLevel !== undefined && request.thinkingLevel !== models.thinkingLevel;
-    const levelCleared = role === "main" && request.thinkingLevel === null && models.thinkingLevel !== undefined;
+    // A level-only request must use the model read under the lock, not one from a stale panel.
+    const nextModel: ModelChoice = request.model === undefined ? { ...current } : { ...current, provider: request.model.provider, model: request.model.model };
+    const currentLevel = role === "main" ? models.thinkingLevel : models.executor?.thinkingLevel;
+    const levelChanged = request.thinkingLevel !== null && request.thinkingLevel !== undefined && request.thinkingLevel !== currentLevel;
+    const levelCleared = request.thinkingLevel === null && currentLevel !== undefined;
     if (current.provider === nextModel.provider && current.model === nextModel.model && !levelChanged && !levelCleared) {
       const row = rowsOf(root).find((candidate) => candidate.role === role)!;
       return { row, applied: "unchanged" };
     }
 
     const nextModels: RawModels = { ...models, [role]: nextModel };
-    if (role === "main" && request.thinkingLevel !== undefined) {
-      if (request.thinkingLevel === null) delete nextModels.thinkingLevel;
-      else nextModels.thinkingLevel = request.thinkingLevel;
+    if (request.thinkingLevel !== undefined) {
+      const target = role === "main" ? nextModels : nextModels.executor!;
+      if (request.thinkingLevel === null) delete target.thinkingLevel;
+      else target.thinkingLevel = request.thinkingLevel;
     }
     const nextRoot: RawRoot = { ...root, models: nextModels };
     await file.replace(nextRoot, deps.validate, { expected: snapshot });

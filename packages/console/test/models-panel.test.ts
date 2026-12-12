@@ -60,12 +60,27 @@ test("Executor shows inheritance and sends only its level, including clearing it
   const level = walk(box).find((node) => node.getAttribute("aria-label") === "Executor (새 Ticket) 사고 수준");
   assert.ok(level);
   assert.equal(level.props.value, "high");
-  assert.match(level.textContent, /상속.*medium/);
-  assert.match(box.textContent, /executors.builtin.thinking.*low/);
+  assert.match(level.textContent, /상속.*중간/);
+  assert.match(box.textContent, /executors.builtin.thinking.*낮음/);
   const change = level.props.onChange as (event: { currentTarget: { value: string } }) => void;
   change({ currentTarget: { value: "off" } });
   change({ currentTarget: { value: "" } });
   assert.deepEqual(sent, [{ role: "executor", change: { thinkingLevel: "off" } }, { role: "executor", change: { thinkingLevel: null } }]);
+});
+
+test("an unsupported explicit Executor level is shown honestly but cannot be selected", () => {
+  const box = draw(createElement(models.ModelsView, {
+    roles: [{ ...ROLES[1]!, thinkingLevel: "max", inheritedThinkingLevel: "medium" }],
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })),
+    note: "", error: "", busy: false, send: async () => undefined,
+  }));
+  const level = walk(box).find((node) => node.getAttribute("aria-label") === "Executor (새 Ticket) 사고 수준");
+  assert.ok(level);
+  assert.equal(level.props.value, "max");
+  const stale = walk(level).find((node) => node.tagName === "option" && node.getAttribute("value") === "max");
+  assert.ok(stale);
+  assert.equal(stale.props.disabled, true);
+  assert.match(stale.textContent, /현재 지원되지 않음/);
 });
 
 test("a refused read throws the host's reason", async () => {

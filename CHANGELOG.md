@@ -19,6 +19,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Console: Models settings now offer an Executor thinking-level selector, showing the inherited shared default and any
+  built-in override. Level-only saves preserve newer model choices and refuse concurrent file edits
+  (`models-panel.test.ts`, `server-request.test.ts`, `models.e2e.test.ts`, #521).
 - The sidebar's split divider no longer takes a press meant for the rail under it. The 24 px grab band still lies over
   the panes' facing edges, but the rail's own controls outrank it, so pressing the top edge of a lower pane's tab button
   or its layout menu acts on that control instead of starting a resize, and the line still drags from everywhere else on
