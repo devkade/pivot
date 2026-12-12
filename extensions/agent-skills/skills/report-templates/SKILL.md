@@ -25,6 +25,10 @@ Verification is evidence from the real surface, by deliverable:
 
 Attach the screenshots and videos to the Report, and post them on the pull request. When a real surface was not used, say so in `text`: `not verified on the real surface: <reason>`. Verification runs on dev, never prod.
 
+## Pull requests
+
+A Report that lists pull requests says what each one contains before its numbers: number and title as a link, then one or two lines on the user-visible effect or the fix, with CI and merge state after. A list of numbers, SHAs and check counts tells a person nothing.
+
 ## Body order
 
 A new Report writes `body`: an ordered list of blocks, read top to bottom. `markdown` is prose, `picture` is one structured picture, `changed` is the files a change touched, `commands` is what was run and printed, and `next` is display-only follow-up choices. Put each block where a reader needs it, so a claim, the picture that proves it and the sentence that reads the picture sit together. A body may carry several pictures; nothing caps it at one. Leave `parts` to Reports written before bodies existed: it fixes the section order and allows a single picture.
