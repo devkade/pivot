@@ -96,6 +96,22 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
   }
 });
 
+test("desktop: a note that already sits under a released version is not called Unreleased", async () => {
+  // The host reads the added bullets of the whole incoming CHANGELOG diff, so a note can already be released (#564).
+  // One heading has to be true of a released change and an unreleased one alike.
+  const released = state({ behind: 2, notes: ["0.4.1에 릴리스된 변경"] });
+  const { page, close } = await withChip(released, DESKTOP);
+  try {
+    await page.waitForSelector(".update-summary");
+    await openPopover(page, ".tabbar");
+    assert.deepEqual(await page.$$eval(".update-notes li", (rows) => rows.map((row) => row.textContent)), ["0.4.1에 릴리스된 변경"]);
+    assert.equal(await page.textContent(".update-notes span"), "변경 사항", "the list says what it holds, not when it landed");
+    assert.doesNotMatch(String(await page.textContent(".update-popover")), /Unreleased/, "no bullet is claimed to be unreleased");
+  } finally {
+    await close();
+  }
+});
+
 test("desktop: an install and a build owed outrank the count, and up to date says so quietly", async () => {
   let owing = "";
   const owed = await withChip(state({ behind: 2, installOwed: true, buildOwed: true }), DESKTOP);
