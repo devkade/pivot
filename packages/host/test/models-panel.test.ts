@@ -11,6 +11,7 @@ import { loadPivotConfig } from "../src/config.ts";
 import { buildModels } from "../src/models.ts";
 import { createModelsPanel, ModelChangeError, type ModelsApplied } from "../src/models-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
+import { deferred } from "./kit.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pivot-models-panel-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -39,7 +40,7 @@ const FILE = `{
 `;
 
 let counter = 0;
-async function setup(options: { readonly content?: string; readonly effective?: () => LiveSettings | undefined } = {}) {
+async function setup(options: { readonly content?: string; readonly effective?: () => LiveSettings | undefined; readonly validate?: (candidate: string) => Promise<void> } = {}) {
   const dir = join(root, `d${counter++}`);
   await mkdir(dir, { recursive: true });
   const path = join(dir, "config.json");
@@ -50,7 +51,7 @@ async function setup(options: { readonly content?: string; readonly effective?: 
   const panel = createModelsPanel({
     settings: createSettingsFile({ path, backupDir: join(dir, "backups"), now: () => new Date("2026-11-17T01:02:03.000Z") }),
     // The boot's and check-config's own check, as main.ts wires it.
-    validate: async (candidate) => void (await buildModels(await loadPivotConfig({ path: candidate }), models)),
+    validate: options.validate ?? (async (candidate) => void (await buildModels(await loadPivotConfig({ path: candidate }), models))),
     apply: async (live): Promise<Exclude<ModelsApplied, "unchanged">> => {
       applied.push(live);
       running = { ...(running ?? {}), ...live };
@@ -192,4 +193,30 @@ test("a write that cannot be backed up leaves the file as it was and no candidat
 test("a models section that does not load is refused instead of half-shown", async () => {
   const { panel } = await setup({ content: JSON.stringify({ version: 1, instance: "inst", models: { main: { provider: "faux-main", model: "main-1" } }, extensions: {} }) });
   await assert.rejects(panel.list(), (error: unknown) => error instanceof ModelChangeError && /models do not load/.test(error.message));
+});
+
+test("a save refuses its own stale read when an editor saved the file meanwhile, and a retry keeps both", async () => {
+  const validating = deferred();
+  const release = deferred();
+  const { path, panel } = await setup({
+    validate: async (candidate) => {
+      validating.resolve();
+      await release.promise;
+      await buildModels(await loadPivotConfig({ path: candidate }), models);
+    },
+  });
+  // The panel has read the file and is checking its staged copy when an editor saves an unrelated setting.
+  const pending = panel.set("main", { model: { provider: "faux-main", model: "main-2" } });
+  await validating.promise;
+  const edited = FILE.replace('"exec-1"', '"exec-2"');
+  await writeFile(path, edited, { mode: 0o600 });
+  release.resolve();
+  await assert.rejects(pending, (error: unknown) => error instanceof ModelChangeError && /changed before saving/.test(error.message));
+  assert.equal(await readFile(path, "utf8"), edited, "the editor's setting is still there, and nothing was written over it");
+
+  const saved = await panel.set("main", { model: { provider: "faux-main", model: "main-2" } });
+  assert.equal(saved.applied, "live");
+  const after = await readFile(path, "utf8");
+  assert.match(after, /"model": "main-2"/, "the retry writes the change");
+  assert.match(after, /"model": "exec-2"/, "and keeps the edit the first attempt was refused for");
 });
