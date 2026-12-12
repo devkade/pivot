@@ -19,7 +19,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { InMemoryTelemetryContext } from "@earendil-works/pi-telemetry";
 import type { SpanOptions, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import { entryId, threadKey } from "@pivot/extension-api";
-import type { ExecutorExtension, HostServices, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { ExecutorExtension, HostServices, Trigger, TriggerAPI, WatchdogFactory } from "@pivot/extension-api";
 import { defineAgentFacet, DurableExtensions, definePivotExtensionFacet, PivotExtensions } from "@pivot/extension-api/chord";
 import { createFakeHostServices, createFakeMessenger, type FakeMessenger, WAIT_MS, within } from "@pivot/extension-api/testing";
 import { pivotExtension as codingTools } from "@pivot/coding-tools";
@@ -308,6 +308,9 @@ export interface StartConfig {
   readonly messenger?: FakeMessenger;
   // No messenger is loaded: the fake one is only an object the test may ignore. Triggers come from `core.receive`.
   readonly messengerless?: boolean;
+  // Sources that are not messengers: `trigger` entries the core starts beside them, each with its own id. A test that
+  // fills only the Source contract (a virtual extension, R-24) goes here rather than through the fake messenger.
+  readonly sources?: readonly TriggerAPI[];
   // `composed.homeChannel`: the entry that answers for a new Thread when its own source has none.
   readonly homeChannel?: string;
   readonly storage?: Storage;
@@ -449,7 +452,7 @@ export async function startPivot(config: StartConfig) {
       : {}),
     ...(config.env ? { env: config.env } : {}),
     ...(config.mainWorkDir ? { mainWorkDir: config.mainWorkDir } : {}),
-    messengers: config.messengerless ? [] : [messenger.name],
+    messengers: [...(config.messengerless ? [] : [messenger.name]), ...(config.sources ?? []).map((source) => source.name as string)],
     ...(config.homeChannel === undefined ? {} : { homeChannel: config.homeChannel }),
     ...(config.mainAgent === undefined && toolEntries("main").length === 0
       ? {}
@@ -494,6 +497,10 @@ export async function startPivot(config: StartConfig) {
       })),
       ...(config.mainAgent === undefined ? [] : [{ name: `@pivot/test-main-agent__agent`, facet: defineAgentFacet(config.mainAgent) }]),
       ...(config.messengerless ? [] : [{ name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) }]),
+      ...(config.sources ?? []).map((source, index) => ({
+        name: `@pivot/test-source-${index}`,
+        facet: definePivotExtensionFacet({ kind: "surface" as const, name: source.name as string, triggerApi: source }, { entryId: entryId(source.name as string) }),
+      })),
       ...Object.entries(entries).map(([id, extension]) => ({ name: `@pivot/test-executor-${id}`, facet: definePivotExtensionFacet(extension, { entryId: extension.name }) })),
     ],
     ctx,

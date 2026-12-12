@@ -19,6 +19,7 @@ import {
   createFakePaneDriverAdapter,
   createMemoryClaimStore,
   createMemoryCursors,
+  createMemoryStore,
   executorContractCases,
   makeAssignment,
   makeTrigger,
@@ -108,7 +109,7 @@ test("fake messenger replays Triggers through receive and tracks the unacknowled
   await fake.start(async (trigger) => {
     seen.push(trigger.triggerId);
     if (fail) throw new Error("not yet");
-  }, { core: { report: async () => {} }, cursors: createMemoryCursors() });
+  }, { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() });
   const trigger = await fake.emit({ text: "hello" });
   assert.equal(fake.receiveFailures.length, 1);
   assert.deepEqual(fake.unacknowledged.map((t) => t.triggerId), [trigger.triggerId]);

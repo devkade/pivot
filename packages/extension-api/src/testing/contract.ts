@@ -1,5 +1,5 @@
 import { describe, it } from "node:test";
-import type { SourceCursors, ThreadCursor } from "../context.ts";
+import type { ExtensionStateValue, ExtensionStore, SourceCursors, ThreadCursor } from "../context.ts";
 import type { ThreadKey } from "../thread.ts";
 import type { SourceInstance, Trigger } from "../trigger.ts";
 
@@ -55,6 +55,36 @@ export function createMemoryCursors(): MemoryCursors {
     },
     get(source, threadKey) {
       return threadsOf(source).get(threadKey);
+    },
+  };
+}
+
+/**
+ * The core's side of `SourceContext.store` in memory: one value per key, as the core keeps it (nothing inside a value is
+ * read, so this copies the whole of it). `keys` is for a test that checks what an extension kept, not a scan an extension
+ * could ask the core for.
+ */
+export interface MemoryStore extends ExtensionStore {
+  readonly keys: readonly string[];
+}
+
+/** An in-memory `ExtensionStore`, with the keys it holds for a test to inspect. */
+export function createMemoryStore(): MemoryStore {
+  const values = new Map<string, ExtensionStateValue>();
+  const copy = (value: ExtensionStateValue): ExtensionStateValue => JSON.parse(JSON.stringify(value)) as ExtensionStateValue;
+  return {
+    get keys() {
+      return [...values.keys()];
+    },
+    async read(key) {
+      const value = values.get(key);
+      return value === undefined ? undefined : copy(value);
+    },
+    async commit(key, update) {
+      const current = values.get(key);
+      const next = copy(update(current === undefined ? undefined : copy(current)));
+      values.set(key, next);
+      return copy(next);
     },
   };
 }

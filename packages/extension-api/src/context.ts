@@ -27,8 +27,32 @@ export interface SourceCursors {
   seed(source: SourceInstance, threadKey: ThreadKey, after: string): Promise<void>;
 }
 
+/**
+ * A value an extension keeps under a key of its own. The core treats it as opaque JSON: it writes it back unchanged and
+ * refuses anything JSON cannot carry, so an extension never has to reach for a file of its own to remember something
+ * across a restart of the host.
+ */
+export type ExtensionStateValue = { readonly [key: string]: unknown };
+
+/**
+ * Durable state for one entry (C1): the store is keyed by the entry the core handed the context to, so an extension can
+ * neither read nor write another entry's key. There is no scan: an extension that needs to find its records keeps the
+ * list of its keys in one of them.
+ */
+export interface ExtensionStore {
+  // What was committed under this key, or `undefined` when nothing ever was. A read never writes, so reading a key that
+  // was never committed leaves nothing behind.
+  read(key: string): Promise<ExtensionStateValue | undefined>;
+  // Atomically replaces the value under this key: `update` is given the current value (a copy it may change) and returns
+  // the next one. Two commits of one key are ordered and each sees the one before it. Rejects with a CoreError
+  // `invalid_input` when the result is not a JSON object or is larger than a key may hold.
+  commit(key: string, update: (current: ExtensionStateValue | undefined) => ExtensionStateValue): Promise<ExtensionStateValue>;
+}
+
 export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
+  // What this entry remembers between restarts, stored by the core (C1).
+  readonly store: ExtensionStore;
 }
 
 // Outcome/question Reports plus meaningful progress reports. Liveness is read from conversation activity.
