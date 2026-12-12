@@ -15,6 +15,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- `pivot usage` no longer counts a refused `create_ticket` as Main's answer: the message stays unanswered until a Ticket
+  is actually made (or a reply reaches the person), and the credited time is when that happened, so a retried call cannot
+  flatter the first-answer latency (`usage.test.ts`, #512).
 - Console: the Models panel's Main thinking-level picker sends only the level, so a tab still drawing an older model can no
   longer write that model back over one saved from another tab (`models-panel.test.ts`, #506).
 - A retry that names another Executor while a retry on the first one is still running is refused instead of answering
