@@ -188,6 +188,36 @@ test("the check is measured exactly as the ticket stored it, without the whitesp
   }
 });
 
+test("a stop decided while the check runs wins: nothing is recorded and the report is ignored", OPTIONS, async () => {
+  let release: ((result: DoneCheckResult) => void) | undefined;
+  let running: (() => void) | undefined;
+  const measuring = new Promise<void>((resolve) => {
+    running = resolve;
+  });
+  const held: DoneChecks = {
+    run: () =>
+      new Promise((resolve) => {
+        release = resolve;
+        running?.();
+      }),
+  };
+  const { pivot, ticketId } = await startedTicket({ doneChecks: held }, "pnpm test");
+  try {
+    const reporting = pivot.core.report({ ticketId, state: "ready", text: "done" });
+    await measuring;
+    await pivot.core.stop({ ticketId });
+    release?.(failed);
+    const result = await reporting;
+    assert.equal(result.result, "ignored");
+    assert.equal(result.stage, "stopped");
+    const view = await pivot.core.read({ kind: "ticket", ticketId });
+    assert.equal(view?.stage, "stopped");
+    assert.equal(view?.outcome, undefined, "a stopped Ticket records no result");
+  } finally {
+    await pivot.stop();
+  }
+});
+
 test("the refusal a session reads names the round, the command and the end of its output", () => {
   const refusal = doneCheckRefusalText({ command: "pnpm test", exitCode: 1, timedOut: false, output: "1 failing", round: 2, maxRounds: MAX_DONE_CHECK_REFUSALS });
   assert.match(refusal, /round 2 of 5/);

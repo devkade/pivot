@@ -94,7 +94,7 @@ export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneC
       done:
         done === undefined
           ? undefined
-          : { refusals: done.refusals, passed: done.passed, last: { command: done.last.command, exitCode: done.last.exitCode, timedOut: done.last.timedOut, output: done.last.output, at: done.last.at, durationMs: done.last.durationMs } },
+          : { refusals: done.refusals, passed: done.passed, last: { command: done.last.command, exitCode: done.last.exitCode, timedOut: done.last.timedOut, output: done.last.output, durationMs: done.last.durationMs } },
     };
   }, CTX);
   if (due === undefined) return { kind: "none" };
@@ -111,12 +111,15 @@ export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneC
     exitCode: measured.exitCode,
     timedOut: measured.timedOut,
     output: outputEnd(measured.output),
-    at: rt.now(),
     durationMs: Math.max(0, rt.now() - startedAt),
   };
   const passed = measured.exitCode === 0 && !measured.timedOut;
 
   const decided = await rt.harness.commit(async (tx) => {
+    // Read the record first: a stop can end this period's task while the command runs, and a terminal task's own state
+    // document cannot be read. `isEnded` is what says the period that would record a result is gone.
+    const record = await findTicketIn(tx, ticketId);
+    if (!record || isEnded(record) || (record.id as number) !== (due.taskId as number)) return undefined;
     const state = await tx.doc(TicketStateDoc, due.taskId);
     // A stop was decided, or another Report recorded the result, while the command ran: the measurement is stale and
     // nothing changes here. The Report's own commit then answers "ignored", as it would have anyway.

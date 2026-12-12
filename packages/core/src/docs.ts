@@ -314,7 +314,6 @@ export type StoredDoneCheck = {
   exitCode: number;
   timedOut: boolean;
   output: string;
-  at: number;
   durationMs: number;
 };
 

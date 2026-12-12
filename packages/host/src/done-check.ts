@@ -12,7 +12,7 @@ const BASH = existsSync("/bin/bash") ? "/bin/bash" : "bash";
 // A check is a test run, a typecheck or a build. Ten minutes covers what a person asks for, and a command still running then
 // is killed so a Ticket cannot hang on its own check. Deliberately not a setting: a command that needs longer says so in
 // the command it was given.
-export const DONE_CHECK_TIMEOUT_SECONDS = 600;
+const DONE_CHECK_TIMEOUT_SECONDS = 600;
 
 // How much of the output this keeps. The core shows a reader the end; this cap is what stops a runaway command from filling
 // memory before the deadline.
@@ -31,14 +31,13 @@ export interface DoneCheckRunnerOptions {
   readonly workRoot: string;
   readonly agentHome: string;
   readonly pnpmStoreDir?: string;
-  readonly extraEnv?: readonly string[];
   // Seconds a command may run. Overridden only by a test, which needs a deadline it can wait for.
   readonly timeoutSeconds?: number;
 }
 
 function checkEnv(options: DoneCheckRunnerOptions): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of [...ENV_KEYS, ...(options.extraEnv ?? [])]) {
+  for (const key of ENV_KEYS) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
   }
