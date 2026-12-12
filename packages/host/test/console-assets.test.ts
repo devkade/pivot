@@ -32,6 +32,7 @@ test("every file the console build writes is served, at its path below the outpu
   }
 });
 
+// #534: fresh-process builds miss the publisher retained by an already-running supervisor.
 test("an already-running three-file publisher cannot stage the four-file console", async () => {
   const out = await mkdtemp(join(tmpdir(), "pivot-old-publisher-"));
   const env = { ...process.env };

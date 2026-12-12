@@ -42,7 +42,8 @@ function vite(repo: string, args: readonly string[]): Promise<{ ok: boolean; out
       resolve({ ok: false, output: `vite is not installed for packages/console: ${error instanceof Error ? error.message : String(error)}\n` });
       return;
     }
-    execFile(process.execPath, [bin, "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    // The staged build checks this publisher's advertised files before an older supervisor can drop a new chunk.
+    execFile(process.execPath, [bin, "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PIVOT_CONSOLE_PUBLISH_FILES: PAGE_FILES.join(",") } }, (error, stdout, stderr) =>
       resolve({ ok: error === null, output: `${stdout}${stderr}` }),
     );
   });
