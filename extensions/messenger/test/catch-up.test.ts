@@ -10,6 +10,26 @@ import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type 
 // The messenger's own Trigger source is the entry id it is configured with (TEST_CONFIG.entry), not its package's name.
 const SOURCE = { entry: entryId(TEST_CONFIG.entry) };
 
+// A second watched channel beside the home one, for the cases where one channel fails and another must not notice.
+const EXTRA_ID = "200";
+
+// The fake has no switch for the newest-message read a seed makes, so the test replaces it for one call on one channel.
+function failNextNewestRead(transport: FakeTransport, channelId: string): void {
+  const read = transport.getMessages.bind(transport);
+  let failing = true;
+  transport.getMessages = async (id, limit, beforeId) => {
+    if (failing && id === channelId) {
+      failing = false;
+      throw new Error("fake Discord: 500");
+    }
+    return read(id, limit, beforeId);
+  };
+}
+
+function catchUpHealth(extension: { health: () => readonly { key: string; status: string; detail?: string }[] }) {
+  return extension.health().find((entry) => entry.key === "catch-up")!;
+}
+
 // Plays the core: a Trigger moves the cursor only once receive took it.
 async function startOn(transport: FakeTransport, cursors: MemoryCursors, receive: Receive, config = testConfig()) {
   const extension = createDiscordMessenger(config, transport);
@@ -208,6 +228,149 @@ describe("discord messenger catch-up", () => {
       await handle.stop();
     } finally {
       console.error = original;
+    }
+  });
+
+  // #516: the newest-message read that seeds a channel is what keeps its pre-start history out. A failed seed used to
+  // abort the whole startup job, so the remaining channels were never seeded, no channel caught up, and health said
+  // caught up. The failed channel now stays pending on its own retry, and a channel that already has a cursor replays.
+  it("pin: a failed seed leaves its channel pending and a channel with a cursor catches up", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    transport.addChannel(EXTRA_ID);
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ extraChannelIds: [EXTRA_ID], catchUp: { schedule: (fn) => void pending.push(fn) } });
+    await transport.post(CHANNEL_ID, { content: "before Pivot watched" });
+    await cursors.seed(SOURCE, discordThreadKey(EXTRA_ID), "0");
+    await transport.post(EXTRA_ID, { content: "b0" });
+    failNextNewestRead(transport, CHANNEL_ID);
+    const seen: string[] = [];
+    // Not startOn: its whenIdle waits for the seed retry, which this test runs by hand.
+    const extension = createDiscordMessenger(config, transport);
+    const handle = (await extension.start(async (trigger) => {
+      seen.push(trigger.text);
+      cursors.record(trigger);
+    }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    try {
+      // The channel with a stored cursor is not held back by the other one's failed seed.
+      assert.deepEqual(seen, ["b0"]);
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
+      assert.equal(catchUpHealth(extension).status, "degraded");
+      assert.ok(catchUpHealth(extension).detail?.includes(`not seeded: ${CHANNEL_ID}`), catchUpHealth(extension).detail);
+      assert.equal(pending.length, 1);
+
+      // A live message waits for the baseline: taken now, the newest-message baseline written after it would skip it.
+      const held = await transport.post(CHANNEL_ID, { content: "while the baseline is missing" });
+      assert.deepEqual(seen, ["b0"]);
+
+      pending.shift()!();
+      await extension.whenIdle();
+      // The retried baseline lands at the newest message: the history from before Pivot watched stays out, and the
+      // message that waited is part of that history.
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), held.id);
+      assert.deepEqual(seen, ["b0"]);
+      assert.equal(catchUpHealth(extension).status, "ok");
+      assert.equal(catchUpHealth(extension).detail, "caught up");
+      assert.equal(pending.length, 0);
+
+      // With a baseline in hand the channel takes its live messages like any other.
+      await transport.post(CHANNEL_ID, { content: "after the baseline" });
+      assert.deepEqual(seen, ["b0", "after the baseline"]);
+    } finally {
+      await handle.stop();
+    }
+  });
+
+  // #516: once the retried baseline lands, the channel that was pending takes part in catch-up like any other.
+  it("pin: after the failed seed is retried, a reconnect catches up both channels", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    transport.addChannel(EXTRA_ID);
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ extraChannelIds: [EXTRA_ID], catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const old = await transport.post(CHANNEL_ID, { content: "before Pivot watched" });
+    await cursors.seed(SOURCE, discordThreadKey(EXTRA_ID), "0");
+    await transport.post(EXTRA_ID, { content: "b0" });
+    failNextNewestRead(transport, CHANNEL_ID);
+    const seen: string[] = [];
+    const extension = createDiscordMessenger(config, transport);
+    const handle = (await extension.start(async (trigger) => {
+      seen.push(trigger.text);
+      cursors.record(trigger);
+    }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    try {
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), old.id);
+      assert.equal(catchUpHealth(extension).status, "ok");
+
+      transport.dropGatewayEvents(true);
+      transport.handlers!.connection("disconnected");
+      await transport.post(CHANNEL_ID, { content: "a1" });
+      await transport.post(EXTRA_ID, { content: "b1" });
+      transport.dropGatewayEvents(false);
+      transport.handlers!.connection("connected");
+      await extension.whenIdle();
+      assert.deepEqual([...seen].sort(), ["a1", "b0", "b1"]);
+      assert.equal(catchUpHealth(extension).status, "ok");
+    } finally {
+      await handle.stop();
+    }
+  });
+
+  // A channel that is gone has no history to keep out: the seed is dropped instead of asking Discord again forever, and
+  // the channel beside it still catches up in the same startup pass.
+  it("pin: a gone channel is not seeded or retried, and the channel beside it still catches up", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    transport.addChannel(EXTRA_ID);
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    await cursors.seed(SOURCE, discordThreadKey(EXTRA_ID), "0");
+    await transport.post(EXTRA_ID, { content: "b0" });
+    transport.deleteChannel(CHANNEL_ID);
+    const seen: string[] = [];
+    const config = testConfig({ extraChannelIds: [EXTRA_ID], catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const extension = createDiscordMessenger(config, transport);
+    const handle = (await extension.start(async (trigger) => {
+      seen.push(trigger.text);
+      cursors.record(trigger);
+    }, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    try {
+      assert.deepEqual(seen, ["b0"]);
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
+      assert.deepEqual(pending, []);
+      assert.equal(catchUpHealth(extension).status, "ok");
+    } finally {
+      await handle.stop();
+    }
+  });
+
+  // A channel deleted between the failed seed and its retry has nothing left to fix: it must stop reading as pending,
+  // or health says degraded for the life of the process.
+  it("pin: a channel deleted before its baseline retry stops being pending", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    failNextNewestRead(transport, CHANNEL_ID);
+    const extension = createDiscordMessenger(config, transport);
+    const handle = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors })) as ExtensionHandle;
+    try {
+      assert.equal(catchUpHealth(extension).status, "degraded");
+      assert.equal(pending.length, 1);
+
+      transport.deleteChannel(CHANNEL_ID);
+      pending.shift()!();
+      await extension.whenIdle();
+      assert.equal(catchUpHealth(extension).status, "ok");
+      assert.deepEqual(pending, []);
+    } finally {
+      await handle.stop();
     }
   });
 
