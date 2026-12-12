@@ -95,6 +95,9 @@ describe("the generated editor schema", () => {
     assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 200 }))), true);
     assert.equal(validate.check(mutate((c) => (c.executors = { maxTurns: 0 }))), false);
     assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 3, compaction: { backgroundTokens: 0 } }))), true);
+    assert.equal(validate.check(mutate((c) => (c.runtime = { compaction: { backgroundPercent: 80 } }))), true, "a percent of the window, below 100");
+    assert.equal(validate.check(mutate((c) => (c.runtime = { compaction: { backgroundPercent: 100 } }))), false, "100% is past the window");
+    assert.equal(validate.check(mutate((c) => (c.runtime = { compaction: { backgroundPercent: 0 } }))), false, "0 is where the first token is, not an off switch");
     assert.equal(validate.check(mutate((c) => (c.runtime = { restartLimit: 0 }))), false);
     assert.equal(validate.check(mutate((c) => (c.runtime = { stopWaitMs: 1 }))), false);
     assert.equal(validate.check(mutate((c) => (c.executors = { default: "" }))), false);
