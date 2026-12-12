@@ -14,6 +14,7 @@ export type ScheduleEvent =
   | { readonly type: "ended"; readonly id: string; readonly reason: EndReason }
   | { readonly type: "clock-back"; readonly now: number; readonly lastSweepAtMs: number }
   | { readonly type: "store-failed"; readonly error: unknown }
+  | { readonly type: "fire-failed"; readonly id: string; readonly error: unknown }
   | { readonly type: "notice-failed"; readonly id: string; readonly error: unknown };
 
 /** What one look did, for a test and for the health board. */
@@ -21,6 +22,8 @@ export interface SweepSummary {
   readonly status: "done" | "skipped-clock-back" | "store-failed";
   readonly due: number;
   readonly fired: number;
+  // Schedules whose fire threw: their slot stays pending, and the look still fires the rest.
+  readonly failed?: number;
 }
 
 /** What one look needs: the core's two doors, the clock, the entry's own settings and the Thread a fire carries. */
@@ -101,6 +104,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
   const transitions: ScheduleItem[] = [];
   const endings: { readonly item: ScheduleItem; readonly reason: EndReason }[] = [];
   let fired = 0;
+  let failed = 0;
   for (const item of due) {
     const slots = slotsDue(item.rule, item.nextDueMs, now);
     if (slots === undefined) continue;
@@ -113,8 +117,11 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     try {
       outcome = await fire(deps, item, slots.nominal, missed, lateMs, nextDueMs);
     } catch (error) {
-      deps.onEvent?.({ type: "store-failed", error });
-      break;
+      // One schedule that cannot fire must not hold the others' slots: the failure is logged, this item keeps its due
+      // time, and the rest of the look goes on.
+      deps.onEvent?.({ type: "fire-failed", id: item.id, error });
+      failed += 1;
+      continue;
     }
     fired += 1;
     deps.onEvent?.({
@@ -149,14 +156,14 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     await commitScheduleState(store, (current) => transitions.reduce((state, item) => withItem(state, item), current));
   } catch (error) {
     deps.onEvent?.({ type: "store-failed", error });
-    return { status: "store-failed", due: due.length, fired };
+    return { status: "store-failed", due: due.length, fired, failed };
   }
   for (const ending of endings) {
     deps.onEvent?.({ type: "ended", id: ending.item.id, reason: ending.reason });
     await notify(deps, ending.item, ending.reason);
   }
   deps.onEvent?.({ type: "tick-done", active: active.length, due: due.length, fired });
-  return { status: "done", due: due.length, fired };
+  return { status: "done", due: due.length, fired, failed };
 }
 
 /** The health entries one look leaves behind: what it did, and what the last fire was. */
