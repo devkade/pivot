@@ -220,6 +220,27 @@ describe("a look's own limits", () => {
     assert.equal(running.recorder.received.length, 3);
   });
 
+  it("fires the rest of the look when one schedule's fire throws", async () => {
+    const running = await start({ maxFiresPerTick: 3 });
+    await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE, target: { kind: "ticket", ticketId: "ticket-1" } });
+    await running.put({ id: "s2", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
+    // The first delivery's own call throws, as a store or core fault would.
+    const store = running.recorder.context.store;
+    const failing = {
+      ...store,
+      read: (key: string) => store.read(key),
+    };
+    running.recorder.context.deliver = async () => {
+      throw new Error("the core went away");
+    };
+    void failing;
+    running.clock.advance(10 * MINUTE);
+    const summary = await running.schedule.sweep();
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.fired, 1, "the second schedule still fired");
+    assert.equal(running.recorder.received.length, 1);
+  });
+
   it("writes nothing when nothing was due", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
