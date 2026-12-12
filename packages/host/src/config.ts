@@ -221,7 +221,8 @@ const updateSchema = obj({
 // Runtime tuning. Every key is optional and omitted means the common policy (restartLimit 5; compaction enabled, with its
 // thresholds by the window of the model that reads the conversation: reserveTokens 16384, keepRecentTokens 20000,
 // backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
-// Counts and token sizes only: no durations.
+// Counts and token sizes only: no durations. `backgroundPercent` is a percent of that window rather than a token count, so it
+// means the same thing after a change of model; `runtimeOf` refuses a file that names both it and `backgroundTokens`.
 const runtimeSchema = obj({
   restartLimit: opt(int({ minimum: 1, description: "Consecutive crash restarts before a task ends; applies by automatic swap. Default: 5." })),
   compaction: opt(
@@ -229,10 +230,32 @@ const runtimeSchema = obj({
       enabled: opt(bool({ description: "Compact Main's context near the model's window; applies by automatic swap. Default: true." })),
       reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer; applies by automatic swap. Default: by Main's model window, 16384 below 500k tokens, 32768 from 500k." })),
       keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of recent context a summary keeps verbatim; applies by automatic swap. Default: by the window, 20000 below 500k tokens, 40000 from 500k, 60000 from 1M." })),
-      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the threshold, with 0 disabling it; applies by automatic swap. Default: by the window, 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
+      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the threshold, with 0 disabling it; set either this or backgroundPercent; applies by automatic swap. Default: by the window, 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
+      backgroundPercent: opt(
+        int({
+          minimum: 1,
+          maximum: 99,
+          description:
+            "Background compaction starts when Main's context reaches this percent of its model's context window, so the setting keeps its meaning when the model changes; set either this or backgroundTokens; applies by automatic swap. A value past what the window holds before blocking compaction (window minus reserveTokens), or inside keepRecentTokens of it, starts at the earliest point a compaction still frees something, never at a conversation's first token. Default: none, the token count above.",
+        }),
+      ),
     }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
   ),
 });
+
+// `runtime` as the rest of the host reads it: `runtime.compaction` names one start for background compaction, a token count
+// or a percent of the window, never both, because a silent winner between them is a setting nobody can read off the file.
+function runtimeOf(root: Static<typeof rootSchema>, path: string): Static<typeof runtimeSchema> {
+  const runtime = root.runtime ?? {};
+  const compaction = runtime.compaction;
+  if (compaction?.backgroundPercent !== undefined && compaction.backgroundTokens !== undefined) {
+    throw new ConfigError(
+      "invalid",
+      `Settings file ${path} is invalid:\nruntime.compaction: set backgroundPercent or backgroundTokens, not both; the percent follows Main's model window and the token count does not`,
+    );
+  }
+  return runtime;
+}
 
 // Log rotation of the supervisor's log files (log-rotate.ts); the supervisor reads these as plain JSON.
 const logsSchema = obj({
@@ -459,7 +482,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     server: serverConfigOf(root.server),
     update: { check: root.update?.check ?? true },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
-    runtime: root.runtime ?? {}, telemetry: root.telemetry ?? {},
+    runtime: runtimeOf(root, path), telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,
     ...(root.reportLanguage === undefined ? {} : { reportLanguage: root.reportLanguage }),
   };

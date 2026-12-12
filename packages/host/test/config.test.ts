@@ -452,6 +452,22 @@ test("runtime defaults to empty, accepts restartLimit and a partial compaction p
   }
 });
 
+// `backgroundPercent` says where background compaction starts as a share of Main's model window, which a person can keep
+// across a change of model; `backgroundTokens` says the same thing in a number that cannot. One of them, so a file never
+// holds two settings that disagree quietly.
+test("runtime.compaction takes a percent of the window or a token count, never both", async () => {
+  const set = { compaction: { backgroundPercent: 80 } };
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid({ runtime: set })), importPackage })).runtime, set);
+  const both = await rejection(loadPivotConfig({ path: await write(valid({ runtime: { compaction: { backgroundPercent: 80, backgroundTokens: 383616 } } })), importPackage }));
+  assert.equal(both.code, "invalid");
+  assert.match(both.message, /runtime\.compaction: set backgroundPercent or backgroundTokens, not both/);
+  for (const bad of [0, 100, -1, 1.5, "80"]) {
+    const error = await rejection(loadPivotConfig({ path: await write(valid({ runtime: { compaction: { backgroundPercent: bad } } })), importPackage }));
+    assert.equal(error.code, "invalid");
+    assert.match(error.message, /runtime\.compaction\.backgroundPercent/);
+  }
+});
+
 
 test("update.check is on by default and turns the checkout's update check off without touching anything else", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
