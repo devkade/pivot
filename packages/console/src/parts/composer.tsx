@@ -6,7 +6,9 @@ import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
+import { dropLabel, imageLabel, IMAGES_MAX, insertLabels } from "../state/attachments.ts";
 import { type State, viewKey } from "../state/store.ts";
+import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
@@ -218,6 +220,41 @@ function Destination({ view, inputId, input, actions, state }: {
   const hasQuestions = (ticket?.questions?.length ?? 0) > 0;
   const recipient = question ? "ticket" : to.to;
   const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
+  const attached = state.attachments.get(key) ?? [];
+  // A pasted picture becomes a label where the person was writing, and the picture itself waits beside the field until the
+  // message goes. A message to a Ticket's Executor cannot carry one yet, so it says so instead of dropping it.
+  const attach = async (field: HTMLTextAreaElement, files: readonly File[]) => {
+    // Which recipient will take this message, not which one the field was drawn with: an answer goes to the Executor
+    // whatever the chip says, and a picture it cannot carry must not be pasted into one.
+    if (recipient !== "main") {
+      actions.setComposerError(view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+      return;
+    }
+    const read = await readImages(files);
+    const room = IMAGES_MAX - attached.length;
+    const images = read.images.slice(0, Math.max(0, room));
+    if (images.length === 0) {
+      actions.setComposerError(view, read.refused > 0 ? "이미지를 읽지 못했습니다 (한 장 8MB까지)" : `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
+      return;
+    }
+    const at = { start: field.selectionStart, end: field.selectionEnd };
+    const labels = actions.addAttachments(view, images);
+    if (labels.length === 0) {
+      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
+      return;
+    }
+    if (read.images.length > images.length || read.refused > 0) {
+      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지, 한 장 8MB까지 붙일 수 있습니다`);
+    }
+    actions.setComposerError(view, undefined);
+    const tail = field.value.length - at.end;
+    const value = insertLabels(field.value, at, labels.map(imageLabel));
+    field.value = value;
+    actions.setDraft(view, value);
+    autosize(field);
+    field.setSelectionRange(value.length - tail, value.length - tail);
+    slash.onText(value);
+  };
   // The recipient pill shares the model toolbar on both shells, leaving the writing row clear. A transparent native select
   // retains the platform's picker and keyboard behavior while the visible face matches the other compact controls.
   return (
@@ -255,6 +292,13 @@ function Destination({ view, inputId, input, actions, state }: {
             slash.onText(currentTarget.value);
           }}
           onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+            // Anything else is the browser's own paste: the words go into the field as they always did.
+            if (files.length === 0) return;
+            event.preventDefault();
+            void attach(event.currentTarget, files);
+          }}
         />
         {/* The press holds the arrow still: the field goes read-only, `disabled` dims the button, and the
             conversation's own line says what runs. A turning button would be a second working indicator. */}
@@ -269,6 +313,43 @@ function Destination({ view, inputId, input, actions, state }: {
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
+      {attached.length === 0 ? null : (
+        <div className="composer-attachments flex flex-wrap items-start gap-1">
+          {attached.map((image) => (
+            <div className="composer-attachment relative size-12 shrink-0 overflow-hidden rounded-md border border-soft phone:size-16" key={image.id}>
+              <img className="size-full object-cover" src={`data:${image.mimeType};base64,${image.data}`} alt={imageLabel(image.label)} title={image.name} />
+              <span aria-hidden="true" className={cx("absolute bottom-0 left-0 bg-page px-1 text-ink", mono)}>{`#${image.label}`}</span>
+              {/* The control is a phone target in the corner; what it draws is a small mark, so the picture it takes
+                  away stays visible under it. */}
+              <button
+                type="button"
+                className="attachment-remove absolute top-0 right-0 grid size-6 place-items-center phone:size-(--target)"
+                aria-label={`${imageLabel(image.label)} 빼기`}
+                title="이미지 빼기"
+                onClick={(event) => {
+                  // The picture's own label leaves the message with it, and the labels above it come down one, so the
+                  // words name the pictures that are sent, in the order they are sent.
+                  const field = event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input");
+                  if (field !== null && field !== undefined) {
+                    const next = dropLabel(field.value, image.label);
+                    if (next !== field.value) {
+                      field.value = next;
+                      actions.setDraft(view, next);
+                      autosize(field);
+                      slash.onText(next);
+                    }
+                  }
+                  actions.removeAttachment(view, image.id);
+                }}
+              >
+                <span className="grid size-5 place-items-center rounded-sm bg-page text-ink">
+                  <Icon name="close" size={14} />
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
         {view.kind === "ticket" || (view.kind === "report" && hasQuestions) ? (
           <label className="composer-recipient relative flex h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus">

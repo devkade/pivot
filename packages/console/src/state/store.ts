@@ -2,6 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
+import type { Attachment } from "./attachments.ts";
 import type { LeftLayout } from "./left-layout.ts";
 import { areaView, firstLayout, layoutView, rightShown, type TabArea, type TabLayout } from "./tab-areas.ts";
 import { MAIN } from "./views.ts";
@@ -100,6 +101,9 @@ export interface State {
   scroll: Map<string, ScrollPosition>;
   // The composer's caret when its part last went away, keyed by viewKey.
   caret: Map<string, Caret>;
+  // Pictures waiting in one composer's message, keyed by viewKey (`attachments.ts`). They live only until the message is
+  // sent: a draft is text, and a picture kept in storage would outlive the message it belongs to.
+  attachments: Map<string, readonly Attachment[]>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -234,6 +238,7 @@ export function initialState(saved: SavedChoices = {}): State {
     openPicker: undefined,
     scroll: new Map(),
     caret: new Map(),
+    attachments: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
