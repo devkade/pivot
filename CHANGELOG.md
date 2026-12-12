@@ -15,6 +15,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- A compaction summary or `/clear` header that cannot fit its budget gives up whole Ticket blocks, oldest first, instead
+  of being cut at a character offset: it ends on a complete line, keeps the note that sends Main to `read_tickets`, and the
+  `open-overflow` line counts the Tickets it left out, so Main never starts from a silent half-snapshot
+  (`compaction-summary.test.ts`, #507).
 - `pivot usage` no longer counts a refused `create_ticket` as Main's answer: the message stays unanswered until a Ticket
   is actually made (or a reply reaches the person), and the credited time is when that happened, so a retried call cannot
   flatter the first-answer latency (`usage.test.ts`, #512).
