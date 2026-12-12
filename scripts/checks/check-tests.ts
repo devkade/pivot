@@ -15,11 +15,11 @@
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Counts, runRatchet } from "./ratchet.ts";
-import { isIdent, isPunct, type Token, type Tokens, tokenize } from "./tokens.ts";
+import { type Counts, runRatchet } from "../ratchet.ts";
+import { isIdent, isPunct, type Token, type Tokens, tokenize } from "../tokens.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BASELINE = join("scripts", "check-tests.baseline.json");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const BASELINE = join("scripts", "checks", "check-tests.baseline.json");
 
 /** The two shapes of a test that cannot fail. */
 export type TheaterRule = "constant-assert" | "unwired-fake";

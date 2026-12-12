@@ -7,7 +7,7 @@ import { after, describe, it } from "node:test";
 import fc from "fast-check";
 import { checkTree, lex, type Rule } from "./check-deps.ts";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const temp = await mkdtemp(join(tmpdir(), "pivot-check-deps-"));
 after(() => rm(temp, { recursive: true, force: true }));
 
@@ -154,8 +154,8 @@ describe("check:deps rules, each with a violating fixture", () => {
   });
 
   it("B12: supervisor.ts and supervisor-protocol.ts import only node:* and each other", async () => {
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { x } from "node:fs";\nimport { y } from "./supervisor-protocol.ts";\nexport { x, y };\n' }), []);
-    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { configPath } from "./config.ts";\nexport { configPath };\n' }), ["B12"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { x } from "node:fs";\nimport { y } from "../supervisor-protocol.ts";\nexport { x, y };\n' }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { configPath } from "../config.ts";\nexport { configPath };\n' }), ["B12"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor-protocol.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B12"]);
   });
 
@@ -238,7 +238,7 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await host('export { x } from "@pivot/core/src/runtime.ts";\n'), ["B10"]);
     assert.deepEqual(await host('import { x } from "../../core/src/runtime.ts";\nexport { x };\n'), ["B10"]);
     assert.deepEqual(await host('export const x = import("../../core/src/index.ts");\n'), ["B10"]);
-    assert.deepEqual(await host('import { x } from "@pivot/core";\nimport { y } from "./sibling.ts";\nexport { x, y };\n'), []);
+    assert.deepEqual(await host('import { x } from "@pivot/core";\nimport { y } from "../sibling.ts";\nexport { x, y };\n'), []);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/test/b.ts": 'import { x } from "../../core/src/runtime.ts";\nexport { x };\n' }), []);
   });
 
@@ -252,7 +252,7 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await at(".agents/skills/s/scripts/a.test.ts", 'import { x } from "../../../../packages/host/src/config.ts";\nexport { x };\n'), ["B10"]);
     assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/src/ids.ts";\nexport { x };\n'), ["B10"]);
     // The public entries, the package's own files, a data file, a path in a string and a comment are free.
-    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/testing";\nimport { y } from "@pivot/host";\nimport { z } from "./b.ts";\nexport { x, y, z };\n'), []);
+    assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "@pivot/core/testing";\nimport { y } from "@pivot/host";\nimport { z } from "../b.ts";\nexport { x, y, z };\n'), []);
     assert.deepEqual(await at("packages/e2e/test/a.ts", 'import { x } from "../src/kit.ts";\nexport { x };\n'), []);
     assert.deepEqual(await at("scripts/a.ts", 'import pkg from "../packages/core/package.json" with { type: "json" };\nexport { pkg };\n'), []);
     assert.deepEqual(await at("scripts/a.ts", 'export const fixture = \'import { x } from "../../core/src/runtime.ts";\';\n// import { y } from "../packages/core/src/ids.ts";\n'), []);
@@ -263,12 +263,12 @@ describe("check:deps rules, each with a violating fixture", () => {
 const PAGE = "packages/console/src";
 const PAGE_CLEAN = {
   ...CLEAN,
-  [`${PAGE}/main.tsx`]: 'import { Desktop } from "./shells/desktop.tsx";\nimport { createClient } from "./state/client.ts";\nvoid Desktop; void createClient({ fetch });\n',
-  [`${PAGE}/state/client.ts`]: 'import { x } from "./store.ts";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
+  [`${PAGE}/main.tsx`]: 'import { Desktop } from "../shells/desktop.tsx";\nimport { createClient } from "../state/client.ts";\nvoid Desktop; void createClient({ fetch });\n',
+  [`${PAGE}/state/client.ts`]: 'import { x } from "../store.ts";\nexport const createClient = ({ fetch }) => ({ request: (p) => fetch(p), x });\n',
   [`${PAGE}/state/store.ts`]: "export const x = 1;\n",
-  [`${PAGE}/lib/hooks.ts`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { Console } from "./console.tsx";\nexport const useX = () => [react, x, Console];\n',
+  [`${PAGE}/lib/hooks.ts`]: 'import react from "react";\nimport { x } from "../state/store.ts";\nimport { Console } from "../console.tsx";\nexport const useX = () => [react, x, Console];\n',
   [`${PAGE}/lib/console.tsx`]: "export const Console = 1;\n",
-  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { useX } from "../lib/hooks.ts";\nimport { x } from "../state/store.ts";\nimport { el } from "./transcript.tsx";\nexport const Composer = () => [react, useX, x, el];\n',
+  [`${PAGE}/parts/composer.tsx`]: 'import react from "react";\nimport { useX } from "../lib/hooks.ts";\nimport { x } from "../state/store.ts";\nimport { el } from "../transcript.tsx";\nexport const Composer = () => [react, useX, x, el];\n',
   [`${PAGE}/parts/transcript.tsx`]: "export const el = 1;\n",
   [`${PAGE}/shells/desktop.tsx`]: '// a shell never calls fetch( itself\nimport { Composer } from "../parts/composer.tsx";\nexport const Desktop = () => Composer;\n',
 };
@@ -325,16 +325,16 @@ describe("check:deps lexer", () => {
 });
 
 const CYCLE_CLEAN = {
-  "packages/core/src/a.ts": 'import { b } from "./b.ts";\nexport const a = (): string => b;\n',
+  "packages/core/src/a.ts": 'import { b } from "../b.ts";\nexport const a = (): string => b;\n',
   "packages/core/src/b.ts": 'export const b = "b";\nexport type T = string;\n',
 };
-const TYPE_CYCLE = { ...CYCLE_CLEAN, "packages/core/src/b.ts": 'import type { T } from "./a.ts";\nexport const b = "b";\nexport type T = string;\n' };
+const TYPE_CYCLE = { ...CYCLE_CLEAN, "packages/core/src/b.ts": 'import type { T } from "../a.ts";\nexport const b = "b";\nexport type T = string;\n' };
 
 describe("B16: no import cycle, runtime or type-only, past the baseline", () => {
   it("a two-module value cycle fails, on both files", async () => {
     const rules = await rulesOf({
       ...CYCLE_CLEAN,
-      "packages/core/src/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
+      "packages/core/src/b.ts": 'import { a } from "../a.ts";\nexport const b = a;\n',
     });
     assert.deepEqual(rules, ["B16", "B16"]);
   });
@@ -346,8 +346,8 @@ describe("B16: no import cycle, runtime or type-only, past the baseline", () => 
   it("a cycle among .tsx files fails too: the console's parts are components", async () => {
     const tsx = {
       ...CLEAN,
-      "packages/console/src/parts/a.tsx": 'import type { Props } from "./b.tsx";\nexport const A = (p: Props) => p;\n',
-      "packages/console/src/parts/b.tsx": 'import { A } from "./a.tsx";\nexport type Props = object;\nexport const B = A;\n',
+      "packages/console/src/parts/a.tsx": 'import type { Props } from "../b.tsx";\nexport const A = (p: Props) => p;\n',
+      "packages/console/src/parts/b.tsx": 'import { A } from "../a.tsx";\nexport type Props = object;\nexport const B = A;\n',
     };
     assert.deepEqual(await rulesOf(tsx), ["B16", "B16"]);
   });
@@ -357,7 +357,7 @@ describe("B16: no import cycle, runtime or type-only, past the baseline", () => 
     const counted = { ...TYPE_CYCLE, "scripts/check-deps.baseline.json": baseline({ "packages/core/src/a.ts": 1, "packages/core/src/b.ts": 1 }) };
     assert.deepEqual(await rulesOf(counted), []);
     assert.deepEqual(
-      await rulesOf({ ...counted, "packages/core/src/c.ts": 'import type { T } from "./a.ts";\nexport type U = T;\n', "packages/core/src/a.ts": 'import { b } from "./b.ts";\nimport type { U } from "./c.ts";\nexport const a = (): string => b;\nexport type V = U;\n' }),
+      await rulesOf({ ...counted, "packages/core/src/c.ts": 'import type { T } from "../a.ts";\nexport type U = T;\n', "packages/core/src/a.ts": 'import { b } from "../b.ts";\nimport type { U } from "../c.ts";\nexport const a = (): string => b;\nexport type V = U;\n' }),
       ["B16", "B16"],
     );
   });
@@ -371,9 +371,9 @@ describe("B16: no import cycle, runtime or type-only, past the baseline", () => 
     assert.deepEqual(
       await rulesOf({
         ...CYCLE_CLEAN,
-        "extensions/watchdog/src/x.ts": 'import { y } from "./y.ts";\nexport const x = y;\n',
-        "extensions/watchdog/src/y.ts": 'import { z } from "./z.ts";\nexport const y = z;\n',
-        "extensions/watchdog/src/z.ts": 'import { x } from "./x.ts";\nexport const z = x;\n',
+        "extensions/watchdog/src/x.ts": 'import { y } from "../y.ts";\nexport const x = y;\n',
+        "extensions/watchdog/src/y.ts": 'import { z } from "../z.ts";\nexport const y = z;\n',
+        "extensions/watchdog/src/z.ts": 'import { x } from "../x.ts";\nexport const z = x;\n',
       }),
       ["B16", "B16", "B16"],
     );

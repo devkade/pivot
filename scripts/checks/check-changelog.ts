@@ -21,10 +21,10 @@
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { contentLines, headingProblems, notAReleaseTag, parseSections, releasedProblems, releasedSections, sectionFor, uncarriedLinesMoved } from "./changelog.ts";
-import { changelogAt, fileAt, releaseTags, tryGit, versionOfTag } from "./release-git.ts";
+import { contentLines, headingProblems, notAReleaseTag, parseSections, releasedProblems, releasedSections, sectionFor, uncarriedLinesMoved } from "../changelog.ts";
+import { changelogAt, fileAt, releaseTags, tryGit, versionOfTag } from "../release-git.ts";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export interface CheckResult {
   readonly tag?: string;

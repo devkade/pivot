@@ -45,7 +45,7 @@ const LABEL_PATHS = new Set([
   `packages/host/launchd/${DEFAULT_LABEL}.plist.in`,
   "packages/host/src/cli/launchd-cli.ts",
   "packages/host/src/paths.ts",
-  "scripts/check-internal-config.ts",
+  "scripts/checks/check-internal-config.ts",
   "packages/host/test/launchd.test.ts",
   "scripts/deploy.sh",
   "scripts/pivot.mjs",
@@ -61,18 +61,18 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "packages/host/test/server-http.test.ts": ["100.64.0.2", "100.64.0.5", "box.tail.ts.net", "fox.tailnet-abc.ts.net", "other.ts.net"],
   "packages/host/test/server-request.test.ts": ["box.tail.ts.net"],
   "packages/host/test/supervisor-tailnet.test.ts": ["fox.tailnet-abc.ts.net"],
-  "scripts/check-internal-config.test.ts": ["/Users/fixture", "/home/fixture", String.raw`C:\Users\fixture`, "ai.pivot.bot", "100.127.255.254", "fd7a:115c:a1e0::1234", "fixture.tailnet.ts.net", "fixture.local", "12345678901234567", "123456789012345678", "12345678901234567890", "20990101-000000"],
+  "scripts/checks/check-internal-config.test.ts": ["/Users/fixture", "/home/fixture", String.raw`C:\Users\fixture`, "ai.pivot.bot", "100.127.255.254", "fd7a:115c:a1e0::1234", "fixture.tailnet.ts.net", "fixture.local", "12345678901234567", "123456789012345678", "12345678901234567890", "20990101-000000"],
   "packages/host/test/tailnet.test.ts": ["fox.tailnet-abc.ts.net", "other.ts.net"],
-  "scripts/check-deps.test.ts": ["12345678901234567", "12345678901234567890"],
+  "scripts/checks/check-deps.test.ts": ["12345678901234567", "12345678901234567890"],
 };
-const ARTICLE_PATHS = new Set(["scripts/check-internal-config.ts"]);
+const ARTICLE_PATHS = new Set(["scripts/checks/check-internal-config.ts"]);
 // This public source uses a snowflake just like Discord, including in its translation mirror.
 const PUBLIC_ARTICLES = ["https://x.com/DeepSeekHarness/status/2116857257245987236", "api.fxtwitter.com/DeepSeekHarness/status/2116857257245987236"];
 
 function allowed(path: string, value: string, line: string, offset: number): boolean {
   if (value === DEFAULT_LABEL && LABEL_PATHS.has(path)) return true;
   if (SAMPLES[path]?.includes(value)) return true;
-  if (path === "scripts/check-internal-config.ts" && Object.values(SAMPLES).some((samples) => samples.includes(value))) return true;
+  if (path === "scripts/checks/check-internal-config.ts" && Object.values(SAMPLES).some((samples) => samples.includes(value))) return true;
   return ARTICLE_PATHS.has(path) && PUBLIC_ARTICLES.some((url) => {
     return url.endsWith(`/${value}`) && line.startsWith(url, offset - url.length + value.length);
   });
@@ -151,5 +151,5 @@ function asText(bytes: Buffer): string | undefined {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  checkTree(process.argv[2] ?? fileURLToPath(new URL("../", import.meta.url)));
+  checkTree(process.argv[2] ?? fileURLToPath(new URL("../../", import.meta.url)));
 }

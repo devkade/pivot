@@ -26,10 +26,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Counts, runRatchet } from "./ratchet.ts";
+import { type Counts, runRatchet } from "../ratchet.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const BASELINE = join("scripts", "instructions.baseline.json");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+export const BASELINE = join("scripts", "checks", "instructions.baseline.json");
 
 /** One tracked path the plan/archive guard refuses, with the rule it broke and what to do instead. */
 export interface Offender {
