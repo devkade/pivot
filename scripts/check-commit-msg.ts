@@ -4,8 +4,8 @@
 //   - the subject is `type(scope)?: message` (scope optional); git's subjects and a release commit pass;
 //   - no line carries an emoji;
 //   - a `feat`, `fix`, `perf` or `refactor` commit names what verified it in a `Tested:` or `Not-tested:` trailer;
-//   - a `fix` that changes production code (`packages/*/src`, `extensions/*/src`) stages a test with it, or says in
-//     `Not-tested:` why none can hold it.
+//   - a `fix` that changes production code (`packages/*/src`, `extensions/*/src`), a deletion included, stages a test
+//     with it, or says in `Not-tested:` why none can hold it.
 //
 // The last two were the failures eighteen blind agent sessions repeated most: 13 commit messages named no verification
 // and 7 of 9 fixes added no regression test. Sessions given the longer written rules missed less often, not never.
@@ -28,8 +28,11 @@ const NOT_TESTED = /^Not-tested:[ \t]*\S/m;
 const PRODUCTION = /^(?:packages|extensions)\/[^/]+\/src\//;
 const TEST_PATH = /(?:^|\/)test\/|\.test\.[cm]?tsx?$/;
 
-/** What is wrong with a commit message given the paths it stages, one line per problem; empty when it passes. */
-export function commitMessageProblems(message: string, staged: readonly string[] = []): string[] {
+/** One path a commit changed. `deleted` marks a path the commit removes: still a production change, never the test that pins it. */
+export type Change = { path: string; deleted?: boolean };
+
+/** What is wrong with a commit message given the paths it changed, one line per problem; empty when it passes. */
+export function commitMessageProblems(message: string, changed: readonly Change[] = []): string[] {
   // Git strips comment lines after the hook runs, so they are not part of the message yet.
   const lines = message.split("\n").filter((line) => !line.startsWith("#"));
   const body = lines.join("\n").trim();
@@ -47,7 +50,7 @@ export function commitMessageProblems(message: string, staged: readonly string[]
   if (type !== undefined && VERIFIED_TYPES.has(type) && !TESTED.test(trailerBlock) && !NOT_TESTED.test(trailerBlock)) {
     problems.push("a feat, fix, perf or refactor commit names what verified it: add a `Tested:` trailer (the test file or command and its result), or `Not-tested:` with the reason");
   }
-  if (type === "fix" && staged.some((path) => PRODUCTION.test(path)) && !staged.some((path) => TEST_PATH.test(path)) && !NOT_TESTED.test(trailerBlock)) {
+  if (type === "fix" && changed.some((change) => PRODUCTION.test(change.path)) && !changed.some((change) => change.deleted !== true && TEST_PATH.test(change.path)) && !NOT_TESTED.test(trailerBlock)) {
     problems.push("a fix to production code stages the test that pins it; if no test can hold it, say why in a `Not-tested:` trailer");
   }
   return problems;
@@ -57,17 +60,18 @@ function git(...args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8" });
 }
 
-// -z name-status gives status, old path, then (for renames) destination path.
-function changedPaths(statuses: string): string[] {
+// -z name-status gives status, old path, then (for renames) destination path. A deletion is kept: removing production
+// code is a production change, and the `deleted` flag keeps a removed test from counting as the test that pins it.
+function changedPaths(statuses: string): Change[] {
   const fields = statuses.split("\0");
-  const paths: string[] = [];
+  const changes: Change[] = [];
   for (let i = 0; i < fields.length - 1;) {
     const status = fields[i++]!;
     let path = fields[i++]!;
     if (/^[RC]/.test(status)) path = fields[i++]!;
-    if (/^[AMR]/.test(status)) paths.push(path);
+    if (/^[AMDR]/.test(status)) changes.push(status.startsWith("D") ? { path, deleted: true } : { path });
   }
-  return paths;
+  return changes;
 }
 
 function main(argv: readonly string[]): number {
