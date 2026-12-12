@@ -114,7 +114,10 @@ export async function startAssignment(
     const opening = input.images ?? [];
     const firstBrief = assignment.firstBrief;
     const restoreOpening = opening.length > 0 && firstBrief !== undefined && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(firstBrief))));
-    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? input.resume?.images : undefined;
+    const resume = input.retry?.resume;
+    const restoreResume = resume?.images?.length && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(resume.text))));
+    if (restoreResume) assignment = { ...assignment, brief: `${assignment.brief}\n\n${resume.text}` };
+    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? input.resume?.images : restoreResume ? resume.images : undefined;
     const refs = restoreOpening ? [...opening, ...(current ?? [])] : current;
     if (refs?.length) {
       const brief = assignment.reason === "start" ? withImageTrace(assignment.brief, refs) : assignment.brief;
@@ -122,7 +125,7 @@ export async function startAssignment(
       assignment = { ...assignment, brief: inputText(content), ...(typeof content === "string" ? {} : { images: content.filter((part) => part.type === "image") }) };
     }
     // Both the context read and materialization may await; a stop during either still prevents handoff.
-    if ((opening.length > 0 || refs?.length) && await startBlocked(runtime, input.ticketId)) {
+    if ((opening.length > 0 || resume?.images?.length || refs?.length) && await startBlocked(runtime, input.ticketId)) {
       await finishReservation(runtime, session.reserved, false);
       return;
     }
