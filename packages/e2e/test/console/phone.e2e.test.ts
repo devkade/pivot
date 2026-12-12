@@ -441,3 +441,53 @@ for (const viewport of PHONES) {
     }
   });
 }
+
+test("390 wide: reopening the Report the right area holds shows it in the drawer, and opens no second tab", async () => {
+  const fixture = await startConsole({
+    tickets: [{ ticketId: "R1", title: "Phone report", status: "completed", updatedAt: NOW, latestReport: { state: "ready", text: "The work is ready.", receivedAt: NOW, seq: 1 } }],
+    entries: {
+      main: [{ id: "r1", at: NOW, kind: "report", text: "report 1", report: { ticketId: "R1", seq: 1, receivedAt: NOW, state: "ready", text: "The work is ready." } }],
+      R1: [],
+    },
+  });
+  // Main in the centre and this Report's tab in the right area, as a visit that moved it into the drawer and came back to
+  // Main leaves the page. The drawer starts shut, so the centre is what a person sees.
+  const storage = {
+    "pivot.tab-layout": JSON.stringify({
+      version: 1,
+      areas: { center: { tabs: ["#/main"], activeKey: "main" }, right: { tabs: ["#/report/R1/1"], activeKey: "report:R1:1" } },
+      focusedArea: "center",
+      rightCollapsed: false,
+    }),
+  };
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, { width: 390, height: 844 }, { storage });
+  try {
+    // Main's own card is where a person reopens it: the group starts shut, and its finished Report is the link into it.
+    const reopen = async () => {
+      const head = page.locator('.conv[data-view="main"] .report-group-head').first();
+      if (await head.getAttribute("aria-expanded") !== "true") await head.click();
+      await page.locator('.conv[data-view="main"] .report-ref').last().click();
+    };
+    const tabs = page.locator('.tab-label[data-view="report:R1:1"]');
+    await page.waitForSelector('.conv[data-view="main"] .report-group');
+    assert.equal(await page.isVisible("#phone-right"), false, "the drawer starts shut over the centre's Main");
+    assert.deepEqual([await tabs.count(), await page.isVisible("#phone-right .report-page")], [1, false], "the Report is in the drawer, out of sight");
+    await reopen();
+    await page.waitForSelector('#phone-right .report-page[data-report-view="report:R1:1"]');
+    assert.equal(await page.isVisible('#phone-right .report-page[data-report-view="report:R1:1"]'), true, "the Report shows where it lives");
+    assert.equal(await page.getAttribute(".drawer-right-toggle", "aria-expanded"), "true", "its drawer opened on it");
+    assert.equal(await onTop(page), "right");
+    assert.equal(await tabs.count(), 1, "one tab, never a second home");
+    assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true, "Main still waits in the centre behind the drawer");
+    // Shut the drawer and ask for the same Report again: it is already the selected tab of its area, and still has to show.
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible("#phone-right"), false);
+    await reopen();
+    await page.waitForSelector('#phone-right .report-page[data-report-view="report:R1:1"]', { state: "visible" });
+    assert.equal(await page.getAttribute(".drawer-right-toggle", "aria-expanded"), "true", "the drawer opens on it again");
+    assert.equal(await tabs.count(), 1, "still one tab");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
