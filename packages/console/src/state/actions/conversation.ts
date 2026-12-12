@@ -6,12 +6,14 @@ import { defaultLevel, toggleFold } from "../model.ts";
 import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
+import type { Attachment } from "../attachments.ts";
 import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { replyHandled } from "./inbox.ts";
+import { clearAttachments, attachmentsOf } from "./attachments.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
 
@@ -33,11 +35,17 @@ type Destination = { readonly executor: true } | { readonly executor: false; rea
  * message to Main from a Ticket or one of its Reports names that Ticket, and one from a Report's document names that
  * Report too, so Main reads which of the Ticket's Reports it follows up.
  */
-async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination): Promise<boolean> {
+async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination, images: readonly Attachment[]): Promise<boolean> {
   if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
     const report = about === undefined ? undefined : to.report;
-    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(about === undefined ? {} : { ticketId: about }), ...(report === undefined ? {} : { report }) });
+    await ctx.client.post("/api/say", {
+      text: body,
+      clientMessageId,
+      ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
+      ...(about === undefined ? {} : { ticketId: about }),
+      ...(report === undefined ? {} : { report }),
+    });
     return false;
   }
   const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
@@ -88,11 +96,18 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     setError(ctx, view, "Report를 불러온 뒤 보내 주세요");
     return false;
   }
+  // A Ticket's Executor takes no pictures yet (`/api/deliver` has no field for them), so a message carrying one is refused
+  // rather than sent without it: what the label in the text names must arrive with it. Refused before the send is recorded
+  // as started, or the composer would stay read-only with no request out.
+  const attached = attachmentsOf(state, key);
+  const toExecutor = destinationOf(state, view).to === "ticket";
+  if (toExecutor && attached.length > 0) {
+    setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+    return false;
+  }
   state.sending.add(key);
   state.errors.delete(key);
   store.emit("composer", key);
-  // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
-  const toExecutor = destinationOf(state, view).to === "ticket";
   const destination = toExecutor ? view : MAIN;
   const conversation = conversationIn(state, destination);
   const sending = { kind: "sending", since: ctx.now() } as const;
@@ -111,7 +126,9 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
       ? previous.slice(0, separator)
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
-    const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef });
+    const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
+    // The pictures that went with the message leave the composer; one pasted while the request was out stays.
+    clearAttachments(ctx, key, attached);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
@@ -212,6 +229,9 @@ export function conversationActions(ctx: Context) {
       store.emit("composer", viewKey(view));
     },
     draftOf: (view: View): string => storage.getItem(draftKey(view)) ?? "",
+    /** What a part found wrong with what it was handed, said under the composer: a paste it cannot take, a message it cannot
+     * send. The next send clears it. */
+    setComposerError: (view: View, text: string | undefined) => setError(ctx, view, text),
     setDraft(view: View, text: string) {
       if (text === "") storage.removeItem(draftKey(view));
       else storage.setItem(draftKey(view), text);
