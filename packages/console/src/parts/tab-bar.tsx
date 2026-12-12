@@ -88,6 +88,11 @@ function TabStrip({ area }: { readonly area: AreaId }) {
     const bar = strip.current;
     const tab = activeKey === "" ? null : bar?.querySelector<HTMLElement>(`[data-view="${CSS.escape(activeKey)}"]`)?.parentElement;
     if (!bar || !tab) return;
+    // A strip that fits says nothing: a bar nothing has to scroll must not sit a few pixels off its own edge.
+    if (bar.scrollWidth <= bar.clientWidth) {
+      bar.scrollLeft = 0;
+      return;
+    }
     if (tab.offsetLeft < bar.scrollLeft) bar.scrollLeft = tab.offsetLeft;
     else if (tab.offsetLeft + tab.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = tab.offsetLeft + tab.offsetWidth - bar.clientWidth;
   }, [activeKey]);
@@ -117,18 +122,18 @@ function TabStrip({ area }: { readonly area: AreaId }) {
         return (
           <div
             key={viewKey(view)}
-            className={cx("tab group/tab flex h-8 max-w-52 flex-none items-center rounded-t-lg phone:max-w-37", selected ? "active bg-paper text-ink" : "text-mute hover:bg-block hover:text-ink")}
+            className={cx("tab group/tab flex h-8 max-w-52 flex-none items-center rounded-t-lg phone:max-w-37 phone:min-w-0 phone:shrink", selected ? "active bg-paper text-ink" : "text-mute hover:bg-block hover:text-ink")}
             role="presentation"
             data-pinned={view.pinned || undefined}
           >
             {icon === undefined ? null : (
-              <span className={cx("tico ml-2 grid flex-none place-items-center", selected ? "text-mute" : "text-faint")}>
+              <span className={cx("tico ml-2 grid flex-none place-items-center phone:hidden", selected ? "text-mute" : "text-faint")}>
                 <Icon name={icon} size={14} />
               </span>
             )}
             <button
               type="button"
-              className="tab-label flex h-full min-w-0 max-w-37 items-center rounded-sm pr-1 pl-2 text-left text-sm whitespace-nowrap text-inherit phone:max-w-28"
+              className="tab-label flex h-full min-w-0 max-w-37 items-center rounded-sm pr-1 pl-2 text-left text-sm whitespace-nowrap text-inherit phone:max-w-24"
               id={tabId(area, view)}
               data-view={viewKey(view)}
               role="tab"
@@ -140,6 +145,16 @@ function TabStrip({ area }: { readonly area: AreaId }) {
               <span className="min-w-0 truncate">{title}</span>
             </button>
             <TabMenu area={area} view={view} title={title} />
+            <button
+              type="button"
+              className={cx("tab-pin grid size-6 flex-none place-items-center rounded-sm hover:bg-block focus-visible:opacity-100 phone:hidden", view.pinned ? "text-brand" : "text-faint opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100")}
+              aria-label={`${title} ${view.pinned ? "고정 해제" : "고정"}`}
+              aria-pressed={!!view.pinned}
+              title={view.pinned ? "탭 고정 해제" : "탭 고정"}
+              onClick={() => actions.toggleTabPin(view)}
+            >
+              <Icon name="pin" size={14} />
+            </button>
             <button
               type="button"
               className={cx("tab-close mr-1 grid size-6 flex-none place-items-center rounded-sm text-faint hover:bg-block hover:text-ink focus-visible:opacity-100 phone:hidden", selected ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100")}

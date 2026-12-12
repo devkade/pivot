@@ -231,7 +231,7 @@ for (const [viewport] of SIZES.slice(0, 3)) {
             // The same reading in the centre: Main moved there keeps the column's edges.
             if (view === "main") {
               await moveTabToArea(page, "main", "center");
-              await page.locator(`main.body .conv[data-view="main"] .conv-rows .row`).last().waitFor();
+              await page.locator(`.conv[data-view="main"] .conv-rows .row`).last().waitFor();
               await compare(page, view, `${state} Main in the centre`);
             }
           } finally {
