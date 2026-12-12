@@ -5,6 +5,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- `runtime.compaction.backgroundPercent` sets where background compaction starts as a percent of the context window of
+  Main's model, so the setting keeps its meaning when Main moves to a model of another window; `backgroundTokens` still
+  names the same start as a token count, and a file that names both is refused rather than letting one win quietly. A
+  start that would fall at the first token of every conversation — a token count larger than the window holds before its
+  blocking threshold, a percent at or past that threshold — now resolves to the earliest point a compaction still frees
+  something, so one stale absolute setting can no longer keep Main compacting from its first tokens onward
+  (`harness-policy.test.ts`, `config.test.ts`, `config-schema.test.ts`).
+
 ## 0.4.2 — 2026-12-13
 
 ### Changed
