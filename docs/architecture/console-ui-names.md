@@ -9,7 +9,7 @@ Use the **Pivot name** to point to a location, and the [UI Pattern Atlas](https:
 ```text
 DESKTOP · both sidebars open, a Report document in front
 ┌──────────────┬─────────────────────────────────────────────────┬────────────────────┐
-│ D1 Inbox ≣ ◫ │ D4 Tab bar: [◫] tabs … + [update] [◫]            │ D5 ☐ ☰  ⤢ 넓게 ◫   │
+│ D1 Inbox ≣ ◫ │ D4 Tab bar: [◫] tabs … + [update] [◫]            │ D5 ☐ tabs … + ☐    │
 ├──────────────┼─────────────────────────────────────────────────┼────────────────────┤
 │ Main 중앙 탭  │ D6 Location bar: ‹ › Inbox › T / Report #N       │ Main 후속 요청 n   │
 │ Inbox 2      │    Ticket 세션으로 · Main 대화로 · ✓ 확인함       │   확인함은 오지 않음 │
@@ -49,7 +49,7 @@ PHONE · the same centre, two drawers over it
 | D4 / P1 · centre's first row | **Tab bar** (`.tabbar`), **tabs** (`.tabs`), **tab label** (`.tab-label`), **close** (`.tab-close`), **new tab** (`.tab-add`), **update chip** (`.update`); phone **drawer buttons** (`.drawer-left-toggle`, `.drawer-right-toggle`) | Match · [Tabs](https://ui-pattern-atlas.pages.dev/en/patterns/tabs). Partial · [Scrollable Tabs](https://ui-pattern-atlas.pages.dev/en/patterns/scrollable-tabs) without edge arrows. |
 | D6 · under the tab bar | **Location bar** (`.location-bar`): back and forward (`.location-nav`), **path**, Report actions (`.report-action`) and **확인함** (`.report-handle`) | Partial · [History Back](https://ui-pattern-atlas.pages.dev/en/patterns/history-back); none for the path with the Report's actions. |
 | D7 · the centre's panel (`#body-panel`) | **Report document** (`.report-page`), **gate** (`.report-gate`), **question**, result Report composer (`.composer-ref`) and question Report composer. Other panels: **Ticket session**, **Main’s tab**, **new tab** (`.new-tab`) | None for a page per Report reached from a short arrival. [Radio Group](https://ui-pattern-atlas.pages.dev/en/patterns/radio-group) for the options. |
-| D5 / P3 · Main | **Right sidebar** (`.mainbar`): **Main** (`.right-main`), **job list** (`.right-jobs`), **⤢** (`.main-center`), **넓게/기본** (`.mainbar-wide`), **fold** (`.toggle-main`); head (`.mainbar-head`), **follow-up count** (`.follow-ups`), Report **groups** (`.report-group`, `.report-group-head`), question (`.report-pointer`) and ref (`.report-open`) | Partial · [Collapsible Panel](https://ui-pattern-atlas.pages.dev/en/patterns/collapsible-panel). |
+| D5 / P3 · the right area | **Right tab area** (`.mainbar`) with its own **tab bar** (`.right-bar`, `.right-tabs`), **panel** (`#right-panel`) and **fold** (`.toggle-main`); the Main tab's head (`.mainbar-head`), **follow-up count** (`.follow-ups`), Report **groups** (`.report-group`, `.report-group-head`), question (`.report-pointer`) and ref (`.report-open`) | Match · [Tabs](https://ui-pattern-atlas.pages.dev/en/patterns/tabs): the centre and the right area draw the same bar. Partial · [Collapsible Panel](https://ui-pattern-atlas.pages.dev/en/patterns/collapsible-panel) for the fold. |
 | P2 / P3 · over the centre | **Left drawer** (`#phone-left`), **right drawer** (`#phone-right`) and **scrim** (`.scrim`) | Match · [Drawer](https://ui-pattern-atlas.pages.dev/en/patterns/drawer). |
 | Both · first Tab focus | **Skip link** (`.skip-link`) | Match · [Skip Link](https://ui-pattern-atlas.pages.dev/en/patterns/skip-link). |
 | Both · over either shell, Cmd/Ctrl+K | **Command palette** (`.command-palette`), search field (`.palette-query`) | Match · [Command Palette](https://ui-pattern-atlas.pages.dev/en/patterns/command-palette). |
