@@ -150,7 +150,7 @@ export interface ConsoleServer {
   setUpdate(state: UpdateState | undefined): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
   dropFollows(): void;
-  /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
+  /** Holds the next message in flight until `release`, whether it goes to Main or to a Ticket's Executor, so a test can act while the composer waits. */
   readonly say: { hold(): void; release(): void };
   /** Makes the next answer request fail, as a host or core that is down would; the card keeps the answer and retries. */
   readonly answer: { failNext(): void; loseNext(): void };
@@ -177,7 +177,8 @@ type Listener = {
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
-// A gate one test holds closed across a person's send to Main: the HTTP request stays in flight while the page is used.
+// A gate one test holds closed across a message a person sends, to Main or to a Ticket's Executor: the HTTP request
+// stays in flight at the core while the page is used.
 type SayGate = { hold(): void; release(): void; wait(): Promise<void> };
 function sayGate(): SayGate {
   let held: { promise: Promise<void>; resolve: () => void } | undefined;
@@ -335,7 +336,9 @@ function fakeCore(
     // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
     // the response, which is what a lost answer looks like to the page.
     receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[] }) => {
-      if (options?.deliverTo === undefined) await gate.wait();
+      // A message waits at the gate whether it is for Main or for a Ticket's Executor; an answer never does, so a card's
+      // retry is not held by a test watching a send.
+      if (options?.answers === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
       const answerIds = options?.answers;
