@@ -7,6 +7,7 @@ import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { dropLabel, imageLabel, IMAGES_MAX, insertLabels } from "../state/attachments.ts";
+import { pasteHint, pasteLabel } from "../state/pastes.ts";
 import { type State, viewKey } from "../state/store.ts";
 import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
@@ -221,6 +222,34 @@ function Destination({ view, inputId, input, actions, state }: {
   const recipient = question ? "ticket" : to.to;
   const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
   const attached = state.attachments.get(key) ?? [];
+  const pastes = state.pastes.get(key) ?? [];
+  // A paste too long for the field waits beside it; a short one is the browser's own paste, as it always was. An answer to
+  // a question goes to the Executor without the composer's own message, so a paste held here would never be sent.
+  const keepPaste = (field: HTMLTextAreaElement, text: string) => {
+    if (question !== undefined) {
+      actions.setComposerError(view, "질문에 답할 때는 입력란에 그대로 붙여넣습니다");
+      return false;
+    }
+    if (!actions.addPaste(view, text)) return false;
+    // What the paste covered is gone with it, as it would be if it had been typed over.
+    if (field.selectionStart !== field.selectionEnd) field.setRangeText("", field.selectionStart, field.selectionEnd, "preserve");
+    actions.setDraft(view, field.value);
+    return true;
+  };
+  /** Puts a held paste back into the field where the person is writing, for the times they would rather edit it there. */
+  const takePaste = (field: HTMLTextAreaElement, id: string) => {
+    const text = actions.takePaste(view, id);
+    if (text === undefined) return;
+    const at = { start: field.selectionStart, end: field.selectionEnd };
+    const value = `${field.value.slice(0, at.start)}${text}${field.value.slice(at.end)}`;
+    field.value = value;
+    actions.setDraft(view, value);
+    autosize(field);
+    slash.onText(value);
+    // The chip that held the control is gone, so the field takes the focus and the caret lands after what was put in.
+    field.focus();
+    field.setSelectionRange(at.start + text.length, at.start + text.length);
+  };
   // A pasted picture becomes a label where the person was writing, and the picture itself waits beside the field until the
   // message goes. A message to a Ticket's Executor cannot carry one yet, so it says so instead of dropping it.
   const attach = async (field: HTMLTextAreaElement, files: readonly File[]) => {
@@ -294,10 +323,14 @@ function Destination({ view, inputId, input, actions, state }: {
           onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
-            // Anything else is the browser's own paste: the words go into the field as they always did.
-            if (files.length === 0) return;
-            event.preventDefault();
-            void attach(event.currentTarget, files);
+            if (files.length > 0) {
+              event.preventDefault();
+              void attach(event.currentTarget, files);
+              return;
+            }
+            // Text short enough to read in the field is the browser's own paste; a log or a file is held beside it.
+            const text = event.clipboardData.getData("text/plain");
+            if (keepPaste(event.currentTarget, text)) event.preventDefault();
           }}
         />
         {/* The press holds the arrow still: the field goes read-only, `disabled` dims the button, and the
@@ -313,6 +346,47 @@ function Destination({ view, inputId, input, actions, state }: {
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
+      {pastes.length === 0 ? null : (
+        <div className="composer-pastes flex flex-wrap items-center gap-1">
+          {pastes.map((paste) => (
+            <span
+              className="composer-paste flex min-w-0 items-center gap-1 rounded-md border border-soft px-2"
+              key={paste.id}
+              // The chip's own words say how much, not what: its title names the paste and says where it goes.
+              title={`${pasteHint(paste)}\n보내면 메시지 끝에 함께 갑니다`}
+            >
+              <span className={cx("truncate text-mute", mono)}>{pasteLabel(paste)}</span>
+              <button
+                type="button"
+                className="paste-take flex-none rounded-sm px-1 text-mute underline decoration-dotted underline-offset-2 disabled:opacity-60 [&:hover]:text-ink phone:min-h-(--target)"
+                aria-label={`${pasteLabel(paste)} 입력란으로 옮기기`}
+                title="이 붙여넣기를 입력란으로 옮깁니다"
+                disabled={sending}
+                onClick={(event) => {
+                  const field = event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input");
+                  if (field !== null && field !== undefined) takePaste(field, paste.id);
+                }}
+              >
+                텍스트로 붙여넣기
+              </button>
+              <button
+                type="button"
+                className="paste-remove flex-none rounded-sm px-1 text-mute disabled:opacity-60 [&:hover]:text-ink phone:min-h-(--target)"
+                aria-label={`${pasteLabel(paste)} 빼기`}
+                title="빼기"
+                disabled={sending}
+                onClick={(event) => {
+                  actions.removePaste(view, paste.id);
+                  // The control goes with the chip: the field takes the focus rather than the page's body.
+                  event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {attached.length === 0 ? null : (
         <div className="composer-attachments flex flex-wrap items-start gap-1">
           {attached.map((image) => (
