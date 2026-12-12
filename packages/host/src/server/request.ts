@@ -180,13 +180,13 @@ function levelField(args: Args): ThinkingLevel | null | undefined {
   return level;
 }
 
-// Only Main's level may travel without a model: the host then keeps the model it holds, under its own lock.
+// Either role's level may travel alone: keep the model the file holds under the settings lock.
 function modelChange(body: Args): Request {
   const role = body.role;
   if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) throw new RequestError("invalid_input", `role must be one of ${ROLES.join(", ")}`);
   const model = modelField(body);
   const thinkingLevel = levelField(body);
-  if (model === null || (model === undefined && (role !== "main" || thinkingLevel === undefined))) {
+  if (model === null || (model === undefined && thinkingLevel === undefined)) {
     throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
   }
   return { kind: "model", role: role as Role, ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };

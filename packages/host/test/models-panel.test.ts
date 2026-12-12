@@ -72,6 +72,23 @@ test("the view lists both roles as the file holds them, naming the file and whet
   ]);
 });
 
+test("Executor rows distinguish explicit, inherited and higher-priority built-in levels", async () => {
+  const content = JSON.parse(FILE);
+  delete content.models.thinkingLevel;
+  content.models.executor.thinkingLevel = "high";
+  content.executors = { builtin: { thinking: "low" } };
+  const { panel, path } = await setup({ content: JSON.stringify(content) });
+  const row = (await panel.list())[1]!;
+  assert.equal(row.thinkingLevel, "high");
+  assert.equal(row.inheritedThinkingLevel, "medium");
+  assert.equal(row.builtinThinkingLevel, "low");
+  await panel.set("executor", { thinkingLevel: null });
+  const saved = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(saved.executors, { builtin: { thinking: "low" } });
+  assert.equal(Object.hasOwn(saved.models, "thinkingLevel"), false);
+  assert.deepEqual(saved.models.main, content.models.main);
+});
+
 test("nothing running yet: the rows say the choice is the file's and has not been resolved", async () => {
   const { panel } = await setup();
   assert.deepEqual(
@@ -99,8 +116,7 @@ test("choosing Main's model writes models.main, keeps every other key, backs the
   ]);
 });
 
-// The Executor's level is a settings-file key of its own, like `executors.builtin.thinking`: the page never writes it, so
-// a write that moves the Executor's model must not carry a level away.
+// A model-only save must not clear a level saved independently.
 test("choosing the Executor's model keeps the thinking level the file already holds", async () => {
   const { path, panel } = await setup({
     content: FILE.replace('"executor": { "provider": "faux-exec", "model": "exec-1" }', '"executor": { "provider": "faux-exec", "model": "exec-1", "thinkingLevel": "high" }'),
@@ -157,10 +173,14 @@ test("Executor level-only saves preserve a newer model and Main; clearing restor
   });
   assert.equal(applied.at(-1)?.thinkingLevel, "medium");
   assert.equal(applied.at(-1)?.executorThinkingLevel, "high");
+  await panel.set("main", { thinkingLevel: "low" });
   const cleared = await panel.set("executor", { thinkingLevel: null });
   assert.equal(cleared.row.thinkingLevel, undefined);
-  assert.equal(Object.hasOwn(JSON.parse(await readFile(path, "utf8")).models.executor, "thinkingLevel"), false);
-  assert.equal(applied.at(-1)?.executorThinkingLevel, "medium");
+  const afterClear = JSON.parse(await readFile(path, "utf8"));
+  assert.equal(Object.hasOwn(afterClear.models.executor, "thinkingLevel"), false);
+  assert.equal(afterClear.models.thinkingLevel, "low", "clearing the Executor must not erase the shared default");
+  assert.deepEqual(afterClear.models.main, { provider: "faux-main", model: "main-1" });
+  assert.equal(applied.at(-1)?.executorThinkingLevel, "low");
   assert.equal((await panel.set("executor", { thinkingLevel: null })).applied, "unchanged");
 });
 
