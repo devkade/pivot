@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { addedBullets, createUpdateWatch, classifyPaths, FETCH_EVERY_MS, parseCommits, parseCounts, readUpdateState, type Git } from "../src/update-check.ts";
+import { addedBullets, createUpdateWatch, classifyPaths, FETCH_EVERY_MS, parseCommits, parseCounts, readUpdateState, type Git } from "../src/panels/update-check.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-update-")));
 after(() => rmSync(dir, { recursive: true, force: true }));

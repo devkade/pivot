@@ -41,6 +41,7 @@ export type UpdateNeed = "deps" | "console" | "restart";
 /** Why nothing could be compared with origin. */
 export type UpdateProblem = "detached" | "no-upstream" | "git-failed";
 
+/** One commit an update would bring: its short sha and subject. */
 export interface UpdateCommit {
   readonly sha: string;
   readonly subject: string;
@@ -364,11 +365,13 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root) 
   }
 }
 
+/** This tree's stand against its origin, counted at most once per interval for every reader asking. */
 export interface UpdateWatch {
   /** This tree's stand against origin, counted again at most once per `everyMs`. */
   read(): Promise<UpdateState>;
 }
 
+/** How often one count stands, and the tree and clock the watch reads it with. */
 export interface UpdateWatchOptions extends UpdateOptions {
   /** How long one count stands. The default is `CHECK_EVERY_MS`; a test asks for 0. */
   readonly everyMs?: number;

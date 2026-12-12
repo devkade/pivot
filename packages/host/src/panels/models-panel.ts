@@ -12,18 +12,22 @@
 // restart keeps the choice instead of reverting to a value the file held before.
 import type { LiveSettings } from "@pivot/core";
 import { compile } from "@earendil-works/pi-schema";
-import { modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "./config.ts";
-import { DEFAULT_THINKING_LEVEL } from "./models.ts";
-import { liveOf } from "./reload.ts";
-import { SettingsRefused, type SettingsFile } from "./settings-file.ts";
+import { modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "../config.ts";
+import { DEFAULT_THINKING_LEVEL } from "../models.ts";
+import { liveOf } from "../reload.ts";
+import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
 
+/** The roles whose model the settings file holds: Main and the Executor. */
 export const ROLES = ["main", "executor"] as const;
+/** One of `ROLES`: the role a model row names. */
 export type Role = (typeof ROLES)[number];
 
+/** One of the host's `THINKING_LEVELS`, as the page receives it. */
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 // One row of the view: the model the settings file holds for the role, where it came from, and whether the running
 // Pivot resolved it (a saved choice that started nothing yet says so instead).
+/** One row of the view: the model the file holds for a role, where it lives, and whether a running Pivot took it. */
 export interface RoleRow {
   readonly role: Role;
   readonly model: ModelChoice;
@@ -37,6 +41,7 @@ export interface RoleRow {
   readonly inEffect: boolean;
 }
 
+/** What the page may change for one role: the model, its thinking level, or both. */
 export interface ModelChange {
   // A model of Pi's registry. The settings file requires one for each role, so it is never cleared here. Left out, either role
   // keeps the model the file holds when the change takes the lock: a level-only change cannot write back a stale one.
@@ -47,13 +52,16 @@ export interface ModelChange {
 
 // `live`: the running Pivot took the change now. `restart`: nothing was open to apply it to, so the next start reads it.
 // `unchanged`: the file already held it, and nothing was written.
+/** What writing a change took: applied at once, read by the next start, or nothing because it was already so. */
 export type ModelsApplied = "live" | "restart" | "unchanged";
 
+/** The page's Models view: Main's model and the Executor's, read from and written to the settings file. */
 export interface ModelsPanel {
   list(): Promise<readonly RoleRow[]>;
   set(role: Role, change: ModelChange): Promise<{ readonly row: RoleRow; readonly applied: ModelsApplied; readonly warning?: string }>;
 }
 
+/** A refused model write, carrying the answer its route gives: `invalid_input` or `unavailable`. */
 export class ModelChangeError extends Error {
   readonly code: "invalid_input" | "unavailable";
   constructor(code: "invalid_input" | "unavailable", message: string) {
@@ -94,6 +102,7 @@ function validate(role: unknown, change: unknown): void {
   if (level !== undefined && level !== null && !isLevel(level)) throw new ModelChangeError("invalid_input", `thinkingLevel must be one of ${THINKING_LEVELS.join(", ")}, or null`);
 }
 
+/** Builds the Models view over one settings file, refusing any model a boot of that file would refuse. */
 export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const file = deps.settings;
   const schema = compile(modelsSchema);

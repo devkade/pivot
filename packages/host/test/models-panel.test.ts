@@ -9,7 +9,7 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import type { LiveSettings } from "@pivot/core";
 import { loadPivotConfig } from "../src/config.ts";
 import { buildModels } from "../src/models.ts";
-import { createModelsPanel, ModelChangeError, type ModelsApplied } from "../src/models-panel.ts";
+import { createModelsPanel, ModelChangeError, type ModelsApplied } from "../src/panels/models-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
 import { deferred } from "./kit.ts";
 

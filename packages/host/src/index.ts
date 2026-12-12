@@ -47,7 +47,7 @@ export {
   type UpdateState,
   type UpdateWatch,
   type UpdateWatchOptions,
-} from "./update-check.ts";
+} from "./panels/update-check.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";
 export { launchdVars, renderPlist, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
 export type { WatchdogFactory } from "@pivot/extension-api";
