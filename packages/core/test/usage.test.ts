@@ -124,3 +124,27 @@ test("readUsage takes the first reply that was sent, not the first reply Main ma
     assert.deepEqual(facts.answers.map((answer) => answer.answeredAt), [sent.get("second try")]);
   });
 });
+
+// A `create_ticket` call answers the message only once it made the Ticket: a call the core refused (here, an Executor id
+// nothing configures) is Main's attempt, not the person's answer, and the call that answers them is the one that works.
+test("readUsage credits a Ticket's creation when it succeeded, and leaves a refused call unanswered", TEST_OPTIONS, async () => {
+  const refs: string[] = [];
+  const main = scripted((last) => {
+    const trigger = parseTrigger(last.text);
+    if (trigger !== undefined) refs.push(trigger.ref);
+    if (trigger !== undefined) return call("create_ticket", { triggerRef: trigger.ref, brief: "on nobody", executor: "no-such-executor" });
+    if (last.role === "toolResult" && refs.length === 1 && last.text.includes("no-such-executor")) return call("create_ticket", { triggerRef: refs[0]!, brief: "on the default" });
+    return say("that did not work");
+  });
+  await withPivot({ main, executor: createFakeExecutor(), messenger: createFakeMessenger() }, async ({ messenger, probe, storage }) => {
+    await messenger.emit({ text: "make me a ticket" });
+    await probe.mainIdle();
+    const facts = await readUsage(storage);
+    assert.equal(facts.answers.length, 1);
+    assert.ok(facts.tools.some((tool) => tool.tool === "create_ticket" && tool.isError === true), "the first call was refused");
+    const created = facts.tools.find((tool) => tool.tool === "create_ticket" && tool.isError !== true);
+    assert.ok(created !== undefined, "the retry made the Ticket");
+    assert.equal(facts.answers[0]?.answeredAt, created.at + (created.durationMs ?? 0), "answered when the Ticket was made, not by the refused call");
+    assert.ok(facts.answers[0]?.firstResponseAt !== undefined, "Main responded");
+  });
+});
