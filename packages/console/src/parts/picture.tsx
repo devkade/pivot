@@ -7,7 +7,7 @@ import { formatRoute } from "../state/route.ts";
 import type { Picture, TicketFile } from "../state/types.ts";
 import { InlineMarkdown, TableWrap } from "./markdown.tsx";
 import { DiagramZoom, imageLarge, type Large, PictureViewer } from "./picture-zoom.tsx";
-import { PeleDiagram } from "./pele.tsx";
+import { PeleDiagram, type DrawnDiagram } from "./pele.tsx";
 import { structureSource, structureText } from "./structure-source.ts";
 import { Icon } from "./icons.tsx";
 
@@ -21,15 +21,20 @@ const SEQUENCE_MIN_WIDTH = 330;
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`);
 
-/** One picture with the way back to its text: diagrams always offer the same data as lines. */
+/**
+ * One picture with the way back to its text: diagrams always offer the same data as lines. A diagram's toggle is the
+ * `</>` mark a person reads as "the code behind this", and its name stays "원문 보기" while `aria-pressed` says which of
+ * the two views is showing, so a screen reader hears one button that is on or off rather than a button that renames
+ * itself. A chart passes its own label, because switching it to a table is not reading source.
+ */
 function Figure({ kind, extra, children, toggle, shown, label }: { readonly kind: string; readonly extra?: string; readonly children: ReactNode; readonly toggle?: () => void; readonly shown?: "text" | "picture"; readonly label?: string }) {
-  const toggleText = label ?? (shown === "text" ? "그림으로 보기" : "텍스트로 보기");
+  const name = label ?? "원문 보기";
   return (
     <figure className={`report-picture picture-${kind}${extra === undefined ? "" : ` ${extra}`}`} data-picture={kind}>
       {toggle !== undefined && shown !== undefined ? (
         <div className="picture-tools">
-          <button type="button" className="picture-toggle" onClick={toggle}>
-            {toggleText}
+          <button type="button" className="picture-toggle" aria-pressed={shown === "text"} aria-label={name} title={name} onClick={toggle}>
+            {label ?? <span aria-hidden="true">{"</>"}</span>}
           </button>
         </div>
       ) : null}
@@ -135,10 +140,12 @@ function SequencePicture({ picture }: { readonly picture: Extract<Picture, { rea
 
 function SourceDiagram({ source, kind, description = source }: { readonly source: string; readonly kind: string; readonly description?: string }) {
   const [shown, setShown] = useState<"text" | "picture">("picture");
+  // The draw the card already has, kept across the source view so going back paints the diagram, not the source again.
+  const [drawn, setDrawn] = useState<DrawnDiagram>();
   const text = <pre className="picture-lines">{description}</pre>;
   return (
     <Figure kind={kind} shown={shown} toggle={() => setShown(shown === "text" ? "picture" : "text")}>
-      {shown === "text" ? text : <PeleDiagram source={source} fallback={text} />}
+      {shown === "text" ? text : <PeleDiagram source={source} fallback={text} drawn={drawn} onDrawn={setDrawn} />}
     </Figure>
   );
 }

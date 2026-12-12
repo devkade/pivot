@@ -12,6 +12,16 @@ after(closeLoader);
 
 const render = (picture: Picture) => draw(createElement(part.ReportPicture, { picture }));
 
+// A diagram's only control for its source: the `</>` mark, one stable name, and the pressed state that says which view
+// is showing (a name that renamed itself would make a screen reader hear two different buttons).
+const sourceToggle = (root: Parameters<typeof only>[0]) => {
+  const toggle = only(root, "picture-toggle");
+  assert.equal(toggle.getAttribute("aria-label"), "원문 보기");
+  assert.equal(toggle.getAttribute("title"), "원문 보기");
+  assert.equal(toggle.textContent, "</>");
+  return toggle;
+};
+
 test("a sequence draws actors and arrows as a diagram, with the text behind a toggle", () => {
   const root = render({
     type: "sequence",
@@ -25,7 +35,7 @@ test("a sequence draws actors and arrows as a diagram, with the text behind a to
   assert.equal(tagged(root, "picture-svg").length, 1);
   assert.match(root.textContent, /person/);
   assert.match(root.textContent, /fix the build/);
-  assert.match(only(root, "picture-toggle").textContent, /텍스트로 보기/);
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
 test("stored graphs keep the readable edge list before the lazy renderer loads", () => {
@@ -40,14 +50,14 @@ test("stored graphs keep the readable edge list before the lazy renderer loads",
   assert.doesNotMatch(root.textContent, /flowchart TB|n0/);
   assert.match(root.textContent, /asks/);
   assert.match(root.textContent, /retry/);
-  assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
-test("new Pele pictures keep source and the text toggle available", () => {
+test("new Pele pictures keep source and the source toggle available", () => {
   const root = render({ type: "pele", source: "flowchart LR\nA --> B" });
   assert.equal(tagged(root, "picture-pele").length, 1);
   assert.match(root.textContent, /A --> B/);
-  assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
 test("a stored structure still draws its columns, so an old Report keeps its picture", () => {

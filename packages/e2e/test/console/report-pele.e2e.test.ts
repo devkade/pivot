@@ -51,10 +51,23 @@ for (const viewport of [DESKTOP, PHONE]) {
         assert.deepEqual(unsafe, { injected: 0, tags: 0, attributes: [] });
         assert.deepEqual(requests, []);
         assert.deepEqual(dialogs, []);
-        await first.locator(".picture-toggle").click();
+        const toggle = first.locator(".picture-toggle");
+        assert.equal(await toggle.getAttribute("aria-label"), "원문 보기", "the source toggle is the icon button, named once");
+        assert.equal(await toggle.textContent(), "</>");
+        assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+        await toggle.click();
+        assert.equal(await toggle.getAttribute("aria-pressed"), "true");
         assert.equal(await first.locator("pre").textContent(), hostile);
         assert.equal(await first.locator("svg.pele").count(), 0);
-        await first.locator(".picture-toggle").click();
+        await toggle.click();
+        assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+        // Going back to the picture paints the diagram the card already holds, never the source again: a reader who sees
+        // the source come back reads the toggle as not working.
+        assert.deepEqual(
+          await first.evaluate((card) => ({ svg: card.querySelectorAll("svg.pele").length, lines: card.querySelectorAll("pre.picture-lines").length })),
+          { svg: 1, lines: 0 },
+          "the same click that unpressed the toggle drew the diagram",
+        );
         await first.locator("svg.pele").waitFor();
         const background = () => first.locator("svg.pele").evaluate((svg) => getComputedStyle(svg).getPropertyValue("--pele-bg").trim());
         const light = await background();
