@@ -10,7 +10,7 @@
 //      bullets, rules} in scripts/instructions.baseline.json. Growth fails unless the number is raised in the same pull
 //      request, and so does a file that shrank without its budget following, so the room cannot be spent later
 //      (scripts/ratchet.ts). AGENTS.md went 4,194 B to 8,693 B in a month with nothing to stop it; this is that stop.
-//   G3 instance prompt templates. A tracked `bot/AGENTS.md` or `agent/AGENTS.md` under a fixtures folder is a stand-in for
+//   G6 instance prompt templates. A tracked `bot/AGENTS.md` or `agent/AGENTS.md` under a fixtures folder is a stand-in for
 //      the person's own file, and it carries canaries only: naming a Pivot tool or rule there would put the product's
 //      behaviour in a file no deployment has, where the canary it sits in proves the wrong thing. It lives here rather
 //      than in a package test because `.agents/**` reaches no package (scripts/affected.ts) and a change to one of these
@@ -53,14 +53,17 @@ export const DOC_ALLOW: ReadonlySet<string> = new Set([
   "docs/architecture/overview.md",
   "docs/ci.md",
   "docs/environments.md",
-  "docs/roadmap.md",
 ]);
+
+/** The markdown at the repository root. Like DOC_ALLOW, it allows and does not require. */
+export const ROOT_DOCS: ReadonlySet<string> = new Set(["AGENTS.md", "CHANGELOG.md", "CODING_STANDARD.md", "GLOSSARY.md", "REVIEW.md"]);
 
 // The rules run narrowest first, so a path gets the reason that says most about it.
 export const PATH_RULES: readonly PathRule[] = [
   {
     name: "P1",
-    matches: (path) => /^docs\/(?:plans|plan|archive)\//.test(path),
+    // At any depth: a plan, an archive, a capture or a scratch folder moved out of docs/ is the same folder.
+    matches: (path) => /(?:^|\/)(?:plans?|archives?|captures?|\.scratch|\.re0)\//.test(path),
     reason: "a plan or an archive is a GitHub issue and the commit message it lands with, not a tracked folder",
   },
   {
@@ -79,6 +82,11 @@ export const PATH_RULES: readonly PathRule[] = [
     name: "P4",
     matches: (path) => /^docs\/.*\.md$/.test(path) && !DOC_ALLOW.has(path),
     reason: "a new file under docs/ needs a line in DOC_ALLOW, so the folder cannot fill with documents nobody vouched for",
+  },
+  {
+    name: "P5",
+    matches: (path) => /^[^/]+\.md$/.test(path) && !ROOT_DOCS.has(path),
+    reason: "a new markdown file at the root (a summary, a status, a notes file) is a doc nobody routes to; it belongs in the issue or the commit message",
   },
 ];
 
@@ -124,7 +132,7 @@ export function templateOffenders(root = ROOT, tracked: readonly string[] = trac
     if (!TEMPLATE_FILE.test(path)) continue;
     const named = PIVOT_RULE.exec(readFileSync(join(root, path), "utf8"));
     if (named === null) continue;
-    out.push({ path, rule: "G3", reason: `an instance prompt template names "${named[0]}", a Pivot rule: it belongs in packages/core/prompts/** or a bundled skill, where every deployment reads it` });
+    out.push({ path, rule: "G6", reason: `an instance prompt template names "${named[0]}", a Pivot rule: it belongs in packages/core/prompts/** or a bundled skill, where every deployment reads it` });
   }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
@@ -169,10 +177,14 @@ export function runInstructionBudget(baselinePath: string, contents: Readonly<Re
   return runRatchet(baselinePath, instructionCounts(contents), update);
 }
 
-/** The repository's tracked paths, as `git ls-files` reports them: the index, so a staged file is already in the set. */
+/**
+ * The repository's tracked paths, as `git ls-files` reports them: the index, so a staged file is already in the set. A
+ * file deleted from the working tree but not yet staged is left out, since the guards read what is on disk.
+ */
 export function trackedFiles(root = ROOT): string[] {
-  const out = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return out.split("\0").filter((path) => path !== "");
+  const list = (...args: string[]) => execFileSync("git", ["ls-files", "-z", ...args], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter((path) => path !== "");
+  const deleted = new Set(list("--deleted"));
+  return list().filter((path) => !deleted.has(path));
 }
 
 /** The instruction files as they are on disk, keyed by their path from the repository root. */
@@ -180,6 +192,77 @@ export function instructionContents(root = ROOT): Record<string, string> {
   const contents: Record<string, string> = {};
   for (const file of INSTRUCTION_FILES) contents[file] = readFileSync(join(root, file), "utf8");
   return contents;
+}
+
+// The documents whose path references G3 reads: what an agent or a person is told to open. The changelog names paths as
+// they were at each release, product prompts and templates are a model's runtime text, and fixtures are test data.
+const REFERENCE_EXEMPT = /^(?:CHANGELOG\.md$|packages\/[^/]+\/prompts\/|extensions\/|\.agents\/skills\/[^/]+\/fixtures\/)/;
+// A repository path in backticks or a Markdown link target. Globs, placeholders and brace sets are patterns, not paths.
+const PATH_REF = /(?:`|\]\()(?:\.\/)?((?:packages|extensions|scripts|docs|verification|\.agents|\.github|\.githooks)\/[^\s`)*{}<>$|]+)(?=[\s`)]|$)/g;
+
+/** One document line naming a repository path that does not exist. */
+export interface BrokenReference {
+  readonly doc: string;
+  readonly line: number;
+  readonly path: string;
+}
+
+/**
+ * G3: every repository path a document names exists, read from the root, from the document's own folder, or from its
+ * skill's folder (a skill names its own `scripts/x.sh`). `path:12` and `path#anchor` name the file.
+ */
+export function brokenReferences(docs: Readonly<Record<string, string>>, exists: (path: string) => boolean): BrokenReference[] {
+  const out: BrokenReference[] = [];
+  for (const [doc, text] of Object.entries(docs)) {
+    if (REFERENCE_EXEMPT.test(doc)) continue;
+    const skill = /^\.agents\/skills\/[^/]+\//.exec(doc)?.[0] ?? "";
+    const bases = ["", dirname(doc) === "." ? "" : `${dirname(doc)}/`, skill];
+    text.split("\n").forEach((line, index) => {
+      for (const match of line.matchAll(PATH_REF)) {
+        const path = match[1]!.replace(/[#:].*$/, "").replace(/[.,;]+$/, "");
+        if (!bases.some((base) => exists(`${base}${path}`.replace(/\/$/, "")))) out.push({ doc, line: index + 1, path });
+      }
+    });
+  }
+  return out;
+}
+
+/** The documents an agent is routed to: the root markdown and every allowed docs/ file. */
+export function routedDocs(tracked: readonly string[]): string[] {
+  return tracked.filter((path) => (/^[A-Z_]+\.md$/.test(path) && path !== "AGENTS.md") || DOC_ALLOW.has(path)).sort();
+}
+
+/**
+ * G4: every routed document is reachable from AGENTS.md through documents that name it (by repository path, by its path
+ * from the naming document's folder, or by bare name for a root file). A document nothing reaches is never read.
+ */
+export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: readonly string[]): string[] {
+  const names = (from: string, target: string): boolean => {
+    const text = docs[from] ?? "";
+    const fromDir = dirname(from) === "." ? "" : `${dirname(from)}/`;
+    return text.includes(target) || (fromDir !== "" && target.startsWith(fromDir) && text.includes(target.slice(fromDir.length))) || (!target.includes("/") && text.includes(target));
+  };
+  const reached = new Set(["AGENTS.md"]);
+  const queue = ["AGENTS.md"];
+  while (queue.length > 0) {
+    const from = queue.shift()!;
+    for (const target of routed) {
+      if (!reached.has(target) && names(from, target)) {
+        reached.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return routed.filter((path) => !reached.has(path));
+}
+
+/** The console's naming document, whose selector column G5 holds to the page's source. */
+export const CONSOLE_NAMES = "docs/architecture/console-ui-names.md";
+
+/** G5: the backticked CSS class selectors of the console naming document that no console source file mentions. */
+export function missingSelectors(doc: string, consoleSource: string): string[] {
+  const selectors = new Set([...doc.matchAll(/`\.([a-z][a-z0-9-]*)`/g)].map((match) => match[1]!));
+  return [...selectors].filter((name) => !consoleSource.includes(name)).sort();
 }
 
 const HINTS: Readonly<Record<string, string>> = {
@@ -195,6 +278,17 @@ function main(argv: readonly string[]): number {
   const offenders = [...pathOffenders(tracked), ...templateOffenders(ROOT, tracked)];
   for (const offender of offenders) console.error(`${offender.path}: ${offender.rule} ${offender.reason}`);
 
+  const markdown = Object.fromEntries(tracked.filter((path) => path.endsWith(".md")).map((path) => [path, readFileSync(join(ROOT, path), "utf8")]));
+  const all = new Set(tracked);
+  const dirs = new Set(tracked.flatMap((path) => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
+  const broken = brokenReferences(markdown, (path) => all.has(path) || dirs.has(path));
+  for (const ref of broken) console.error(`${ref.doc}:${ref.line}: G3 names \`${ref.path}\`, which does not exist; point at the file that owns the fact now, or delete the sentence`);
+  const unrouted = unroutedDocs(markdown, routedDocs(tracked));
+  for (const path of unrouted) console.error(`${path}: G4 no document reachable from AGENTS.md names it, so no agent is routed to it; link it where it is needed, or delete it`);
+  const consoleSource = tracked.filter((path) => path.startsWith("packages/console/src/")).map((path) => readFileSync(join(ROOT, path), "utf8")).join("\n");
+  const selectors = all.has(CONSOLE_NAMES) ? missingSelectors(markdown[CONSOLE_NAMES]!, consoleSource) : [];
+  for (const name of selectors) console.error(`${CONSOLE_NAMES}: G5 names the selector \`.${name}\`, which packages/console/src does not use`);
+
   const run = runInstructionBudget(join(ROOT, BASELINE), instructionContents(), update);
   for (const change of run.grown) {
     console.error(`${change.key}: ${change.group} grew past its budget, ${change.was} to ${change.now}; ${HINTS[change.group] ?? "raise the number in the same pull request"}`);
@@ -207,11 +301,11 @@ function main(argv: readonly string[]): number {
     );
   }
 
-  const failed = offenders.length > 0 || run.exitCode !== 0;
-  if (offenders.some((offender) => offender.rule !== "G3")) console.error("A plan, an archive, a capture or an unlisted document: put it in the issue it belongs to, and delete the file.");
-  if (offenders.some((offender) => offender.rule === "G3")) console.error("A Pivot rule in an instance prompt template: write it in packages/core/prompts/** or a bundled skill, and leave the template its canary.");
+  const failed = offenders.length > 0 || broken.length > 0 || unrouted.length > 0 || selectors.length > 0 || run.exitCode !== 0;
+  if (offenders.some((offender) => offender.rule !== "G6")) console.error("A plan, an archive, a capture or an unlisted document: put it in the issue it belongs to, and delete the file.");
+  if (offenders.some((offender) => offender.rule === "G6")) console.error("A Pivot rule in an instance prompt template: write it in packages/core/prompts/** or a bundled skill, and leave the template its canary.");
   if (failed) {
-    console.error(`check:docs FAILED (${offenders.length} path${offenders.length === 1 ? "" : "s"}, ${run.grown.length + run.slack.length} budget change${run.grown.length + run.slack.length === 1 ? "" : "s"})`);
+    console.error(`check:docs FAILED (${offenders.length + broken.length + unrouted.length + selectors.length} document problem(s), ${run.grown.length + run.slack.length} budget change(s))`);
   } else {
     console.log(`check:docs ok: ${tracked.length} tracked paths, ${INSTRUCTION_FILES.length} instruction files within budget`);
   }

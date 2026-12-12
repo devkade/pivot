@@ -2,6 +2,7 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
+import type { LeftLayout } from "./left-layout.ts";
 import { areaView, firstLayout, layoutView, rightShown, type TabArea, type TabLayout } from "./tab-areas.ts";
 import { MAIN } from "./views.ts";
 import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
@@ -40,7 +41,7 @@ export interface SavedChoices {
   /** Whether the Inbox's 처리됨 band shows what it holds. */
   readonly handledOpen?: boolean;
   readonly inboxGroupsCollapsed?: boolean;
-  readonly leftLayout?: import("./left-layout.ts").LeftLayout;
+  readonly leftLayout?: LeftLayout;
   readonly leftView?: LeftView;
   readonly sidebarHidden?: boolean;
   readonly sidebarWidth?: number;
@@ -123,7 +124,7 @@ export interface State {
   theme: Theme;
   // The left sidebar collapsed, and what it lists. The phone shows both sidebars as drawers and ignores the fold.
   // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
-  leftLayout: import("./left-layout.ts").LeftLayout;
+  leftLayout: LeftLayout;
   leftView: LeftView;
   // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
   // durable there, not here, so the phone and the desktop read one list.

@@ -8,12 +8,15 @@ const DEFAULT_LOOP_ROUNDS = 0;
 // is still in the schema so a file that sets it gets config.ts's refusal naming the migration command, instead of the
 // generic "unknown key". `loopRounds` is the core's opt-in loop stop (loop-stop.ts).
 export const mainSchema = obj({
-  codemode: opt(obj({ enabled: opt(bool()), inlineBudget: opt(int({ minimum: 0 })) })),
+  codemode: opt(obj({
+    enabled: opt(bool({ description: "Let a script compose Main's tools, measured and kept off; applies by automatic swap. Default: false." })),
+    inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens spent listing Main's tools for codemode, with 0 listing none; applies by automatic swap. Default: 0." })),
+  })),
   replyGuard: opt(obj({ enabled: opt(bool({ description: "Removed: a Main run's final text is delivered by itself." })) })),
   loopRounds: opt(
     int({
       minimum: 0,
-      description: `Rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more of the same calls the run ends, so what queued behind it reaches Main. 0 turns it off. Default ${DEFAULT_LOOP_ROUNDS}.`,
+      description: `Rounds in a row of the same tool calls (names and arguments; results are not compared) in one Main run, with no new input, before Main is told it is repeating itself; after as many more the run ends so queued input reaches Main, with 0 disabling it and changes applying by automatic swap. Default: ${DEFAULT_LOOP_ROUNDS}.`,
     }),
   ),
 });

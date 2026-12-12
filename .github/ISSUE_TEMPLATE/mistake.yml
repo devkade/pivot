@@ -1,0 +1,57 @@
+name: Mistake
+description: A mistake caught in review, CI or use, recorded so it lands as a check, a test or a rule line (mistake-to-rule skill)
+labels:
+  - area:mistakes
+  - needs-triage
+  - task
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: Symptom
+      description: What failed or was wrong, as observed.
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: Behaviour
+      description: The scenario once, as Given / When / Then, then `But` what happened instead.
+      placeholder: |
+        ```gherkin
+        Given <the state>
+        When <the event>
+        Then <what should have happened>
+        But <what happened instead>
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause
+      description: The assumption, missing step or missing check that let it happen. Name the structure, not the person.
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Design sketch
+      description: A Mermaid diagram of the modules involved, marking where it goes wrong, and a line on the coupling that let it happen.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What it cost (a broken dev, a revert, a wrong reply posted, a review round, hours).
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: A pointer someone else can open (commit, PR or review link, CI run, failing test with output, log path). Never a secret, token or real person's id.
+    validations:
+      required: true
+  - type: textarea
+    id: candidates
+    attributes:
+      label: Candidates
+      description: The check, test or rule line that would have caught it.

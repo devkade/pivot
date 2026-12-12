@@ -89,42 +89,50 @@ const SECRET_PROPERTY = /^(token|secret|password|apikey)$/;
 /** The thinking levels a settings file and a person's request may name, in Pi's own order. */
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 // A model choice names a provider and a model of Pi's registry: pi-ai's built-in providers and Pi's models.json.
-const choiceFields = { provider: str({ minLength: 1 }), model: str({ minLength: 1 }) };
+const choiceFields = {
+  provider: str({ minLength: 1, description: "Pi registry provider id for an entry's model override; applies by automatic swap. Default: models.executor.provider." }),
+  model: str({ minLength: 1, description: "Pi registry model id for an entry's model override; applies by automatic swap. Default: models.executor.model." }),
+};
 export const modelChoice = obj(choiceFields);
 // The Executor's choice may name a thinking level of its own, which then replaces the shared `models.thinkingLevel` for
 // every Executor's Tickets: a Ticket's own request and an Executor's own setting (`executors.builtin.thinking`) still
 // outrank it.
-const executorChoice = obj({
-  ...choiceFields,
-  thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Thinking level for every Executor's Tickets, unless an Executor entry or a Ticket names one. Default: models.thinkingLevel." })),
-});
 // thinkingLevel is a tunable: omitted, it is "medium".
-export const modelsSchema = obj({ main: modelChoice, executor: executorChoice, thinkingLevel: opt(oneOf(THINKING_LEVELS)) });
+export const modelsSchema = obj({
+  main: obj({
+    provider: str({ minLength: 1, description: "Pi registry provider for Main; applies automatically. Default: none (required)." }),
+    model: str({ minLength: 1, description: "Pi registry model for Main; applies automatically. Default: none (required)." }),
+  }),
+  executor: obj({
+    thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Thinking level for every Executor's Tickets, unless an Executor entry or a Ticket names one; applies automatically. Default: models.thinkingLevel." })),
+    provider: str({ minLength: 1, description: "Pi registry provider for Executors without an override; applies automatically. Default: none (required)." }),
+    model: str({ minLength: 1, description: "Pi registry model for Executors without an override; applies automatically. Default: none (required)." }),
+  }),
+  thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Shared thinking level for Main and Executors without an override; applies automatically. Default: medium." })),
+});
 
 export type ModelsConfig = Static<typeof modelsSchema>;
 export type ModelChoice = Static<typeof modelChoice>;
 
-// The built-in Executor's settings (`.scratch/builtin-executor/issues/04`). `model` and `thinking` narrow the host's
-// `models.executor.thinkingLevel` (itself `models.executor` and the shared level) for this Executor's Tickets; `skills`
-// names the directories to load and
-// the shared ones to allow; `extensions` adds Durable extensions by name; `images` turns downscaling in `read` off;
-// `codemode` is the experiment switch, off by default.
 const builtinExecutorSchema = obj({
-  model: opt(modelChoice),
-  thinking: opt(oneOf(THINKING_LEVELS)),
-  maxTurns: opt(int({ minimum: 1 })),
+  model: opt(obj({
+    provider: str({ minLength: 1, description: "Pi registry provider for the built-in Executor; applies by automatic swap. Default: models.executor.provider." }),
+    model: str({ minLength: 1, description: "Pi registry model for the built-in Executor; applies by automatic swap. Default: models.executor.model." }),
+  })),
+  thinking: opt(oneOf(THINKING_LEVELS, { description: "Thinking level for the built-in Executor, overriding models.executor.thinkingLevel; applies by automatic swap. Default: models.executor.thinkingLevel." })),
+  maxTurns: opt(int({ minimum: 1, description: "Tool rounds per built-in Executor run, with up to three continuations of a capped run before a failed Report; applies automatically. Default: 120." })),
   skills: opt(
     obj({
-      paths: opt(arr(str({ minLength: 1 }))),
-      include: opt(arr(str({ minLength: 1 }))),
+      paths: opt(arr(str({ minLength: 1 }), { description: "Extra skill directories for the built-in Executor; applies by automatic swap. Default: none." })),
+      include: opt(arr(str({ minLength: 1 }), { description: "Shared skills the built-in Executor may load; applies by automatic swap. Default: none." })),
     }),
   ),
-  extensions: opt(arr(str({ minLength: 1 }))),
-  images: opt(bool()),
+  extensions: opt(arr(str({ minLength: 1 }), { description: "Durable extensions added to the built-in Executor by name; applies by automatic swap. Default: none." })),
+  images: opt(bool({ description: "Downscale large images in read for Main and the built-in Executor, with false refusing images beyond the model's limits; applies by automatic swap. Default: true." })),
   codemode: opt(
     obj({
-      enabled: opt(bool()),
-      inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens (characters / 4) the codemode section may spend listing tools for scripts. 0 lists none. Default 0 for Pivot's flat tool set." })),
+      enabled: opt(bool({ description: "Let a script call the built-in Executor's session tools; applies by automatic swap. Default: true." })),
+      inlineBudget: opt(int({ minimum: 0, description: "Estimated tokens (characters / 4) spent listing tools for codemode scripts, with 0 listing none; applies by automatic swap. Default: 0." })),
     }),
   ),
 });
@@ -133,8 +141,8 @@ const builtinExecutorSchema = obj({
 // `maxTurns` is the old location of the built-in Executor's turn limit; it is refused after parsing with the migration
 // command, which rewrites it under `builtin` (`pivot migrate`). It stays in the schema so the refusal can say that.
 const executorsSchema = obj({
-  default: opt(str({ minLength: 1 })),
-  maxTurns: opt(int({ minimum: 1 })),
+  default: opt(str({ minLength: 1, description: "Executor entry used for new Tickets; applies by automatic swap. Default: builtin." })),
+  maxTurns: opt(int({ minimum: 1, description: "Removed location of the built-in Executor's turn limit; pivot migrate moves it to executors.builtin.maxTurns. Default: none (refused when supplied)." })),
   builtin: opt(builtinExecutorSchema),
 });
 
@@ -154,7 +162,7 @@ export interface BuiltinExecutorConfig {
 // `home.channel`: the entry that answers for a new Thread when its own source has none (issue 05). Absent: the single
 // channel entry if there is exactly one, else no fallback, so such a Thread answers in plain text in Main.
 const homeSchema = obj({
-  channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel. Default: the single channel entry, else none." })),
+  channel: opt(str({ minLength: 1, description: "The entry that answers when a Trigger's own source has no channel; applies by automatic swap. Default: the single channel entry, else none." })),
 });
 
 const DEFAULT_SERVER_MAX_STREAMS = 32;
@@ -163,27 +171,27 @@ const DEFAULT_SERVER_MAX_STREAMS = 32;
 // 10); absent means an ephemeral port, so two Pivots on one machine never collide. Pin it to reach the same port
 // every restart.
 const serverSchema = obj({
-  enabled: opt(bool({ description: "Serve the HTTP API and the webhook routes. Default true. False: nothing listens on the port." })),
+  enabled: opt(bool({ description: "Serve the HTTP API and webhook routes; false leaves nothing listening, and changes apply by automatic swap. Default: true." })),
   port: opt(
     int({
       minimum: 1,
       maximum: 65535,
-      description: `Local port the server listens on. Default: an ephemeral port chosen at startup, or ${DEFAULT_TAILNET_PORT} when server.tailscale.enabled is true.`,
+      description: `Local server port; requires a supervisor restart. Default: an ephemeral port chosen at startup, or ${DEFAULT_TAILNET_PORT} when server.tailscale.enabled is true.`,
     }),
   ),
   tailscale: opt(
     obj({
-      enabled: opt(bool({ description: "Publish the server on this machine's tailnet over Tailscale Serve (HTTPS, tailnet only, never Funnel). Default false." })),
+      enabled: opt(bool({ description: "Publish the server over Tailscale Serve (HTTPS, tailnet only, never Funnel); requires a supervisor restart. Default: false." })),
       allow: opt(
-        arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins that may reach Pivot from the tailnet. Default: the machine owner's login." }),
+        arr(str({ minLength: 1 }), { minItems: 1, description: "Tailscale logins allowed to reach Pivot; requires a supervisor restart. Default: the machine owner's login." }),
       ),
     }),
   ),
-  maxStreams: opt(int({ minimum: 1, description: `Live follow streams at once; over it a follow answers 429. Default ${DEFAULT_SERVER_MAX_STREAMS}.` })),
+  maxStreams: opt(int({ minimum: 1, description: `Maximum live follow streams, above which a follow answers 429; applies by automatic swap. Default: ${DEFAULT_SERVER_MAX_STREAMS}.` })),
   maxPending: opt(
     int({
       minimum: 1,
-      description: `Connections the supervisor holds on the public port while a generation is swapping or restarting; past it the oldest is answered 503. Default ${DEFAULT_SERVER_MAX_PENDING}.`,
+      description: `Connections the supervisor holds during a swap or restart, above which the oldest is answered 503; requires a supervisor restart. Default: ${DEFAULT_SERVER_MAX_PENDING}.`,
     }),
   ),
 });
@@ -205,7 +213,7 @@ const updateSchema = obj({
   check: opt(
     bool({
       description:
-        "Compare this checkout with its origin and show the console's update chip: how many commits it is behind, what an update would need, and whether an install or a console build is owed. Read-only; nothing is applied. Default true.",
+        "Read-only comparison with origin for the console's update chip, including commits behind and whether an install or console build is owed; applies by automatic swap. Default: true.",
     }),
   ),
 });
@@ -215,28 +223,31 @@ const updateSchema = obj({
 // backgroundTokens 32768 below 500k tokens). `compaction` overrides that for the Main Session only. Only a restart applies a change.
 // Counts and token sizes only: no durations.
 const runtimeSchema = obj({
-  restartLimit: opt(int({ minimum: 1, description: "How many times in a row a task may be cut off by a crash before it ends instead of running again. Default 5." })),
+  restartLimit: opt(int({ minimum: 1, description: "Consecutive crash restarts before a task ends; applies by automatic swap. Default: 5." })),
   compaction: opt(
     obj({
-      enabled: opt(bool({ description: "Compact the Main Session's context when it nears the model's window. Default true." })),
-      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer. Default by the window of Main's model: 16384 below 500k tokens, 32768 from 500k." })),
-      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of the recent context a summary keeps verbatim. Default by the window: 20000 below 500k tokens, 40000 from 500k, 60000 from 1M." })),
-      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the blocking threshold; 0 disables it. Default by the window: 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
+      enabled: opt(bool({ description: "Compact Main's context near the model's window; applies by automatic swap. Default: true." })),
+      reserveTokens: opt(int({ minimum: 1, description: "Room kept free for the answer; applies by automatic swap. Default: by Main's model window, 16384 below 500k tokens, 32768 from 500k." })),
+      keepRecentTokens: opt(int({ minimum: 1, description: "Approximate size of recent context a summary keeps verbatim; applies by automatic swap. Default: by the window, 20000 below 500k tokens, 40000 from 500k, 60000 from 1M." })),
+      backgroundTokens: opt(int({ minimum: 0, description: "Background compaction starts this many tokens below the threshold, with 0 disabling it; applies by automatic swap. Default: by the window, 32768 below 500k tokens, 65536 from 500k, 131072 from 1M." })),
     }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
   ),
 });
 
 // Log rotation of the supervisor's log files (log-rotate.ts); the supervisor reads these as plain JSON.
-const logsSchema = obj({ maxBytes: opt(int({ minimum: 1, description: "Size in bytes past which pivot.out.log and pivot.err.log are copied aside and emptied. Default 10485760 (10 MiB)." })), keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is the newest). Default 5." })) });
+const logsSchema = obj({
+  maxBytes: opt(int({ minimum: 1, description: "Size in bytes past which pivot.out.log and pivot.err.log are copied aside and emptied; read at each check, at start and hourly. Default: 10485760 (10 MiB)." })),
+  keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is newest); read at each check. Default: 5." })),
+});
 
 // Telemetry storage: days, a wall-clock threshold a person thinks of in days. Only a new process applies it.
-const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry (spans and 10 s metric rows in telemetry.sqlite) is kept before it is pruned, at least 2 so a whole ended day is still there to summarise. Default 90." })) });
+const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry is kept, at least 2 so a whole ended day remains to summarise; applies by automatic swap. Default: 90." })) });
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
 // checks it with Intl after the schema.
 const timeZoneSchema = str({
   minLength: 1,
-  description: `Zone every time in text a person or a model reads is shown in, as an IANA name (e.g. Asia/Seoul). Machine-readable times stay UTC. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
+  description: `IANA zone for times in text a person or model reads, with machine-readable times staying UTC and log lines following the machine's zone; applies by automatic swap. Default: the machine's own zone (${DEFAULT_TIME_ZONE} when the OS names none).`,
 });
 
 // The language a person's Reports are written in. A language tag such as "ko" or "en-US"; a code the name table does not
@@ -244,24 +255,24 @@ const timeZoneSchema = str({
 const reportLanguageSchema = str({
   minLength: 2,
   description:
-    "Language every Report, question and progress note is written in, as a language tag such as ko. Default: the language of the message that opened each Ticket.",
+    "Language tag for Reports, questions and progress notes, leaving code, identifiers, commands and quoted output unchanged; applies by automatic swap. Default: the language of the message that opened each Ticket.",
 });
 
 const extensionEntrySchema = obj({
-  package: str({ minLength: 1 }),
-  settings: unknown(),
-  description: opt(str({ minLength: 1 })),
+  package: str({ minLength: 1, description: "Extension package to load; applies by automatic swap. Default: none (required)." }),
+  settings: unknown({ description: "Settings validated by the extension's own settings schema; applies by automatic swap. Default: none (required)." }),
+  description: opt(str({ minLength: 1, description: "Description of an Executor entry shown to Main; applies by automatic swap. Default: none." })),
   model: opt(modelChoice),
-  enabled: opt(bool({ description: "Whether this entry composes. Default true." })),
+  enabled: opt(bool({ description: "Whether this entry composes; applies by automatic swap. Default: true." })),
   provides: opt(
-    arr(oneOf(ATTACH_POINTS), { minItems: 1, description: "Which of the package's attach points this entry binds. Default: every one `create` returns." }),
+    arr(oneOf(ATTACH_POINTS), { minItems: 1, description: "Which of the package's attach points this entry binds; applies by automatic swap. Default: every one create returns." }),
   ),
 });
 
 export const rootSchema = obj({
   $schema: opt(str()),
-  version: lit(CONFIG_VERSION),
-  instance: str({ minLength: 1 }),
+  version: lit(CONFIG_VERSION, { description: "Settings format version. Default: none (required, must be 1)." }),
+  instance: str({ minLength: 1, description: "Instance name included in the environment prompt; applies by automatic swap. Default: none (required)." }),
   models: modelsSchema,
   executors: opt(executorsSchema),
   main: opt(mainSchema),
@@ -273,7 +284,7 @@ export const rootSchema = obj({
   telemetry: opt(telemetrySchema),
   timeZone: opt(timeZoneSchema),
   reportLanguage: opt(reportLanguageSchema),
-  extensions: map(extensionEntrySchema),
+  extensions: map(extensionEntrySchema, { description: "Extension entries indexed by entry id; applies by automatic swap. Default: none (required)." }),
 });
 const validateRoot = compile(rootSchema);
 
