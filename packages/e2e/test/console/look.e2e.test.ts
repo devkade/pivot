@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { DESKTOP_RULES, focusRing, measureLook, PHONE_RULES, type LookReport, type LookRules } from "./look.ts";
-import { launchBrowser, moveTabToArea, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
+import { launchBrowser, MAIN_IN_RIGHT, moveTabToArea, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 const T0 = Date.now() - 3_600_000;
 const at = (minute: number) => T0 + minute * 60_000;
@@ -220,15 +220,19 @@ for (const [viewport] of SIZES.slice(0, 3)) {
         for (const [hash, view] of [["#/main", "main"], ["#/ticket/T1", "ticket:T1"]] as const) {
           // Short enough that every transcript overflows, so the drawn scrollbar takes width.
           const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
-          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
+          // Main sits in the right area, where this measurement compares it with the centre: the two columns' composers
+          // must line up on their own edges.
+          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme, storage: MAIN_IN_RIGHT });
           try {
+            // On a phone Main is in the right area, which the drawer has to open; on the desktop it is beside the centre.
+            if (view === "main" && viewport.width <= 720) await page.click(".drawer-right-toggle");
             await page.locator(`.conv[data-view="${view}"] .conv-rows .row`).last().waitFor();
             await compare(page, view, `${state} ${view}`);
-            // Main reads the same in the right area, which is narrower than the centre on a laptop.
-            if (view === "main" && viewport.width > 720) {
-              await moveTabToArea(page, "main", "right");
-              await page.locator(`aside.mainbar .conv[data-view="main"] .conv-rows .row`).last().waitFor();
-              await compare(page, view, `${state} Main in the right area`);
+            // The same reading in the centre: Main moved there keeps the column's edges.
+            if (view === "main") {
+              await moveTabToArea(page, "main", "center");
+              await page.locator(`main.body .conv[data-view="main"] .conv-rows .row`).last().waitFor();
+              await compare(page, view, `${state} Main in the centre`);
             }
           } finally {
             await context.close();

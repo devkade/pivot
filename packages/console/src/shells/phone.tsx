@@ -11,7 +11,7 @@ import { Icon } from "../parts/icons.tsx";
 import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { RightSide } from "../parts/right-side.tsx";
-import { areaView, layoutView } from "../state/tab-areas.ts";
+import { areaView } from "../state/tab-areas.ts";
 import type { Drawer } from "../state/store.ts";
 import { shownIn } from "../state/store.ts";
 import { BODY_PANEL_ID, TabBar, tabId } from "../parts/tab-bar.tsx";
@@ -102,11 +102,6 @@ export function Phone() {
   useLayoutEffect(() => {
     actions.setInboxListShown(inboxListShown);
   }, [inboxListShown, actions]);
-
-  // The right drawer shows the right area, which folds itself away when its last tab goes: the drawer closes with it.
-  useLayoutEffect(() => {
-    if (drawer === "right" && layoutView(state.layout) !== undefined && areaView(state.layout, "right") === undefined) actions.setDrawer(undefined);
-  }, [drawer, state.layout, actions]);
 
   return (
     <div ref={frame} className="frame phone fixed inset-x-0 top-0 flex h-full flex-col bg-paper" data-drawer={drawer}>
