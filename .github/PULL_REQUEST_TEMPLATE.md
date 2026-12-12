@@ -31,7 +31,7 @@ Closes #
 
 ## Checklist
 
-- [ ] GitHub CI is green on this head: `unit` (the reached unit tests, two shards), `e2e` (the reached suites, four shards) and `changelog`. A head that touches only `docs/**`, `**/*.md` or `.github/ISSUE_TEMPLATE/**` runs no CI; say which local run stands behind it.
+- [ ] GitHub CI is green on this head: `unit` (the reached unit tests, two shards), `e2e` (the reached suites, four shards) and `changelog`. A head that touches only `docs/**`, `**/*.md` or `.github/ISSUE_TEMPLATE/**` runs `docs` (the doc guards) and no `unit` or `e2e` job; say which local run stands behind the rest of the claim.
 - [ ] A change a person can see has a `CHANGELOG.md` line under Unreleased.
 - [ ] Wording a model reads (`prompts/*.md`) is edited together with its hash pin, and the PR says what was measured.
 - [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`pnpm run check:internal-config`).
