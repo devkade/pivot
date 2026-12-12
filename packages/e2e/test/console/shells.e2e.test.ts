@@ -39,6 +39,21 @@ const TICKET_CONV = '.conv[data-view="ticket:T1"]';
 const TICKET_INPUT = '.composer[data-view="ticket:T1"] .composer-input';
 
 /** The key of the first row whose bottom is below the transcript's top edge: the line the person is reading. */
+/** Waits for the transcript to settle on a row at or past `from`: the restore lands within a frame, and a page that
+ * never restores keeps the row it clamped to. */
+const readingRowAtOrPast = (page: Page, from: number, conv = TICKET_CONV) =>
+  page.waitForFunction(
+    ({ conv, from }) => {
+      const scroller = document.querySelector(`${conv} .conv-scroller`);
+      if (scroller === null) return false;
+      const top = scroller.getBoundingClientRect().top;
+      const row = [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1);
+      return Number(row?.getAttribute("data-row-key")?.split(".")[1] ?? 0) >= from;
+    },
+    { conv, from },
+    { timeout: 10_000 },
+  );
+
 const readingRow = (page: Page) =>
   page.evaluate((conv) => {
     const scroller = document.querySelector(`${conv} .conv-scroller`)!;
@@ -100,12 +115,12 @@ test("crossing the width threshold swaps the shell and keeps the open item, the 
     await page.waitForSelector('#app[data-shell="phone"]');
     assert.equal(await page.locator(".frame").count(), 1, "one shell at a time");
     assert.deepEqual(await kept(page), before, "the phone shell shows what the desktop showed");
-    assert.ok(Number((await readingRow(page))?.split(".")[1]) >= 28, "the line being read is still near the top");
+    await readingRowAtOrPast(page, 28);
 
     await page.setViewportSize(DESKTOP);
     await page.waitForSelector('#app[data-shell="desktop"]');
     assert.deepEqual(await kept(page), before, "and back again");
-    assert.ok(Number((await readingRow(page))?.split(".")[1]) >= 28);
+    await readingRowAtOrPast(page, 28);
     await page.click(".left-tickets");
     assert.equal(await page.textContent('.nav-item[aria-current="page"] .nav-title'), "Fix the build", "the list still marks the open Ticket");
   } finally {
