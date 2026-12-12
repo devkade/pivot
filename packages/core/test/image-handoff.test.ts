@@ -129,6 +129,49 @@ test("a retry restores opening images when the earlier Assignment never submitte
   });
 });
 
+for (const admitted of [false, true]) {
+  test(`retry of a failed image Resume ${admitted ? "does not replay admitted" : "restores unadmitted"} input`, OPTIONS, async () => {
+    const executor = profileExecutor({ submit: admitted });
+    const telemetry = observedTelemetry();
+    const stored = records();
+    await withPivot({ main: scripted(() => say("ok")), exec: scripted(() => call("report", { state: "idle", text: "waiting" })), executor: executor.extension, messengerless: true, telemetry, storage: stored.storage }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("resume-retry-opening", "text only"));
+      const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: "resume-retry-opening", brief: "inspect" });
+      await executor.whenStarted(1);
+      if (admitted) await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "opening admission");
+      await core.report({ ticketId, state: "ready", text: "done" });
+      await telemetry.waitFor(async () => (await probe.periods(ticketId))[0]?.status === "completed", "opening completion");
+      await core.receive({ ...consoleTrigger("resume-retry-image", "followup detail 7319"), images: [image] }, { deliverTo: ticketId });
+      await executor.whenStarted(2);
+      if (admitted) await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "Resume admission");
+      await core.report({ ticketId, state: "failed", text: "Resume failed" });
+      await telemetry.waitFor(async () => (await probe.periods(ticketId))[1]?.status === "failed", "failed Resume");
+      await core.retry({ ticketId });
+      await executor.whenStarted(3);
+      assert.deepEqual(executor.starts[2]?.images, admitted ? undefined : [{ type: "image", data: PNG, mimeType: "image/png" }]);
+      assert.equal(executor.starts[2]?.brief.includes("followup detail 7319"), !admitted, "replay the corresponding text only while the Resume is unadmitted");
+      if (!admitted) {
+        await core.report({ ticketId, state: "failed", text: "still not admitted" });
+        await telemetry.waitFor(async () => (await probe.periods(ticketId))[2]?.status === "failed", "failed retry");
+        await core.retry({ ticketId });
+        await executor.whenStarted(4);
+        const restored = executor.starts[3];
+        assert.ok(restored?.images?.length);
+        assert.ok(restored.brief.includes("followup detail 7319"));
+        await executor.conversations[3]?.submit([{ type: "text", text: restored.brief }, ...restored.images], `assign:${restored.number}`);
+        await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "idle", "restored Resume admission");
+        await core.report({ ticketId, state: "failed", text: "failed after admission" });
+        await telemetry.waitFor(async () => (await probe.periods(ticketId))[3]?.status === "failed", "admitted retry failure");
+        await core.retry({ ticketId });
+        await executor.whenStarted(5);
+        assert.equal(executor.starts[4]?.images, undefined, "an admitted Resume is not attached again");
+        assert.equal(executor.starts[4]?.brief.includes("followup detail 7319"), false);
+      }
+      assert.equal(JSON.stringify(stored.values).includes(PNG), false, "retry routing state retains refs only");
+    });
+  });
+}
+
 test("a missing attachment survives reopen as text plus an explicit missing-document line", OPTIONS, async () => {
   const base = new MemoryStorage();
   const executor = profileExecutor({ submit: false });
