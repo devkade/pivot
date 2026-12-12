@@ -19,7 +19,7 @@ export type RunStatus = "answered" | "unanswered" | "aborted";
 export interface RunOutcome {
   readonly status: RunStatus;
   // True when a Report that answers (or fails) the run was accepted while this run was open. A `progress` Report is not
-  // one, with or without the progress tool's heartbeat mark: a run that says "testing" once and then ends without a
+  // one, including stored heartbeat/note Reports: a run that sends an interim batch and then ends without a
   // result still needs its nudge. A run that ends answered without such a Report is the self-check's cue to nudge the
   // session or report failed.
   readonly reported: boolean;
@@ -138,8 +138,7 @@ export interface ClaimStore {
 
 // P7's progress signal, distinct from "time since the last Report": monotonic, so a repeat changes nothing.
 export interface AssignmentProgress {
-  readonly step: string;
-  readonly detail?: string;
-  readonly blocker?: string;
+  /** Meaningful findings, decisions, scope changes or milestones collected since the previous interim report. */
+  readonly text: string;
 }
 export type ProgressOutcome = "relayed" | "throttled" | "ignored";

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readPrompt } from "../src/prompt-files.ts";
 import { call, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted, withPivot } from "./kit.ts";
 import type { ExecutorExtension } from "@pivot/extension-api";
@@ -47,6 +50,36 @@ test("interim reports batch findings, have one identity and never become an outc
     const posts = messenger.posts(messenger.openedThreads[0]!.threadKey).map((post) => post.text);
     assert.equal(posts.filter((text) => text === batch).length, 1, "a repeated batch is not relayed twice");
   });
+});
+
+test("an interim-only run is continued by the built-in self-check, never mistaken for an outcome", { timeout: 30_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-interim-"));
+  let turn = 0;
+  const exec = scripted(() => {
+    turn += 1;
+    return turn === 1
+      ? call("progress", { text: "The old reader is still needed; compatibility tests now cover it." })
+      : call("report", { state: "ready", text: "done after continuation" });
+  });
+  const main = scripted((last) => {
+    const opened = openedIn(last);
+    if (opened) return say("ok");
+    const trigger = parseTrigger(last.text);
+    return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "inspect compatibility" }) : say("ok");
+  });
+  const telemetry = observedTelemetry();
+  try {
+    await withPivot({ main, exec, builtin: { workRoot: join(dir, "work"), agentHome: join(dir, "home"), maxTurns: 1 }, telemetry }, async ({ core, messenger }) => {
+      await messenger.emit({ text: "inspect compatibility" });
+      await telemetry.waitEnded("pivot.ticket");
+      assert.ok(exec.calls.some((item) => item.text.includes("The run was cut off before you finished")), "an interim-only run still needs its outcome");
+      const reports = (await core.entries({ conversation: "main", limit: 30 })).items.filter((item) => item.report !== undefined);
+      assert.equal(reports.filter((item) => item.report?.state === "progress").length, 1);
+      assert.equal(reports.filter((item) => item.report?.text === "done after continuation").length, 1);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("interim guidance replaces timer-driven heartbeat and separate news instructions", () => {

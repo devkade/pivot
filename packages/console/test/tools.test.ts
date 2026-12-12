@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
-import { parseArgs, prettyArgs } from "../src/state/tools.ts";
+import { parseArgs, prettyArgs, toolSummary } from "../src/state/tools.ts";
+
+test("interim tool summaries read new text and stored step arguments", () => {
+  assert.equal(toolSummary("progress", JSON.stringify({ text: "Found an old reader; keep it." })), "Found an old reader; keep it.");
+  assert.equal(toolSummary("progress", JSON.stringify({ step: "reading the old file" })), "reading the old file");
+});
 
 const scalar = fc.oneof(
   fc.string({ unit: fc.constantFrom("a", "\"", "\n", " ", "한", "🧪"), maxLength: 12 }),

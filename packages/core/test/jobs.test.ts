@@ -11,6 +11,8 @@ import { join } from "node:path";
 import type { StartConfig, Started } from "./kit.ts";
 import { CONSOLE_SOURCE, call, consoleTrigger, deferred, mainThatAnswersInText, parseReport, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Last } from "./kit.ts";
 import { ticketIdOf } from "../src/ids.ts";
+import { watchdogReaderOf } from "../src/watchdogs.ts";
+import { activityText } from "../src/view-text.ts";
 import { crashAt, fell, profileExecutor, shield } from "./recovery-kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
 import { waitUntil } from "@pivot/extension-api/testing";
@@ -63,11 +65,11 @@ async function startJobs(options: Pick<StartConfig, "storage" | "testHooks" | "o
 
 // The built-in Executor, which has the shell: its own command outlives its call as the Ticket's job, and the job's end
 // arrives as a delivery that starts its next run.
-async function startExecutorJobs(options: { readonly limitSeconds?: number; readonly sleepSeconds?: number } = {}) {
+async function startExecutorJobs(options: { readonly limitSeconds?: number; readonly sleepSeconds?: number; readonly gated?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "pivot-jobs-worker-"));
   const exec = scripted((last, index) =>
     index === 0
-      ? call("bash", { command: `echo job-output-here; sleep ${options.sleepSeconds ?? 5}` })
+      ? call("bash", { command: `echo job-output-here; ${options.gated ? waitForRelease(join(dir, "release")) : `sleep ${options.sleepSeconds ?? 5}`}` })
       : last.text.includes("[job ")
         ? call("report", { state: "ready", text: "the job finished", evidence: last.text.slice(0, 200) })
         : say("waiting"));
@@ -119,7 +121,7 @@ test("JB1: a Trigger queued during Main's command detaches it at once, and Main 
 });
 
 test("JB2: an Executor's command that outlives its call becomes the Ticket's own job, and its end starts the next run", TEST_OPTIONS, async (t) => {
-  const { pivot, exec, dir } = await startExecutorJobs();
+  const { pivot, exec, dir } = await startExecutorJobs({ gated: true });
   t.after(() => rm(dir, { recursive: true, force: true }));
   try {
     await pivot.core.receive(consoleTrigger("m1", "run a slow command"));
@@ -130,12 +132,18 @@ test("JB2: an Executor's command that outlives its call becomes the Ticket's own
     assert.equal(job.owner.kind, "ticket", "the job belongs to the Ticket whose shell started it");
     assert.equal(job.owner.kind === "ticket" ? job.owner.ticketId : "", ticketId);
     assert.match(job.command, /echo job-output-here/);
+    await until(async () => (await pivot.core.read({ kind: "ticket", ticketId, activity: true }))?.activity?.run === undefined, "the run to finish while its own job is still running");
+    const waiting = await pivot.core.read({ kind: "ticket", ticketId, activity: true });
+    assert.match(activityText(waiting?.activity, Date.now()), /background job running/);
+    assert.equal((await watchdogReaderOf(pivot.core).openTickets()).find((ticket) => ticket.ticketId === ticketId)?.executorRunning, true,
+      "a background job keeps the Watchdog's activity signal true after the model run ends");
 
     assert.equal(
       exec.calls.some((item) => item.role === "user" && item.text.includes("You ended without reporting")),
       false,
       "a run that ended with its job still running is waiting, not nudged",
     );
+    await writeFile(join(dir, "release"), "go");
     await until(async () => exec.calls.some((item) => item.text.includes("[job j1 finished]")), "the Executor to be told the job finished");
     const told = exec.calls.find((item) => item.text.includes("[job j1 finished]"))!.text;
     assert.match(told, /exit 0/);

@@ -1,5 +1,5 @@
 // The process the Watchdog SIGKILL tests kill. It runs the real host assembly on SQLite, the real Discord messenger on the
-// persistent fake transport, the built-in Executor with a held faux model (so the Ticket stays open with no Report),
+// persistent fake transport, an Executor with the built-in profile but no self-check (so an ended run leaves the Ticket open),
 // a scripted Main that answers a Watchdog notice with a marker text, and a Watchdog on a manual clock that starts at
 // Date.now() and is advanced by hours by this script. A kill is process.kill(SIGKILL) at an exact program point (a core
 // failpoint, a Watchdog hook or a model call), never at a time.
@@ -17,7 +17,7 @@ import { startPivotHost, type PivotProbe, type PivotTestHooks } from "@pivot/hos
 import { createDiscordMessenger, discordSurfaceOf, DISCORD_EXTENSION_NAME } from "@pivot/extension-messenger";
 import { builtinExecutorExtension, createBuiltinExecutor } from "@pivot/core";
 import { bashEntry } from "../bash-tool.ts";
-import type { Clock, Trigger } from "@pivot/extension-api";
+import type { Clock, ExecutorAPI, Trigger } from "@pivot/extension-api";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { createWatchdog, DEFAULT_WATCHDOG_CONFIG, type TickSummary, type Watchdog } from "@pivot/extension-watchdog";
 import { createManualClock } from "@pivot/extension-watchdog/testing";
@@ -130,21 +130,14 @@ const main = scripted(async (messages): Promise<AssistantMessage> => {
   return say("noted");
 });
 
-const hang = (signal?: AbortSignal) =>
-  new Promise<never>((_, reject) => {
-    const aborted = () => reject(new Error("model call aborted"));
-    if (signal?.aborted) aborted();
-    else signal?.addEventListener("abort", aborted, { once: true });
-  });
-
-const exec = scripted(async (messages, signal): Promise<AssistantMessage> => {
+const exec = scripted(async (messages): Promise<AssistantMessage> => {
   const n = (execCalls += 1);
   record({ t: "exec.call", n, users: messages.filter((m) => m.role === "user").length, results: messages.filter((m) => m.role === "toolResult").length });
   poke();
   if (kill?.kind === "model" && kill.model === "exec" && kill.n === n) await killSelf(`exec.call:${n}`);
   const results = messages.filter((m) => m.role === "toolResult").length;
   if (scenario === "progress" && results === 0) return call("report", { state: "progress", text: PROGRESS_TEXT });
-  return hang(signal);
+  return say("nothing to do");
 });
 const { config: models } = fauxModels(main, exec);
 
@@ -162,7 +155,16 @@ const testHooks: PivotTestHooks = {
 
 const bash = bashEntry(join(dir, "home"));
 const executorConfig = { workRoot: join(dir, "work"), agentHome: join(dir, "home"), agentExtensions: bash.agentExtensions };
-const builtin = createBuiltinExecutor(executorConfig);
+const builtin: ExecutorAPI = {
+  ...createBuiltinExecutor(executorConfig),
+  // A stalled external adapter may end a run without reporting. A held model call is working, not this fixture's stall.
+  async start(assignment, context) {
+    if (!context.conversation) throw new Error("the fixture needs its Executor conversation");
+    const run = await context.conversation.submit(assignment.brief, `assign:${assignment.number}`);
+    await run.outcome;
+    poke(); // readyToStall also waits for the run to end, not just for its model call to start.
+  },
+};
 const messenger = createDiscordMessenger(
   {
     entry: SOURCE.entry,
@@ -269,11 +271,13 @@ async function theTicket() {
   return view ? { ask, ticketId, view } : undefined;
 }
 
-// The Ticket is open, its acknowledgement is sent and, in the progress scenario, its Report is stored.
+// The Ticket is open with an ended (not hung) run, its acknowledgement sent and, for progress, its Report stored.
 async function readyToStall(): Promise<boolean> {
   const ticket = await theTicket();
   if (ticket?.view.stage !== "open") return false;
   if (!threadBotTexts(ticket.ask.id).includes(START_LINE)) return false;
+  const activity = (await core().read({ kind: "ticket", ticketId: ticket.ticketId, activity: true }))?.activity;
+  if (activity?.lastRun?.ended !== "answered" || activity.run !== undefined || activity.jobRunning) return false;
   return scenario === "stalled" || ticket.view.latestReport !== undefined;
 }
 

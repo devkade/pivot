@@ -488,11 +488,10 @@
 .report-item.report-ready { border-left-color: var(--ok); }
 .report-item.report-failed { border-left-color: var(--error); }
 .report-item.report-attention, .report-item.report-blocked { border-left-color: var(--warn); }
-.report-item.report-note { border-left-color: var(--brand); }
 /* A Report's kind, as Main names it on its card and on each Report inside. The word carries the kind; the colour only
    groups it, so a reader who cannot tell these apart loses nothing. The groups follow what a kind asks of the person: a
-   run in flight is Main's own blue, a note is the console's violet (the colour a note's edge has always had), a question,
-   an approval and something to check are the amber of a wait, a finish is green, a failure is red, and an idle run is
+   an interim report is Main's own blue; a question, an approval and something to check are the amber of a wait,
+   a finish is green, a failure is red, and an idle run is
    the grey of work that is only waiting while a cancelled one is the strongest neutral, an ended run that failed at
    nothing. The colour is one custom property per kind, so the chip and any other drawing of the kind share it; every
    value is a role the page already uses as text, which is why each pair passes the contrast the look test measures in
@@ -504,7 +503,6 @@
   color: var(--kind-accent);
 }
 .report-kind-progress { --kind-accent: var(--speaker-main); }
-.report-kind-note { --kind-accent: var(--brand); }
 .report-kind-question { --kind-accent: var(--warn); }
 .report-kind-ready { --kind-accent: var(--ok); }
 .report-kind-blocked { --kind-accent: var(--warn); }

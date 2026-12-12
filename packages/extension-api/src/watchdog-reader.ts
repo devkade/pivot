@@ -11,6 +11,8 @@ export interface TicketSnapshot {
   readonly startThread: string;
   readonly brief: string;
   readonly assignments: number;
+  /** A model/tool call or owned background job is running, read from runtime state rather than Report age. */
+  readonly executorRunning?: boolean;
   // The start Trigger's `receivedAt`: when this Ticket's work began. 0 when the Trigger's record is absent.
   readonly startedAt: number;
   /** When this Ticket opened with an answer channel. Absent when no announcement was tracked. */

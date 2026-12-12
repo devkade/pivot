@@ -51,6 +51,8 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
   const findings: Finding[] = [];
   for (const ticket of tickets) {
     if (!ctx.watchStages.includes(ticket.stage)) continue;
+    // Report silence is normal while work runs; a stopped run with no outcome must still be detected.
+    if (ticket.executorRunning === true) continue;
     const report = ticket.latestReport;
     if (report !== undefined && ctx.quietReportStates.includes(report.state)) continue;
     const source = report?.receivedAt ?? ctx.firstSeen.get(firstSeenKey(ticket));

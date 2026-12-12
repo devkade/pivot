@@ -82,6 +82,7 @@ const ACTIVITY_UNAVAILABLE = "activity unavailable";
  */
 export function activityText(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.jobRunning && activity.run === undefined) return "background job running";
   if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${turnsText(activity.run)}; in flight: ${stepText(activity.run, now)}`;
   return `no run in flight; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
@@ -90,6 +91,7 @@ export function activityText(activity: TicketActivity | undefined, now: number):
 /** The list's shorter fragment: the step in flight and its age first, or `idle` and how the last run ended. */
 function activityFragment(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.jobRunning && activity.run === undefined) return "background job running";
   if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${stepText(activity.run, now)}; ${turnsText(activity.run)}`;
   return `idle; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;

@@ -41,7 +41,8 @@ const PINNED = {
   // person replies to one of Main's own messages or a relayed report; those have no triggerId in any Thread. The bullet is
   // conditional, because no source sends an entry id yet, and it allows the neighbours the tool offers. Appended after the
   // last bullet, so every earlier line of main.md is left byte for byte (11395 characters).
-  main: "0513b852c5932a23e0d6ad2a5888b41b56a60bc5346137c87e06ad2a5d1bc7cb",
+  // Replace heartbeat/news relay instructions in place: Main now measures 11,057 characters.
+  main: "544e1d0b4dc30b53ec9b9e7e2c3ddf19f8e8d060adf6dc7fb2f53b7270da364b",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -53,7 +54,8 @@ const PINNED = {
   // in place of the earlier "commands run and their results", and puts "none was used" in `text` rather than `evidence`.
   // self-check.md grows from 1125 to 1347 characters (+222) and the composed prompt reaches 2,944 characters;
   // every earlier line of both files is left byte for byte.
-  executor: "e359f57fbbe6a4ab17f5d87763b621e3e8749e1ddf1cf1ef44dcb86be8c2becb",
+  // Replace start/step heartbeats and separate notes with meaningful batches: composed prompt is 3,081 characters.
+  executor: "076b8adc97766ae44e5a38b102e7d7406d14937a23949c6add5009c28c91b40a",
   selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -113,7 +115,8 @@ const TOOL_PINS: Record<string, string> = {
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
-  progress: "21e28e72d92c8af64bb5dd801d842844f3bde7b2b3eb2a6efffb7fb51d32e59f",
+  // One 1,275-character interim tool description replaces the heartbeat/news split; never scheduled.
+  progress: "b72251750d40ecf1cbaaa443ecba36f1cc59d261c6f6fff97b8e9b85e7f3bd26",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
@@ -199,10 +202,6 @@ const CARD_PINS: Record<string, string> = {
   resumeDropped: "40aed24b52470db4eb8638f66922f79dcb1460fb58808575276a010f418442bb",
   resumeFaulted: "db760ac135540cd114fe370c03f61ca4e93cecc76958b8f2600018a8f8a79481",
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
-  progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
-  progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
-  // 11: a note's words, the line the Main Session passes on when a Report is marked a note rather than a heartbeat.
-  noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // The line a Ticket with a workspace adds below its directory's, and the one that replaces it when the worktree fails.
@@ -251,10 +250,6 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     resumeDropped: messages.resumeText(trigger, "dropped"),
     resumeFaulted: messages.resumeText(trigger, "faulted"),
     answerText: messages.answerText(trigger, questions),
-    // S10: a heartbeat's words, with elapsed time and a blocker.
-    progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
-    progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
-    noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
     workspace: messages.workspaceText("/src/repo", "pivot/x-abc", "origin/dev"),

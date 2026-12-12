@@ -216,7 +216,7 @@ export async function killJob(rt: Runtime, id: string, reason: string): Promise<
 }
 
 /** Whether a background job of the Ticket is running now. */
-export async function ticketJobRunning(rt: Runtime, ticketId: string): Promise<boolean> {
+export async function ticketJobRunning(rt: Pick<Runtime, "harness">, ticketId: string): Promise<boolean> {
   return rt.harness.commit(async (tx) => {
     const index = await tx.doc(JobIndexDoc);
     for (const id of index.running) {

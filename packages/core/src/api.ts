@@ -237,38 +237,20 @@ export type ReportResult =
    */
   | { readonly result: "ignored"; readonly stage: TicketStage };
 
-/**
- * One call from an Executor Session while it works (S10), either a heartbeat or — with `note` — a news report (S11).
- * @slice S10
- */
+/** An explicit batch of meaningful changes since the previous interim report. @slice S10 */
 export interface ProgressInput {
   readonly ticketId: TicketId;
-  /** What the session is doing now, in a few words. */
-  readonly step: string;
-  /** The last command it ran, or a notable fact. */
-  readonly detail?: string;
-  /** What a long step is waiting on. When nothing can happen until a person acts, report `blocked` instead. */
-  readonly blocker?: string;
-  /**
-   * Something the person should hear before the work ends, in one or two sentences: the brief's premise turned out wrong,
-   * a partial result is already usable, the work will take far longer than they expect, or a risky step is next. At most
-   * `NOTE_MAX` characters; a longer one is refused, never trimmed.
-   */
-  readonly note?: string;
+  /** Findings, decisions, scope changes or milestones and their consequence. At most 600 characters, never trimmed. */
+  readonly text: string;
 }
 
 /** @slice S10 */
 export type ProgressResult =
-  /** The heartbeat or news report was recorded as the Ticket's latest Report and relayed to the Main Session. */
+  /** The interim report was recorded and relayed to the Main Session. */
   | { readonly result: "relayed"; readonly at: number }
-  /**
-   * Nothing was written and nothing was relayed. `unchanged`: the same step was the last heartbeat; `rate`: one went out
-   * less than the relay window ago. `waitMs` is when the next heartbeat may be relayed. Only a heartbeat is skipped.
-   */
-  | { readonly result: "skipped"; readonly reason: "unchanged" | "rate"; readonly waitMs: number }
-  /** The news repeats the note this period relayed last: nothing was written and nothing was relayed. */
+  /** The batch repeats the latest interim report: nothing was written or relayed. */
   | { readonly result: "repeat" }
-  /** This period already relayed its notes' cap; the rest are refused so a chatty session cannot become a log. */
+  /** This period already relayed its interim-report cap. */
   | { readonly result: "capped"; readonly cap: number }
   /** The Ticket ended, or a stop was decided: nothing reaches the Main Session. */
   | { readonly result: "ignored" };
@@ -333,6 +315,8 @@ export interface QuestionView {
  * the Unix epoch): the reader subtracts its own clock, so nothing here goes stale in storage.
  */
 export interface TicketActivity {
+  /** A shell job owned by this Ticket is running, even if the model run has ended to wait for it. */
+  readonly jobRunning?: true;
   /** Present when the Executor runs outside a conversation the core can observe. */
   readonly unavailable?: true;
   /** Present while a run is in flight on the Ticket's Executor conversation. */
@@ -437,7 +421,7 @@ export interface TicketSummary {
     readonly text: string;
     readonly receivedAt: number;
     readonly seq?: number;
-    /** A progress-tool heartbeat without a note. Every progress-state Report is Main/history only. */
+    /** Legacy heartbeat mark, retained for stored history. Every progress-state Report is Main/history only. */
     readonly heartbeat?: boolean;
   };
   /** The open questions, text clipped. */
@@ -549,7 +533,7 @@ export type ReadQuery =
   /** One Ticket. With `activity`, an open Ticket's view also says what its Executor is doing (`TicketView.activity`). @slice S1a */
   | { readonly kind: "ticket"; readonly ticketId: TicketId; readonly activity?: boolean }
   /** Every Ticket whose stage is `open`, oldest first. @slice S1a */
-  | { readonly kind: "open-tickets" }
+  | { readonly kind: "open-tickets"; readonly activity?: boolean }
   /** The Disposition of one Trigger. @slice S1a */
   | { readonly kind: "disposition"; readonly source: SourceInstance; readonly triggerId: string }
   /** What one Thread is subscribed to. @slice S1a */
@@ -847,22 +831,13 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
-   * An Executor Session tells the Main Session what it is doing now, and — when it has news — what the person should hear
-   * before the work ends. `progress` rides the Report relay: each call is recorded as a `progress` Report, so the Main
-   * Session relays its full content in the Ticket's thread, and no result is recorded and no stage changes. A heartbeat
-   * and every other progress-state Report are Main-only, outside the Inbox. Without `note`
-   * it is a heartbeat: the step is relayed only when it differs from the last relayed
-   * heartbeat and at least the relay window has passed; otherwise nothing is written and nothing reaches the Main Session.
-   * Both forms share a three-minute minimum interval with explicit progress Reports; early calls are refused with the
-   * remaining seconds. Questions and non-progress states bypass it. With `note` it is a news report (S11): eligible words
-   * go out at once, without the fifteen-minute heartbeat window, because a note exists for the moment
-   * the window would hold; the cap in `NOTE_CAP` and the refusal of the same text twice are what bound it. Both forms move
-   * the Ticket's progress signal and neither records a result, so a run that ends right after one is still asked for its
-   * Report.
-   *
-   * Rejects `invalid_input` (empty ticketId or step, a non-string detail, blocker or note, an empty note, a note longer than
-   * `NOTE_MAX`), `unknown_ticket`, `unavailable`. A call for a Ticket that ended, or whose stop was decided, is `ignored`; a
-   * note identical to the last one this period relayed is `repeat`.
+   * An Executor explicitly sends one batch of meaningful findings, decisions, scope changes or milestones. There is no
+   * heartbeat window or scheduled relay. Accepted batches are progress-state Reports in Main and Ticket history, outside
+   * Inbox, and do not count as the run's outcome. The existing three-minute minimum interval is an anti-flood refusal,
+   * not a reminder to report; questions and non-progress states bypass it. The tool accepts at most 600 characters and
+   * twelve batches per period. Repeated text is not relayed again. Stored heartbeat/note flags remain readable.
+   * Rejects `invalid_input` (empty ticketId or text, non-string or overlong text), `unknown_ticket`, `unavailable`.
+   * An ended or stopping Ticket is `ignored`.
    *
    * @slice S10
    */

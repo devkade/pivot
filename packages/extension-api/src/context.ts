@@ -31,8 +31,7 @@ export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
 }
 
-// `ExtensionCore.report` plus 07's progress signal: an Executor heartbeats what it is doing now, distinct from "time
-// since the last Report", so a stall judge never mistakes silence for a hung session mid-step.
+// Outcome/question Reports plus explicit meaningful interim batches. Liveness is read from conversation activity.
 export interface ExecutorCore extends ExtensionCore {
   progress(signal: AssignmentProgress): Promise<ProgressOutcome>;
 }

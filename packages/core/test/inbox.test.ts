@@ -33,53 +33,53 @@ test("interim Reports stay in Main and history without Inbox marks, even when th
   }
 });
 
-test("kickoff heartbeats remain in Main and history but cannot become Inbox marks; later notes stay Main-only", TEST_OPTIONS, async () => {
+test("interim batches remain Main-only across resume, without legacy kind flags", TEST_OPTIONS, async () => {
   const exec = execForQuestions(() => say("working"));
   const clock = { t: Date.now() };
   await withAttention({ exec, now: () => clock.t }, async ({ pivot, main, telemetry }) => {
     const trigger = await pivot.messenger.emit({ text: "start kickoff work", addressed: false });
     const { ticketId, startThread } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "kickoff work" });
     await exec.whenCalls(1);
-    await pivot.core.progress({ ticketId, step: "inspect then verify" });
+    await pivot.core.progress({ ticketId, text: "Inspection found an unsupported format; keeping the existing reader." });
     const latest = await latestOf(pivot, ticketId);
-    assert.equal(latest?.heartbeat, true);
+    assert.equal(latest?.heartbeat, undefined);
     const cards = await pivot.core.read({ kind: "tickets" });
-    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.heartbeat, true);
+    assert.equal(cards.items.find((card) => card.ticketId === ticketId)?.latestReport?.heartbeat, undefined);
     await main.whenRelays(1);
-    assert.match(main.relays()[0]!.body, /inspect then verify/);
+    assert.match(main.relays()[0]!.body, /unsupported format/);
     const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
-    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.heartbeat, true, "Main history retains the kickoff Report");
+    assert.equal(entries.items.find((entry) => entry.report?.ticketId === ticketId)?.report?.heartbeat, undefined, "Main history retains an unmarked interim Report");
     const seen = await pivot.core.inbox({ kind: "seen", ticketId });
     assert.equal(seen.marks[ticketId]?.handled ?? null, null);
     assert.equal(seen.marks[ticketId]?.seen ?? null, null);
     clock.t += 180_000;
-    await pivot.core.progress({ ticketId, step: "inspection", note: "a partial result is ready" });
+    await pivot.core.progress({ ticketId, text: "a partial result is ready" });
     assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
     assert.equal((await pivot.core.inbox({ kind: "seen", ticketId })).marks[ticketId]?.handled ?? null, null);
     await pivot.core.report({ ticketId, state: "ready", text: "finished first period" });
     await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "first period sealed");
     await resume(pivot, ticketId, startThread);
     await exec.whenCalls(2);
-    await assert.rejects(pivot.core.progress({ ticketId, step: "too soon after resume" }), /180 seconds remain/, "the interval survives the next Ticket period");
+    await assert.rejects(pivot.core.progress({ ticketId, text: "too soon after resume" }), /180 seconds remain/, "the interval survives the next Ticket period");
     clock.t += 180_000;
-    await pivot.core.progress({ ticketId, step: "starting the follow-up" });
+    await pivot.core.progress({ ticketId, text: "Follow-up scope is confirmed." });
     assert.ok((await latestOf(pivot, ticketId))!.seq! > 3, "the ticket-wide sequence does not restart at one");
-    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, true, "a resumed period gets its own kickoff despite the ticket-wide sequence");
+    assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined, "a resumed period retains the same interim kind");
   });
 });
 
-test("notes and explicit progress before the first heartbeat never become arrivals", TEST_OPTIONS, async () => {
+test("tool batches and explicit interim Reports never become arrivals", TEST_OPTIONS, async () => {
   for (const first of ["note", "report"] as const) {
     const exec = execForQuestions(() => say("working"));
     await withAttention({ exec }, async ({ pivot, ticket }) => {
       const { ticketId } = await ticket();
       await exec.whenCalls(1);
-      if (first === "note") await pivot.core.progress({ ticketId, step: "inspect", note: "the premise changed" });
+      if (first === "note") await pivot.core.progress({ ticketId, text: "the premise changed" });
       else await pivot.core.report({ ticketId, state: "progress", text: "explicit progress" });
       assert.equal((await latestOf(pivot, ticketId))?.heartbeat, undefined);
       // Explicit reports do not restart the heartbeat throttle; a note does. The classification is independent of it.
       if (first === "report") {
-        await assert.rejects(pivot.core.progress({ ticketId, step: "first heartbeat after report" }), /180 seconds remain/);
+        await assert.rejects(pivot.core.progress({ ticketId, text: "another interim report" }), /180 seconds remain/);
         const seen = await pivot.core.inbox({ kind: "seen", ticketId });
         assert.equal(seen.marks[ticketId]?.handled ?? null, null, "neither explicit progress nor heartbeat is an Inbox mark target");
       }

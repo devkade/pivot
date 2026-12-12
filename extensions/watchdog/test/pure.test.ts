@@ -25,6 +25,12 @@ function all() {
 }
 
 describe("detectors and notices", () => {
+  it("an old interim report is not a stall while the Executor has a model or tool call in flight", () => {
+    const active = { ...tickets[1]!, executorRunning: true };
+    const ctx = { ...timing, ...DEFAULT_WATCHDOG_CONFIG, firstSeen };
+    assert.deepEqual(detectStalled([active], ctx), []);
+    assert.equal(detectStalled([{ ...active, executorRunning: false }], ctx).length, 1, "the inactive run is still detected without a new report");
+  });
   it("T13 detectors are pure", () => {
     const before = structuredClone({ tickets, silent, board, firstSeen: [...firstSeen] });
     const one = all();
