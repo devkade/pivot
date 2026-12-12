@@ -1,6 +1,6 @@
-import { areaTransition, emptyLayout, type AreaId, type TabArea, type TabLayout } from "./tab-areas.ts";
+import { areaTransition, emptyLayout, firstLayout, type AreaId, type TabArea, type TabLayout } from "./tab-areas.ts";
 import { formatRoute, parseRoute } from "./route.ts";
-import { viewKey } from "./store.ts";
+import { viewKey } from "./views.ts";
 import type { Tab, View } from "./types.ts";
 import { clampWidth } from "./widths.ts";
 
@@ -74,7 +74,7 @@ export function parseTabLayout(stored: StoredValues, location: RestoreLocation =
   const width = (value: unknown, key: string): number | undefined => {
     if (value === undefined || value === null) return undefined;
     if ((typeof value !== "number" && typeof value !== "string") || value === "" || !Number.isFinite(Number(value))) { damaged(key); return undefined; }
-    const clamped = clampWidth("main", Number(value));
+    const clamped = clampWidth("right", Number(value));
     if (clamped !== Math.round(Number(value)) || (key === TAB_LAYOUT_KEY && typeof value !== "number")) damaged(key);
     return clamped;
   };
@@ -85,7 +85,7 @@ export function parseTabLayout(stored: StoredValues, location: RestoreLocation =
     let saved: Record<string, unknown> | undefined;
     try { saved = record(JSON.parse(raw)); } catch { damaged(TAB_LAYOUT_KEY); }
     if (typeof saved?.version === "number" && saved.version > 1) {
-      return { layout: restoreLocation(areaTransition(emptyLayout(), { type: "focus-main" }), location, false), source: "default", writable: false, recovery: {}, warnings: ["A newer tab layout version is stored; it will not be overwritten."] };
+      return { layout: restoreLocation(firstLayout(), location, false), source: "default", writable: false, recovery: {}, warnings: ["A newer tab layout version is stored; it will not be overwritten."] };
     }
     const areas = record(saved?.areas);
     const center = record(areas?.center);

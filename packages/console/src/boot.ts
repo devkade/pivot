@@ -1,5 +1,4 @@
 import type { Console } from "./lib/console.tsx";
-import { firstScreen } from "./state/frame.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
@@ -33,11 +32,18 @@ export async function boot({ store, actions }: Console): Promise<void> {
   // page's own run of visits, so the location bar's back and forward know whether there is a visit to go to.
   function writeRoute(push: boolean) {
     const hash = formatRoute(state.view);
-    if (location.hash === hash) return;
-    if (!push) history.replaceState({ visit: state.visit.at }, "", hash);
+    // A workspace a person emptied on purpose keeps its last URL, marked on the entry: a reload must not reseed a Main
+    // nobody opened (state/tab-layout.ts, `emptyWorkspace`).
+    const empty = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+    const mark = (entry: Record<string, unknown>) => (empty ? { ...entry, emptyWorkspace: true } : entry);
+    if (location.hash === hash) {
+      if (empty) history.replaceState(mark({ visit: state.visit.at }), "", hash);
+      return;
+    }
+    if (!push) history.replaceState(mark({ visit: state.visit.at }), "", hash);
     else {
       const at = state.visit.at + 1;
-      history.pushState({ visit: at }, "", hash);
+      history.pushState(mark({ visit: at }), "", hash);
       actions.setVisit(at, at);
     }
   }
@@ -53,10 +59,11 @@ export async function boot({ store, actions }: Console): Promise<void> {
   history.replaceState({ visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);
 
-  // With no route named, Main is the first screen: in its sidebar beside a new tab on the desktop, its drawer's button
-  // on the phone.
+  // The areas are whatever the saved layout restored — a first visit has Main in the centre — and the URL, when it names
+  // a view, opens that one where it lives (a Report already in the right area stays there): nothing is moved to make the
+  // URL true, and a URL naming nothing seeds no tab.
   const named = parseRoute(location.hash);
-  actions.open(firstScreen(named === undefined ? undefined : await actions.resolve(named)));
+  if (named !== undefined) actions.open(await actions.resolve(named), "center");
   writeRoute(false);
   store.on("view", () => writeRoute(true));
   const followHash = hashFollower({

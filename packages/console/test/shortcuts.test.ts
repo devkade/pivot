@@ -34,7 +34,7 @@ test("Ctrl+W closes a tab only as an unmodified, non-composing Control chord, ne
   assert.equal(isCloseTabKey({ metaKey: true, code: "KeyW" }), false);
   assert.equal(isCloseTabKey({ key: "w" }), false);
   assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), true, "non-QWERTY letter fallback");
-  assert.equal(tagged(list("현재 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
+  assert.equal(tagged(list("현재 영역의 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
 });
 
 test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
@@ -59,9 +59,9 @@ test("exact modifiers and platform conventions protect Mac editing", () => {
   assert.equal(matchesShortcut("palette", { code: "KeyK", metaKey: true }, true), true);
   assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, true), false);
   assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, false), true);
-  assert.equal(matchesShortcut("fold-main", { code: "KeyM", key: "µ", altKey: true }), true);
+  assert.equal(matchesShortcut("focus-main", { code: "KeyM", key: "µ", altKey: true }), true);
   for (const extra of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-    assert.equal(matchesShortcut("fold-main", { code: "KeyM", altKey: true, ...extra }), false);
+    assert.equal(matchesShortcut("focus-main", { code: "KeyM", altKey: true, ...extra }), false);
   }
   for (const extra of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }]) {
     assert.equal(isSendKey({ key: "Enter", ...extra }), false);
@@ -158,6 +158,6 @@ test("a search keeps the matching rows, a group name keeps the whole group, and 
 test("the modifiers are drawn as the platform labels them", () => {
   assert.equal(tagged(list("설정", true), "shortcut-keys")[0]!.textContent, "\u2318,");
   assert.equal(tagged(list("설정", false), "shortcut-keys")[0]!.textContent, "Ctrl,");
-  assert.equal(tagged(list("MAIN 표시 또는 숨기기", true), "shortcut-keys")[0]!.textContent, "\u2325M");
-  assert.equal(tagged(list("MAIN 표시 또는 숨기기", false), "shortcut-keys")[0]!.textContent, "AltM");
+  assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", true), "shortcut-keys")[0]!.textContent, "\u2325M");
+  assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", false), "shortcut-keys")[0]!.textContent, "AltM");
 });

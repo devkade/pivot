@@ -54,19 +54,26 @@ function ReportActions({ view }: { readonly view: View & { kind: "report" } }) {
   );
 }
 
-/** The bar under the tabs: back, forward, the open view's path, and a Report's actions. `view` is the tab shown, if any. */
-export function LocationBar({ view }: { readonly view: View | undefined }) {
+/**
+ * The bar under a tab area's tabs: the open view's path and a Report's actions, and, in the centre only, back and forward
+ * through the page's own visits (there is one history, and it is the centre's).
+ */
+export function LocationBar({ view, nav = true }: { readonly view: View | undefined; readonly nav?: boolean }) {
   const { state } = useStore("visit", "view", "tabs", "tickets");
   const { at, last } = state.visit;
   return (
     <nav className="location-bar viewbar flex min-h-9 flex-none flex-wrap items-center gap-px border-b border-hair bg-paper pr-2 pl-1 phone:has-[.vb-actions]:pb-2" aria-label="위치">
       <div className="flex min-w-0 flex-1 items-center gap-px">
-        <button type="button" className={NAV} aria-label="뒤로" title="뒤로" disabled={at <= 0} onClick={() => history.back()}>
-          <Icon name="back" size={16} />
-        </button>
-        <button type="button" className={NAV} aria-label="앞으로" title="앞으로" disabled={at >= last} onClick={() => history.forward()}>
-          <Icon name="forward" size={16} />
-        </button>
+        {nav ? (
+          <>
+            <button type="button" className={NAV} aria-label="뒤로" title="뒤로" disabled={at <= 0} onClick={() => history.back()}>
+              <Icon name="back" size={16} />
+            </button>
+            <button type="button" className={NAV} aria-label="앞으로" title="앞으로" disabled={at >= last} onClick={() => history.forward()}>
+              <Icon name="forward" size={16} />
+            </button>
+          </>
+        ) : null}
         <Path view={view} title={view === undefined ? "" : titleOf(state, view)} />
       </div>
       {view?.kind === "report" ? <ReportActions view={view} /> : null}

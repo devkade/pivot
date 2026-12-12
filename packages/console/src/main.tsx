@@ -8,7 +8,11 @@ import { createStore, initialState } from "./state/store.ts";
 import { applyTheme } from "./state/theme.ts";
 import "./index.css";
 
-const saved = savedChoices(localStorage);
+// The saved layout and the URL restore the two tab areas before the first paint; the entry's own mark tells a reload of
+// an emptied workspace from a fresh link.
+const entry: unknown = history.state;
+const emptyWorkspace = typeof entry === "object" && entry !== null && "emptyWorkspace" in entry && entry.emptyWorkspace === true;
+const saved = savedChoices(localStorage, { hash: location.hash, emptyWorkspace });
 // Before the first paint, so a dark system or a held scheme never flashes the other one.
 applyTheme(saved.theme ?? "system");
 const store = createStore(initialState(saved));

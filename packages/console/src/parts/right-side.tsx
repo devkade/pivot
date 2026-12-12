@@ -1,87 +1,57 @@
-// v29p's right sidebar, the desktop's third column and the phone's right drawer: a first row that switches between Main
-// and the job list (and folds the sidebar on the desktop), then either Main's head (how many follow-up requests went
-// out, and that 확인함 sends nothing here), its conversation and its composer, or the job list itself. The left sidebar
-// splits Inbox and Tickets the same way.
+// The right tab area: the centre's equal. Its own tab bar (any number of tabs, of any kind), its own location bar and the
+// tab it shows, on the desktop's third column and in the phone's right drawer. A right area with no tabs folds itself
+// away; a person who opens it by hand gets the empty state, its words and the two ways on from there.
 
 import { cx } from "../lib/cx.ts";
-import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { useStore } from "../lib/hooks.ts";
-import { MAIN } from "../state/store.ts";
-import { Composer } from "./composer.tsx";
-import { Conversation } from "./conversation.tsx";
-import { StopMain } from "./header.tsx";
+import { shownIn } from "../state/store.ts";
 import { Icon } from "./icons.tsx";
-import { JobsPane } from "./jobs.tsx";
-import { RAIL_BUTTON, RAIL_TOP } from "./left-side.tsx";
-import { Usage } from "./usage.tsx";
+import { LocationBar } from "./location-bar.tsx";
+import { RAIL_BUTTON } from "./rail.tsx";
+import { ViewBody } from "./center.tsx";
+import { RIGHT_PANEL_ID, TabBar, tabId } from "../parts/tab-bar.tsx";
 
+/** `onFold` is the desktop's fold control; the phone's drawer has its own close button. */
 export function RightSide({ onFold }: { readonly onFold?: () => void }) {
-  const { state, actions } = useStore("frame");
-  const main = state.rightView === "main";
+  const { state } = useStore("frame", "view", "tabs");
+  const view = shownIn(state, "right");
   return (
     <>
-      <div className={RAIL_TOP}>
-        <button type="button" className={cx(RAIL_BUTTON, "right-main")} aria-label="Main 보기" title="Main" aria-pressed={main} onClick={() => actions.setRightView("main")}>
-          <Icon name="message" />
-        </button>
-        <button type="button" className={cx(RAIL_BUTTON, "right-jobs")} aria-label="작업 목록 보기" title="작업 목록" aria-pressed={!main} onClick={() => actions.setRightView("jobs")}>
-          <Icon name="jobs" />
-        </button>
-        <span className="flex-1" />
-        {main && (
-          <button type="button" className={cx(RAIL_BUTTON, "main-center")} aria-label="Main을 가운데 탭에도 열기" title="가운데 탭에도 열기" onClick={() => actions.openMainTab()}>
-            <Icon name="maximize" size={16} />
-          </button>
-        )}
-        {onFold === undefined ? null : (
-          <>
-            <button
-              type="button"
-              className="mainbar-wide mx-px h-6 flex-none rounded-sm px-2 text-xs text-mute [box-shadow:inset_0_0_0_1px_var(--hair)] hover:bg-block hover:text-ink aria-pressed:bg-[var(--selection)] aria-pressed:text-ink aria-pressed:[box-shadow:none]"
-              aria-pressed={state.mainWide}
-              title={state.mainWide ? "Main을 기본 폭으로" : "Main을 넓게"}
-              onClick={() => actions.setMainWide(!state.mainWide)}
-            >
-              {state.mainWide ? "기본" : "넓게"}
-            </button>
-            <button type="button" className={cx(RAIL_BUTTON, "toggle-main side-toggle")} aria-expanded="true" aria-label="오른쪽 사이드바 접기" title="오른쪽 사이드바 (Alt+M)" onClick={onFold}>
+      <TabBar
+        area="right"
+        end={
+          onFold === undefined ? undefined : (
+            <button type="button" className={cx(RAIL_BUTTON, "toggle-main side-toggle self-center")} aria-expanded="true" aria-label="오른쪽 영역 접기" title="오른쪽 영역 접기 (Main은 Alt+M)" onClick={onFold}>
               <span className="-scale-x-100"><Icon name="fold" /></span>
             </button>
-          </>
-        )}
+          )
+        }
+      />
+      <LocationBar view={view} nav={false} />
+      <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={RIGHT_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId("right", view)}>
+        {view === undefined ? <EmptyRight onFold={onFold} /> : <ViewBody view={view} area="right" />}
       </div>
-      {main ? (
-        <>
-          <div className="rhead mainbar-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
-            <h2 className="mainbar-title m-0 text-sm font-semibold whitespace-nowrap text-ink">Main</h2>
-            <FollowUps />
-            <span className="flex-1" />
-            <StopMain withMain />
-            <span className="rhead-sub truncate font-mono text-xs text-faint">확인함은 오지 않음</span>
-          </div>
-          <div className={CONVERSATION_CLASS}>
-            <Conversation view={MAIN} />
-          </div>
-          <div className="center-composer flex-none">
-            <Composer view={MAIN} />
-            <Usage view={MAIN} />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="rhead jobs-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
-            <h2 className="jobs-title m-0 text-sm font-semibold whitespace-nowrap text-ink">작업</h2>
-          </div>
-          <JobsPane />
-        </>
-      )}
     </>
   );
 }
 
-/** How many follow-up requests this page sent Main from a Report's document, as v29p's head counts them. */
-function FollowUps() {
-  const { state } = useStore("follow-ups");
-  if (state.followUps === 0) return null;
-  return <span className="follow-ups flex-none rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 text-brand">{`후속 요청 ${state.followUps}`}</span>;
+/** What a hand-opened right area says: it holds nothing, and here is how to fill it. It never invents a Main tab. */
+function EmptyRight({ onFold }: { readonly onFold?: () => void }) {
+  const { actions } = useStore("tabs");
+  return (
+    <div className="empty-area body-empty grid min-h-full flex-1 content-center justify-center gap-2 overflow-y-auto px-6 py-8 text-center [grid-template-columns:min(300px,100%)]">
+      <p className="empty-area-title m-0 text-sm font-semibold text-ink">오른쪽에 열린 탭이 없습니다</p>
+      <p className="empty-area-note m-0 text-sm text-mute">탭을 이곳으로 끌어오거나 탭 메뉴에서 &lsquo;오른쪽으로 이동&rsquo;을 선택하세요.</p>
+      <button type="button" className="empty-area-new mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-lg text-sm text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] hover:bg-block" onClick={() => actions.openNewTab("right")}>
+        <Icon name="plus" size={14} />
+        <span>오른쪽에 새 탭</span>
+      </button>
+      {onFold === undefined ? null : (
+        <button type="button" className="empty-area-fold flex h-10 w-full items-center justify-center gap-2 rounded-lg text-sm text-mute hover:bg-block hover:text-ink" onClick={onFold}>
+          <span className="-scale-x-100"><Icon name="fold" size={14} /></span>
+          <span>오른쪽 영역 접기</span>
+        </button>
+      )}
+    </div>
+  );
 }

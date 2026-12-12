@@ -15,6 +15,18 @@ message says why and which tests or runs stand behind it. Releases are identifie
   note Reports alike, with the same grouping and folding; questions and outcome reports keep their behaviour
   (`progress.test.ts`, `progress-report.test.ts`, `progress-kind.test.ts`, Watchdog `pure.test.ts`,
   `main-report-groups.e2e.test.ts`).
+- Console: the centre and the right column are now two equal tab areas. Any tab — Main, a Ticket, All, a Report, a
+  document, the job list, a new tab — opens, pins, closes and moves between them, an unlimited number of them per side,
+  and each area shows the one it has selected. The right area folds itself away when its last tab leaves, and a person who
+  opens it by hand gets an empty state with the two ways on from there instead of a Main tab nobody asked for or a piece
+  of Main's own sidebar. A new layout is kept under one key, `pivot.tab-layout`; an older visit's tabs, Main's sidebar
+  state and its width are migrated once and never written back, and a workspace whose tabs were all closed stays empty on
+  reload instead of seeding Main again. Alt+M no longer folds Main: it focuses Main where it is — the centre, the right
+  area, or that area opened again — and opens Main in the centre only when it is open nowhere, so repeating it never moves
+  a tab. The tab's own menu (and the palette) carries the keyboard path between the areas: 고정, 앞으로/뒤로, 가운데로
+  이동/오른쪽으로 이동, 닫기. The phone's right drawer is that same right area, its tabs and all, rather than Main alone
+  (`state.test.ts`, `tab-areas.test.ts`, `tab-layout.test.ts`, `tab-bar.test.ts`, `widths.test.ts`, `desktop.e2e.test.ts`,
+  `phone.e2e.test.ts`, `tab-pin.e2e.test.ts`, `resize.e2e.test.ts`, `inbox-handling.e2e.test.ts`).
 
 ### Added
 
