@@ -60,6 +60,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
+  and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
+  waited for room to scroll in before looking for the card, so the focus was dropped for good on exactly the short
+  conversations where a person most needs to see what arrived (`inbox-reports.e2e.test.ts`).
+
 - Console: opening a waiting question from a new tab now takes you to the same answer form as the Inbox, even for plain questions, and the Inbox and the new tab route a question through one function (`report-answer.e2e.test.ts`, `next-actions.e2e.test.ts`).
 
 - Console: Models settings now offer an Executor thinking-level selector, showing the inherited shared default and any
