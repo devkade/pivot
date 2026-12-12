@@ -7,6 +7,7 @@ import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
 import type { Attachment } from "../attachments.ts";
+import { withPastes } from "../pastes.ts";
 import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
@@ -14,6 +15,7 @@ import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { replyHandled } from "./inbox.ts";
 import { clearAttachments, attachmentsOf } from "./attachments.ts";
+import { clearPastes, pastesOf } from "./pastes.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
 
@@ -88,7 +90,11 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
-  if (body === "" || state.sending.has(key)) return false;
+  // A long paste is part of the message, though it never sat in the field: what was written, then what was pasted.
+  const pastes = pastesOf(state, key);
+  const sent = pastes.length === 0 ? body : withPastes(body, pastes);
+  // A message that is only a paste is still a message; a command still needs text of its own to be read as one.
+  if (sent.trim() === "" || state.sending.has(key)) return false;
   const parsed = parseCommand(text);
   if (parsed.kind !== "message") return command(ctx, view, text, parsed);
   const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
@@ -120,17 +126,20 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   try {
+    // The retry record names the message as it was sent, pastes and all: the host's idempotency key must not stand for a
+    // message that has since changed.
     const previous = toExecutor ? storage.getItem(retryKey) : null;
     const separator = previous?.indexOf("\n") ?? -1;
-    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === body
+    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === sent
       ? previous.slice(0, separator)
       : ctx.randomId();
-    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
-    const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
-    // The pictures that went with the message leave the composer; one pasted while the request was out stays.
+    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
+    const resumed = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
+    // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
     clearAttachments(ctx, key, attached);
+    clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
-    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
+    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);

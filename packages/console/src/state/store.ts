@@ -3,6 +3,7 @@
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
 import type { Attachment } from "./attachments.ts";
+import type { Paste } from "./pastes.ts";
 import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
@@ -122,6 +123,9 @@ export interface State {
   // Pictures waiting in one composer's message, keyed by viewKey (`attachments.ts`). They live only until the message is
   // sent: a draft is text, and a picture kept in storage would outlive the message it belongs to.
   attachments: Map<string, readonly Attachment[]>;
+  // Long pastes waiting in one composer's message, keyed by viewKey (`pastes.ts`): the field stays readable and what was
+  // pasted is sent after what the person wrote. Not kept either, for the same reason.
+  pastes: Map<string, readonly Paste[]>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -243,6 +247,7 @@ export function initialState(saved: SavedChoices = {}): State {
     scroll: new Map(),
     caret: new Map(),
     attachments: new Map(),
+    pastes: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
