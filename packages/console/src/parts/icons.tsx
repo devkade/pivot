@@ -20,6 +20,8 @@ const PATHS = {
   minus: "M5 12h14",
   // The diagram viewer: fit the whole drawing.
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  // A diagram's own source: angle brackets around a slash, the `</>` a reader knows.
+  code: "M16 18l6-6-6-6M8 6l-6 6 6 6M14.5 4l-5 16",
   // Main spreads over the body, and back.
   expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   shrink: "M4 10h6V4M20 14h-6v6M10 10L4 4M14 14l6 6",
