@@ -15,22 +15,19 @@ Not mapped yet: the host web page and its extension settings, Executor questions
 
 ## Baseline preconditions
 
-- Export the operator settings in [Verify Pivot](../SKILL.md#isolation-read-before-launching). `PIVOT_VERIFY_CHANNEL` is the channel used in the recipes below.
-- `$S/launch.sh` printed `ready`, and `$S/doctor.sh` shows no failures or warnings. Keep the printed path in `RUN` for recipes that inspect local files.
-- Start each recipe with empty state unless it says otherwise. Start top-level requests in the configured verification channel, never in production.
-- Record the configured models in private evidence. Use `wait-ticket.sh` for long work so a timeout includes the Ticket's stage.
+Follow [Verify Pivot](../SKILL.md#isolation-read-before-launching); start each recipe with empty state unless it says otherwise.
 
 ## Driving conventions
 
-- The person speaks only through `$S/say.sh`. Pivot is observed only through `wait-for.sh`, `messages.ts`, `transcript.sh` and `spans.sh`.
+- The person speaks only through `$S/say.sh`. Pivot is observed only through `.agents/skills/verify-pivot/scripts/wait-for.sh`, `.agents/skills/verify-pivot/scripts/messages.ts`, `.agents/skills/verify-pivot/scripts/transcript.sh` and `.agents/skills/verify-pivot/scripts/spans.sh`.
 - A Ticket's thread id is the id of the person's message that asked for it (`$MID`).
 - Inside a Pivot thread, post with `--plain`: every message there is addressed to Pivot. A mention is not needed there, and using one hides a broken thread detection.
-- Wait by order (`--after <id>`) and on Pivot's state (`ticket-id.sh`, `wait-ticket.sh`). Pivot posts no fixed text when a Ticket opens; every post is written by a model, so read it yourself instead of matching words. A result longer than Discord's 1,900-character cut is several posts under one Receipt, so the transcript, not one post, is the proof.
-- Give Executor work that leaves a file under its working directory. That file is the side-effect proof (`evidence/work/<ticketId>/` after `stop.sh`).
+- Wait by order (`--after <id>`) and on Pivot's state (`.agents/skills/verify-pivot/scripts/ticket-id.sh`, `.agents/skills/verify-pivot/scripts/wait-ticket.sh`). Pivot posts no fixed text when a Ticket opens; every post is written by a model, so read it yourself instead of matching words. Read the transcript for a result split across posts.
+- Give Executor work that leaves a file under its working directory. That file is the side-effect proof.
 
 ## Proof and skip reporting
 
-- For each feature, keep the driver messages (`actions.jsonl`), transcript, spans, and side-effect proof in private evidence. Report only the feature result and sanitized failure details outside that evidence.
+- Keep driver messages, transcripts, spans, and side-effect proof in private evidence. Report only the feature result and sanitized failure details outside that evidence.
 - Report every negative check you made: no `ticket <id> opened:` fallback line, no second thread, no new Ticket where none was expected.
-- A wait that times out is a failure. Run `doctor.sh`, save the transcript and spans, then report. Do not retry until it passes and call that a pass.
+- A wait that times out is a failure. Run `.agents/skills/verify-pivot/scripts/doctor.sh`, save the transcript and spans, then report. Do not retry until it passes and call that a pass.
 - If a precondition cannot be met, report the feature as not verified and describe the failing check without IDs, paths, or provider addresses. Do not substitute `packages/e2e` for the live result.

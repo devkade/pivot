@@ -5,7 +5,7 @@
 // person long after the release, and a later commit that lands a line under the release's heading — a merge that
 // resolved a conflict on that side, an edit meant for `## Unreleased` that landed one heading too low — silently
 // rewrites what that release said. `v0.2.0` is the case here: the tag's CHANGELOG.md never got a `## 0.2.0` heading at
-// all, so its notes stayed under `## Unreleased` (see the report on ticket 6a6a94d48d8dd9c2 and `docs/ci.md`).
+// all, so its notes stayed under `## Unreleased`.
 //
 // The comparison is the tag's own file against the working tree, character for character, over the sections the tag
 // published. A section recorded after its tag — `## 0.2.0` was, in #96, because the `v0.2.0` tree had none — is in no

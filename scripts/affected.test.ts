@@ -66,9 +66,9 @@ test("the TLA+ models and the lint config select no unit test; the root manifest
   assert.equal(explain(["pnpm-lock.yaml"], all)[0]!.packages, ALL);
 });
 
-test("the overview runs the core's tests, which pin its core API list", () => {
+test("the overview selects no unit tests", () => {
   const [overview] = explain(["docs/architecture/overview.md"], all);
-  assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], ["packages/core"]);
+  assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], []);
 });
 
 test("every package a change can break has a test area, or the selector would silently run nothing for it", () => {
