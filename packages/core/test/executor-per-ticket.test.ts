@@ -159,6 +159,37 @@ test("retry without an executor, or with the Ticket's own, stays on the Ticket's
   });
 });
 
+test("retry naming another Executor while a retry is open is refused, not reported as that retry", OPTIONS, async () => {
+  const alpha = observed("alpha");
+  const beta = observed("beta");
+  const gate = deferred();
+  const telemetry = observedTelemetry();
+  await withPivot({ main: mainThatAnswersInText(), telemetry, executors: { alpha: alpha.executor, beta: beta.executor }, defaultExecutor: "alpha", messengerless: true }, async ({ core }) => {
+    const ticketId = idOf("m1");
+    alpha.executor.script(ticketId, [{ state: "failed", text: "alpha could not do it" }]);
+    // The retry's run is held before its first Report: the period is open and nothing has reported on it yet.
+    alpha.executor.script(ticketId, [{ state: "ready", text: "alpha did it in the end" }], { gate: gate.promise });
+    await core.receive(triggerOf("m1", "work"));
+    await core.createTicket({ source: SOURCE, triggerId: "m1", brief: "the brief" });
+    await alpha.firstStart();
+    await alpha.executor.settle();
+
+    assert.deepEqual(await core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
+    await telemetry.waitFor(async () => alpha.executor.started.length === 2, "the retry Assignment to start");
+    const before = await core.read({ kind: "ticket", ticketId });
+
+    // A retry cannot move an Assignment that already runs: the answer must not name Alpha's retry as if it were this call's.
+    const switched = await core.retry({ ticketId, executor: "beta" });
+    assert.equal(switched.result, "not_retryable", "a retry on another Executor is refused while Alpha's is open");
+    assert.deepEqual(beta.executor.started, [], "nothing started on Beta");
+    assert.deepEqual(await core.read({ kind: "ticket", ticketId }), before, "nothing was written");
+
+    gate.resolve();
+    await alpha.executor.settle();
+    await telemetry.waitFor(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome?.text === "alpha did it in the end", "Alpha's retry to finish");
+  });
+});
+
 test("a Ticket whose Executor is not available waits, shows in health, and runs on it again when it is back", OPTIONS, async () => {
   const storage = new MemoryStorage();
   const telemetry = observedTelemetry();
