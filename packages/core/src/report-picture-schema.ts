@@ -64,10 +64,10 @@ export const reportPictureSchema = union(
     }),
     chart,
     obj({ type: lit("mermaid"), source: str({ minLength: 1, maxLength: 20_000 }) }),
-    obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown"]) }),
+    obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown", "video"]) }),
   ],
   {
     description:
-      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"structure\", nodes:[{id, label, group?}], edges:[{from, to, label?}]} for what connects to what, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures.",
+      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"structure\", nodes:[{id, label, group?}], edges:[{from, to, label?}]} for what connects to what, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"|\"video\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures.",
   },
 );

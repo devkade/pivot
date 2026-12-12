@@ -119,6 +119,9 @@ test("video files are bounded, sniffed and returned as fixed-MIME base64, never 
     ["limit.mp4", Buffer.concat([mp4, Buffer.alloc(cap - mp4.length)])],
     ["over.mp4", Buffer.concat([mp4, Buffer.alloc(cap + 1 - mp4.length)])],
     ["wrong.mp4", webm], ["wrong.webm", mp4], ["text.mp4", Buffer.from("not a movie")],
+    ["quicktime.mp4", Buffer.from("0000001466747970717420200000000071742020", "hex")],
+    ["avif.mp4", Buffer.from("0000001466747970617669660000000061766966", "hex")],
+    ["truncated.mp4", mp4.subarray(0, 16)],
     ["truncated.webm", webm.subarray(0, 10)],
     ["matroska.webm", Buffer.from("1a45dfa38b4282886d6174726f736b61", "hex")],
     ["fake.webm", Buffer.from("1a45dfa3874285847765626d", "hex")],
@@ -139,7 +142,7 @@ test("video files are bounded, sniffed and returned as fixed-MIME base64, never 
       const over = await call("over.mp4");
       assert.equal(over.status, 400, "4 MiB plus one byte is refused");
       assert.match(messageOf(over), /4194304 bytes/);
-      for (const path of ["wrong.mp4", "wrong.webm", "text.mp4", "truncated.webm", "matroska.webm", "fake.webm"]) {
+      for (const path of ["wrong.mp4", "wrong.webm", "text.mp4", "quicktime.mp4", "avif.mp4", "truncated.mp4", "truncated.webm", "matroska.webm", "fake.webm"]) {
         const answer = await call(path);
         assert.equal(answer.status, 400, path);
         assert.match(messageOf(answer), /does not match/);
@@ -149,6 +152,9 @@ test("video files are bounded, sniffed and returned as fixed-MIME base64, never 
         assert.equal(answer.status, 400);
         assert.match(messageOf(answer), /unsupported video format/);
       }
+      const main = (path: string): Promise<Answer> => send(server.port, `/api/main/file?path=${encodeURIComponent(join(root, path))}`, { headers: loopback(server) });
+      assert.deepEqual(bodyOf(await main(".scratch/clip.mp4")), { path: ".scratch/clip.mp4", kind: "video", mime: "video/mp4", data: mp4.toString("base64") });
+      assert.equal((await main("clip.mov")).status, 400, "Main's file reader shares the format boundary");
       assert.equal((await call("disguised.mp4")).status, 400, "real target determines the format");
       assert.equal((await call("missing.mp4")).status, 404);
     });

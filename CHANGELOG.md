@@ -11,6 +11,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
   before anything is stored (`prepare-image.test.ts`, `server-images.test.ts`).
+- A Report's `file` picture accepts `kind: "video"`: play and seek an `.mp4` or `.webm` of up to 4 MiB from the Ticket's
+  working folder, with controls and no autoplay. The host refuses mismatched containers and unsupported video formats;
+  a clip the browser cannot play shows an error in its own card. Like image pictures, clips last only as long as the
+  working folder, not permanently with the Report (`report-picture.test.ts`, `server-file.test.ts`,
+  `report-video.e2e.test.ts`).
 
 ### Fixed
 

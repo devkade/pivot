@@ -45,7 +45,7 @@ export type Picture =
   | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
   | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
   | { readonly type: "mermaid"; readonly source: string }
-  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" | "video" };
 
 /** One node of a structure graph: the id its edges name, and the label a person reads. */
 export interface GraphNode {
@@ -61,10 +61,10 @@ export interface GraphEdge {
   readonly label?: string;
 }
 
-/** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image bytes. */
+/** One Ticket's file as `GET /api/tickets/:id/file` returns it: text, or base64 image/video bytes. */
 export interface TicketFile {
   readonly path: string;
-  readonly kind: "html" | "markdown" | "image" | "text";
+  readonly kind: "html" | "markdown" | "image" | "video" | "text";
   readonly mime: string;
   readonly text?: string;
   readonly data?: string;
