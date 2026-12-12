@@ -5,6 +5,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- Executor updates are one interim report: a batch of meaningful findings, decisions, scope changes or milestones,
+  never a periodic heartbeat. Main relays the batch concisely; `read_tickets` still exposes in-flight model/tool activity,
+  and the Watchdog reads that activity instead of treating report silence during a running call as a stall.
+  The `progress` tool and Executor API now take one `text` instead of step/detail/blocker/note fields. Stored progress
+  and note Reports share the console's `중간 보고` badge and folding; questions and outcome reports keep their behaviour
+  (`interim.test.ts`, `interim-kind.test.ts`, Watchdog `pure.test.ts`, `main-report-groups.e2e.test.ts`).
+
 ### Added
 
 - The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,

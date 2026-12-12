@@ -257,7 +257,7 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
   const running = row.id === runningRowId;
   const open = level !== "folded";
   const key = row.key ?? row.id;
-  // Pin the newest progress heartbeat under the run's own line, rather than burying it in step order.
+  // Pin the newest interim batch under the run's own line, rather than burying it in step order.
   const progress = open ? items.findLast((item): item is ToolItem => item.kind === "tool" && item.tool === "progress") : undefined;
   return (
     <div className={cx("steps", `level-${level}`, COLUMN)} data-row-key={key}>
@@ -273,10 +273,10 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
           {items.map((item) => item === progress ? null : item.kind === "thinking" ? <ThoughtLine key={item.key} item={item} {...cardProps} /> : <ToolCard key={item.key} item={item} {...cardProps} />)}
         </div>
       ) : summary.lastProgress && (
-        // The folded heartbeat is the last progress made, not a claim of current work.
+        // The folded batch is the last interim report, not a claim of current work.
         <div className={cx("step-progress flex min-w-0 items-baseline gap-2 pl-4 text-mute phone:pl-2", MONO)}>
           <span className="step-dot flex-none text-ink">{"\u25cf"}</span>
-          <span className="thought-excerpt min-w-0 flex-1 line-clamp-2 text-mute italic">{`마지막 진행: \u201c${summary.lastProgress}\u201d`}</span>
+          <span className="thought-excerpt min-w-0 flex-1 line-clamp-2 text-mute italic">{`마지막 중간 보고: \u201c${summary.lastProgress}\u201d`}</span>
         </div>
       )}
     </div>
@@ -380,7 +380,7 @@ const reportTone = (state: string | undefined): string => (state !== undefined &
 const waitsForAnswer = (questions: ReturnType<typeof askedQuestions>, open: readonly string[] | undefined): boolean =>
   questions.some((question) => open?.includes(question.id) === true);
 
-/** A Report's kind where Main reads it: the question it still waits on, the note it is, or the state it reported. A row
+/** A Report's kind where Main reads it: the question it still waits on or the state it reported. A row
  * drawn on its own (a Ticket's own session, the All view, a Report's document) knows only its own Interview: a question the
  * Ticket holds for a Report with no surface of its own is named by Main's card, which reads the Ticket's record too. */
 const kindOf = (row: Row, open: readonly string[] | undefined): ReportKind => reportKind({ state: row.reportState, note: row.reportNote, question: waitsForAnswer(askedQuestions(row.reportInterview), open) });
@@ -427,14 +427,13 @@ function ReportItem({ item, now, markdownKey, ticketNames, onOpenReport, asked, 
   const asks = askedQuestions(item.reportInterview).length > 0 || (seq !== undefined && asked.has(seq));
   const waits = seq !== undefined && waiting.has(seq);
   const body = <ReportContent row={item} markdownKey={markdownKey} {...content} />;
-  // A note, a question and a finished Report are the Report itself, so they are read the moment the group is open. A
-  // progress line is a step of the run: its body waits one click, as an interim body did before groups existed.
-  const readAtOnce = isResult(item.reportState ?? "") || item.reportNote === true || asks;
+  // Results and questions read at once; every interim body, including a stored note, keeps the same one-click fold.
+  const readAtOnce = isResult(item.reportState ?? "") || asks;
   // A result keeps its way into the document that holds it. An interim Report's document only sends the person back to
   // Main, and a question already has the pointer's link, so a progress Report is read here and nowhere else.
   const linked = isResult(item.reportState ?? "");
   return (
-    <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`, item.reportNote === true && "report-note")} data-report-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
+    <article className={cx("report-item flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2", `report-${tone}`)} data-report-key={item.key ?? item.id} data-report-ticket={ticketId} data-report-seq={seq}>
       <header className="report-item-head flex min-w-0 flex-wrap items-baseline gap-2">
         <KindChip kind={reportKind({ state: item.reportState, note: item.reportNote, question: waits })} />
         {/* The body of a Report read at once starts with its own first line: a title above it would say it twice. */}

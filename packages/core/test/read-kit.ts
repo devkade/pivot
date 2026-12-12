@@ -58,7 +58,7 @@ export function execForReads(kinds: ReadonlyMap<string, Kind>, release: Promise<
     if (!context.first) return undefined;
     switch (kinds.get(context.brief)) {
       case "news":
-        return call("progress", { step: "reading the brief", note: NEWS_NOTE });
+        return call("progress", { text: NEWS_NOTE });
       case "attention":
         return rep({ state: "progress", text: "did the easy part", question: QUESTION });
       case "blocked":

@@ -109,7 +109,10 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     }
     case "open-tickets": {
       const snapshots = await allTicketsRead(rt.harness);
-      const views = await Promise.all(snapshots.filter(({ record }) => !isEnded(record)).map(({ record, generations }) => ticketView(rt, record, generations)));
+      const views = await Promise.all(snapshots.filter(({ record }) => !isEnded(record)).map(async ({ record, generations }) => {
+        const view = await ticketView(rt, record, generations);
+        return query.activity === true ? { ...view, ...(await activityField(rt, record)) } : view;
+      }));
       return views.filter((view) => view.stage === "open");
     }
     case "disposition": {

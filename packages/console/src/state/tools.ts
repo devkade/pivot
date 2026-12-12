@@ -81,7 +81,7 @@ const SUMMARIES: Record<string, (v: Values) => string> = {
   deliver: ticketOf,
   reply: (v) => firstLine(v.text),
   report: (v) => `${typeof v.state === "string" ? stateLabel(v.state) : "Report"}: ${firstLine(v.text)}`,
-  progress: (v) => firstLine(v.step),
+  progress: (v) => firstLine(v.text ?? v.step),
   stop_ticket: ticketOf,
   retry_ticket: ticketOf,
   read_tickets: (v) => (v.ticketId ? ticketOf(v) : pairs(v)),

@@ -256,18 +256,18 @@ test("a short output grows no button", () => {
   assert.equal(tagged(draw(TURN, { role: "executor", level: "lines" }).root, "show-all").length, 0);
 });
 
-test("the progress heartbeat rides on the folded line and is pinned at lines", () => {
+test("the interim batch rides on the folded line and is pinned at lines", () => {
   const entries = [
     entry({ id: "1.1", kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "ls" }) }),
     entry({ id: "2", kind: "tool_result", tool: "bash", callId: "c1", text: "ok" }),
-    entry({ id: "1.2", kind: "tool_call", tool: "progress", callId: "c2", args: JSON.stringify({ step: "Checking the DB for thinking parts" }) }),
+    entry({ id: "1.2", kind: "tool_call", tool: "progress", callId: "c2", args: JSON.stringify({ text: "The DB retains old rows; keep their reader." }) }),
     entry({ id: "3", kind: "tool_result", tool: "progress", callId: "c2", text: "noted" }),
   ];
   const folded = draw(entries);
-  assert.match(only(folded.root, "step-progress").textContent, /마지막 진행: “Checking the DB for thinking parts”/);
+  assert.match(only(folded.root, "step-progress").textContent, /마지막 중간 보고: “The DB retains old rows; keep their reader.”/);
   const lines = draw(entries, { role: "executor", level: "lines" });
   const body = only(lines.root, "steps-body");
-  assert.equal(body.children[0]?.className.includes("pinned"), true, "the heartbeat sits directly under the run line");
+  assert.equal(body.children[0]?.className.includes("pinned"), true, "the interim batch sits directly under the run line");
   assert.equal(tagged(lines.root, "tool").length, 2, "and is not drawn twice");
 });
 
@@ -281,7 +281,7 @@ test("a Ticket's reports are one card headed by its kind, its short id, its titl
   const head = only(root, "report-group-head");
   assert.match(head.textContent, /T-11/, "the Ticket's short id, not its canonical key");
   assert.match(head.textContent, /Main 알림 사이드바 표시/, "its title, not the Report's prose");
-  assert.match(head.textContent, /진행/, "the state of the last Report");
+  assert.match(head.textContent, /중간 보고/, "the kind of the last Report");
   assert.match(head.textContent, /2건/);
   assert.match(head.textContent, /열기/, "the line says what pressing it does");
   // What a Report is, then whose it is, then what it is called: the kind goes in front of the Ticket's alias.
@@ -290,7 +290,7 @@ test("a Ticket's reports are one card headed by its kind, its short id, its titl
   const title = only(head, "group-title");
   const order = [kind, alias, title].map((node) => head.children.indexOf(node));
   assert.deepEqual([...order].sort((a, b) => a - b), order, "the kind is read before the alias, and the title after it");
-  assert.equal(kind.textContent, "진행");
+  assert.equal(kind.textContent, "중간 보고");
   assert.equal(head.getAttribute("aria-expanded"), "false", "a group starts shut");
   assert.doesNotMatch(root.textContent, /private|0123456789abcdef|Work directly/, "shut, it holds nothing of the Reports");
   assert.equal(tagged(root, "report-item").length, 0, "a shut group builds no body at all");
@@ -357,22 +357,21 @@ test("a question is drawn outside the fold, in amber while it waits and as answe
   assert.match(unknown.textContent, /질문 상태 미확인/);
 });
 
-test("a note is marked as one and a failure keeps its own kind, inside the group", () => {
+test("a stored note is an interim report and a failure keeps its own kind, inside the group", () => {
   const { root } = draw([
     entry({ id: "n", kind: "report", report: { ticketId: "T1", seq: 1, state: "progress", text: "news", note: true } }),
     entry({ id: "f", kind: "report", report: { ticketId: "T1", seq: 2, state: "failed", text: "it broke" } }),
     entry({ id: "p", kind: "report", report: { ticketId: "T1", seq: 3, state: "progress", text: "carrying on" } }),
   ], { level: "lines" });
   const [note, failed, plain] = tagged(root, "report-item");
-  assert.equal(classes(note?.className ?? "").includes("report-note"), true);
+  assert.equal(classes(note?.className ?? "").includes("report-note"), false);
   assert.equal(classes(plain?.className ?? "").includes("report-note"), false, "no mark is inferred for an unmarked progress Report");
-  // A note's state is ordinary progress: the badge is what tells a person it is news.
-  assert.deepEqual([note, failed, plain].map((item) => only(item as Fake, "report-kind").textContent), ["소식", "실패", "진행"]);
+  assert.deepEqual([note, failed, plain].map((item) => only(item as Fake, "report-kind").textContent), ["중간 보고", "실패", "중간 보고"]);
   assert.equal(only(failed as Fake, "report-kind").getAttribute("data-report-kind"), "failed", "the badge carries the kind its colour is drawn from");
-  assert.equal(tagged(note as Fake, "report-item-more").length, 0, "a note's body is not behind a second click");
+  assert.equal(tagged(note as Fake, "report-item-more").length, 1, "a stored note keeps the same interim-body fold");
   const heads = tagged(root, "report-group-head");
   assert.match(heads[0]?.textContent ?? "", /실패/, "a failed Report ended its run, so the head says so");
-  assert.match(heads[1]?.textContent ?? "", /진행/, "the run after it carries on as a resumption");
+  assert.match(heads[1]?.textContent ?? "", /중간 보고/, "the run after it carries on as a resumption");
   assert.match(heads[1]?.textContent ?? "", /계속/);
 });
 
@@ -399,7 +398,7 @@ test("every kind of Report says which kind it is, and asks the person for what t
     entry({ id: "legacy", kind: "report", text: "[report ticket t1] state: dropped; reply in thread discord:1\nWrite-up: done" }),
   ], { openQuestions: () => ["q1"] });
   const expected: readonly (readonly [string, string])[] = [
-    ["progress", "진행"], ["note", "소식"], ["question", "질문"], ["ready", "완료"], ["blocked", "승인 대기"],
+    ["progress", "중간 보고"], ["progress", "중간 보고"], ["question", "질문"], ["ready", "완료"], ["blocked", "승인 대기"],
     ["attention", "확인 필요"], ["idle", "대기"], ["failed", "실패"], ["dropped", "중단"], ["faulted", "오류"],
     ["report", "Report"], ["question", "질문"], ["blocked", "승인 대기"], ["dropped", "중단"],
   ];
@@ -444,7 +443,7 @@ test("a Report from a core that sent no structured fields is still its own card,
   const row = only(root, "report");
   assert.equal(tagged(root, "report-group").length, 0, "it names no Ticket this page can group");
   assert.equal(tagged(root, "report-ref").length, 0, "and no place in a count to open");
-  assert.equal(only(row, "report-kind").textContent, "진행", "its state is the one Main's own header line named");
+  assert.equal(only(row, "report-kind").textContent, "중간 보고", "its state is the one Main's own header line named");
   assert.equal(only(row, "report-text").textContent, "Write-up: done", "and its body is what follows that line");
 });
 

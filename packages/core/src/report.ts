@@ -5,7 +5,7 @@ import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { answerHow, NOTE_MARK } from "./messages.ts";
+import { answerHow } from "./messages.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
@@ -33,11 +33,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 // An ended period reads `open` when it failed: the Ticket stays retryable.
 const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
-// A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
-// report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
-// says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
-// Report.
-type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
+type ReportInput = Report;
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
@@ -144,8 +140,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       // parts and the interview stay because a repeat is recognised against them.
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
       ...(picture === undefined ? {} : { picture }),
-      ...(input.heartbeat === true ? { heartbeat: true } : {}),
-      ...(input.note === true ? { note: true } : {}),
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
@@ -178,7 +172,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...questionLines,
@@ -248,13 +242,11 @@ function reportEntryData(
     ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
     ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
     open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
-    ...(input.heartbeat === true ? { heartbeat: true } : {}),
-    ...(input.note === true ? { note: true } : {}),
   };
 }
 
-// A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent
-// heartbeats to that thread, which can be the channel the request came from. Only a Report that answers names it.
+// An interim Report belongs in the Ticket's own threads, not the channel the request came from.
+// Only a Report that answers names the latest message's thread.
 function latestMessageOf(state: string, thread: string | undefined): string | undefined {
   return state === "progress" ? undefined : thread;
 }

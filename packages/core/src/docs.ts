@@ -280,12 +280,9 @@ export type StoredReport = {
   body?: JsonObject;
   // The interview as the Executor sent it, kept for the same repeat check as `parts`.
   interview?: JsonObject;
-  // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
-  // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
+  // Legacy heartbeat mark, retained for stored history. New interim Reports set neither kind flag.
   heartbeat?: boolean;
-  // True when the Report is a news report from the progress tool's `note` field (S11): `progress` like a heartbeat, but it
-  // carries something the person should hear, so the relay line says so. It does not count as the run having answered
-  // either. Exactly one of `heartbeat` and `note` is set on a Report the progress tool sends.
+  // Legacy news mark. Readers normalize it to the same interim kind as unmarked progress Reports.
   note?: boolean;
 };
 
@@ -327,15 +324,8 @@ export type TicketStateValue = {
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
   // Absent before S6, read as false.
   stopping?: boolean;
-  // When this period's newest Assignment started (S10), so a heartbeat can say how long it has run. Written by the start
-  // phase. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
-  assignmentStartedAt?: number;
-  // The newest heartbeat the progress tool relayed: `content` is the step/detail/blocker the throttle compares (the
-  // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
-  // new period starts with no throttle memory. Absent until the first relayed heartbeat.
-  latestProgress?: { content: string; at: number };
-  // How many news reports this period relayed (S11). News is not throttled by the heartbeat's window, so the cap is what
-  // keeps a chatty session from turning the ticket's thread into a log. Absent until the first news report.
+  // How many interim batches this period relayed. The old storage name retains the allowance across an upgrade; the cap
+  // keeps a chatty session from turning the Ticket's thread into a log. Absent until the first batch.
   notes?: number;
   // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent

@@ -19,7 +19,7 @@ export function watchdogReaderOf(core: Pick<S4Core, "read">): WatchdogReader {
   return {
     health: () => core.read({ kind: "health" }),
     async openTickets() {
-      const tickets = await core.read({ kind: "open-tickets" });
+      const tickets = await core.read({ kind: "open-tickets", activity: true });
       return tickets.map(ticketSnapshot);
     },
     async thread(key) {
@@ -42,6 +42,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     startThread: ticket.startThread,
     brief: ticket.brief,
     assignments: ticket.assignments,
+    ...(ticket.activity?.run !== undefined || ticket.activity?.jobRunning === true ? { executorRunning: true } : {}),
     startedAt: ticket.startedAt,
     ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
     ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),

@@ -1,11 +1,11 @@
 // What an open Ticket's Executor is doing now, for `read_tickets` and anything else that reads a TicketView. Read from
-// Durable's own records, never from the newest Report: a Ticket that works for an hour reports every half hour, and one
-// with nothing running reports never, so the Report's age cannot tell them apart.
+// Durable's own records and owned jobs, never from the newest Report: both working and stopped Tickets may be silent.
 import { AgentDoc, type ConversationId, LiveDoc, type LiveState, type TaskId, type Tx } from "@earendil-works/pi-durable";
 import type { TicketActivity } from "./api.ts";
 import { CTX } from "./ctx.ts";
+import { ticketJobRunning } from "./jobs.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
-import { checkpointOf, isEnded, laneIn, type TicketRecord } from "./ticket-lookup.ts";
+import { checkpointOf, inputOf, isEnded, laneIn, type TicketRecord } from "./ticket-lookup.ts";
 import { ACTIVITY_ARGUMENT_MAX, clip } from "./view-text.ts";
 
 // The argument that says what a call is doing, by the names the coding tools use; else the first string argument.
@@ -77,6 +77,8 @@ async function activityOf(rt: ReadRuntime, record: TicketRecord): Promise<Ticket
 
 /** `{ activity }` for a TicketView, or nothing when there is no activity to describe. */
 export async function activityField(rt: ReadRuntime, record: TicketRecord): Promise<{ readonly activity?: TicketActivity }> {
-  const activity = await activityOf(rt, record);
+  if (isEnded(record)) return {};
+  const [activity, jobRunning] = await Promise.all([activityOf(rt, record), ticketJobRunning(rt, inputOf(record).ticketId)]);
+  if (jobRunning) return { activity: { ...activity, jobRunning: true } };
   return activity === undefined ? {} : { activity };
 }

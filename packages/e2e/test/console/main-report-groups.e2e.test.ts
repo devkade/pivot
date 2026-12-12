@@ -96,7 +96,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.equal(await groups.first().locator(".report-item.report-note").count(), 0);
       assert.equal(await groups.first().locator(".report-ref").count(), 1, "only the finished Report links to its own document");
       await groups.nth(2).locator(".report-group-head").click();
-      assert.equal(await groups.nth(2).locator(".report-item.report-note").count(), 1, "the note is marked as one");
+      assert.equal(await groups.nth(2).locator(".report-item.report-note").count(), 0, "the stored note has no separate kind");
       await shot(page, `main-report-groups-${name}-open`);
 
       // The Report's own document is one click from the item, and the group stays where it was.
@@ -133,8 +133,8 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     // One Report of every kind the console knows, each its own card: the palette is what a person scans Main by. The title
     // is the Ticket's own, so the line reads what a Report is, whose it is, and what it is called.
     const KINDS = [
-      { ticket: "K1", state: "progress", kind: "progress", word: "진행", title: "릴리스 준비 점검" },
-      { ticket: "K2", state: "progress", note: true, kind: "note", word: "소식", title: "캐시 만료 조사" },
+      { ticket: "K1", state: "progress", kind: "progress", word: "중간 보고", title: "릴리스 준비 점검" },
+      { ticket: "K2", state: "progress", note: true, kind: "progress", word: "중간 보고", title: "캐시 만료 조사" },
       { ticket: "K3", state: "blocked", asks: true, kind: "question", word: "질문", title: "마이그레이션 승인" },
       { ticket: "K4", state: "ready", kind: "ready", word: "완료", title: "회귀 테스트 정리" },
       { ticket: "K5", state: "blocked", kind: "blocked", word: "승인 대기", title: "배포 순서 확정" },
@@ -194,7 +194,8 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
           );
           const color = await chips.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
           const of = (kind: (typeof KINDS)[number]["kind"]): string => color[KINDS.findIndex((each) => each.kind === kind)] as string;
-          assert.equal(new Set([of("progress"), of("note"), of("question"), of("ready"), of("failed")]).size, 5, `${colorScheme}: the kinds a person acts on are five distinct colours`);
+          assert.equal(color[0], color[1], `${colorScheme}: stored progress and note use one interim colour`);
+          assert.equal(new Set([of("progress"), of("question"), of("ready"), of("failed")]).size, 4, `${colorScheme}: interim, question and outcomes retain distinct colours`);
           assert.notEqual(of("idle"), of("dropped"), `${colorScheme}: an idle run and a cancelled one are told apart too`);
           assert.equal(of("question"), of("blocked"), `${colorScheme}: a question and an approval share the amber of what waits on the person`);
           await shot(seen, `main-report-kinds-${name}-${colorScheme}`);
@@ -210,8 +211,8 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
           const note = seen.locator('.conv[data-view="main"] .report-group[data-report-ticket="K2"]');
           await note.locator(".report-group-head").click();
           const inside = note.locator('.report-item [data-report-kind]');
-          assert.equal(await inside.textContent(), "소식", "the note inside the card is named a note");
-          assert.equal(await inside.evaluate((node) => getComputedStyle(node).color), of("note"), "in the same colour the card used for it");
+          assert.equal(await inside.textContent(), "중간 보고", "the stored note inside the card is an interim report");
+          assert.equal(await inside.evaluate((node) => getComputedStyle(node).color), of("progress"), "in the same colour the card used for it");
           await shot(seen, `main-report-kinds-${name}-${colorScheme}-open`);
           const overflow = await seen.evaluate(() => {
             const scroller = document.querySelector<HTMLElement>('.conv[data-view="main"] .conv-scroller');

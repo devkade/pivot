@@ -7,6 +7,7 @@ import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/te
 import fc from "fast-check";
 import type { TicketActivity, TicketView } from "../src/api.ts";
 import { ticketIdOf } from "../src/ids.ts";
+import { watchdogReaderOf } from "../src/watchdogs.ts";
 import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { ACTIVITY_ARGUMENT_MAX, ACTIVITY_TEXT_MAX, activityText, ageOf, formatPage, formatTicket, TOOL_OUTPUT_MAX } from "../src/view-text.ts";
 import { call, deferred, say, scripted, SOURCE, startPivot, withTimeout, workDirEnv, type Started } from "./kit.ts";
@@ -66,7 +67,9 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
       assert.equal(view.activity?.run?.tool?.name, "bash");
       assert.equal(view.activity?.run?.tool?.since, T0, "the tool's start is the task's start on the core's clock");
       assert.equal(view.activity?.run?.maxTurns, 120);
-      // Off unless asked for: every other reader (cards, Watchdogs, compaction) gets the view it always got.
+      const watched = (await watchdogReaderOf(pivot.core).openTickets()).find((ticket) => ticket.ticketId === ticketId);
+      assert.equal(watched?.executorRunning, true, "the Watchdog sees the same real in-flight call without a heartbeat");
+      // Off unless asked for: cards and compaction get the view they always got.
       assert.equal("activity" in ((await pivot.core.read({ kind: "ticket", ticketId })) ?? {}), false);
       assert.equal((await pivot.core.read({ kind: "tickets" })).items.some((item) => "activity" in item), false);
 
@@ -129,7 +132,7 @@ function cappedExecutor(maxTurns: number) {
 test("TA2: a run the turn cap cut off reads as no run in flight, ended turn_limit; a run that answered reads as answered", TEST_OPTIONS, async () => {
   const clock = clockAt(T0);
   const main = mainForReads();
-  const exec = scripted((last) => (last.text.startsWith("chat") ? say("nothing to do yet") : call("progress", { step: "looking around" })));
+  const exec = scripted((last) => (last.text.startsWith("chat") ? say("nothing to do yet") : call("progress", { text: "Inspection changed the scope." })));
   const executor = cappedExecutor(1);
   const messenger = createFakeMessenger({ now: clock.now });
   const pivot = await startPivot({ main, exec, executor: executor.extension, messenger, now: clock.now });

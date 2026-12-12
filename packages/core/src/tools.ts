@@ -19,7 +19,7 @@ import { shortTitle } from "./ticket-names.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
-import { NOTE_MAX } from "./progress.ts";
+import { INTERIM_MAX } from "./progress.ts";
 import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
 import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
@@ -411,12 +411,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "progress",
     description: readPrompt("tools/progress.md"),
     parameters: obj({
-      step: str({ description: "What you are doing now, in a few words" }),
-      detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
-      blocker: opt(str({ description: "What a long step is waiting on; optional" })),
-      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
-      // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
-      note: opt(str({ maxLength: NOTE_MAX, description: "Substantive finding, plan change, risk or decision and its consequence, not a plan restatement or routine step completion. Sent at once to Main only, up to 600 characters; optional" })),
+      text: str({ maxLength: INTERIM_MAX, description: "One batch of meaningful findings, decisions, scope changes or milestones since the last interim report, and what they change. Not a liveness update." }),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -426,21 +421,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       try {
         const result = await runtime.api.progress({
           ticketId,
-          step: args.step,
-          ...(args.detail === undefined ? {} : { detail: args.detail }),
-          ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
-          ...(args.note === undefined ? {} : { note: args.note }),
+          text: args.text,
         });
-        if (result.result === "relayed") {
-          if (args.note !== undefined) return text("note relayed; the Main Session passes it on in the ticket's thread in one or two sentences, and the ticket goes on");
-          return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat: if the words change what the person should know or do, put them in note in the same call");
-        }
-        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
-        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
-        if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
-        const seconds = Math.max(0, Math.ceil(result.waitMs / 1000));
-        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than fifteen minutes ago";
-        return text(`progress not relayed: ${why}; ${seconds} seconds remain in the heartbeat cadence; keep working and do not retry before then, or send a non-progress report when needed`);
+        if (result.result === "relayed") return text("interim report relayed to Main; keep working and collect meaningful changes for the next batch, never report just because time passed");
+        if (result.result === "repeat") return text("interim report not relayed: the same batch was already sent; keep working");
+        if (result.result === "capped") return text(`interim report not relayed: this period already sent ${result.cap} batches; questions and outcome reports remain available`);
+        return text("interim report not relayed: the ticket ended or its stop was decided");
       } catch (error) {
         return failure(error);
       }
@@ -489,7 +475,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
-    // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
+    // Interim batches and outcome/question Reports share the Report relay.
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };

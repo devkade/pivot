@@ -28,7 +28,8 @@ const BEFORE = {
   // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
   // Then the self-check's last line moved a passing test, lint, typecheck or CI run into the Report's one `checks:`
   // line, so it is a precondition rather than verification.
-  promptSha256: "e359f57fbbe6a4ab17f5d87763b621e3e8749e1ddf1cf1ef44dcb86be8c2becb",
+  // The approved interim-batch wording replacement measures 3,081 characters; agent entries do not alter it.
+  promptSha256: "076b8adc97766ae44e5a38b102e7d7406d14937a23949c6add5009c28c91b40a",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

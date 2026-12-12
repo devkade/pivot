@@ -6,7 +6,6 @@ import type { Message } from "@earendil-works/pi-ai";
 import { CompactionTask, hook } from "@earendil-works/pi-durable";
 import type { HookRegistration } from "@earendil-works/pi-durable";
 import type { TicketStatus, TicketSummary } from "./api.ts";
-import { NOTE_MARK } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES } from "./search.ts";
 import { clip, isoOf } from "./view-text.ts";
@@ -150,7 +149,8 @@ function textOf(message: Message): string {
 
 const firstLine = (text: string): string => clip(text.split("\n", 1)[0] ?? "", DIGEST_TEXT_MAX);
 
-// A Report relay's first line (report.ts): a news report carries NOTE_MARK between the state and the `;`.
+// Accept the old note marker when compacting stored history; new interim relays have no separate kind.
+const NOTE_MARK = " (a note from the executor, not a heartbeat)";
 const REPORT_HEAD = new RegExp(
   `^\\[report ticket (\\S+)\\] state: (\\w+)(?:${RegExp.escape(NOTE_MARK)})?; (?:reply in thread \\S+|answer in plain text in this conversation)\\n?`,
 );

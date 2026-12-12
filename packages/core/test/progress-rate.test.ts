@@ -13,20 +13,20 @@ test("progress shares one atomic three-minute interval across both tools, withou
     const trigger = await messenger.emit({ text: "inspect", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "inspect" });
     await whenAssigned(pivot, telemetry, ticketId);
-    await core.progress({ ticketId, step: "inspect", note: "Found a compatibility risk.\n\nKeep the existing path." });
+    await core.progress({ ticketId, text: "Found a compatibility risk.\n\nKeep the existing path." });
     const first = await core.read({ kind: "ticket", ticketId });
     assert.equal(await probe.lastProgressAt(ticketId), clock.t);
     clock.t += 1_001;
     for (const send of [
-      () => core.progress({ ticketId, step: "verify" }),
-      () => core.progress({ ticketId, step: "verify", note: "Another finding" }),
+      () => core.progress({ ticketId, text: "Verification changes the supported scope." }),
+      () => core.progress({ ticketId, text: "Another finding" }),
       () => core.report({ ticketId, state: "progress", text: "explicit progress" }),
     ]) await assert.rejects(send, /179 seconds remain.*Keep working; do not retry/);
     assert.equal((await core.read({ kind: "ticket", ticketId }))?.latestReport?.seq, first?.latestReport?.seq);
     assert.equal(await probe.lastProgressAt(ticketId), 1_000, "refusal cannot manufacture progress or a stall-clock reset");
     clock.t = 1_000 + INTERVAL;
     const concurrent = await Promise.allSettled([
-      core.progress({ ticketId, step: "verify", note: "The old path is safe." }),
+      core.progress({ ticketId, text: "The old path is safe." }),
       core.report({ ticketId, state: "progress", text: "explicit progress" }),
     ]);
     assert.equal(concurrent.filter((result) => result.status === "fulfilled").length, 1);
