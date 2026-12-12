@@ -16,9 +16,9 @@ export function triggerKeyOf(source: SourceInstance, triggerId: string): string 
   return sha256(JSON.stringify([source.entry, triggerId])).slice(0, 16);
 }
 
-/** The store document of one (entry, key) pair. The entry is inside the hash, so one entry cannot name another's key. */
-export function extensionStateKeyOf(entry: string, key: string): string {
-  return sha256(JSON.stringify([entry, key])).slice(0, 32);
+/** The store document of one entry. The entry is inside the hash, so one entry cannot name another's state. */
+export function extensionStateKeyOf(entry: string): string {
+  return sha256(JSON.stringify([entry])).slice(0, 32);
 }
 
 /** The delivery ledger key of a Trigger handed to a Ticket's Executor (one key per Trigger, so a repeat never runs twice). */

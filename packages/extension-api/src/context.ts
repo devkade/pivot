@@ -27,25 +27,26 @@ export interface SourceCursors {
   seed(source: SourceInstance, threadKey: ThreadKey, after: string): Promise<void>;
 }
 
-/**
- * A value an extension keeps under a key of its own. The core treats it as opaque JSON: it writes it back unchanged and
- * refuses anything JSON cannot carry, so an extension never has to reach for a file of its own to remember something
- * across a restart of the host.
- */
+/** A value an extension keeps under a key of its own: plain JSON, and the core writes it back unchanged. */
 export type ExtensionStateValue = { readonly [key: string]: unknown };
 
 /**
  * Durable state for one entry (C1): the store is keyed by the entry the core handed the context to, so an extension can
  * neither read nor write another entry's key. There is no scan: an extension that needs to find its records keeps the
- * list of its keys in one of them.
+ * list of its keys in one of them. The rules a write must meet are one model (`store.ts`), which the core and the test
+ * double both use: a key of at most `STORE_KEY_MAX` characters, a plain JSON object as the value, and at most
+ * `STORE_MAX_BYTES` for one entry's keys together. A value the entry cannot hold is refused, never cut. A stored document
+ * written by a newer Pivot (a format above `STORE_FORMAT`) is refused too and left as it is, so an older release reads
+ * nothing it cannot vouch for instead of overwriting newer state.
  */
 export interface ExtensionStore {
   // What was committed under this key, or `undefined` when nothing ever was. A read never writes, so reading a key that
   // was never committed leaves nothing behind.
   read(key: string): Promise<ExtensionStateValue | undefined>;
   // Atomically replaces the value under this key: `update` is given the current value (a copy it may change) and returns
-  // the next one. Two commits of one key are ordered and each sees the one before it. Rejects with a CoreError
-  // `invalid_input` when the result is not a JSON object or is larger than a key may hold.
+  // the next one. Two commits of one key are ordered and each sees the one before it. Rejects with a `StoreRefusal` whose
+  // `reason` says what broke the store's rules (`store.ts`): a bad key, a value JSON cannot carry, an entry over
+  // `STORE_MAX_BYTES`, or a stored document a newer Pivot wrote. A refusal stores nothing.
   commit(key: string, update: (current: ExtensionStateValue | undefined) => ExtensionStateValue): Promise<ExtensionStateValue>;
 }
 
