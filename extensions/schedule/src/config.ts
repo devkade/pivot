@@ -12,15 +12,29 @@ export interface ScheduleConfig {
   readonly tickMs: number;
   // Fires one look may make. The rest of the due slots wait for the next look, so one busy minute cannot flood an Executor.
   readonly maxFiresPerTick: number;
+  // The shortest repeat a person may set. An interval under it is refused rather than accepted and slowed down.
+  readonly minIntervalMs: number;
+  // Schedules one entry may hold: the look's cost and the listing's length both grow with it.
+  readonly maxSchedules: number;
+  // What a person's brief (`brief`) and name may hold.
+  readonly briefMaxChars: number;
+  readonly nameMaxChars: number;
+  // The furthest ahead a one-shot may be set, so a typo cannot make a fire a decade from now.
+  readonly maxLeadDays: number;
 }
 
 /** The defaults, as the settings schema says them: the entry id, the zone and the notify Thread have none. */
 export const DEFAULT_SCHEDULE_CONFIG: Omit<ScheduleConfig, "entry" | "timeZone"> = Object.freeze({
   tickMs: 10_000,
   maxFiresPerTick: 4,
+  minIntervalMs: 600_000,
+  maxSchedules: 32,
+  briefMaxChars: 2000,
+  nameMaxChars: 120,
+  maxLeadDays: 366,
 });
 
-const POSITIVE = ["tickMs", "maxFiresPerTick"] as const;
+const POSITIVE = ["tickMs", "maxFiresPerTick", "minIntervalMs", "maxSchedules", "briefMaxChars", "nameMaxChars", "maxLeadDays"] as const;
 
 /** The config a deployment runs with: defaults, then this entry's own settings, checked. */
 export function resolveScheduleConfig(partial: Partial<ScheduleConfig> = {}): ScheduleConfig {

@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { threadKey, type AgentAPI } from "@pivot/extension-api";
+import { resolveScheduleConfig } from "../src/config.ts";
+import { parseScheduleState, readScheduleState } from "../src/store.ts";
+import { createSchedule, type Schedule } from "../src/schedule.ts";
+import { scheduleTools, type ScheduleRuntime } from "../src/tools.ts";
+import { createManualClock, NOTIFY_THREAD, sourceRecorder, type SourceRecorder } from "../src/testing.ts";
+
+const START_MS = 1_765_000_000_000;
+const ZONE = "Asia/Seoul";
+
+interface World {
+  readonly runtime: ScheduleRuntime;
+  readonly agent: AgentAPI;
+  readonly schedule: Schedule;
+  readonly recorder: SourceRecorder;
+  readonly clock: ReturnType<typeof createManualClock>;
+}
+
+// The entry as a deployment runs it: one runtime shared by the Source (which sets the store at start) and the tools.
+async function startEntry(): Promise<World> {
+  const clock = createManualClock(START_MS);
+  const recorder = sourceRecorder();
+  const runtime: ScheduleRuntime = {
+    entry: "schedule",
+    timeZone: ZONE,
+    clock,
+    notifyThread: threadKey(NOTIFY_THREAD),
+    config: resolveScheduleConfig({ entry: "schedule", timeZone: ZONE }),
+  };
+  const schedule = createSchedule({
+    entry: runtime.entry,
+    clock,
+    timeZone: ZONE,
+    config: runtime.config,
+    notifyThread: threadKey(NOTIFY_THREAD),
+    onStart: (store) => {
+      runtime.store = store;
+    },
+  });
+  await schedule.start(recorder.receive, recorder.context);
+  return { runtime, agent: scheduleTools(runtime), schedule, recorder, clock };
+}
+
+const toolOf = (agent: AgentAPI, name: string) => {
+  const tool = (agent.durable.tools ?? []).find((candidate) => candidate.name === name);
+  assert.ok(tool, `no tool ${name}`);
+  return tool;
+};
+
+// A tool's answer as the JSON a model reads: one text part, parsed.
+async function call(world: World, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const tool = toolOf(world.agent, `${name}_schedule`);
+  const answer = (await tool.execute(args as never, {} as never, BACKGROUND_CONTEXT)) as { output: { type: string; text: string }[] };
+  assert.equal(answer.output.length, 1);
+  assert.equal(answer.output[0]!.type, "text");
+  return JSON.parse(answer.output[0]!.text) as Record<string, unknown>;
+}
+
+describe("schedule_set", () => {
+  it("creates a schedule from the person's words and answers with what it read", async () => {
+    const world = await startEntry();
+    const answer = await call(world, "schedule_set", { when: "평일 8시", brief: "check the deployment", ticketId: "ticket-1" });
+    assert.equal(answer.ok, undefined);
+    assert.equal(answer.id, "s1");
+    assert.deepEqual(answer.rule, { kind: "wall", text: "every weekday 08:00", zone: ZONE });
+    assert.deepEqual(answer.target, { kind: "ticket", ticketId: "ticket-1" });
+    assert.equal(answer.state, "active");
+    assert.equal(answer.existing, false);
+    assert.equal((answer.next as string[]).length, 3, "a person gets the next three slots");
+    const stored = await readScheduleState(world.runtime.store!);
+    assert.equal(stored.items.length, 1);
+    assert.equal(stored.items[0]!.request, "평일 8시", "the person's own words are kept");
+  });
+
+  it("refuses a time it cannot read, with the shapes it takes and nothing stored", async () => {
+    const world = await startEntry();
+    const answer = await call(world, "schedule_set", { when: "매 5분", brief: "look" });
+    assert.equal(answer.ok, false);
+    assert.match(String(answer.reason), /shortest repeat is every 10m/);
+    assert.ok(Array.isArray(answer.shapes) && (answer.shapes as string[]).length > 0);
+    assert.equal((await readScheduleState(world.runtime.store!)).items.length, 0, "a refusal stored something");
+  });
+
+  it("returns the existing schedule instead of making a second one", async () => {
+    const world = await startEntry();
+    const first = await call(world, "schedule_set", { when: "in 30m", brief: "look again" });
+    const again = await call(world, "schedule_set", { when: "in 30m", brief: "look again" });
+    assert.equal(again.id, first.id);
+    assert.equal(again.existing, true);
+    assert.equal((await readScheduleState(world.runtime.store!)).items.length, 1);
+  });
+
+  it("pauses, resumes and refuses what it cannot do", async () => {
+    const world = await startEntry();
+    await call(world, "schedule_set", { when: "in 2h", brief: "look" });
+    const paused = await call(world, "schedule_set", { id: "s1", state: "paused" });
+    assert.equal(paused.state, "paused");
+    assert.deepEqual(paused.next, [], "a paused schedule has no next slot");
+    const stored = await readScheduleState(world.runtime.store!);
+    assert.equal(stored.items[0]!.pauseReason, "person");
+    const resumed = await call(world, "schedule_set", { id: "s1", state: "active" });
+    assert.equal(resumed.state, "active");
+    const unknown = await call(world, "schedule_set", { id: "s9", state: "paused" });
+    assert.equal(unknown.ok, false);
+    const nothing = await call(world, "schedule_set", { id: "s1" });
+    assert.equal(nothing.ok, false);
+    assert.match(String(nothing.reason), /set state/);
+  });
+
+  it("refuses past the entry's limit, and names the limit and the count", async () => {
+    const world = await startEntry();
+    const runtime = world.runtime as ScheduleRuntime;
+    runtime.store = world.runtime.store;
+    // A config with a small limit is the only way to reach this cheaply: the entry's own settings decide it.
+    const small = { ...runtime, config: { ...runtime.config, maxSchedules: 1 } } as ScheduleRuntime;
+    const agent = scheduleTools(small);
+    const set = (args: Record<string, unknown>) => toolOf(agent, "schedule_set_schedule").execute(args as never, {} as never, BACKGROUND_CONTEXT) as Promise<{ output: { text: string }[] }>;
+    await set({ when: "in 30m", brief: "one" });
+    const refused = JSON.parse((await set({ when: "in 45m", brief: "two" })).output[0]!.text) as Record<string, unknown>;
+    assert.equal(refused.ok, false);
+    assert.equal(refused.limit, 1);
+    assert.equal(refused.current, 1);
+  });
+
+  it("refuses before the entry has started, rather than keeping schedules somewhere else", async () => {
+    const runtime: ScheduleRuntime = {
+      entry: "schedule",
+      timeZone: ZONE,
+      clock: createManualClock(START_MS),
+      config: resolveScheduleConfig({ entry: "schedule", timeZone: ZONE }),
+    };
+    const agent = scheduleTools(runtime);
+    await assert.rejects(toolOf(agent, "schedule_set_schedule").execute({ when: "in 30m", brief: "x" } as never, {} as never, BACKGROUND_CONTEXT), /not running yet/);
+  });
+});
+
+describe("schedule_list", () => {
+  it("shows what a person can act on, and the last fire", async () => {
+    const world = await startEntry();
+    await call(world, "schedule_set", { when: "매일 8시", brief: "check the deployment" });
+    const listed = await call(world, "schedule_list", {});
+    const schedules = listed.schedules as Record<string, unknown>[];
+    assert.equal(schedules.length, 1);
+    assert.equal(schedules[0]!.ruleText, `every day 08:00 ${ZONE}`);
+    assert.equal(schedules[0]!.state, "active");
+    assert.ok(String(schedules[0]!.next).length > 0);
+    assert.equal(schedules[0]!.consecutiveFailures, 0);
+    assert.equal(typeof listed.now, "string");
+  });
+
+  it("hides paused and ended schedules unless asked for all of them", async () => {
+    const world = await startEntry();
+    await call(world, "schedule_set", { when: "in 30m", brief: "one" });
+    await call(world, "schedule_set", { id: "s1", state: "paused" });
+    assert.equal(((await call(world, "schedule_list", {})) as { schedules: unknown[] }).schedules.length, 0);
+    const all = await call(world, "schedule_list", { include: "all" });
+    const shown = (all.schedules as Record<string, unknown>[])[0]!;
+    assert.equal(shown.state, "paused");
+    assert.equal(shown.pauseReason, "person");
+  });
+});
+
+describe("schedule_cancel", () => {
+  it("ends the schedule, keeps the record and says why", async () => {
+    const world = await startEntry();
+    await call(world, "schedule_set", { when: "in 30m", brief: "one" });
+    const cancelled = await call(world, "schedule_cancel", { id: "s1" });
+    assert.equal(cancelled.state, "ended");
+    assert.equal(cancelled.endReason, "cancelled");
+    const stored = parseScheduleState(await world.runtime.store!.read("schedules"));
+    assert.equal(stored.items[0]!.state, "ended");
+    const unknown = await call(world, "schedule_cancel", { id: "s9" });
+    assert.equal(unknown.ok, false);
+  });
+});
+
+describe("what the model reads", () => {
+  it("carries the prose asset for each tool, word for word", async () => {
+    const world = await startEntry();
+    const asset = (name: string): string => readFileSync(new URL(`../prompts/tools/${name}.md`, import.meta.url), "utf8").replace(/\n$/, "");
+    for (const name of ["schedule_set", "schedule_list", "schedule_cancel"]) {
+      const description = toolOf(world.agent, `${name}_schedule`).description ?? "";
+      assert.ok(description.includes(asset(name)), `${name}'s description does not carry its asset`);
+    }
+  });
+
+  it("keeps every tool in Main's bundle and out of an Executor's", async () => {
+    const world = await startEntry();
+    assert.equal(world.agent.scope, "main");
+    assert.deepEqual(
+      (world.agent.durable.tools ?? []).map((tool) => tool.name).sort(),
+      ["schedule_cancel_schedule", "schedule_list_schedule", "schedule_set_schedule"],
+    );
+  });
+
+  it("names the tools after the entry, so two entries of this package do not collide", async () => {
+    const world = await startEntry();
+    const second = scheduleTools({ ...world.runtime, entry: "schedule-two" });
+    const names = (second.durable.tools ?? []).map((tool) => tool.name);
+    assert.deepEqual(names, ["schedule_set_schedule-two", "schedule_list_schedule-two", "schedule_cancel_schedule-two"]);
+  });
+});

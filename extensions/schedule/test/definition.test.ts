@@ -14,11 +14,13 @@ function services() {
 }
 
 describe("the entry's definition", () => {
-  it("builds a trigger entry from its settings", () => {
+  it("builds a trigger entry and the agent surface over it", () => {
     const apis = pivotExtension.create({ notify: "notify" }, services());
-    assert.deepEqual(Object.keys(apis).sort(), ["trigger"]);
+    assert.deepEqual(Object.keys(apis).sort(), ["agent", "trigger"]);
     assert.equal(typeof apis.trigger?.start, "function");
     assert.equal(typeof apis.trigger?.health, "function");
+    assert.equal(apis.agent?.scope, "main");
+    assert.equal((apis.agent?.durable.tools ?? []).length, 3, "the three tools are the agent surface");
   });
 
   it("refuses a notify setting that names no messenger", () => {
