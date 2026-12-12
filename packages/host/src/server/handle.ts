@@ -106,8 +106,13 @@ async function handleCompaction(request: CompactionRequest, need: Need): Promise
 // Report's own document names that Report in its first line, in either Thread: the Ticket may have sent several.
 async function handleSay(request: Extract<Request, { kind: "say" }>, deps: HandleDeps, need: Need, now: () => number): Promise<Reply> {
   const core = need();
+  const source = { entry: entryId(SOURCE_EXTENSION) };
   const images = [];
-  if (request.images !== undefined) {
+  // A message this Source already received is answered from its record, so a retry is not prepared again: its images
+  // are stored, and settings or limits tightened since then would otherwise refuse, as `invalid_input`, a message the
+  // core had already accepted before `receive` could answer `duplicate` (#530).
+  const alreadyRecorded = request.images !== undefined && (await core.read({ kind: "disposition", source, triggerId: request.clientMessageId })) !== undefined;
+  if (request.images !== undefined && !alreadyRecorded) {
     const processor = deps.images;
     if (processor === undefined) throw new RequestError("invalid_input", "image input is disabled: executors.builtin.images must be enabled");
     const agent = await core.read({ kind: "agent", conversation: "main" });
@@ -135,7 +140,7 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
   }
   return json(
     await core.receive({
-      source: { entry: entryId(SOURCE_EXTENSION) },
+      source,
       triggerId: request.clientMessageId,
       threadKeys: [threadKey(thread)],
       author: { id: SOURCE_EXTENSION },

@@ -132,6 +132,7 @@ test("an image message retried after its settings narrowed is still a duplicate,
     const retry = await post("/api/say", { text: "two hundred pixels", images: [{ data: TINY }], clientMessageId: "retried-as-accepted" });
     assert.equal(retry.status, 200, retry.text);
     assert.equal((retry.json() as { result: string }).result, "duplicate");
+    assert.equal((retry.json() as { disposition: { kind: string } }).disposition.kind, "main-session", "the recorded disposition comes back with the duplicate");
     assert.equal(await triggers(), before, "the retry stores no second message");
     assert.equal(storage.attachments, stored, "the retry stores no second attachment");
     const fresh = await post("/api/say", { text: "two hundred pixels", images: [{ data: TINY }], clientMessageId: "new-under-narrowed" });

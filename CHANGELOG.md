@@ -60,6 +60,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Retrying an image message the host already accepted with the same id answers `duplicate`, as a text message retry
+  does, instead of `invalid_input`: the images were prepared again before the core's duplicate check, so a limit or
+  image setting tightened in between refused a message that was already stored (`server-images.test.ts`, #530).
+
 - Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
   and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
   waited for room to scroll in before looking for the card, so the focus was dropped for good on exactly the short
