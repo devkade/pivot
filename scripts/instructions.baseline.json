@@ -1,20 +1,15 @@
 {
   "bullets": {
-    "AGENTS.md": 18,
-    "CODING_STANDARD.md": 27,
+    "AGENTS.md": 3,
     "REVIEW.md": 21
   },
   "bytes": {
-    "AGENTS.md": 3160,
-    "CODING_STANDARD.md": 3524,
-    "REVIEW.md": 18571
+    "AGENTS.md": 725,
+    "REVIEW.md": 18454
   },
   "lines": {
-    "AGENTS.md": 28,
-    "CODING_STANDARD.md": 51,
+    "AGENTS.md": 5,
     "REVIEW.md": 115
   },
-  "rules": {
-    "AGENTS.md": 6
-  }
+  "rules": {}
 }
