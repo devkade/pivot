@@ -29,6 +29,8 @@ export interface RoleRow {
   // Main's thinking level (`models.thinkingLevel`); absent for the Executor, whose level is its own setting
   // (`models.executor.thinkingLevel`, else `executors.builtin.thinking`).
   readonly thinkingLevel?: ThinkingLevel;
+  readonly inheritedThinkingLevel?: ThinkingLevel;
+  readonly builtinThinkingLevel?: ThinkingLevel;
   // The one place the choice lives. Named so the page can say a restart reads the same value back.
   readonly source: "settings";
   readonly path: string;

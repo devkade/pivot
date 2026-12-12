@@ -17,6 +17,8 @@ interface RoleRow {
   readonly role: string;
   readonly model: ModelRef;
   readonly thinkingLevel?: string;
+  readonly inheritedThinkingLevel?: string;
+  readonly builtinThinkingLevel?: string;
   readonly path: string;
   readonly inEffect: boolean;
 }

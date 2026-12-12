@@ -68,7 +68,7 @@ test("the view lists both roles as the file holds them, naming the file and whet
   });
   assert.deepEqual(await panel.list(), [
     { role: "main", model: { provider: "faux-main", model: "main-1" }, thinkingLevel: "medium", source: "settings", path, inEffect: true },
-    { role: "executor", model: { provider: "faux-exec", model: "exec-1" }, source: "settings", path, inEffect: true },
+    { role: "executor", model: { provider: "faux-exec", model: "exec-1" }, inheritedThinkingLevel: "medium", source: "settings", path, inEffect: true },
   ]);
 });
 
@@ -145,6 +145,38 @@ test("a level-only change keeps the model the file holds now, whatever the calle
   await assert.rejects(panel.set("main", {}), ModelChangeError, "no model and no level names nothing to change");
 });
 
+test("Executor level-only saves preserve a newer model and Main; clearing restores inheritance", async () => {
+  const { path, panel, applied } = await setup();
+  await panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" } });
+  const saved = await panel.set("executor", { thinkingLevel: "high" });
+  assert.equal(saved.row.thinkingLevel, "high");
+  assert.equal(saved.row.inheritedThinkingLevel, "medium");
+  assert.deepEqual((JSON.parse(await readFile(path, "utf8"))).models, {
+    main: { provider: "faux-main", model: "main-1" },
+    executor: { provider: "faux-exec", model: "exec-2", thinkingLevel: "high" }, thinkingLevel: "medium",
+  });
+  assert.equal(applied.at(-1)?.thinkingLevel, "medium");
+  assert.equal(applied.at(-1)?.executorThinkingLevel, "high");
+  const cleared = await panel.set("executor", { thinkingLevel: null });
+  assert.equal(cleared.row.thinkingLevel, undefined);
+  assert.equal(Object.hasOwn(JSON.parse(await readFile(path, "utf8")).models.executor, "thinkingLevel"), false);
+  assert.equal(applied.at(-1)?.executorThinkingLevel, "medium");
+  assert.equal((await panel.set("executor", { thinkingLevel: null })).applied, "unchanged");
+});
+
+test("Executor level save refuses a concurrent external edit", async () => {
+  const validating = deferred();
+  const release = deferred();
+  const { path, panel } = await setup({ validate: async () => { validating.resolve(); await release.promise; } });
+  const pending = panel.set("executor", { thinkingLevel: "high" });
+  await validating.promise;
+  const edited = FILE.replace('"medium"', '"low"');
+  await writeFile(path, edited);
+  release.resolve();
+  await assert.rejects(pending, /changed before saving/);
+  assert.equal(await readFile(path, "utf8"), edited);
+});
+
 test("a choice the file already holds touches nothing: same bytes, no backup, nothing applied", async () => {
   const { dir, path, panel, applied } = await setup();
   const result = await panel.set("main", { model: { provider: "faux-main", model: "main-1" } });
@@ -171,12 +203,12 @@ test("a model the boot would refuse is not written: the file and the backups sta
   await assert.rejects(readdir(join(dir, "backups")));
 });
 
-test("a provider the registry does not know, and an Executor level, are refused before anything is written", async () => {
+test("a provider the registry does not know and invalid Executor levels are refused before writing", async () => {
   const { path, panel } = await setup();
   await assert.rejects(panel.set("main", { model: { provider: "nowhere", model: "x" } }), (error: unknown) => error instanceof ModelChangeError && /models\.main\.provider/.test(error.message));
   await assert.rejects(
-    panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, thinkingLevel: "high" }),
-    (error: unknown) => error instanceof ModelChangeError && /models\.executor\.thinkingLevel/.test(error.message),
+    panel.set("executor", { model: { provider: "faux-exec", model: "exec-2" }, thinkingLevel: "loud" as never }),
+    (error: unknown) => error instanceof ModelChangeError && /thinkingLevel/.test(error.message),
   );
   assert.equal(await readFile(path, "utf8"), FILE);
 });
