@@ -44,6 +44,9 @@ function serverLine(server: StatusServer): string {
 
 function tailnetLine(server: StatusServer): string {
   if (server.tailscale?.enabled !== true) return "tailnet: off (server.tailscale.enabled is false; the server answers loopback only)";
+  // The supervisor starts the publisher only once something holds the public port (supervisor-cli.ts), so with no HTTP
+  // server the flag is a request nothing acts on: saying it is on would send the operator to a log that never has it.
+  if (!server.enabled) return "tailnet: off (server.tailscale.enabled is true, but server.enabled is false: the supervisor starts no HTTP server, so nothing is published)";
   const who = server.tailscale.allow === undefined ? "the machine owner's login" : server.tailscale.allow.join(", ");
   const where = server.port === undefined ? "the public port" : `port ${server.port}`;
   return `tailnet: on for ${who} on ${where}; the supervisor publishes it, so its state is in the supervisor's log`;
