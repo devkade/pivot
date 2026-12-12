@@ -1,4 +1,6 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
+import { relative, sep } from "node:path";
+import type { WatchFactory } from "../src/observe.ts";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
@@ -72,6 +74,79 @@ export function deferred<T = void>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+/** A directory watch a test drives, in place of the platform's own. */
+export interface FakeWatches {
+  /** Hand to `observeFiles` or `startHotReload` as `watch`. */
+  readonly watch: WatchFactory;
+  /** The directories holding a watch right now, in the order they were registered. */
+  readonly watching: () => readonly string[];
+  /** How many registrations were asked for, including the ones made to fail. */
+  readonly registrations: () => number;
+  /** The listeners registered so far, in order, whether or not their watch was closed since. */
+  readonly listeners: () => readonly WatchListener[];
+  /** Makes the next `count` registrations throw instead of registering. */
+  failNext(count: number, error?: unknown): void;
+  /**
+   * Reports that the entry `path` itself appeared, changed or went away, to every watch over its own directory. A watch
+   * over an ancestor reports nothing, as the platform reports only the entries of the directory it watches.
+   */
+  report(path: string): void;
+}
+
+type WatchListener = (event: string, file: string | null) => void;
+
+/**
+ * A directory watch a test reports the saves through. The platform gives no sign of the moment at which a new watch
+ * starts delivering events (macOS starts FSEvents seconds later, and an event lost before that never comes back), so a
+ * test waiting for one is waiting on a race it cannot see. Reporting the save leaves the observer held to what it owns:
+ * which directory it watches, and what it does with an event that arrives.
+ */
+export function fakeWatches(): FakeWatches {
+  interface Entry {
+    readonly dir: string;
+    readonly listener: WatchListener;
+    closed: boolean;
+  }
+  const entries: Entry[] = [];
+  let registered = 0;
+  let failRegistrations = 0;
+  let failure: unknown = new Error("EMFILE: too many open files");
+  return {
+    watch: (dir, listener) => {
+      registered += 1;
+      if (failRegistrations > 0) {
+        failRegistrations -= 1;
+        throw failure;
+      }
+      const entry: Entry = { dir, listener, closed: false };
+      entries.push(entry);
+      return {
+        close: () => {
+          entry.closed = true;
+        },
+        on: () => undefined,
+      };
+    },
+    watching: () => entries.filter((entry) => !entry.closed).map((entry) => entry.dir),
+    registrations: () => registered,
+    listeners: () => entries.map((entry) => entry.listener),
+    failNext(count, error = new Error("EMFILE: too many open files")) {
+      failRegistrations = count;
+      failure = error;
+    },
+    report(path) {
+      // A snapshot: a listener that re-arms synchronously must not be handed the same event twice.
+      for (const entry of [...entries]) {
+        if (entry.closed) continue;
+        const segments = relative(entry.dir, path).split(sep);
+        // The watch reports the entries of its own directory: a file further down moved, not the entry here.
+        if (segments.length !== 1 || segments[0] === "" || segments[0] === "..") continue;
+        entry.listener("change", segments[0]!);
+      }
+    },
+  };
 }
 
 // The shared wait (`@pivot/extension-api/testing`), under the name the host's tests already use.
