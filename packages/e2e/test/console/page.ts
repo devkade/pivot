@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
+import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type ConversationActivity, type PartialAnswer } from "@pivot/core";
 import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
@@ -88,6 +89,8 @@ export interface FakeTicket {
 }
 
 export interface ConsoleFixture {
+  /** Asks for the host's picture intake: a test that pastes images needs it, and every other fixture skips its startup. */
+  readonly images?: boolean;
   readonly activity?: Readonly<Record<string, ConversationActivity>>;
   /** The instance's ticket tree exposed to Main's local media reader. */
   readonly ticketFileRoot?: string;
@@ -374,6 +377,16 @@ function fakeCore(
   } as unknown as ConsoleCore;
 }
 
+/**
+ * The picture processor a running host builds: message image intake is the host's own work, so the console's page reaches
+ * it only when the fixture can prepare a picture too. Built once per process, as the host builds it once.
+ */
+let pictures: ReturnType<typeof createNodePhotonImages> | undefined;
+function preparedPictures(): ReturnType<typeof createNodePhotonImages> {
+  pictures ??= createNodePhotonImages();
+  return pictures;
+}
+
 const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => undefined }) as unknown as Models;
 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
@@ -401,6 +414,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
+    // The console's picture intake is the host's own work: a pasted image reaches Main only when the host can prepare it,
+    // so a fixture that pastes one asks for the processor every other fixture never pays for.
+    ...(fixture.images === true ? { images: await preparedPictures() } : {}),
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
