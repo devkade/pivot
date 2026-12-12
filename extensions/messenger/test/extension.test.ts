@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ExtensionHandle, Trigger } from "@pivot/extension-api";
-import { createMemoryCursors, createMemoryStore } from "@pivot/extension-api/testing";
+import { createFakeSourceContext } from "@pivot/extension-api/testing";
 import { createDiscordMessenger, discordThreadKey, nonceFor } from "../src/index.ts";
 import { DiscordGoneError } from "../src/transport.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, testConfig } from "./fake-transport.ts";
@@ -12,7 +12,7 @@ async function started() {
   const triggers: Trigger[] = [];
   const handle = (await extension.start(async (t) => {
     triggers.push(t);
-  }, { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
+  }, createFakeSourceContext())) as ExtensionHandle;
   await extension.whenIdle();
   return { transport, extension, triggers, handle };
 }
@@ -113,7 +113,7 @@ describe("discord messenger", () => {
       const transport = createFakeTransport();
       const extension = createDiscordMessenger({ ...testConfig(), ...extra }, transport);
       const triggers: Trigger[] = [];
-      const handle = (await extension.start(async (t) => void triggers.push(t), { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
+      const handle = (await extension.start(async (t) => void triggers.push(t), createFakeSourceContext())) as ExtensionHandle;
       await extension.whenIdle();
       await transport.post(CHANNEL_ID, { content: "plain" });
       await transport.post(CHANNEL_ID, { content: "to-other", mentions: ["someone"] });
@@ -132,7 +132,7 @@ describe("discord messenger", () => {
     await transport.post("200", { content: "old" });
     const extension = createDiscordMessenger({ ...testConfig(), extraChannelIds: ["200", "300"], freeResponseChannelIds: ["200"] }, transport);
     const triggers: Trigger[] = [];
-    const handle = (await extension.start(async (t) => void triggers.push(t), { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
+    const handle = (await extension.start(async (t) => void triggers.push(t), createFakeSourceContext())) as ExtensionHandle;
     await extension.whenIdle();
     await transport.post("200", { content: "free" });
     await transport.post("300", { content: "needs-mention" });
@@ -261,7 +261,7 @@ describe("discord messenger", () => {
       const handle = (await extension.start(async (t) => {
         seen.push(t.text);
         if (seen.length === 1) throw new Error("boom");
-      }, { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
+      }, createFakeSourceContext())) as ExtensionHandle;
       await extension.whenIdle();
       await transport.post(CHANNEL_ID, { content: "one" });
       await transport.post(CHANNEL_ID, { content: "two" });

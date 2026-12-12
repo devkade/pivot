@@ -51,6 +51,7 @@ export type { StoreRefusalReason } from "./store.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";
 export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
 export type {
+  DeliveryRefusal,
   ExecutorContext,
   ExecutorCore,
   ExtensionContext,
@@ -59,6 +60,7 @@ export type {
   ExtensionStore,
   SourceContext,
   SourceCursors,
+  SourceDelivery,
   ThreadCursor,
 } from "./context.ts";
 export { checkEvidence, inputText, profilePrompt, ticketPath, type ExecutorInput, type ExecutorImage, type ExecutorText } from "./executor.ts";
