@@ -3,6 +3,7 @@
 // (entry, triggerId) makes the repeat harmless.
 import type { Clock, HealthEntry, Receive, SourceContext, SourceDelivery, ThreadKey, Trigger } from "@pivot/extension-api";
 import { fireTrigger, lateMinutes, type FireSentence } from "./fire.ts";
+import { zonedParts } from "./zone.ts";
 import { endNoticeTrigger } from "./notice.ts";
 import { nextDueAfter, slotsDue } from "./next-due.ts";
 import { commitScheduleState, readScheduleState, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
@@ -15,6 +16,10 @@ export type ScheduleEvent =
   | { readonly type: "clock-back"; readonly now: number; readonly lastSweepAtMs: number }
   | { readonly type: "store-failed"; readonly error: unknown }
   | { readonly type: "fire-failed"; readonly id: string; readonly error: unknown }
+  | { readonly type: "skipped-stale"; readonly id: string; readonly nominalDueMs: number; readonly ageMs: number }
+  | { readonly type: "skipped-capped"; readonly id: string; readonly firesToday: number }
+  | { readonly type: "paused-auto"; readonly id: string; readonly failures: number }
+  | { readonly type: "pruned"; readonly count: number }
   | { readonly type: "notice-failed"; readonly id: string; readonly error: unknown };
 
 /** What one look did, for a test and for the health board. */
@@ -22,6 +27,11 @@ export interface SweepSummary {
   readonly status: "done" | "skipped-clock-back" | "store-failed";
   readonly due: number;
   readonly fired: number;
+  // Slots skipped because they were older than the catch-up window, or because the day's cap was reached.
+  readonly skippedStale?: number;
+  readonly skippedCapped?: number;
+  // Active schedules whose due slot is more than three looks old: the look itself may have stopped.
+  readonly overdue?: readonly string[];
   // Schedules whose fire threw: their slot stays pending, and the look still fires the rest.
   readonly failed?: number;
 }
@@ -37,6 +47,15 @@ export interface SweepDeps {
   // The Thread the fire's Trigger carries: a real Thread a person can answer in.
   readonly threadKey: ThreadKey;
   readonly maxFiresPerTick: number;
+  // Long-run policy: how old a slot may be before it is skipped, how many fires a day one schedule may make, and how many
+  // failures in a row pause it.
+  readonly catchUpWindowMs: number;
+  readonly maxFiresPerDay: number;
+  readonly maxConsecutiveFailures: number;
+  readonly fireJournalSize: number;
+  readonly endedRetentionDays: number;
+  // How often a look with nothing to do still records its heartbeat.
+  readonly heartbeatMs: number;
   readonly onEvent?: (event: ScheduleEvent) => void;
   // The last look this process made, for the clock check: a host whose wall clock jumped back must not fire.
   readonly state: { lastSweepAtMs?: number };
@@ -63,6 +82,12 @@ async function fire(deps: SweepDeps, item: ScheduleItem, nominalDueMs: number, m
 // Ticket, a full one, a closing Pivot) leave it running to try the next slot.
 const ENDING_REFUSALS: Readonly<Record<string, EndReason>> = { stopped: "ticket-stopped", unknown_ticket: "unknown-ticket" };
 
+// The local day a fire counts against, in the schedule's own zone: the cap resets at that zone's midnight.
+const dayOf = (zone: string, at: number): string => {
+  const parts = zonedParts(at, zone === "" ? "UTC" : zone);
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+};
+
 async function notify(deps: SweepDeps, item: ScheduleItem, reason: EndReason): Promise<void> {
   try {
     await deps.receive(endNoticeTrigger(item, reason, { entry: deps.entry, threadKey: deps.threadKey, receivedAt: deps.clock.now(), timeZone: deps.timeZone }));
@@ -82,7 +107,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     return { status: "store-failed", due: 0, fired: 0 };
   }
   const now = deps.clock.now();
-  const lastSweepAtMs = deps.state.lastSweepAtMs;
+  const lastSweepAtMs = deps.state.lastSweepAtMs ?? state.lastSweepAtMs;
   if (lastSweepAtMs !== undefined && now < lastSweepAtMs) {
     // A clock that went backwards would make every past due look new again; the give-away is a monotonic heartbeat.
     deps.state.lastSweepAtMs = now;
@@ -97,6 +122,11 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     .sort((left, right) => left.nextDueMs - right.nextDueMs)
     .slice(0, Math.max(1, deps.maxFiresPerTick));
   if (due.length === 0) {
+    // A quiet look writes nothing, except its heartbeat now and then: that is the only way an outside reader can tell a
+    // schedule that never fires from a look that stopped looking.
+    if (now - (state.lastSweepAtMs ?? Number.NEGATIVE_INFINITY) >= deps.heartbeatMs) {
+      await commitScheduleState(store, (current) => ({ ...current, lastSweepAtMs: now }));
+    }
     deps.onEvent?.({ type: "tick-done", active: active.length, due: 0, fired: 0 });
     return { status: "done", due: 0, fired: 0 };
   }
@@ -105,6 +135,8 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
   const endings: { readonly item: ScheduleItem; readonly reason: EndReason }[] = [];
   let fired = 0;
   let failed = 0;
+  let stale = 0;
+  let capped = 0;
   for (const item of due) {
     const slots = slotsDue(item.rule, item.zone, item.nextDueMs, now);
     if (slots === undefined) continue;
@@ -114,6 +146,40 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     // A rule with no slot left (a window that closed, a day set nothing matches) stops the schedule rather than keeping a
     // schedule that can never fire again.
     const nextDueMs = oneShot ? undefined : nextDueAfter(item.rule, item.zone, slots.nominal);
+
+    // A slot older than the catch-up window is not fired: a host that was down for a month must not run a month of the
+    // same job now, one fire after another. The age is measured from the slot the schedule was waiting for, not from the
+    // newest slot it has reached: with a fixed rhythm the newest one is always at most one interval old. A one-shot that
+    // old is over, and the person hears it once.
+    const ageMs = now - item.nextDueMs;
+    if (ageMs > deps.catchUpWindowMs) {
+      deps.onEvent?.({ type: "skipped-stale", id: item.id, nominalDueMs: slots.nominal, ageMs });
+      stale += 1;
+      const expired: ScheduleItem = {
+        ...item,
+        skippedStale: (item.skippedStale ?? 0) + 1,
+        updatedAt: now,
+        ...(oneShot ? { state: "ended" as const, endReason: "expired" as const } : { nextDueMs: nextDueAfter(item.rule, item.zone, now) ?? item.nextDueMs }),
+      };
+      transitions.push(expired);
+      if (oneShot) endings.push({ item: expired, reason: "expired" });
+      continue;
+    }
+
+    // The day's cap: the slots after it wait for the zone's midnight rather than turning into a burst.
+    const today = dayOf(item.zone, now);
+    const perDay = item.maxFiresPerDay ?? deps.maxFiresPerDay;
+    const countToday = item.firesToday?.day === today ? item.firesToday.count : 0;
+    if (countToday >= perDay) {
+      deps.onEvent?.({ type: "skipped-capped", id: item.id, firesToday: countToday });
+      capped += 1;
+      transitions.push({
+        ...item,
+        updatedAt: now,
+        nextDueMs: nextDueAfter(item.rule, item.zone, now) ?? item.nextDueMs,
+      });
+      continue;
+    }
     // Fire first: a commit that lands without a fire loses the slot, a fire that lands without a commit repeats it.
     let outcome: FireOutcome;
     try {
@@ -139,24 +205,42 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     // never coming.
     const exhausted = !oneShot && nextDueMs === undefined ? ("expired" as const) : undefined;
     const endReason = outcome.kind === "refused" ? ENDING_REFUSALS[outcome.why] : exhausted;
+    const failures = outcome.kind === "refused" ? item.failures + 1 : 0;
+    const autoPaused = failures >= deps.maxConsecutiveFailures;
+    const journal = [
+      ...(item.fires ?? []),
+      { dueMs: slots.nominal, atMs: now, result: outcome.kind, ...(outcome.kind === "refused" ? { why: outcome.why } : {}), missed, lateMs },
+    ].slice(-deps.fireJournalSize);
     const record: ScheduleItem = {
       ...item,
       lastDueMs: slots.nominal,
       lastFiredAtMs: now,
       lastResult: { atMs: now, kind: outcome.kind, ...(outcome.kind === "refused" ? { why: outcome.why } : {}), missed, lateMs },
-      failures: outcome.kind === "refused" ? item.failures + 1 : 0,
+      fires: journal,
+      firesToday: { day: today, count: countToday + 1 },
+      failures,
       updatedAt: now,
       ...(oneShot || endReason !== undefined
         ? { state: "ended" as const, ...(endReason === undefined ? {} : { endReason }) }
-        : { state: item.state, nextDueMs: nextDueMs ?? item.nextDueMs }),
+        : autoPaused
+          ? { state: "paused" as const, pauseReason: "auto" as const }
+          : { state: item.state, nextDueMs: nextDueMs ?? item.nextDueMs }),
     };
     transitions.push(record);
     if (endReason !== undefined) endings.push({ item: record, reason: endReason });
+    if (autoPaused) deps.onEvent?.({ type: "paused-auto", id: item.id, failures });
   }
 
   try {
-    // One commit for the whole look, after every fire: the slots it stands for move together with the results.
-    await commitScheduleState(store, (current) => transitions.reduce((state, item) => withItem(state, item), current));
+    // One commit for the whole look, after every fire: the slots it stands for move together with the results, and the look
+    // leaves its own heartbeat so a stopped look is visible from outside.
+    await commitScheduleState(store, (current) => {
+      const kept = transitions.reduce((state, item) => withItem(state, item), current);
+      const oldest = now - deps.endedRetentionDays * 24 * 3_600_000;
+      const items = kept.items.filter((item) => item.state !== "ended" || item.updatedAt >= oldest);
+      if (items.length !== kept.items.length) deps.onEvent?.({ type: "pruned", count: kept.items.length - items.length });
+      return { ...kept, lastSweepAtMs: now, items };
+    });
   } catch (error) {
     deps.onEvent?.({ type: "store-failed", error });
     return { status: "store-failed", due: due.length, fired, failed };
@@ -166,17 +250,19 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     await notify(deps, ending.item, ending.reason);
   }
   deps.onEvent?.({ type: "tick-done", active: active.length, due: due.length, fired });
-  return { status: "done", due: due.length, fired, failed };
+  const overdue = active.filter((item) => now - item.nextDueMs > 3 * Math.max(1, deps.maxFiresPerTick) * 1000).map((item) => item.id);
+  return { status: "done", due: due.length, fired, failed, skippedStale: stale, skippedCapped: capped, ...(overdue.length === 0 ? {} : { overdue }) };
 }
 
 /** The health entries one look leaves behind: what it did, and what the last fire was. */
 export function healthOf(summary: SweepSummary, state: ScheduleState, now: number): readonly HealthEntry[] {
   const active = state.items.filter((item) => item.state === "active").length;
   const paused = state.items.filter((item) => item.state === "paused").length;
+  const overdue = summary.overdue ?? [];
   const sweep: HealthEntry = {
     key: "sweep",
-    status: summary.status === "done" ? "ok" : "degraded",
-    detail: `${new Date(now).toISOString()} · active ${active} · due ${summary.due} · fired ${summary.fired} · paused ${paused}`,
+    status: summary.status === "done" && overdue.length === 0 ? "ok" : "degraded",
+    detail: `${new Date(now).toISOString()} · active ${active} · due ${summary.due} · fired ${summary.fired} · paused ${paused}${overdue.length === 0 ? "" : ` · overdue ${overdue.join(",")}`}`,
     updatedAt: now,
   };
   const last = state.items.reduce<ScheduleItem | undefined>((newest, item) => {

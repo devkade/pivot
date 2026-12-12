@@ -241,9 +241,12 @@ describe("a look's own limits", () => {
     assert.equal(running.recorder.received.length, 1);
   });
 
-  it("writes nothing when nothing was due", async () => {
+  it("writes nothing when nothing was due, inside its heartbeat interval", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
+    // The first look leaves the heartbeat; the next one, a second later, has nothing to say.
+    await running.schedule.sweep();
+    running.clock.advance(1_000);
     let commits = 0;
     const store = running.recorder.context.store;
     const recording = {
