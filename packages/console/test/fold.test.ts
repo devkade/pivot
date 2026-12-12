@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, type Entry, type Row } from "./kit.ts";
+import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, workedTurn, type Entry, type Row } from "./kit.ts";
 
 /** The rows Main draws: the one view that folds a Ticket's consecutive Reports into a card of their own. */
 const mainRows = (entries: readonly Entry[]): readonly Row[] => buildRows(entries, { role: "main", groups: true }).rows;
@@ -149,6 +149,56 @@ test("one run is one row, and its summary counts every item and names the error"
   assert.equal(run.summary.error?.tool, "bash", "the failed tool is named");
   assert.equal(run.summary.error?.line, "Error: no such table: entries", "and its first output line, not a bare count");
   assert.equal(working, false, "every call has its result");
+});
+
+test("a run counts the files it edited, the commands it ran and how long it took", () => {
+  const run = runOf(buildRows(workedTurn, { role: "main" }).rows);
+  assert.equal(run.summary.edits, 2, "two files edited, not two edit calls counted twice over one file");
+  assert.equal(run.summary.commands, 2, "bash calls are the commands");
+  assert.equal(run.summary.elapsed, 129_000, "from the first step to the last, as the entries are stamped");
+});
+
+test("an answer is its own row, never a step the work folds away", () => {
+  const rows = buildRows([
+    ...workedTurn,
+    entry({ id: "answer", at: 131_000, kind: "assistant", text: "The divider no longer takes the rail's presses." }),
+  ], { role: "main" }).rows;
+  assert.deepEqual(rows.map((row) => row.kind), ["steps", "assistant"], "the work folds; the answer stands beside it");
+  assert.equal(rows[1]?.text, "The divider no longer takes the rail's presses.", "with its whole text, not inside a fold");
+});
+
+test("an edit that failed changed no file, so it is not counted as one", () => {
+  const run = runOf(buildRows([
+    entry({ id: "f1", at: 1_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "/tmp/project/a.ts", oldText: "x", newText: "y" }) }),
+    entry({ id: "f2", at: 2_000, kind: "tool_result", tool: "edit", callId: "e1", isError: true, text: "Error: oldText not found" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 0, "nothing on disk changed");
+  assert.equal(run.summary.errors, 1, "though the failure is still named on the line");
+});
+
+test("one file edited through write and again through edit is one file", () => {
+  const run = runOf(buildRows([
+    entry({ id: "g1", at: 1_000, kind: "tool_call", tool: "write", callId: "w1", args: JSON.stringify({ path: "/tmp/project/a.ts", content: "one" }) }),
+    entry({ id: "g2", at: 2_000, kind: "tool_result", tool: "write", callId: "w1", text: "wrote a.ts" }),
+    entry({ id: "g3", at: 3_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "/tmp/project/a.ts", oldText: "one", newText: "two" }) }),
+    entry({ id: "g4", at: 4_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited a.ts" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 1, "the path is counted once, whatever touched it");
+});
+
+test("an edit whose path cannot be read still counts, so the line never hides work", () => {
+  const run = runOf(buildRows([
+    entry({ id: "h1", at: 1_000, kind: "tool_call", tool: "edit", callId: "e1", args: "not json at all" }),
+    entry({ id: "h2", at: 2_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 1);
+});
+
+test("a run that read and thought but changed nothing counts no edit and no command", () => {
+  const run = runOf(buildRows(TURN, { role: "main" }).rows);
+  assert.equal(run.summary.edits, 0, "no edit call, no edit");
+  assert.equal(run.summary.commands, 2, "the two bash calls, one of which failed");
+  assert.equal(run.summary.elapsed, 0, "the kit's entries share one timestamp");
 });
 
 test("Main and an Executor both start folded, and a run holds every step whatever its level", () => {

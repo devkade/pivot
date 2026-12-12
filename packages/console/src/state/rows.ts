@@ -11,6 +11,11 @@ import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
+// The tools whose call is a change to a file on disk, and the tools that are a shell command. A run's folded line counts
+// them so a person reads what a turn did without opening it.
+const EDITED = new Set(["edit", "write"]);
+const COMMANDS = new Set(["bash"]);
+
 // What `/clear`'s reset reads as in the transcript: the rows above it stay as history, and this line says the session no
 // longer carries them.
 const CLEARED_DIVIDER = "세션 초기화 \u00b7 위 기록은 이 세션의 컨텍스트에 없습니다";
@@ -56,6 +61,12 @@ export interface RunSummary {
   readonly thoughtChars: number;
   readonly lastProgress: string;
   readonly error: { readonly tool: string; readonly line: string } | undefined;
+  /** Files this run wrote or edited, counted once each however many times they were touched. */
+  readonly edits: number;
+  /** Shell commands it ran (`bash`), each of which is its own call. */
+  readonly commands: number;
+  /** From its first step to its last, in ms: the run's own span, never the time since. */
+  readonly elapsed: number;
 }
 
 /** One row of the transcript. `kind` says which of the optional fields it carries. */
@@ -144,13 +155,18 @@ function firstLineOf(text: unknown): string {
 }
 
 /** What a folded run line says: counts from every item in the run (never from a preview window), the first error by
- * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened. */
-function summarize(items: readonly RunItem[]): RunSummary {
+ * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened.
+ * `elapsed` comes from the run's entries, not its items: a result's own stamp is when the work finished. */
+function summarize(items: readonly RunItem[], elapsed: number): RunSummary {
   const tools = items.filter((item): item is ToolItem => item.kind === "tool");
   const thoughts = items.filter((item): item is ThoughtItem => item.kind === "thinking");
   const errors = tools.filter((item) => item.status === "error");
   const progress = tools.filter((item) => item.tool === "progress").at(-1);
   const first = errors[0];
+  // A file counts once, whatever number of edits went into it, by the path its card names; an edit whose path the
+  // summary cannot name still counts, and an edit that failed changed nothing on disk and counts not at all.
+  const written = tools.filter((item) => EDITED.has(item.tool) && item.status !== "error");
+  const paths = new Set(written.map((item) => item.summary).filter((path) => path !== ""));
   return {
     steps: items.length,
     tools: tools.length,
@@ -159,6 +175,9 @@ function summarize(items: readonly RunItem[]): RunSummary {
     thoughtChars: thoughts.reduce((total, item) => total + item.text.length, 0),
     lastProgress: progress?.summary ?? "",
     error: first === undefined ? undefined : { tool: first.tool, line: firstLineOf(first.result?.text) },
+    edits: paths.size + written.filter((item) => item.summary === "").length,
+    commands: tools.filter((item) => COMMANDS.has(item.tool)).length,
+    elapsed,
   };
 }
 
@@ -222,7 +241,13 @@ function rowOfRun(run: readonly Entry[], pairing: Pairing, role: string): Row | 
   const items = itemsOfRun(run, pairing);
   const [first] = run;
   if (items.length === 0 || first === undefined) return undefined;
-  if (items.some((item) => item.kind === "tool")) return { kind: "steps", id: first.id, key: first.id, at: first.at, items, summary: summarize(items), tag: first.tag, role };
+  if (items.some((item) => item.kind === "tool")) {
+    // The run's span is its stamps' widest pair, not first-to-last: a page reading a core that stamps out of order would
+    // otherwise lose the middle, or show a span shorter than the work it holds.
+    const stamps = run.map((entry) => entry.at);
+    const elapsed = stamps.length === 0 ? 0 : Math.max(...stamps) - Math.min(...stamps);
+    return { kind: "steps", id: first.id, key: first.id, at: first.at, items, summary: summarize(items, elapsed), tag: first.tag, role };
+  }
   // A turn that only thought is one row carrying all of it: a fold then has one thing to count and open, instead of
   // one bare label per part.
   const text = items.map((item) => (item.kind === "thinking" ? item.text.trim() : "")).join("\n\n");

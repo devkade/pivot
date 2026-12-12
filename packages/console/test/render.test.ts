@@ -11,7 +11,7 @@ import type { Row } from "../src/state/rows.ts";
 import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
-import { buildRows, defaultLevel, type Entry, entry, toggleFold } from "./kit.ts";
+import { buildRows, defaultLevel, type Entry, entry, toggleFold, workedTurn } from "./kit.ts";
 import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
@@ -83,6 +83,28 @@ test("Main folded: one line per run, and it still says the counts and the error,
   assert.equal(head.getAttribute("aria-expanded"), "false");
   assert.equal(head.getAttribute("data-row-key"), undefined, "the key belongs to the run, not its head");
   assert.equal(only(root, "steps").getAttribute("data-row-key"), "1.0");
+});
+
+test("a folded run says what it did and how long it took: the edits, the commands, the span", () => {
+  const { root } = draw(workedTurn);
+  const head = only(root, "steps-head");
+  assert.match(head.textContent, /5단계 · 도구 5개/, "the counts stay first, as they were");
+  assert.match(head.textContent, /파일 2개 편집/, "two files edited, counted as files");
+  assert.match(head.textContent, /명령 2개/, "two commands run");
+  assert.match(head.textContent, /소요 2분 9초/, "and what it took, from the first step to the last");
+  assert.equal(tagged(root, "steps-body").length, 0, "still one folded line: the numbers never open the run");
+});
+
+test("a run that edited nothing and ran nothing keeps one line and no empty counts", () => {
+  const { root } = draw([
+    entry({ id: "r1", kind: "tool_call", tool: "read", callId: "r1", args: JSON.stringify({ path: "/tmp/project/a.ts" }) }),
+    entry({ id: "r2", kind: "tool_result", tool: "read", callId: "r1", text: "const a = 1;" }),
+  ]);
+  const line = only(root, "steps-head").textContent ?? "";
+  assert.doesNotMatch(line, /편집/, "no edit count when nothing was edited");
+  assert.doesNotMatch(line, /소요/, "and no span when the run has none to speak of");
+  assert.doesNotMatch(line, /명령/, "no command count when nothing ran");
+  assert.match(line, /1단계 · 도구 1개/, "the counts it has are the ones it says");
 });
 
 test("an Executor's run starts folded too: one line, no body, until a click opens it", () => {
@@ -233,6 +255,15 @@ test("a run that ended is never drawn as working", () => {
 
   const running = draw(TURN.slice(0, -1));
   assert.match(only(running.root, "steps-head").textContent, /진행 중 · 4단계/, "an unanswered call is the one thing that may say working");
+});
+
+test("a run still working says so and leaves the span out, and the whole line is on the button", () => {
+  // The last call is unanswered, so the run is working: what it took is not known until its last step lands.
+  const running = draw(workedTurn.slice(0, -1));
+  const head = only(running.root, "steps-head");
+  assert.match(head.textContent, /진행 중 · 5단계/, "the run says it is working");
+  assert.doesNotMatch(head.textContent, /소요/, "and does not claim a span it does not have");
+  assert.match(head.getAttribute("title") ?? "", /진행 중 · 5단계 · 도구 5개 · 파일 2개 편집 · 명령 2개 · 이번 실행/, "the whole line is on the button, for a screen too narrow to draw it");
 });
 
 test("a 12 kB output shows its head and offers the rest, and the button is the whole of it", () => {
