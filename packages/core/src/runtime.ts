@@ -34,6 +34,7 @@ import { migrateLatchWaits } from "./migrate-latch.ts";
 import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { commitExtensionState, readExtensionState } from "./extension-state.ts";
+import { deliverFromSource } from "./source-deliver.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { allTicketsIn } from "./ticket-lookup.ts";
@@ -361,6 +362,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
         commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
       },
+      deliver: (ticketId, trigger) => guarded(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
     });
 
     // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.

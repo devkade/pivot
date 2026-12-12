@@ -1,7 +1,7 @@
 import type { AssignmentProgress, ClaimStore, ExecutorConversation, ProgressOutcome } from "./executor.ts";
 import type { Report } from "./report.ts";
 import type { ThreadKey } from "./thread.ts";
-import type { SourceInstance } from "./trigger.ts";
+import type { SourceInstance, Trigger } from "./trigger.ts";
 
 export interface ExtensionCore {
   report(report: Report): Promise<void>;
@@ -50,10 +50,34 @@ export interface ExtensionStore {
   commit(key: string, update: (current: ExtensionStateValue | undefined) => ExtensionStateValue): Promise<ExtensionStateValue>;
 }
 
+/** Why the core did not hand a Trigger to the Ticket a Source asked for. */
+export type DeliveryRefusal =
+  // The ticketId names no Ticket.
+  | "unknown_ticket"
+  // A person stopped that Ticket, and a stopped Ticket never resumes.
+  | "stopped"
+  // The Ticket waits on a person's answer, so an automatic follow-up would pile up behind the question.
+  | "attention"
+  // This entry already handed this Ticket's period its limit of Triggers.
+  | "too_many"
+  // Pivot is closing, reopening, or the store failed. The same Trigger may be handed over again later.
+  | "unavailable";
+
+/** What the core did with a Trigger a Source handed to a Ticket: its own Thread took it, a Ticket that had ended came back for it, or it was refused. */
+export type SourceDelivery =
+  | { readonly kind: "delivered" }
+  | { readonly kind: "resumed" }
+  | { readonly kind: "refused"; readonly why: DeliveryRefusal };
+
 export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
   // What this entry remembers between restarts, stored by the core (C1).
   readonly store: ExtensionStore;
+  // Hands a Trigger to one Ticket's Executor (C2): the core records and deduplicates it by (entry, triggerId), delivers it
+  // in that Ticket's own Thread, resumes a Ticket that had ended, and refuses a stopped one (a person's Stop wins). The
+  // Trigger's `source` must name this entry. A Source never names a Ticket's Thread nor subscribes one to it: this is one
+  // message to work the Ticket already has, not a conversation the Ticket now answers.
+  deliver(ticketId: string, trigger: Trigger): Promise<SourceDelivery>;
 }
 
 // Outcome/question Reports plus meaningful progress reports. Liveness is read from conversation activity.

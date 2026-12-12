@@ -35,6 +35,10 @@ export type CoreErrorCode =
   | "ticket_stopped"
   /** `createTicket` or `deliver` named a Trigger the user typed straight into another Ticket (`ReceiveOptions.deliverTo`); only `stop` may act on it. Not retryable. */
   | "trigger_owned"
+  /** The Ticket waits on a person's answer, so an automatic follow-up was refused instead of piled up behind the question. Not retryable. */
+  | "attention"
+  /** A Source already handed this Ticket's period its limit of Triggers (`SourceContext.deliver`). Not retryable. */
+  | "too_many"
   /** Storage failed or Pivot is closing or reopening (Recovery). Retryable with the same input. */
   | "unavailable";
 
