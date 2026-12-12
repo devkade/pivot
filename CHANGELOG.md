@@ -15,6 +15,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- A retry that names another Executor while a retry on the first one is still running is refused instead of answering
+  `retried` with that Assignment's number, so a caller can no longer believe it switched Executors when nothing moved;
+  repeating the same call stays idempotent (`executor-per-ticket.test.ts`, #510).
 - `pivot status` says the tailnet is off when the same settings file disables the HTTP server, instead of `tailnet: on`
   beside `server: off` and a pointer to a supervisor log for a publisher that never started; the line still separates
   what the file asks for (`server.tailscale.enabled is true`) from what runs (`server.enabled is false`, so nothing is

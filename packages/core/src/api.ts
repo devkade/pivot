@@ -886,9 +886,9 @@ export interface Core {
   /**
    * Starts a new Assignment on a Ticket whose newest period ended `failed` (the Executor reported it could not do the work)
    * or faulted. It starts a new period on the same Executor conversation, like a Resume, or on a fresh one when `executor`
-   * names another Executor. A Ticket whose period is open, or that ended Completed or Dropped, returns `not_retryable`. A
-   * repeat returns the same Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`,
-   * `ticket_stopped`, or `unavailable`.
+   * names another Executor. A Ticket whose period is open, or that ended Completed or Dropped, returns `not_retryable`; so
+   * does a retry naming another Executor than the one an open retry already runs on. A repeat of the same call returns the
+   * same Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`, `ticket_stopped`, or `unavailable`.
    *
    * @slice S6
    */
