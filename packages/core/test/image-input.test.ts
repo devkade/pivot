@@ -266,13 +266,12 @@ test("IMG3d: a repeated Trigger is a duplicate, and stores nothing again", OPTIO
   });
 });
 
-test("IMG3e: an image cannot be handed straight to a Ticket's Executor", OPTIONS, async () => {
+test("IMG3e: an image handoff validates its destination Ticket", OPTIONS, async () => {
   const main = watching();
   await withPivot({ main: main.script, messengerless: true, executor: executor() }, async ({ core }) => {
-    // Until the handoff carries images (PR 4), accepting one here would store it and let it vanish silently.
     await assert.rejects(
       core.receive(withImages(consoleTrigger("m1", "look"), [image(SMALL)]), { deliverTo: "0123456789abcdef" }),
-      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /Ticket's Executor/.test(error.message),
+      (error: unknown) => error instanceof CoreError && error.code === "unknown_ticket",
     );
   });
 });
