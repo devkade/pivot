@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // The commit message shape, held by the commit-msg hook (.githooks/commit-msg) instead of a line of prose:
 //
-//   - the subject is `type(scope): message`; git's own subjects (a merge, a revert, a fixup) and a release commit pass;
+//   - the subject is `type(scope)?: message` (scope optional); git's subjects and a release commit pass;
 //   - no line carries an emoji;
 //   - a `feat`, `fix`, `perf` or `refactor` commit names what verified it in a `Tested:` or `Not-tested:` trailer;
 //   - a `fix` that changes production code (`packages/*/src`, `extensions/*/src`) stages a test with it, or says in
 //     `Not-tested:` why none can hold it.
 //
-// The last two were the failures a blind run of eighteen agent sessions repeated most: 13 commit messages named no
-// verification and 7 of 9 fixes added no regression test, with or without a written rule asking for both.
+// The last two were the failures eighteen blind agent sessions repeated most: 13 commit messages named no verification
+// and 7 of 9 fixes added no regression test. Sessions given the longer written rules missed less often, not never.
 //
 //   node scripts/check-commit-msg.ts <message file>    the staged paths are read from the index
 import { execFileSync } from "node:child_process";
@@ -23,8 +23,8 @@ const CONVENTIONAL = new RegExp(`^(${TYPES.join("|")})(?:\\([a-z0-9][a-z0-9 ,/._
 const GIT_WRITTEN = /^(?:Merge |Revert "|(?:fixup|squash|amend)! |Release v\d+\.\d+\.\d+$)/;
 const EMOJI = /\p{Emoji_Presentation}/u;
 const VERIFIED_TYPES = new Set(["feat", "fix", "perf", "refactor"]);
-const TESTED = /^Tested:\s*\S/m;
-const NOT_TESTED = /^Not-tested:\s*\S/m;
+const TESTED = /^Tested:[ \t]*\S/m;
+const NOT_TESTED = /^Not-tested:[ \t]*\S/m;
 const PRODUCTION = /^(?:packages|extensions)\/[^/]+\/src\//;
 const TEST_PATH = /(?:^|\/)test\/|\.test\.[cm]?tsx?$/;
 
@@ -32,33 +32,71 @@ const TEST_PATH = /(?:^|\/)test\/|\.test\.[cm]?tsx?$/;
 export function commitMessageProblems(message: string, staged: readonly string[] = []): string[] {
   // Git strips comment lines after the hook runs, so they are not part of the message yet.
   const lines = message.split("\n").filter((line) => !line.startsWith("#"));
-  const body = lines.join("\n");
+  const body = lines.join("\n").trim();
+  const trailers = body.split(/\n[ \t]*\n/).at(-1) ?? "";
+  const trailerBlock = trailers.split("\n").every((line) => /^[A-Za-z][A-Za-z-]*:/.test(line) || /^[ \t]+\S/.test(line)) ? trailers : "";
   const subject = lines.find((line) => line.trim() !== "") ?? "";
   const problems: string[] = [];
   const type = CONVENTIONAL.exec(subject)?.[1];
   if (type === undefined && !GIT_WRITTEN.test(subject)) {
-    problems.push(`subject is not \`type(scope): message\` with type one of ${TYPES.join(", ")}: ${JSON.stringify(subject)}`);
+    problems.push(`subject is not \`type(scope)?: message\` (scope optional) with type one of ${TYPES.join(", ")}: ${JSON.stringify(subject)}`);
   }
   lines.forEach((line, index) => {
     if (EMOJI.test(line)) problems.push(`line ${index + 1} carries an emoji; write the word instead`);
   });
-  if (type !== undefined && VERIFIED_TYPES.has(type) && !TESTED.test(body) && !NOT_TESTED.test(body)) {
+  if (type !== undefined && VERIFIED_TYPES.has(type) && !TESTED.test(trailerBlock) && !NOT_TESTED.test(trailerBlock)) {
     problems.push("a feat, fix, perf or refactor commit names what verified it: add a `Tested:` trailer (the test file or command and its result), or `Not-tested:` with the reason");
   }
-  if (type === "fix" && staged.some((path) => PRODUCTION.test(path)) && !staged.some((path) => TEST_PATH.test(path)) && !NOT_TESTED.test(body)) {
+  if (type === "fix" && staged.some((path) => PRODUCTION.test(path)) && !staged.some((path) => TEST_PATH.test(path)) && !NOT_TESTED.test(trailerBlock)) {
     problems.push("a fix to production code stages the test that pins it; if no test can hold it, say why in a `Not-tested:` trailer");
   }
   return problems;
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const file = process.argv[2];
-  if (file === undefined) {
-    console.error("usage: node scripts/check-commit-msg.ts <message file>");
-    process.exit(2);
-  }
-  const staged = execFileSync("git", ["diff", "--cached", "--name-only", "-z"], { encoding: "utf8" }).split("\0").filter((path) => path !== "");
-  const problems = commitMessageProblems(readFileSync(file, "utf8"), staged);
-  for (const problem of problems) console.error(`commit-msg: ${problem}`);
-  process.exit(problems.length > 0 ? 1 : 0);
+function git(...args: string[]): string {
+  return execFileSync("git", args, { encoding: "utf8" });
 }
+
+// -z name-status gives status, old path, then (for renames) destination path.
+function changedPaths(statuses: string): string[] {
+  const fields = statuses.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < fields.length - 1;) {
+    const status = fields[i++]!;
+    let path = fields[i++]!;
+    if (/^[RC]/.test(status)) path = fields[i++]!;
+    if (/^[AMR]/.test(status)) paths.push(path);
+  }
+  return paths;
+}
+
+function main(argv: readonly string[]): number {
+  const file = argv[0];
+  if (file === undefined || (file === "--commit" && argv[1] === undefined)) {
+    console.error("usage: node scripts/check-commit-msg.ts <message file> [--amend] | --commit <sha>");
+    return 2;
+  }
+  let message: string;
+  let statuses: string;
+  if (file === "--commit") {
+    // Resolve to a full object id before passing any caller input to git log/diff-tree.
+    const sha = git("rev-parse", "--verify", "--end-of-options", `${argv[1]}^{commit}`).trim();
+    if (git("rev-list", "--parents", "-n", "1", sha).trim().split(" ").length > 2) return 0;
+    message = git("log", "-1", "--format=%B", sha);
+    statuses = git("diff-tree", "--root", "--no-commit-id", "--name-status", "-z", "-r", "-M", sha);
+  } else {
+    message = readFileSync(file, "utf8");
+    let base: string[] = [];
+    if (argv.includes("--amend")) {
+      const parents = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
+      const emptyTree = execFileSync("git", ["hash-object", "-t", "tree", "--stdin"], { input: "", encoding: "utf8" }).trim();
+      base = [parents[1] ?? emptyTree];
+    }
+    statuses = git("diff", "--cached", "--name-status", "-z", "-M", ...base);
+  }
+  const problems = commitMessageProblems(message, changedPaths(statuses));
+  for (const problem of problems) console.error(`commit-msg: ${problem}`);
+  return problems.length > 0 ? 1 : 0;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));

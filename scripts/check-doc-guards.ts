@@ -1,15 +1,19 @@
 #!/usr/bin/env node
-// Two guards on this repository's own documents, because the growth it keeps producing is text rather than code: a plan
+// Guards on this repository's own documents, because the growth it keeps producing is text rather than code: a plan
 // or an audit that becomes a tracked folder, a document added beside the one it repeats, an instruction file that gains
-// a bullet per mistake. Both are gates on the present, not migration tools: the tree as it stands passes, and the lists
-// below are how a file that predates its guard stays.
+// a bullet per mistake, a pointer to a file that moved. They are gates on the present, not migration tools: the tree as
+// it stands passes, and the lists below are how a file that predates its guard stays.
 //
-//   G1 by path. A tracked path that is a plan, an archive or a capture, or a markdown file under docs/ that DOC_ALLOW
-//      does not name, fails. It reads `git ls-files`, so a staged file fails at commit time and CI checks the same set.
-//   G2 the instruction budget. AGENTS.md and REVIEW.md carry a committed budget of {lines, bytes,
-//      bullets, rules} in scripts/instructions.baseline.json. Growth fails unless the number is raised in the same pull
-//      request, and so does a file that shrank without its budget following, so the room cannot be spent later
-//      (scripts/ratchet.ts). AGENTS.md went 4,194 B to 8,693 B in a month with nothing to stop it; this is that stop.
+//   G1 by path (P1-P5). A tracked plan, archive, capture or scratch path, a markdown file under docs/ that DOC_ALLOW
+//      does not name, or a new root markdown file fails. It reads `git ls-files`, so a staged file fails at commit time.
+//   G2 the instruction budget. AGENTS.md and REVIEW.md carry a committed budget of {lines, bytes, bullets, rules} in
+//      scripts/instructions.baseline.json. Growth fails unless the number is raised in the same pull request, and so
+//      does a file that shrank without its budget following (scripts/ratchet.ts). The `rules` count, the items under a
+//      "Rules no check enforces" heading, is held at zero: a rule goes into a check or REVIEW.md, not a list an agent
+//      is asked to remember.
+//   G3 every repository path a document names exists.
+//   G4 every routed document and repository skill is reachable from AGENTS.md.
+//   G5 every selector the console naming document names is used in packages/console/src.
 //   G6 instance prompt templates. A tracked `bot/AGENTS.md` or `agent/AGENTS.md` under a fixtures folder is a stand-in for
 //      the person's own file, and it carries canaries only: naming a Pivot tool or rule there would put the product's
 //      behaviour in a file no deployment has, where the canary it sits in proves the wrong thing. It lives here rather
@@ -20,7 +24,7 @@
 //   node scripts/check-doc-guards.ts --update   lower the instruction budget to the tree (never raises a number)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Counts, runRatchet } from "./ratchet.ts";
 
@@ -196,8 +200,51 @@ export function instructionContents(root = ROOT): Record<string, string> {
 // The documents whose path references G3 reads: what an agent or a person is told to open. The changelog names paths as
 // they were at each release, product prompts and templates are a model's runtime text, and fixtures are test data.
 const REFERENCE_EXEMPT = /^(?:CHANGELOG\.md$|packages\/[^/]+\/prompts\/|extensions\/|\.agents\/skills\/[^/]+\/fixtures\/)/;
-// A repository path in backticks or a Markdown link target. Globs, placeholders and brace sets are patterns, not paths.
-const PATH_REF = /(?:`|\]\()(?:\.\/)?((?:packages|extensions|scripts|docs|verification|\.agents|\.github|\.githooks)\/[^\s`)*{}<>$|]+)(?=[\s`)]|$)/g;
+// Preserve line numbers while discarding comments from path and route scans.
+function visibleText(text: string): string {
+  return text.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+}
+
+function references(doc: string, text: string): { line: number; target: string; paths: string[]; fragment: string; markdown: boolean }[] {
+  const refs: { line: number; target: string; paths: string[]; fragment: string; markdown: boolean }[] = [];
+  visibleText(text).split("\n").forEach((line, index) => {
+    const add = (target: string, markdown: boolean) => {
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target) || /[*{}<>$|\s]/.test(target)) return;
+      const [file = "", fragment = ""] = target.split("#", 2);
+      const path = file.replace(/:\d+(?:-\d+)?$/, "").replace(/[.,;]+$/, "");
+      if (!markdown && !path.includes("/") && !path.endsWith(".md")) return;
+      const skill = /^\.agents\/skills\/[^/]+\//.exec(doc)?.[0] ?? "";
+      const paths = markdown ? [path === "" ? doc : path.startsWith("/") ? path.slice(1) : join(dirname(doc), path)] : [path, join(dirname(doc), path), join(skill, path)];
+      refs.push({ line: index + 1, target, paths: [...new Set(paths.map((path) => normalize(path).replace(/\/$/, "")))], fragment, markdown });
+    };
+    for (const match of line.matchAll(/\[[^\]]*\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/g)) add(match[1]!, true);
+    for (const match of line.matchAll(/`([^`\n]+)`/g)) add(match[1]!, false);
+  });
+  return refs;
+}
+
+function headingSlugs(text: string): Set<string> {
+  const slugs = new Set<string>();
+  const lines = visibleText(text).replace(/\r\n/g, "\n").split("\n");
+  let fence = "";
+  for (const [index, line] of lines.entries()) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (fence === "") fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = "";
+      continue;
+    }
+    if (fence !== "") continue;
+    const heading = /^\s{0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$/.exec(line)?.[1]
+      ?? (index > 0 && /^\s{0,3}(?:=+|-+)\s*$/.test(line) ? lines[index - 1]?.trim() : undefined);
+    if (!heading) continue;
+    const slug = heading.toLowerCase().replace(/<[^>]*>/g, "").replace(/[^\p{L}\p{N}\p{M}_ -]/gu, "").replace(/ /g, "-");
+    let unique = slug;
+    for (let suffix = 1; slugs.has(unique); suffix++) unique = `${slug}-${suffix}`;
+    slugs.add(unique);
+  }
+  return slugs;
+}
 
 /** One document line naming a repository path that does not exist. */
 export interface BrokenReference {
@@ -214,44 +261,36 @@ export function brokenReferences(docs: Readonly<Record<string, string>>, exists:
   const out: BrokenReference[] = [];
   for (const [doc, text] of Object.entries(docs)) {
     if (REFERENCE_EXEMPT.test(doc)) continue;
-    const skill = /^\.agents\/skills\/[^/]+\//.exec(doc)?.[0] ?? "";
-    const bases = ["", dirname(doc) === "." ? "" : `${dirname(doc)}/`, skill];
-    text.split("\n").forEach((line, index) => {
-      for (const match of line.matchAll(PATH_REF)) {
-        const path = match[1]!.replace(/[#:].*$/, "").replace(/[.,;]+$/, "");
-        if (!bases.some((base) => exists(`${base}${path}`.replace(/\/$/, "")))) out.push({ doc, line: index + 1, path });
+    for (const ref of references(doc, text)) {
+      if (!ref.markdown && !/^(?:(?:\.\/)?(?:packages|extensions|scripts|docs|verification|\.agents|\.github|\.githooks)\/|[A-Z_]+\.md(?:#|$))/.test(ref.target)) continue;
+      const path = ref.paths.find(exists);
+      if (path === undefined || (path.endsWith(".md") && ref.fragment !== "" && !headingSlugs(docs[path] ?? "").has(ref.fragment))) {
+        out.push({ doc, line: ref.line, path: ref.fragment === "" ? ref.target.replace(/:\d+(?:-\d+)?$/, "").replace(/[.,;]+$/, "") : ref.target });
       }
-    });
+    }
   }
   return out;
 }
 
 /** The documents a reader is routed to: the root markdown and every allowed docs/ file. */
 export function routedDocs(tracked: readonly string[]): string[] {
-  return tracked.filter((path) => (/^[A-Z_]+\.md$/.test(path) && path !== "AGENTS.md") || DOC_ALLOW.has(path)).sort();
+  return tracked.filter((path) => (/^[A-Z_]+\.md$/.test(path) && path !== "AGENTS.md") || DOC_ALLOW.has(path) || /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(path)).sort();
 }
 
-/** Where a reader starts: an agent at AGENTS.md, a person at the pull request template or an issue form. */
+/** The sole root of the repository's agent documentation router. */
 export function entryPoints(tracked: readonly string[]): string[] {
-  return tracked.filter((path) => path === "AGENTS.md" || path === ".github/PULL_REQUEST_TEMPLATE.md" || /^\.github\/ISSUE_TEMPLATE\/[^/]+\.ya?ml$/.test(path));
+  return tracked.filter((path) => path === "AGENTS.md");
 }
 
-/**
- * G4: every routed document is reachable from an entry point through documents that name it (by repository path, by
- * its path from the naming document's folder, or by bare name for a root file). A document nothing reaches is never read.
- */
-export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: readonly string[], entries: readonly string[] = ["AGENTS.md"]): string[] {
-  const names = (from: string, target: string): boolean => {
-    const text = docs[from] ?? "";
-    const fromDir = dirname(from) === "." ? "" : `${dirname(from)}/`;
-    return text.includes(target) || (fromDir !== "" && target.startsWith(fromDir) && text.includes(target.slice(fromDir.length))) || (!target.includes("/") && text.includes(target));
-  };
-  const reached = new Set(entries);
-  const queue = [...entries];
+/** G4: follow Markdown links and backticked paths through all documents, starting at AGENTS.md alone. */
+export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: readonly string[]): string[] {
+  const reached = new Set(["AGENTS.md"]);
+  const queue = ["AGENTS.md"];
   while (queue.length > 0) {
     const from = queue.shift()!;
-    for (const target of routed) {
-      if (!reached.has(target) && names(from, target)) {
+    for (const ref of references(from, docs[from] ?? "")) {
+      const target = ref.paths.find((path) => path in docs);
+      if (target !== undefined && !reached.has(target)) {
         reached.add(target);
         queue.push(target);
       }
@@ -263,10 +302,14 @@ export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: rea
 /** The console's naming document, whose selector column G5 holds to the page's source. */
 export const CONSOLE_NAMES = "docs/architecture/console-ui-names.md";
 
-/** G5: the backticked CSS class selectors of the console naming document that no console source file mentions. */
+/** G5: every class in a compound selector, and every id, must occur as a whole source token. */
 export function missingSelectors(doc: string, consoleSource: string): string[] {
-  const selectors = new Set([...doc.matchAll(/`\.([a-z][a-z0-9-]*)`/g)].map((match) => match[1]!));
-  return [...selectors].filter((name) => !consoleSource.includes(name)).sort();
+  const selectors = new Set<string>();
+  for (const code of doc.matchAll(/`([.#][^`\n]+)`/g)) {
+    for (const match of code[1]!.matchAll(/([.#])([a-zA-Z_][a-zA-Z0-9_-]*)/g)) selectors.add(match[1] === "#" ? `#${match[2]}` : match[2]!);
+  }
+  const tokens = new Set(consoleSource.match(/[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? []);
+  return [...selectors].filter((name) => !tokens.has(name.replace(/^#/, ""))).sort();
 }
 
 const HINTS: Readonly<Record<string, string>> = {
@@ -289,11 +332,11 @@ function main(argv: readonly string[]): number {
   for (const ref of broken) console.error(`${ref.doc}:${ref.line}: G3 names \`${ref.path}\`, which does not exist; point at the file that owns the fact now, or delete the sentence`);
   const entries = entryPoints(tracked);
   const readable = { ...markdown, ...Object.fromEntries(entries.map((path) => [path, readFileSync(join(ROOT, path), "utf8")])) };
-  const unrouted = unroutedDocs(readable, routedDocs(tracked), entries);
-  for (const path of unrouted) console.error(`${path}: G4 no document reachable from AGENTS.md, the pull request template or an issue form names it, so no reader is routed to it; link it where it is needed, or delete it`);
+  const unrouted = unroutedDocs(readable, routedDocs(tracked));
+  for (const path of unrouted) console.error(`${path}: G4 no document reachable from AGENTS.md names it; link it where it is needed, or delete it`);
   const consoleSource = tracked.filter((path) => path.startsWith("packages/console/src/")).map((path) => readFileSync(join(ROOT, path), "utf8")).join("\n");
   const selectors = all.has(CONSOLE_NAMES) ? missingSelectors(markdown[CONSOLE_NAMES]!, consoleSource) : [];
-  for (const name of selectors) console.error(`${CONSOLE_NAMES}: G5 names the selector \`.${name}\`, which packages/console/src does not use`);
+  for (const name of selectors) console.error(`${CONSOLE_NAMES}: G5 names the selector \`${name.startsWith("#") ? name : `.${name}`}\`, which packages/console/src does not use`);
 
   const run = runInstructionBudget(join(ROOT, BASELINE), instructionContents(), update);
   for (const change of run.grown) {

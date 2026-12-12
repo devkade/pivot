@@ -13,7 +13,7 @@ export const REQUIRED: readonly string[] = ["Why", "Behaviour", "Design"];
 /** What is wrong with a pull request body, one line per problem; empty when it passes. */
 export function prBodyProblems(body: string): string[] {
   // Template comments are hints, not content.
-  const text = body.replace(/<!--[\s\S]*?-->/g, "");
+  const text = body.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
   const headings = [...text.matchAll(/^## +(.+?)\s*$/gm)].map((match) => ({ name: match[1]!, at: match.index }));
   const problems: string[] = [];
   const section = (name: string): string | undefined => {
@@ -31,8 +31,14 @@ export function prBodyProblems(body: string): string[] {
     problems.push('`## Behaviour` needs a fenced `gherkin` block with Given / When / Then, or "no behaviour change"');
   }
   const design = section("Design");
-  if (design !== undefined && !/```mermaid\n[\s\S]*?```/.test(design) && !(/no behaviou?r change/i.test(behaviour ?? "") && /```[\s\S]*?```/.test(design))) {
-    problems.push("`## Design` needs a fenced `mermaid` diagram (a docs-only change may use a fenced file tree)");
+  const fences = [...(design ?? "").matchAll(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gm)];
+  const diagram = fences.some((match) => match[1] === "mermaid" && match[2]!.trim() !== "");
+  const docsDesign = /no behaviou?r change/i.test(behaviour ?? "") && (
+    fences.some((match) => match[1] !== "mermaid" && match[2]!.trim() !== "") ||
+    /\bbefore:[ \t]*\S[\s\S]*\bafter:[ \t]*\S/i.test(design ?? "")
+  );
+  if (design !== undefined && !diagram && !docsDesign) {
+    problems.push("`## Design` needs a fenced `mermaid` diagram (a docs-only change may use a fenced file tree or before/after text)");
   }
   return problems;
 }

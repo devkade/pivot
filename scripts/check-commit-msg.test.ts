@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { commitMessageProblems } from "./check-commit-msg.ts";
 
@@ -34,5 +39,95 @@ describe("what a change says verified it", () => {
     assert.deepEqual(commitMessageProblems(fix("Tested: fold.test.ts"), [...src, "packages/console/test/fold.test.ts"]), []);
     assert.deepEqual(commitMessageProblems(fix("Not-tested: a race only a live provider shows"), src), []);
     assert.deepEqual(commitMessageProblems(fix("Tested: prompt-files.test.ts"), ["packages/core/prompts/main.md"]), [], "wording is not production code");
+  });
+
+  it("requires nonempty values in the final trailer block", () => {
+    for (const trailer of ["Tested:\nNot-tested:", "Tested:\nSome prose", "Tested: pass\n\nMore prose."]) {
+      assert.ok(commitMessageProblems(fix(trailer)).length > 0, trailer);
+    }
+    assert.deepEqual(commitMessageProblems(fix("Tested: pass\nConfidence: high")), []);
+  });
+});
+
+describe("commit validation through Git", () => {
+  const source = dirname(fileURLToPath(import.meta.url));
+  function repository(run: (root: string, git: (...args: string[]) => string) => void) {
+    const root = mkdtempSync(join(tmpdir(), "pivot-commit-rule-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    try {
+      git("init", "-q");
+      git("config", "user.name", "Test");
+      git("config", "user.email", "test@example.com");
+      git("config", "commit.gpgsign", "false");
+      git("config", "core.hooksPath", join(root, ".githooks"));
+      mkdirSync(join(root, "packages/x/src"), { recursive: true });
+      mkdirSync(join(root, "packages/x/test"), { recursive: true });
+      writeFileSync(join(root, "packages/x/src/a.ts"), "original\n");
+      writeFileSync(join(root, "packages/x/test/a.test.ts"), "original test\n");
+      git("add", ".");
+      git("commit", "-qm", "chore: initial");
+      mkdirSync(join(root, "scripts"));
+      mkdirSync(join(root, ".githooks"));
+      copyFileSync(join(source, "check-commit-msg.ts"), join(root, "scripts/check-commit-msg.ts"));
+      copyFileSync(join(source, "../.githooks/commit-msg"), join(root, ".githooks/commit-msg"));
+      chmodSync(join(root, ".githooks/commit-msg"), 0o755);
+      run(root, git);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("does not count a deleted test as a regression test", () => {
+    repository((root, git) => {
+      writeFileSync(join(root, "packages/x/src/a.ts"), "fixed\n");
+      git("rm", "packages/x/test/a.test.ts");
+      git("add", "packages/x/src/a.ts");
+      const result = spawnSync("git", ["commit", "-qm", "fix: repair\n\nTested: test passed"], { cwd: root, encoding: "utf8" });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /stages the test/);
+    });
+  });
+
+  it("amends a fix whose test is already in HEAD", () => {
+    repository((root, git) => {
+      writeFileSync(join(root, "packages/x/src/a.ts"), "fixed\n");
+      writeFileSync(join(root, "packages/x/test/a.test.ts"), "regression\n");
+      git("add", "packages");
+      git("commit", "-qm", "fix: repair\n\nTested: test passed");
+      writeFileSync(join(root, "packages/x/src/a.ts"), "fixed completely\n");
+      git("add", "packages");
+      const result = spawnSync("git", ["commit", "--amend", "--no-edit", "-q"], { cwd: root, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      writeFileSync(join(root, "packages/x/src/a.ts"), "another fix\n");
+      git("add", "packages");
+      const next = spawnSync("git", ["commit", "-qm", "fix: another repair\n\nTested: test passed"], { cwd: root, encoding: "utf8" });
+      assert.equal(next.status, 1, "an ordinary commit cannot borrow HEAD's test");
+    });
+  });
+
+  it("counts renamed tests and handles an amended root commit", () => {
+    repository((root, git) => {
+      git("mv", "packages/x/test/a.test.ts", "packages/x/test/renamed.test.ts");
+      writeFileSync(join(root, "packages/x/src/a.ts"), "fixed\n");
+      git("add", "packages");
+      git("commit", "--amend", "-qm", "fix: root repair\n\nTested: test passed");
+      const result = spawnSync(process.execPath, [join(source, "check-commit-msg.ts"), "--commit", git("rev-parse", "HEAD").trim()], { cwd: root, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    });
+  });
+
+  it("checks committed messages and changes by SHA, skipping merges", () => {
+    repository((root, git) => {
+      const check = () => spawnSync(process.execPath, [join(source, "check-commit-msg.ts"), "--commit", git("rev-parse", "HEAD").trim()], { cwd: root, encoding: "utf8" });
+      assert.equal(check().status, 0);
+      writeFileSync(join(root, "packages/x/src/a.ts"), "fixed\n");
+      git("add", "packages");
+      git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "fix: repair\n\nTested: test passed");
+      assert.match(check().stderr, /stages the test/);
+      git("checkout", "-qb", "side", "HEAD^");
+      git("-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-qm", "chore: side");
+      git("-c", "core.hooksPath=/dev/null", "merge", "--no-ff", "-m", "arbitrary merge subject", "@{-1}");
+      assert.equal(check().status, 0);
+    });
   });
 });

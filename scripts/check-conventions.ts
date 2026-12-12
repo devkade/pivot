@@ -9,10 +9,11 @@
 //   emoji              no emoji in code or scripts (a test may feed one as input).
 //   regression-name    a test file named `<n>-topic.test.ts` names `#<n>`, the issue or pull request it pins.
 //   test-location      a test file lives in a `test/` folder beside `src/` (scripts and skill scripts test in place).
+//   exact-pin          a registry dependency is pinned to one exact version; an internal `@pivot/*` one is `workspace:*`.
 //   purpose-comment    a source file opens with a comment saying what it is for (after a shebang, if any).
 //   export-doc         an exported declaration carries a `/** ... */` doc comment saying what it does or guarantees.
 //
-// The first five hold everywhere. The last two predate this guard in most files, so their hits are counted per file in
+// The first six hold everywhere. The last two predate this guard in most files, so their hits are counted per file in
 // check-conventions.baseline.json (scripts/ratchet.ts): a new file starts at 0, and a file's count only falls.
 //
 //   node scripts/check-conventions.ts            check the tree
@@ -28,7 +29,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINE = join("scripts", "check-conventions.baseline.json");
 
 /** A rule every file holds, with no baseline. */
-export type StrictRule = "inline-import" | "ts-directive" | "emoji" | "regression-name" | "test-location";
+export type StrictRule = "inline-import" | "ts-directive" | "emoji" | "regression-name" | "test-location" | "exact-pin";
 /** A rule whose hits that predate the guard are counted per file. */
 export type RatchetRule = "purpose-comment" | "export-doc";
 
@@ -46,6 +47,7 @@ export const HINTS: Readonly<Record<StrictRule | RatchetRule, string>> = {
   emoji: "write the word instead",
   "regression-name": "name the issue or pull request the test pins, as `#<n>`, in a comment",
   "test-location": "move the test into the `test/` folder beside the `src/` it covers",
+  "exact-pin": "pin a registry dependency to one exact version, and an internal `@pivot/*` one to `workspace:*`",
   "purpose-comment": "open the file with a comment saying what it is for",
   "export-doc": "give the export a one-line `/** ... */` doc comment saying what it does or guarantees",
 };
@@ -69,7 +71,9 @@ export function strictHits(path: string, src: string): Hit[] {
     for (let i = 0; i < list.length - 1; i++) {
       // `import("x")` as a call or a type, never `.import(` (a method), the `import` of a declaration, or a specifier
       // chosen at runtime.
-      if (isIdent(list[i], "import") && isPunct(list[i + 1], "(") && !isPunct(list[i - 1], ".") && list[i + 2]?.kind === "str") {
+      const argument = list[i + 2];
+      const literal = argument?.kind === "str" || (argument?.kind === "tpl" && !argument.text.includes("${"));
+      if (isIdent(list[i], "import") && isPunct(list[i + 1], "(") && !isPunct(list[i - 1], ".") && literal && (isPunct(list[i + 3], ")") || isPunct(list[i + 3], ","))) {
         hits.push({ rule: "inline-import", path, line: list[i]!.line });
       }
     }
@@ -97,6 +101,22 @@ export function ratchetHits(src: string): Record<RatchetRule, number> {
     if (line.trim() !== "") previous = line;
   }
   return { "purpose-comment": purpose, "export-doc": undocumented };
+}
+
+const NUMBER = "(?:0|[1-9][0-9]*)";
+const PRERELEASE = `(?:${NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const EXACT = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-${PRERELEASE}(?:\\.${PRERELEASE})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`);
+
+/** The dependencies of one package.json that are not pinned exactly (a range, a tag, a URL). */
+export function pinHits(path: string, manifest: string): Hit[] {
+  const json = JSON.parse(manifest) as Record<string, Record<string, string> | undefined>;
+  const hits: Hit[] = [];
+  for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+    for (const [name, version] of Object.entries(json[field] ?? {})) {
+      if (name.startsWith("@pivot/") ? version !== "workspace:*" : !EXACT.test(version)) hits.push({ rule: "exact-pin", path, line: 1 });
+    }
+  }
+  return hits;
 }
 
 /** Whether a tracked path is in the guard's scope: TypeScript under packages, extensions, scripts and skill scripts. */
@@ -133,6 +153,7 @@ function main(argv: readonly string[]): number {
   const update = argv.includes("--update");
   const files = trackedSources();
   const { hits, counts } = scan(files);
+  for (const path of trackedFiles(ROOT)) if (/^(?:package\.json|(?:packages|extensions)\/[^/]+\/package\.json)$/.test(path)) hits.push(...pinHits(path, readFileSync(join(ROOT, path), "utf8")));
   for (const hit of hits) console.error(`${hit.path}:${hit.line}: ${hit.rule}: ${HINTS[hit.rule]}`);
   const run = runRatchet(join(ROOT, BASELINE), counts, update);
   for (const change of run.grown) console.error(`${change.key}: ${change.group} ${change.was} -> ${change.now}: ${HINTS[change.group as RatchetRule]}`);
