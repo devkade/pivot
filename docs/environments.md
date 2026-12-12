@@ -66,12 +66,4 @@ Tailscale must be installed, logged in, with HTTPS certificates enabled in the a
 
 ## Release and deploy
 
-Pull requests merge into `dev`, the default branch, and `main` holds releases: a release gathers what is on `dev` and brings it to `main`. `main` takes releases only, with no direct fixes. The [release-tag skill](../.agents/skills/release-tag/SKILL.md) has the order.
-
-Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
-
-Never move a published tag or replace its assets; cut a new version instead.
-
-There is no `--no-restart`: launchd follows `current` and can relaunch on its own. Switching the link while the old host is running would let a new release start without the stopped-state backup, migration, or readiness check.
-
-The owner runs `install`, `update`, `rollback` and `uninstall` from a terminal, not from a Pivot agent shell. Read-only previews and checks remain available in agent shells.
+The [release-tag skill](../.agents/skills/release-tag/SKILL.md#verify-and-publish) owns release verification, publishing, first installation and activation.
