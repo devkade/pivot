@@ -23,7 +23,8 @@ test("the advertised picture schema excludes tables and explains the Markdown pa
   assert.equal(compile(reportPictureSchema).validate(table).ok, false);
   const description = String(reportPictureSchema.description ?? "");
   assert.match(description, /Markdown.*(?:text|how)/i);
-  assert.equal(createHash("sha256").update(description).digest("hex"), "fb7172c749818e0b9f51b01f2c6a1a722eee769876febb565fdeb696d635782e", "pin the model-facing picture guidance (579 characters)");
+  assert.equal(createHash("sha256").update(description).digest("hex"), "f5246aaa800d32bfbaf288387863ad28856233b0f049b1ebe01406ded5459b6f", "pin the model-facing picture guidance (587 characters, including video)");
+  assert.equal(compile(reportPictureSchema).validate({ type: "file", path: "evidence/clip.mp4", kind: "video" }).ok, true);
   assert.equal(compile(reportPictureSchema).validate({ type: "structure", nodes: [{ id: "web", label: "web" }], edges: [{ from: "web", to: "web" }] }).ok, true);
 });
 
